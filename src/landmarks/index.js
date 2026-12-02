@@ -34,4 +34,5 @@ export const LANDMARKS = [
   { key: 'peterson_hall', load: () => import('./peterson_hall.js') },
   { key: 'divine_nine', load: () => import('./divine_nine.js') },
   { key: 'new_towers', load: () => import('./new_towers.js') },
+  { key: 'gt_signs', load: () => import('./gt_signs.js') },
 ];

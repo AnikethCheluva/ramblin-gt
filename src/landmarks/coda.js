@@ -568,7 +568,6 @@ export async function build(ctx) {
   g2.fillStyle = '#fff'; g2.font = 'bold 122px Helvetica, Arial, sans-serif'; g2.textBaseline = 'alphabetic';
   const tw = Math.max(g2.measureText('TECH').width, g2.measureText('SQUARE').width);
   g2.setTransform(Math.min(1.25, 488 / tw), 0, 0, 1, 12, 0);
-  g2.fillText('TECH', 0, 124); g2.fillText('SQUARE', 0, 266);
   const signTex = new THREE.CanvasTexture(cv);
   signTex.colorSpace = THREE.NoColorSpace;
   signTex.minFilter = THREE.LinearMipmapLinearFilter;
