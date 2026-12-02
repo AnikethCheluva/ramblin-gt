@@ -2,7 +2,7 @@
 // The 19 photographed houses are hand-modelled on their OSM pads (walls, roofs, porticos, porches, stairs, garden walls,
 // flags, lamps). All 39 houses carry their chapter's Greek letters: the 20 without a photo keep the procedural frat
 // archetype and get letters, porch furniture, porch lights and the odd hung flag at the porch ctx.buildings.frontOf
-// reports. Street dressing: parked cars, and the fenced BCM site at 740 Techwood (old building demolished September 2025; the new Baptist Collegiate Ministry building opens in 2027).
+// reports. Street dressing: parked cars, and 740 Techwood, the new Baptist Collegiate Ministry building (opening Fall 2027), shown as it will look completed.
 // Two meshes: one opaque merged mesh (windows, brick, stucco, siding, half-timbering, slate, standing seam, glass, stone
 // and the flag are painted in the shader from per-vertex kinds) and one cut-out mesh for letters (canvas glyph atlas,
 // system fonts) and railings (balusters, Chinese Chippendale, chains, iron pickets).
@@ -28,8 +28,9 @@ export const meta = {
 const PLAIN = 0, WALL = 1, ROOF = 2, GLASS = 3, FLAG = 4, STONE = 5, GLYPH = 0, RAIL = 1;
 const TAU = Math.PI * 2;
 // Wall style: mt material (0 brick, 1 render, 2 siding, 3 half-timber), fr frame colour, sh shutters, ar arched ground
-// floor heads, li stone lintels and keystones, wc window type (0 narrow, 1 wide, 2 paired, 3 ribbon), bd string courses.
-const sty = (mt, fr = 0, sh = 0, ar = 0, li = 0, wc = 0, bd = 0) => mt + 4 * fr + 32 * sh + 256 * ar + 512 * li + 1024 * wc + 4096 * bd;
+// floor heads, li stone lintels and keystones, wc window type (0 narrow, 1 wide, 2 paired, 3 ribbon), bd string courses,
+// md modern sash (2x2 panes, no sill).
+const sty = (mt, fr = 0, sh = 0, ar = 0, li = 0, wc = 0, bd = 0, md = 0) => mt + 4 * fr + 32 * sh + 256 * ar + 512 * li + 1024 * wc + 4096 * bd + 16384 * md;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const GREEK = 'ΑΒΓΔΕΖΘΚΛΜΝΞΠΣΤΥΦΧΨΩ', LATIN = 'ACDEGHIKLMPST';
 // The 20 houses without a photo: OSM id, letters, bearing of a second lettered wall (the research front when the porch
@@ -55,9 +56,9 @@ const CARS = [
 ];
 const CAR_COL = ['#8E1F24', '#2F3F5C', '#C9C8C3', '#1F2124', '#6B6E72', '#E3E1DB', '#3E5B3A', '#7B6A55', '#1D3557', '#A8A9AD'];
 const COUCH_COL = ['#7A2E2A', '#4C5A6B', '#5E4B3A', '#3F5A45', '#8A7A5C'];
-// BCM lot (OSM outline of the demolished building) and its fence, set back 2 m so the Techwood sidewalk stays open.
+// BCM lot at 740 Techwood (OSM way 42706818, landuse=construction; the old BCM building was demolished September 2025).
+// The new Baptist Collegiate Ministry building, opening Fall 2027, is built on it in run('bcm').
 const BCM = [[473.5, -54.3], [487.9, -44.9], [487.2, 7.2], [451, 6.7], [451.7, -30.2]];
-const BCM_FENCE = [[474.2, -51.6], [485.9, -44.0], [485.4, 5.2], [453.0, 4.8], [453.6, -29.6]];
 
 export async function build(ctx) {
   const { THREE } = ctx;
@@ -1155,21 +1156,201 @@ export async function build(ctx) {
       }
     }
   });
-  // BCM site, 740 Techwood: the old building was demolished in September 2025; the new one is under construction (opens 2027).
+  // 740 Techwood, the new Baptist Collegiate Ministry (BCM) building, opening Fall 2027, shown as it will look when
+  // finished (the developer's renderings, research/bcm.md): a five-storey bar along Techwood with a brick storefront
+  // ground floor, light-grey panel floors 2-4, a dark board-and-batten top storey and a thin grey coping; a red-brick
+  // corner tower at Techwood x Fourth with big 2x2 windows, a grey top storey and a deep flat cornice; lawn, shrubs, an
+  // entrance plaza and a back courtyard with a fire pit. Footprint inferred: no site plan is published.
   run('bcm', () => {
-    for (let i = 0; i < BCM_FENCE.length; i++) {
-      const p = BCM_FENCE[i], r = BCM_FENCE[(i + 1) % BCM_FENCE.length], len = Math.hypot(r[0] - p[0], r[1] - p[1]), n = Math.ceil(len / 3);
-      for (let j = 0; j < n; j++) {
-        const xa = p[0] + ((r[0] - p[0]) * j) / n, za = p[1] + ((r[1] - p[1]) * j) / n, xb = p[0] + ((r[0] - p[0]) * (j + 1)) / n, zb = p[1] + ((r[1] - p[1]) * (j + 1)) / n;
-        const ga = hAt(xa, za), gb = hAt(xb, zb);
-        B.face([[xa, Math.min(ga, gb) - 0.15, za], [xb, Math.min(ga, gb) - 0.15, zb], [xb, Math.max(ga, gb) + 1.8, zb], [xa, Math.max(ga, gb) + 1.8, za]], [zb - za, 0, xa - xb], c.fence, KP(0.08));
-        box(WF, xa - 0.05, xa + 0.05, ga - 0.3, ga + 1.9, za - 0.05, za + 0.05, C('#8E9194'), KP(0.03));
-        const sl = Math.hypot(xb - xa, zb - za);
-        col.addBox((xa + xb) / 2, (za + zb) / 2, sl / 2, 0.06, Math.atan2(-(zb - za), xb - xa), { top: Math.max(ga, gb) + 1.8, bottom: Math.min(ga, gb) - 1, id: 'frat_row:bcm', walkable: false });
+    const unit = (x, z) => { const l = Math.hypot(x, z); return [x / l, z / l]; };
+    const lineX = (p, d, x) => [x, p[1] + ((x - p[0]) / d[0]) * d[1]];
+    const meet = (p, d, r, e) => { const s = ((r[0] - p[0]) * e[1] - (r[1] - p[1]) * e[0]) / (d[0] * e[1] - d[1] * e[0]); return [p[0] + d[0] * s, p[1] + d[1] * s]; };
+    const add = (p, v, s) => [p[0] + v[0] * s, p[1] + v[1] * s];
+    const inC = (poly, x, z) => {   // inside a convex ring of either winding
+      let pos = 0, neg = 0;
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i], r = poly[(i + 1) % poly.length], s = (r[0] - p[0]) * (z - p[1]) - (r[1] - p[1]) * (x - p[0]);
+        if (s > 0) pos++; else if (s < 0) neg++;
+      }
+      return !pos || !neg;
+    };
+    // lot edge A faces the Techwood x Fourth intersection, edge Bd runs along Fourth St; d = direction, n = outward normal
+    const dA = unit(BCM[1][0] - BCM[0][0], BCM[1][1] - BCM[0][1]), nA = [dA[1], -dA[0]];
+    const dB = unit(BCM[0][0] - BCM[4][0], BCM[0][1] - BCM[4][1]), nB = [dB[1], -dB[0]];
+    const XF = 484.8, XB = 464.6, ZS = 3.2, TZ = -38.4;   // Techwood facade, back wall, south wall, tower's south side
+    const pA = add(BCM[0], nA, -3.2), pB = add(BCM[4], nB, -2.5), pT = add(BCM[0], nA, -2.2);
+    const c2 = meet(pA, dA, pB, dB), M = [[XF, ZS], lineX(pA, dA, XF), c2, lineX(pB, dB, XB), [XB, ZS]];
+    const tc = lineX(pT, dA, XF + 1), tA = add(tc, dA, -9.5), T = [[XF + 1, TZ], tc, tA, add(tA, nA, -7), [478, TZ]];
+    const sb = add(tA, nA, -1);   // where the side bay meets the tower on edge A
+    const Y = hAt(XF + 1.5, -20) + 0.15, yb = ctx.terrain.ringStats(new Float32Array(BCM.flat())).min - 0.8, lo = yb - Y;
+    const cen = [474, -22];
+    const cBr = C('#9C4A36'), cPan = C('#C9C5BB'), cPan2 = C('#A9A8A2'), cDk = C('#3E4147'), cTw = C('#AEADA7'), cCope = C('#C8C7C1');
+    const cRoof = C('#B4B3AD'), cFr = C('#2C2E32'), cCast = C('#D2CBBD'), cCan = C('#34363B'), cLawn = C('#6B9A45'), cPave = C('#C3BDAF'), cRev = C('#9A978F');
+    const kBr = KW(sty(0)), wBr = [Y, 4, 0, 3], kBrW = KW(sty(0, 2, 0, 0, 0, 1)), kPan = KW(sty(1, 0, 0, 0, 0, 1, 0, 1)), kFlat = KW(sty(1)), bay = 3.4;
+    // a facade frame on p0 -> p1: a in [-L/2, L/2], b outward, h above the floor level Y
+    const fac = (p0, p1) => {
+      const ex = p1[0] - p0[0], ez = p1[1] - p0[1], l = Math.hypot(ex, ez), mx = (p0[0] + p1[0]) / 2, mz = (p0[1] + p1[1]) / 2;
+      let nx = ez / l, nz = -ex / l;
+      if (nx * (cen[0] - mx) + nz * (cen[1] - mz) > 0) { nx = -nx; nz = -nz; }
+      const F = frame(mx, mz, nx, nz, Y, yb);
+      F.L = l;
+      return F;
+    };
+    // bar facade: brick ground floor (storefront piers or punched windows), soldier course, panel floors 2-4, dark top storey
+    // walk: garden-level row under the ground-floor row where the grade drops ~3.2 m (back and south walls);
+    // street: vertical battens on the dark top storey, clear of the painted windows (same bay maths as the shader)
+    function barFace(F, a0, a1, storeN, pc, walk = false, street = false) {
+      wallq(F, a0, a1, 0, lo, 4.0, cBr, storeN ? kBr : kBrW, storeN ? wBr : walk ? [Y - 3.15, 3.15, 2, bay] : [Y, 4.0, 1, bay]);
+      if (street) {
+        const L = a1 - a0, nb = Math.max(1, Math.floor((L - 0.6) / bay)), off = 0.5 * (L - nb * bay), cBt = C('#2F3237');
+        for (let a = a0 + 0.3; a < a1 - 0.1; a += 0.6) {
+          const k = Math.min(nb - 1, Math.max(0, Math.floor((a - a0 - off) / bay)));
+          if (Math.abs(a - (a0 + off + (k + 0.5) * bay)) < 0.75) continue;
+          box(F, a - 0.03, a + 0.03, 13.5, 16.95, 0, 0.04, cBt, KP(0.03), null, false);
+        }
+      }
+      wallq(F, a0, a1, 0, 4.0, 13.45, pc, kPan, [Y + 4.0, 3.15, 3, bay]);
+      wallq(F, a0, a1, 0, 13.45, 17.0, cDk, kPan, [Y + 13.45, 3.15, 1, bay]);
+      box(F, a0, a1, 3.78, 4.12, 0, 0.32, cCast, KP(0.03), null, true, true);
+      for (const h of [7.15, 10.3]) box(F, a0, a1, h - 0.035, h + 0.035, 0, 0.03, cRev, KP(0.02), null, true, true);   // panel joints
+      if (storeN) store(F, a0, a1, storeN);
+    }
+    // storefront: brick piers 0.22 m proud, dark frames, tall glass with mullions, lit warm at night
+    function store(F, a0, a1, n) {
+      const pw = 0.8, gw = (a1 - a0 - (n + 1) * pw) / n;
+      for (let i = 0; i <= n; i++) { const pa = a0 + i * (pw + gw); box(F, pa, pa + pw, lo, 3.82, 0, 0.22, cBr, kBr, wBr, false); }
+      for (let i = 0; i < n; i++) {
+        const ga = a0 + pw + i * (pw + gw);
+        q(F, [[ga, lo, 0.03], [ga + gw, lo, 0.03], [ga + gw, 3.72, 0.03], [ga, 3.72, 0.03]], [0, 0, 1], cFr, KP(0.02));
+        win(F, ga + gw / 2, 0.05, 0.1, 2.75, gw / 2 - 0.08, false, cFr, 1.3, 0.7);
+        win(F, ga + gw / 2, 0.05, 2.85, 3.62, gw / 2 - 0.08, false, cFr, 1.3, 0.7);
       }
     }
-    for (const [x, z, r, h] of [[468, -22, 3.2, 1.3], [462, -4, 2.6, 0.9]]) cone(WF, x, z, r, hAt(x, z) - 0.3, hAt(x, z) + h, 8, c.clay, KP(0.18));
-    ctx.treeless.push(new Float32Array(BCM.flat()));
+    // tower window: 2x2 panes in a dark frame; cast-stone head and sill in the brick floors
+    function twin(F, a, h0, brick) {
+      const W = 2.2, H = 1.9, hm = h0 + H * 0.55;
+      q(F, [[a - W / 2 - 0.1, h0 - 0.1, 0.03], [a + W / 2 + 0.1, h0 - 0.1, 0.03], [a + W / 2 + 0.1, h0 + H + 0.1, 0.03], [a - W / 2 - 0.1, h0 + H + 0.1, 0.03]], [0, 0, 1], cFr, KP(0.02));
+      win(F, a, 0.05, h0, hm - 0.04, W / 2, false, cFr, W / 2, 0.5);
+      win(F, a, 0.05, hm + 0.04, h0 + H, W / 2, false, cFr, W / 2, 0.5);
+      if (!brick) return;
+      box(F, a - W / 2 - 0.25, a + W / 2 + 0.25, h0 + H + 0.1, h0 + H + 0.36, 0, 0.09, cCast, KP(0.03), null, true, true);
+      box(F, a - W / 2 - 0.15, a + W / 2 + 0.15, h0 - 0.26, h0 - 0.1, 0, 0.12, cCast, KP(0.03), null, true, false);
+    }
+    // flat slab over a convex ring, offset outward by off with mitred corners: roof + coping, tower roof + cornice
+    function slab(poly, h0, h1, off, kTop) {
+      const n = poly.length, L2 = [];
+      for (let i = 0; i < n; i++) {
+        const p = poly[i], r = poly[(i + 1) % n], F = fac(p, r);
+        L2.push([[p[0] + F.nx * off, p[1] + F.nz * off], unit(r[0] - p[0], r[1] - p[1]), [F.nx, F.nz]]);
+      }
+      const o = L2.map((l, i) => { const k = L2[(i + n - 1) % n]; return meet(k[0], k[1], l[0], l[1]); });
+      q(WF, o.map((p) => [p[0], Y + h1, p[1]]), [0, 1, 0], cRoof, kTop);
+      q(WF, o.map((p) => [p[0], Y + h0, p[1]]), [0, -1, 0], cCope, KP(0.02));
+      for (let i = 0; i < n; i++) {
+        const p = o[i], r = o[(i + 1) % n];
+        q(WF, [[p[0], Y + h0, p[1]], [r[0], Y + h0, r[1]], [r[0], Y + h1, r[1]], [p[0], Y + h1, p[1]]], [L2[i][2][0], 0, L2[i][2][1]], cCope, KP(0.02));
+      }
+    }
+
+    // ---- the bar: Techwood (storefronts and two door canopies), side bay on edge A, Fourth St, back and south walls
+    const Ft = fac([XF, ZS], [XF, TZ]);
+    barFace(Ft, -Ft.L / 2, Ft.L / 2, 7, cPan, false, true);
+    for (const i of [1, 5]) {
+      const a = -Ft.L / 2 + 0.8 + (i + 0.5) * ((Ft.L - 6.4) / 7 + 0.8) - 0.4;
+      box(Ft, a - 1.5, a + 1.5, 3.4, 3.58, 0, 1.3, cCan, KP(0.03), null, true, true);
+      box(Ft, a - 0.15, a + 0.15, 3.34, 3.4, 0.55, 0.75, c.lamp, KP(0, 0, 1.6));
+    }
+    const Fs = fac(sb, c2);
+    barFace(Fs, -Fs.L / 2, Fs.L / 2, 1, cPan2, false, true);
+    slab([sb, c2, add(c2, nA, -4), add(sb, nA, -4)], 17.4, 18.1, 0.8, KR(3));   // the side bay's own cornice
+    for (const [p0, p1, w] of [[c2, M[3], 0], [M[3], M[4], 1], [M[4], M[0], 1]]) { const F = fac(p0, p1); barFace(F, -F.L / 2, F.L / 2, 0, cPan, !!w, !w); }
+    slab(M, 17.0, 17.5, 0.55, KR(3));
+
+    // ---- the corner tower: brick floors 1-4 with storefront base and canopy, grey top storey, dark band, deep cornice
+    for (let i = 0; i < T.length; i++) {
+      const F = fac(T[i], T[(i + 1) % T.length]), a0 = -F.L / 2, a1 = F.L / 2, inner = i === 3;
+      if (!inner) {
+        wallq(F, a0, a1, 0, lo, 13.45, cBr, kBr, wBr);
+        box(F, a0, a1, 13.32, 13.58, 0, 0.12, cCast, KP(0.03), null, true, true);
+      }
+      wallq(F, a0, a1, 0, inner ? 16.9 : 13.45, 18.2, cTw, kFlat, [Y, 3.15, 0, 3]);
+      wallq(F, a0, a1, 0, 18.2, 18.7, cDk, kFlat, [Y, 3.15, 0, 3]);
+      if (i > 1) continue;
+      const as = i === 0 ? [0] : [-2.35, 2.35];
+      // fibre-cement panel reveals on the grey top storey, clear of the windows
+      for (let a = a0 + 1.2; a < a1 - 0.2; a += 1.2) if (as.every((w) => Math.abs(a - w) > 1.25)) box(F, a - 0.02, a + 0.02, 13.6, 18.15, 0, 0.02, cRev, KP(0.02), null, false);
+      box(F, a0, a1, 16.43, 16.47, 0, 0.02, cRev, KP(0.02), null, false);
+      for (let f = 0; f < 4; f++) for (const a of as) twin(F, a, 4.0 + f * 3.15 + 0.75, f < 3);
+      store(F, a0, a1, i === 0 ? 1 : 3);
+      box(F, a0 - (i ? 1.6 : 0), a1, 3.72, 3.98, 0, 1.6, cCan, KP(0.03), null, true, true);
+      for (const a of as) box(F, a - 0.15, a + 0.15, 3.66, 3.72, 0.75, 0.95, c.lamp, KP(0, 0, 1.6));
+    }
+    slab(T, 18.7, 19.5, 1.0, KR(3));
+
+    // ---- grounds: lawn over the lot, paved entrance plaza along edge A, paved back courtyard with a fire pit, shrubs
+    // lawn and paving: 2.5 m triangles inside the terrain's own triangles (so they sit flat on it), clipped to the lot
+    // (pushed 0.8 m past its south, west and Fourth St edges to cover the old site's clay)
+    const lotL = BCM.map((p, i) => { const r = BCM[(i + 1) % BCM.length], d = unit(r[0] - p[0], r[1] - p[1]), o = [0, 0, 0.8, 0.8, 0.8][i]; return [[p[0] + d[1] * o, p[1] - d[0] * o], d]; });
+    const lotR = lotL.map((l, i) => { const k = lotL[(i + lotL.length - 1) % lotL.length]; return meet(k[0], k[1], l[0], l[1]); });
+    function clipTo(pts, ring) {
+      for (let i = 0; i < ring.length && pts.length; i++) {
+        const p = ring[i], r = ring[(i + 1) % ring.length], ex = r[0] - p[0], ez = r[1] - p[1], out = [];
+        const sd = (v) => ex * (v[1] - p[1]) - ez * (v[0] - p[0]);
+        for (let j = 0; j < pts.length; j++) {
+          const u = pts[j], v = pts[(j + 1) % pts.length], su = sd(u), sv = sd(v);
+          if (su >= 0) out.push(u);
+          if ((su >= 0) !== (sv >= 0)) { const t = su / (su - sv); out.push([u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t]); }
+        }
+        pts = out;
+      }
+      return pts;
+    }
+    // paved: entrance plaza between the tower and Fourth St, back courtyard, walks to the two Techwood doors (positive rings)
+    const rect = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+    const pz = add(BCM[0], nA, -3.6);
+    const paveR = [[add(BCM[0], dA, -5), add(BCM[0], dA, 25), add(pz, dA, 25), add(pz, dA, -5)], rect(450, -24, XB, 1), rect(XF, -7.5, 488, -4.3), rect(XF, -30.9, 488, -27.7)];
+    const tr = ctx.terrain, gs = tr.dx / 2, gx0 = tr.x0 + Math.floor((448 - tr.x0) / tr.dx) * tr.dx, gz0 = tr.z0 + Math.floor((-57 - tr.z0) / tr.dx) * tr.dx;
+    for (let x = gx0; x < 490; x += gs) for (let z = gz0; z < 10; z += gs) {
+      for (const tri of [[[x, z], [x + gs, z], [x, z + gs]], [[x + gs, z], [x + gs, z + gs], [x, z + gs]]]) {
+        if (tri.every((p) => inC(M, p[0], p[1]) || inC(T, p[0], p[1]))) continue;
+        const pts = clipTo(tri, lotR);
+        if (pts.length < 3) continue;
+        q(WF, pts.map((p) => [p[0], hAt(p[0], p[1]) + 0.05, p[1]]), [0, 1, 0], cLawn, KP(0.12));
+        for (const pv of paveR) {
+          const pp = clipTo(pts, pv);
+          if (pp.length >= 3) q(WF, pp.map((p) => [p[0], hAt(p[0], p[1]) + 0.09, p[1]]), [0, 1, 0], cPave, KP(0.04));
+        }
+      }
+    }
+    const fx = 457.5, fz = -11.5, fg = hAt(fx, fz);
+    cyl(WF, fx, fz, 0.95, fg - 0.2, fg + 0.45, 10, c.granite, KS(0), null, true);
+    q(WF, Array.from({ length: 10 }, (_, i) => [fx + 0.7 * Math.cos((i / 10) * TAU), fg + 0.47, fz + 0.7 * Math.sin((i / 10) * TAU)]), [0, 1, 0], c.dark, KP(0.1));
+    col.addCircle(fx, fz, 0.95, { top: fg + 0.45, bottom: fg - 1, id: 'bcm:firepit', walkable: true }, 10);
+    for (const s of [-1, 1]) { const g = hAt(fx, fz + s * 2.6); box(WF, fx - 1.2, fx + 1.2, g - 0.2, g + 0.45, fz + s * 2.6 - 0.25, fz + s * 2.6 + 0.25, C('#7C6248'), KP(0.1)); }
+    for (const [z0, z1] of [[-37, -31.5], [-27, -8.5], [-3.5, 2.5]]) { const g = hAt(XF + 1, (z0 + z1) / 2); box(WF, XF + 0.7, XF + 1.4, g - 0.3, g + 0.5, z0, z1, c.hedge, KP(0.35)); }
+
+    // ---- collision: walls block, the roofs are walkable
+    const ring = (poly) => {
+      let ar = 0;
+      for (let i = 0; i < poly.length; i++) { const p = poly[i], r = poly[(i + 1) % poly.length]; ar += p[0] * r[1] - r[0] * p[1]; }
+      return new Float32Array((ar < 0 ? [...poly].reverse() : poly).flat());
+    };
+    col.addPolygon(ring(M), { top: Y + 17.5, bottom: yb - 2, id: 'bcm:bar' });
+    col.addPolygon(ring(T), { top: Y + 19.5, bottom: yb - 2, id: 'bcm:tower' });
+    // no trees inside the walls (plus 2 m) or on the paving; the lawn and the Techwood strip stay open to the trees module
+    const grow = (poly, d) => {
+      const r = ring(poly), n = r.length / 2, Ls = [];
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n, e = unit(r[2 * j] - r[2 * i], r[2 * j + 1] - r[2 * i + 1]);
+        Ls.push([[r[2 * i] + e[1] * d, r[2 * i + 1] - e[0] * d], e]);
+      }
+      return new Float32Array(Ls.flatMap((l, i) => meet(Ls[(i + n - 1) % n][0], Ls[(i + n - 1) % n][1], l[0], l[1])));
+    };
+    ctx.treeless.push(grow(M, 2), grow(T, 2), ...paveR.map(ring));
+    // young street oaks in the Techwood curb strip (x 488.5-491.8), too close to the facade for the trees module's
+    // wall clearance; [x, z, species 0 oak, scale] groups for ctx.anchors.landmarkTrees
+    const st = [490.2, -24, 0, 0.6, 490.2, -13.5, 0, 0.55, 490.2, 0.5, 0, 0.6], prevT = ctx.anchors.landmarkTrees;
+    ctx.anchors.landmarkTrees = prevT ? Float32Array.from([...prevT, ...st]) : new Float32Array(st);
   });
 
   // ================================================================ meshes
@@ -1346,7 +1527,7 @@ if (kind < 0.5) {
   // ---------------- walls: brick / render / siding / half-timber, plinth, string courses, painted windows
   float u = vK.y, L = vK.z, s = floor(vK.w + 0.5);
   float mt = mod(s, 4.0), fr = mod(floor(s / 4.0), 8.0), sh = mod(floor(s / 32.0), 8.0);
-  float ar = mod(floor(s / 256.0), 2.0), li = mod(floor(s / 512.0), 2.0), wc = mod(floor(s / 1024.0), 4.0), bd = floor(s / 4096.0);
+  float ar = mod(floor(s / 256.0), 2.0), li = mod(floor(s / 512.0), 2.0), wc = mod(floor(s / 1024.0), 4.0), bd = mod(floor(s / 4096.0), 4.0), md = floor(s / 16384.0);
   float y = P.y - vW.x, fh = max(vW.y, 1.0), nf = vW.z, bay = max(vW.w, 0.8);
   float au = max(fwidth(u), 1e-4);
   vec2 q = vec2(u, P.y);
@@ -1387,12 +1568,15 @@ if (kind < 0.5) {
       float top = y1 - arch * hw;
       float frameM = clamp(0.5 - d / au, 0.0, 1.0);
       float glassM = clamp(0.5 - (d + 0.075) / au, 0.0, 1.0);
-      if (wc < 2.5) {
+      if (md > 0.5) {
+        glassM *= 1.0 - thin(abs(x), 0.03, au);
+        glassM *= 1.0 - thin(abs(yy - 0.5 * (y0 + top)), 0.035, ay);
+      } else if (wc < 2.5) {
         glassM *= 1.0 - 0.85 * thin(gridD(x + hw, 2.0 * hw / 3.0), 0.018, au);
         glassM *= 1.0 - 0.85 * thin(gridD(yy - y0, (top - y0) / 4.0), 0.018, ay);
         glassM *= 1.0 - thin(abs(yy - 0.5 * (y0 + top)), 0.035, ay);
       } else glassM *= 1.0 - thin(gridD(x + hw, 1.2), 0.03, au);
-      float sill = inside(yy, y0 - 0.12, y0, ay) * inside(abs(x), -1.0, hw + 0.1, au);
+      float sill = (1.0 - md) * inside(yy, y0 - 0.12, y0, ay) * inside(abs(x), -1.0, hw + 0.1, au);
       float lint = li * (1.0 - arch) * inside(yy, y1, y1 + 0.26, ay) * inside(abs(x), -1.0, hw + 0.16, au);
       float key = li * (1.0 - arch) * inside(yy, y1 - 0.04, y1 + 0.32, ay) * inside(abs(x), -1.0, 0.11 + (yy - y1) * 0.2, au);
       albedo = mix(albedo, uStoneC, max(sill, lint));
