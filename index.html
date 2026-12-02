@@ -259,6 +259,21 @@ window.rbBoot = { set: set, cells: N, done: function () { B.classList.add('done'
 })();
 </script>
 <div id="credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></div>
-<script type="module" src="./src/main.js"></script>
+<script>
+// A page cached from an older deploy asks for script files the new deploy no longer has, and the game never starts.
+// If the game script fails to load, reload once from the server; if it still has not started after 30 s, say so.
+function rbBootRetry() {
+  if (!sessionStorage.getItem('ramblin:retry')) {
+    sessionStorage.setItem('ramblin:retry', '1');
+    const u = new URL(location.href); u.searchParams.set('r', Date.now()); location.replace(u);
+  } else rbBootStuck();
+}
+function rbBootStuck() {
+  const e = document.getElementById('boot-err');
+  if (e && e.hidden) { e.hidden = false; e.textContent = 'The game did not start. Reload the page (Cmd+Shift+R or Ctrl+Shift+R).'; }
+}
+setTimeout(() => { if (!window.rb) rbBootStuck(); }, 30000);
+</script>
+<script type="module" src="./src/main.js" onerror="rbBootRetry()"></script>
 </body>
 </html>
