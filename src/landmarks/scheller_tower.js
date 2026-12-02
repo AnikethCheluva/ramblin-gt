@@ -204,18 +204,6 @@ export async function build(ctx) {
   style(DARK, '#1E2630'); ringWalls(geoIn, Y(GEO_ROOF), Y(83.2), true);
   style(PLAIN, '#9AA3AA'); capRing(GEO_R, geoIn, Y(83.2), true);
   style(PLAIN, '#8D9196'); box(rect(812, 846, -292, -282), Y(GEO_ROOF), Y(83.0));
-  // Plain white panels with a thin Tech Gold edge where the real towers carry the GT logo (south face at the SW
-  // corner, north face at the NW corner). No logo is drawn.
-  for (const [zf, zb, s] of [[-276.25, -276.5, 1], [-297.75, -297.5, -1]]) {
-    const x0 = 803.2, x1 = 808.7, y0 = Y(72.6), y1 = Y(79.6), H = y1 - y0;
-    style(PANEL, '#F1F1EE', [0, 0, 0, H / 20]);
-    const pts = s > 0 ? [[x1, y0, zf], [x0, y0, zf], [x0, y1, zf], [x1, y1, zf]] : [[x0, y0, zf], [x1, y0, zf], [x1, y1, zf], [x0, y1, zf]];
-    quad(pts, [0, 0, s], [[0, 0], [5.5, 0], [5.5, H], [0, H]], 5.5);
-    style(PLAIN, '#B3A369');
-    for (const x of [x0, x1]) quad([[x, y0, zf], [x, y0, zb], [x, y1, zb], [x, y1, zf]], [x === x0 ? -1 : 1, 0, 0]);
-    quad([[x0, y1, zf], [x1, y1, zf], [x1, y1, zb], [x0, y1, zb]], [0, 1, 0]);
-    quad([[x0, y0, zf], [x1, y0, zf], [x1, y0, zb], [x0, y0, zb]], [0, -1, 0]);
-  }
 
   // ------------------------------------------------------------------ shared core
   // Green-glass box between the towers (L4 to L10, lobby and stacked terraces), the core rising above it.

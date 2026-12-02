@@ -99,8 +99,8 @@ function textAtlas(THREE) {
   };
   ORGS.forEach(([a, b, founded, chapter, chartered], i) => {
     const x = W * i + W / 2;
-    line(x, 120, a, 800, 40);
-    line(x, 172, b, 700, 30);
+    line(x, 110, a, 800, 58, 240);
+    line(x, 172, b, 700, 34);
     g.fillRect(x - 70, 222, 140, 3);
     line(x, 280, 'Founded', 400, 26);
     line(x, 316, founded, 400, 28);
@@ -152,14 +152,18 @@ export async function build(ctx) {
 
   // ------------------------------------------------ ground: mulch planting band, gravel ring, lawn oval
   const RG = 8.4, RA = 8.2;            // gravel disc radius, alcove centre radius
-  const plots = ORGS.map((_, i) => (55 + i * 31.25) * deg);
+  // plots 6 and 7 sit 2.5 deg further apart so entrance (a) between them is wide enough to walk through
+  const plots = ORGS.map((_, i) => (55 + i * 31.25 + (i < 7 ? -2.5 : 2.5)) * deg);
   k.S(K.MULCH, '#7A5A3A');
-  for (let a = 50; a < 310; a += 10) k.drape([P(C, RG - 0.3, a * deg), P(C, 11.8, a * deg), P(C, 11.8, (a + 10) * deg), P(C, RG - 0.3, (a + 10) * deg)], 0.04);
+  for (let a = 50; a < 310; a += 10) if (a !== 250 && a !== 260) k.drape([P(C, RG - 0.3, a * deg), P(C, 11.8, a * deg), P(C, 11.8, (a + 10) * deg), P(C, RG - 0.3, (a + 10) * deg)], 0.04);
   k.S(K.GRAVEL, '#A9A69F');
   k.drape(circle(C[0], C[1], RG, 40), 0.06);
   for (const t of plots) { const p = P(C, RA, t); k.drape(circle(p[0], p[1], 1.65, 14), 0.06); }
   // gravel apron joining the ring to the back of the amphitheatre
-  k.drape([P(C, RG - 0.5, -50 * deg), P(S, 10.6, 245 * deg), P(S, 10.6, 110 * deg), P(C, RG - 0.5, 50 * deg)], 0.06);
+  k.drape([P(C, RG - 0.5, -50 * deg), P(S, 9.0, 245 * deg), P(S, 9.0, 110 * deg), P(C, RG - 0.5, 50 * deg)], 0.06);
+  // entrance (a): gravel walk from the Experiential Path through the planting, between plots 6 and 7
+  const walk = [P(C, 7.9, 252 * deg), P(C, 15.5, 254 * deg), P(C, 15.5, 262 * deg), P(C, 7.9, 264 * deg)];
+  k.drape(walk, 0.065);
   k.S(K.LAWN, '#6F9B3F');
   k.drape(Array.from({ length: 32 }, (_, i) => [-257.6 + 5.5 * Math.cos(i / 32 * 2 * Math.PI), -3.6 + 4.0 * Math.sin(i / 32 * 2 * Math.PI)]), 0.08);
 
@@ -169,9 +173,10 @@ export async function build(ctx) {
     const c = P(C, RA, t), g = H(c[0], c[1]) + 0.06, o = t + Math.PI;   // o: the alcove opens toward the lawn
     const a0 = o + 80 * deg, a1 = o + 280 * deg;
     band(c, 1.62, 1.92, a0, a1, 10, () => g + 0.56, below, K.GRANITE, i % 2 ? '#C4C0B9' : '#BAB6AF', { id: 'wall' }, { p1: g - 0.4 });
-    band(c, 1.3, 1.42, a0 + 6 * deg, a1 - 6 * deg, 9, () => g + 0.36, below, K.STEEL, '#3A3632', null);
+    band(c, 1.3, 1.42, a0 + 6 * deg, a1 - 6 * deg, 9, () => g + 0.12, below, K.STEEL, '#3A3632', null);
+    for (let j = 0; j < 6; j++) { const q = P(c, 1.33, a0 + 8 * deg + (a1 - a0 - 16 * deg) * j / 5); k.rbox(q[0], q[1], 0.03, 0.03, 0, g + 0.12, g + 0.36, false); }
     const wood = i % 2 ? '#B87A47' : '#C08250';
-    band(c, 1.05, 1.6, a0 + 4 * deg, a1 - 4 * deg, 10, () => g + 0.46, () => g + 0.36, K.WOOD, wood, { id: 'seat' });
+    band(c, 1.05, 1.6, a0 + 4 * deg, a1 - 4 * deg, 10, () => g + 0.46, () => g + 0.33, K.WOOD, wood, { id: 'seat' });
     // two horizontal back slats on dark posts, just inside the granite wall
     for (const [y0, y1] of [[0.6, 0.71], [0.78, 0.89]]) band(c, 1.53, 1.6, a0 + 4 * deg, a1 - 4 * deg, 10, () => g + y1, () => g + y0, K.WOOD, wood, null);
     k.S(K.STEEL, '#2E2C2A');
@@ -183,38 +188,50 @@ export async function build(ctx) {
     const f = [C[0] - p[0], C[1] - p[1]], fl = Math.hypot(f[0], f[1]); f[0] /= fl; f[1] /= fl;   // faces the lawn
     const rt = [-f[1], f[0]], r = Math.atan2(f[0], f[1]);
     k.S(K.STEEL, '#4A3A2F');
-    k.rbox(p[0], p[1], 0.325, 0.04, r, g + 0.3, g + 1.6);
+    // open frame round the panel (same border as before from the front) and a mid-grey powder-coated back
+    const at = (s, y0, y1, hw) => k.rbox(p[0] + rt[0] * s, p[1] + rt[1] * s, hw, 0.04, r, y0, y1);
+    for (const s of [-1, 1]) at(s * 0.2875, g + 0.3, g + 1.6, 0.0375);
+    at(0, g + 0.3, g + PY, 0.25); at(0, g + PY + PH, g + 1.6, 0.25);
+    k.S(K.STEEL, '#8C8478');
+    k.rbox(p[0], p[1], 0.25, 0.03, r, g + PY, g + PY + PH, false);
+    k.S(K.STEEL, '#4A3A2F');
     for (const s of [-0.27, 0.27]) k.rbox(p[0] + rt[0] * s, p[1] + rt[1] * s, 0.035, 0.035, r, g - 0.3, g + 0.3);
     k.S(K.SIGN, '#F3F1EC', { p1: g + PY });
     const L = (s) => [p[0] + rt[0] * s * PW / 2 + f[0] * 0.046, p[1] + rt[1] * s * PW / 2 + f[1] * 0.046];
     const l = L(-1), rr = L(1), u0 = i / ORGS.length, u1 = (i + 1) / ORGS.length;
-    k.face([[l[0], g + PY, l[1]], [rr[0], g + PY, rr[1]], [rr[0], g + PY + PH, rr[1]], [l[0], g + PY + PH, l[1]]], [f[0], 0, f[1]], [u0, u1, u1, u0]);
+    k.face([[l[0], g + PY, l[1]], [rr[0], g + PY, rr[1]], [rr[0], g + PY + PH, rr[1]], [l[0], g + PY + PH, l[1]]], [f[0], 0, f[1]], [u1, u0, u0, u1]);
     col.addBox(p[0], p[1], 0.33, 0.06, r, { top: g + 1.6, bottom: g - 1, id: ID + 'sign', walkable: false });
   }
   // shrubs and grasses in the planting band, behind and between the alcoves
   const hs = (a) => { const s = Math.sin(a * 127.1) * 43758.5453; return s - Math.floor(s); };
+  // 7-sided mound, about s m across and s tall
+  const mound = (c, s, a0) => {
+    const y0 = H(c[0], c[1]);
+    const eq = [0, 1, 2, 3, 4, 5, 6].map((q) => [c[0] + 1.0 * s * Math.cos(a0 + q * 2 * Math.PI / 7), y0 + 0.45 * s, c[1] + 1.0 * s * Math.sin(a0 + q * 2 * Math.PI / 7)]);
+    for (let q = 0; q < 7; q++) for (const tip of [[c[0], y0 + 0.95 * s, c[1]], [c[0], y0 - 0.1, c[1]]]) {
+      const A = eq[q], B = eq[(q + 1) % 7], uu = A.map((v, j) => v - tip[j]), ww = B.map((v, j) => v - tip[j]);
+      const nn = [uu[1] * ww[2] - uu[2] * ww[1], uu[2] * ww[0] - uu[0] * ww[2], uu[0] * ww[1] - uu[1] * ww[0]];
+      const m = [c[0], y0 + 0.5 * s, c[1]], Ln = Math.hypot(...nn) * Math.sign(nn.reduce((acc, v, j) => acc + v * ((tip[j] + A[j] + B[j]) / 3 - m[j]), 0));
+      k.face([tip, A, B], nn.map((v) => v / Ln));
+    }
+  };
   k.S(K.SHRUB, '#5E7F3A');
   plots.forEach((t, i) => {
     for (const [dt, rr] of [[0, 10.7], [15.6, 10.0], [-15.6, 10.4]]) {
-      if (dt < 0 && i) continue;
-      const c = P(C, rr, t + dt * deg), y0 = H(c[0], c[1]), s = 0.7 + 0.5 * hs(i * 3 + dt), a0 = hs(i + dt * 0.1) * 3;
-      const eq = [0, 1, 2, 3, 4, 5, 6].map((q) => [c[0] + 1.0 * s * Math.cos(a0 + q * 2 * Math.PI / 7), y0 + 0.28 * s, c[1] + 1.0 * s * Math.sin(a0 + q * 2 * Math.PI / 7)]);
-      for (let q = 0; q < 7; q++) for (const tip of [[c[0], y0 + 0.72 * s, c[1]], [c[0], y0 - 0.1, c[1]]]) {
-        const A = eq[q], B = eq[(q + 1) % 7], uu = A.map((v, j) => v - tip[j]), ww = B.map((v, j) => v - tip[j]);
-        const nn = [uu[1] * ww[2] - uu[2] * ww[1], uu[2] * ww[0] - uu[0] * ww[2], uu[0] * ww[1] - uu[1] * ww[0]];
-        const m = [c[0], y0 + 0.35 * s, c[1]], Ln = Math.hypot(...nn) * Math.sign(nn.reduce((acc, v, j) => acc + v * ((tip[j] + A[j] + B[j]) / 3 - m[j]), 0));
-        k.face([tip, A, B], nn.map((v) => v / Ln));
-      }
+      if ((dt < 0 && i) || (dt > 0 && i === 6)) continue;   // nothing on the entrance walk
+      mound(P(C, rr, t + dt * deg), 0.7 + 0.35 * hs(i * 3 + dt), hs(i + dt * 0.1) * 3);
     }
   });
 
   // ------------------------------------------------ stage and amphitheatre (two seat steps, concave to the east)
   k.S(K.CONC, '#D0CCC4');
-  k.drape(circle(S[0], S[1], 6.0, 36), 0.1);
+  // teardrop: round west half on the amphitheatre, narrower east end toward Smithgall's walk (x -246..-236.5)
+  k.drape([...Array.from({ length: 19 }, (_, j) => P(S, 6.0, (90 + 10 * j) * deg)),
+    ...Array.from({ length: 17 }, (_, j) => { const t = (-80 + 10 * j) * deg; return [S[0] + 4.0 * Math.cos(t), S[1] + 6.0 * Math.sin(t)]; })], 0.1);
   const T0 = 110 * deg, T1 = 245 * deg, NT = 14;
   const edge = (p) => { const t = Math.atan2(p[1] - S[1], p[0] - S[0]); const e = P(S, 6.0, t); return H(e[0], e[1]) + 0.1; };
-  // the top tread meets the ring's own ground, so the steps read as a drop from the ring to the stage, not a wall
-  const top2 = (p) => { const t = Math.atan2(p[1] - S[1], p[0] - S[0]); const e = P(S, 9.6, t); return Math.max(H(e[0], e[1]) + 0.07, edge(p) + 0.6); };
+  // top tread at most 0.35 m above the ring-side ground, so the steps can be walked down from the ring
+  const top2 = (p) => { const t = Math.atan2(p[1] - S[1], p[0] - S[0]); const e = P(S, 9.6, t), g9 = P(S, 9.2, t); return Math.min(Math.max(H(e[0], e[1]) + 0.07, edge(p) + 0.6), H(g9[0], g9[1]) + 0.35); };
   const top1 = (p) => (edge(p) + top2(p)) / 2;
   band(S, 6.0, 7.5, T0, T1, NT, top1, below, K.CONC, '#C9C5BD', { id: 'step', walk: true });
   band(S, 7.5, 9.0, T0, T1, NT, top2, below, K.CONC, '#C3BFB7', { id: 'step', walk: true });
@@ -231,10 +248,11 @@ export async function build(ctx) {
   }
   // planted ends of the amphitheatre
   k.S(K.SHRUB, '#6E8F3E');
-  for (const t of [T0 - 6 * deg, T1 + 6 * deg]) band(S, 6.2, 9.4, t - 4 * deg, t + 4 * deg, 2, (p) => H(p[0], p[1]) + 0.55, below, K.SHRUB, '#6E8F3E', null);
+  for (const t of [T0 - 6 * deg, T1 + 6 * deg]) for (const r of [6.8, 7.8, 8.8]) mound(P(S, r, t), 0.6, r + t);
   // curved wood bench on a dark base along the stage's east edge
-  band(S, 5.75, 6.0, -60 * deg, 25 * deg, 8, (p) => H(p[0], p[1]) + 0.36, below, K.STEEL, '#2E2C2A', null);
-  band(S, 5.6, 6.1, -60 * deg, 25 * deg, 8, (p) => H(p[0], p[1]) + 0.46, (p) => H(p[0], p[1]) + 0.36, K.WOOD, '#B87A47', { id: 'seat' });
+  const SB = [-242.5, -0.9];
+  band(SB, 5.75, 6.0, -45 * deg, 45 * deg, 8, (p) => H(p[0], p[1]) + 0.36, below, K.STEEL, '#2E2C2A', null);
+  band(SB, 5.6, 6.1, -45 * deg, 45 * deg, 8, (p) => H(p[0], p[1]) + 0.46, (p) => H(p[0], p[1]) + 0.36, K.WOOD, '#B87A47', { id: 'seat' });
   // movable Adirondack-style chairs on the stage, turned toward the lawn (news_divinenine)
   k.S(K.STEEL, '#C9A86A');
   [150, 165, 180, 195, 210].forEach((d) => {
@@ -243,7 +261,8 @@ export async function build(ctx) {
     k.rbox(c[0], c[1], 0.34, 0.32, r, g + 0.28, g + 0.36);                                         // seat
     for (const s of [-1, 1]) k.rbox(c[0] - fz * 0.36 * s, c[1] + fx * 0.36 * s, 0.04, 0.4, r, g, g + 0.62);   // sides and arms
     const b = [c[0] - fx * 0.42, c[1] - fz * 0.42];
-    k.rbox(b[0], b[1], 0.34, 0.05, r, g + 0.3, g + 1.0);                                          // back
+    k.rbox(b[0], b[1], 0.34, 0.05, r, g + 0.3, g + 0.66);                                         // back, reclined in two steps
+    k.rbox(b[0] - fx * 0.1, b[1] - fz * 0.1, 0.32, 0.05, r, g + 0.66, g + 1.0);
     col.addBox(c[0], c[1], 0.4, 0.45, r, { top: g + 1.0, bottom: g - 0.5, id: ID + 'chair', walkable: false });
   });
 
@@ -280,6 +299,6 @@ export async function build(ctx) {
   ctx.castShadow(mesh);
 
   // no trees or street furniture on the ring, the planting band, the stage or the steps (the south lawn oaks stay)
-  ctx.treeless.push(F(circle(C[0], C[1], 12.2, 32)), F(circle(S[0], S[1], 10.8, 28)));
+  ctx.treeless.push(F(circle(C[0], C[1], 12.2, 32)), F(circle(S[0], S[1], 10.8, 28)), F(walk));
   return group;
 }

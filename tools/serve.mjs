@@ -1,6 +1,7 @@
 // Tiny static server with no-cache headers so edits show on reload.
 // node tools/serve.mjs [port] [root]
 import http from 'node:http';
+import { build } from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +15,21 @@ const MIME = {
   '.mp3': 'audio/mpeg', '.glb': 'model/gltf-binary', '.md': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
 };
 
-http.createServer((req, res) => {
+let colyseusBundle;
+http.createServer(async (req, res) => {
+  if (req.url === '/__colyseus.js') {
+    try {
+      colyseusBundle ||= build({ entryPoints: ['@colyseus/sdk'], bundle: true, format: 'esm', platform: 'browser', write: false })
+        .then((result) => result.outputFiles[0].contents);
+      const contents = await colyseusBundle;
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(contents);
+    } catch (error) {
+      colyseusBundle = null;
+      res.writeHead(500);
+      return res.end(String(error));
+    }
+  }
   let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (p.endsWith('/')) p += 'index.html';
   const file = path.join(root, p);
