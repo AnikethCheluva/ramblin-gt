@@ -1,0 +1,13 @@
+# Render Blueprint for the multiplayer server (Colyseus). One free web service; the static game stays on Vercel.
+# The free plan sleeps after 15 minutes with no traffic and takes about a minute to wake; clients reconnect on their own.
+services:
+  - type: web
+    name: ramblin-multiplayer
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm run server
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
