@@ -38,14 +38,13 @@ const MARKUP = `
   <div class="rb-panels"></div>
   <div class="rb-mini rb-panel" title="Campus map (M)"><canvas></canvas><div class="rb-mini-cap"><span><span class="rb-k">M</span> <b>MAP</b></span><span class="rb-mini-r"></span></div></div>
   <div class="rb-prompt rb-panel"><span class="rb-key">E</span><span class="rb-prompt-t"></span></div>
-  <div class="rb-controls-overview rb-panel" aria-label="Controls overview">
-    <div><b>WASD</b><span>Move</span></div>
-    <div class="rb-controls-walk"><b>Shift</b><span>Sprint</span></div>
-    <div class="rb-controls-walk"><b>1</b><span>Rocket bike</span></div>
-    <div class="rb-controls-bike"><b>Shift</b><span>Boost</span></div>
-    <div class="rb-controls-bike"><b>1</b><span>Dismount</span></div>
-    <div><b>M</b><span>Map</span></div>
-    <div><b>Esc</b><span>Pause</span></div>
+  <div class="rb-transport rb-panel" role="group" aria-label="Transport modes">
+    <div class="rb-k">Transport</div>
+    <button type="button" data-transport="walk">Walk</button>
+    <button type="button" data-transport="rocket-bike">Rocket bike</button>
+    <button type="button" data-transport="buzz">Buzz</button>
+    <button type="button" data-transport="wreck">Wreck</button>
+    <button type="button" data-transport="trike">Trike</button>
   </div>
   <div class="rb-hint">CLICK TO LOOK AROUND</div>
 </div>
@@ -152,7 +151,14 @@ export async function init(ctx) {
   root.innerHTML = MARKUP;
   root.dataset.state = ctx.state;
   root.dataset.mode = ctx.avatar.mode;
-  ctx.on('modeChange', ({ to }) => { root.dataset.mode = to; });
+  function updateTransport(mode) {
+    root.dataset.mode = mode;
+    root.querySelectorAll('[data-transport]').forEach((button) => {
+      button.setAttribute('aria-pressed', String(button.dataset.transport === mode));
+    });
+  }
+  ctx.on('modeChange', ({ to }) => updateTransport(to));
+  updateTransport(ctx.avatar.mode);
   host.appendChild(root);
   const $ = (s) => root.querySelector(s);
   const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; if (parent) parent.appendChild(e); return e; };
@@ -259,6 +265,27 @@ export async function init(ctx) {
     if (sheetFrom && !touch()) sheetFrom.focus({ preventScroll: true });
     sheetFrom = null;
   }
+
+  $('.rb-transport').addEventListener('click', (e) => {
+    const button = e.target.closest('[data-transport]');
+    if (!button || ctx.state !== 'play') return;
+    const target = button.dataset.transport, current = ctx.avatar.mode;
+    if (target === current) return;
+    if (ctx.activity) { ctx.ui.toast('Finish your activity before changing transport.'); return; }
+    if (current !== 'walk' && current !== 'rocket-bike') {
+      ctx.ui.toast(current === 'buzz' ? 'Press B to land and return to walking.' : 'Leave your current vehicle first.');
+      return;
+    }
+    if (target === 'walk') { ctx.avatar.setMode('walk'); return; }
+    if (current !== 'walk') { ctx.ui.toast('Switch to walking first.'); return; }
+    if (target === 'wreck' || target === 'trike') {
+      const interaction = ctx.interact.current;
+      if (interaction && interaction.id === (target === 'wreck' ? 'wreck' : 'trad:trike')) interaction.use(ctx);
+      else ctx.ui.toast(target === 'wreck' ? 'Walk to the Wreck to drive it.' : 'Walk to the trike to ride it.');
+      return;
+    }
+    if (ctx.avatar.modes.has(target)) ctx.avatar.setMode(target);
+  });
 
   root.addEventListener('click', (e) => {
     const b = e.target.closest('[data-act]');
