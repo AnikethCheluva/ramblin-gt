@@ -21,7 +21,12 @@ const main = Object.keys(outs).find((f) => outs[f].entryPoint === 'src/main.js')
 // Assets resolve against the page, so they must load as './assets/...' (never import.meta.url).
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
   .replace(/<script type="importmap">[\s\S]*?<\/script>\n/, '')
-  .replace('./src/main.js', './' + path.relative('dist', main));
+  .replace('./src/main.js', './' + path.relative('dist', main))
+  .replace('</head>', () => {
+    const endpoint = process.env.MULTIPLAYER_SERVER || '';
+    if (endpoint && !/^https:\/\/[^"<>\s]+$/.test(endpoint)) throw new Error('MULTIPLAYER_SERVER must be an HTTPS URL');
+    return '<meta name="multiplayer-server" content="' + endpoint + '">\n</head>';
+  });
 if (html.includes('importmap') || html.includes('./src/main.js')) throw new Error('index.html rewrite failed');
 fs.writeFileSync(path.join(dist, 'index.html'), html);
 

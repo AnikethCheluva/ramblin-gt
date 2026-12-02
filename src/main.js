@@ -24,6 +24,7 @@ const MODULES = [
   ['landmarks', null],
   ['trees', () => import('./modules/trees.js')],
   ['player', () => import('./modules/player.js')],
+  ['multiplayer', () => import('./modules/multiplayer.js')],
   ['wreck', () => import('./modules/wreck.js')],
   ['buzz', () => import('./modules/buzz.js')],
   ['dining_wars', () => import('./modules/dining_wars.js')],
