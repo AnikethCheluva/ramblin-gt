@@ -4,13 +4,40 @@ import { makeTerrain } from './terrain.js';
 import { carveTrench } from './trench.js';
 
 // Per-building corrections where OSM is wrong or missing (sources: the landmark research notes and photos).
-// h / mh: metres above the pad; color: wall colour; arch: forces the buildings.js archetype.
+// h / mh: metres above the pad; color: wall colour; arch: forces the buildings.js archetype; n: name ('' drops it);
+// lv: levels. Freshness fixes (as of 2026-12-02, sources in the audit) are marked "now".
 const FIX = {
   w42872520: { h: 6.8 },                              // Campus Recreation parking deck: two decks above Stamps Field
   w42706131: { mh: 7 },                               // Van Leer - MiRC skywalk: one glazed storey, open below
   w609565488: { arch: 'office', color: '#C5C1BB' },   // University House tower: light grey panels, punched windows
   w791848359: { color: '#40444C' },                   // University House's Spring St podium: charcoal
+  w1317972044: { h: 59, lv: 13 },                     // now: Science Square Labs, 13 storeys
+  w1317972981: { h: 45, lv: 14 },                     // now: The Grace Residences, 14 storeys
+  w43330481: { n: 'Paper Tricentennial Building' },   // now: renamed (Renewable Bioproducts Institute)
+  w270006394: { n: 'LOOP' },                          // now: Creative Quarter arts venue, 665 Marietta St (June 2026)
+  w269843407: { h: 111.9, n: 'The Midtowne (stalled tower)' },   // now: the former Campanile office tower, a bare frame
+  w1464967906: { n: '1072 West Peachtree' },          // now: finished 60-storey tower (Alina)
+  w1300601307: { h: 109.7, lv: 31 },                  // now: Society Atlanta, 31 storeys
+  w1300601308: { h: 96 },                             // now: Modera Parkside
+  w239746831: { n: '' },                              // now: Hooters (209 Peachtree) closed June 2025
+  w1427404724: { n: '' },                             // now: Reverence closed; ENZO not open yet
 };
+// now: construction dirt where buildings are finished (1072 West Peachtree; Peterson Hall and Stella, built as landmarks)
+const DROP_AREAS = new Set(['w1429394320', 'w1451249433', 'w1209228407']);
+// Points of interest by OSM source id: '' drops one, a string renames it. POI_ADD: places OSM does not have yet (metres).
+const POI_FIX = {
+  w447782439: '', n8533230593: '', n12198020683: '', n12979290346: '', w1427404724: '',   // closed
+  n6250268928: 'Sideways Cafe by Blue Donkey', n2390865221: 'Sublime Doughnuts',
+};
+const POI_ADD = [
+  { n: 'Chick-fil-A', k: 'amenity:fast_food', x: -140, z: 40 },          // John Lewis Student Center food court
+  { n: 'Panda Express', k: 'amenity:fast_food', x: -137, z: 43 },
+  { n: 'Tech It To Go', k: 'shop:convenience', x: -143, z: 37 },
+  { n: 'Nova Café', k: 'amenity:cafe', x: -684, z: -520 },               // West Village
+  { n: "Kaldi's Coffee @ Tech Square", k: 'amenity:cafe', x: 858, z: -256 },
+  { n: 'Tech Square Tavern', k: 'amenity:restaurant', x: 772, z: -200 },  // Georgia Tech Hotel
+  { n: 'Ladybird Grove & Mess Hall', k: 'amenity:restaurant', x: -1200, z: -945 },
+];
 
 async function fetchBytes(url, onBytes, tries = 3) {
   for (let t = 1; ; t++) {
@@ -120,8 +147,8 @@ export async function loadData(base, onProgress) {
     const f = FIX[b.id] || {};
     const h = f.h ?? b.h * 0.1, mh = f.mh ?? (b.mh || 0) * 0.1;
     return {
-      id: b.id, ring, holes: b.hl ? b.hl.map(m) : null, h, mh, roofH: (b.rh || 0) * 0.1, levels: b.lv || 0,
-      type: b.t, name: b.n || '', roof: b.rs || '', roofColor: b.rc || '', color: f.color || b.bc || '', arch: f.arch || '', material: b.bm || '',
+      id: b.id, ring, holes: b.hl ? b.hl.map(m) : null, h, mh, roofH: (b.rh || 0) * 0.1, levels: f.lv ?? (b.lv || 0),
+      type: b.t, name: f.n ?? (b.n || ''), roof: b.rs || '', roofColor: b.rc || '', color: f.color || b.bc || '', arch: f.arch || '', material: b.bm || '',
       amenity: b.am || '', part: !!b.part, hasParts: !!b.hp, of: b.of || '', campus: !!b.cp, outer: !!b.o, cx, cz, area,
       y0: st.min, pad: st.median, top: st.median + h, bottom: st.median + mh,
     };
@@ -137,13 +164,13 @@ export async function loadData(base, onProgress) {
     id: r.id, kind: r.k, name: r.n || '', width: r.w * 0.1, pts: m(r.p), surface: r.s || '', bridge: !!r.br,
     tunnel: !!r.tn, layer: r.ly || 0, lanes: r.ln || 0, oneway: !!r.ow, footway: r.fw || '',
   }));
-  const areas = w.areas.map((a) => ({ id: a.id, kind: a.k, name: a.n || '', ring: m(a.r), holes: a.hl ? a.hl.map(m) : null, tag: a.tg || '' }));
+  const areas = w.areas.filter((a) => !DROP_AREAS.has(a.id)).map((a) => ({ id: a.id, kind: a.k, name: a.n || '', ring: m(a.r), holes: a.hl ? a.hl.map(m) : null, tag: a.tg || '' }));
   const barriers = (w.barriers || []).map((b) => ({ kind: b.k, pts: m(b.p) }));
 
   return {
     origin: w.origin, core: w.core, outer: w.outer, terrain,
     buildings, byId, roads, areas, barriers, props: (w.props || []).map((p) => ({ k: p.k, x: p.x * 0.1, z: p.z * 0.1 })),
-    trees: m(w.trees), pois: w.pois.map((p) => ({ ...p, x: p.x * 0.1, z: p.z * 0.1 })),
+    trees: m(w.trees), pois: w.pois.filter((p) => POI_FIX[p.src] !== '').map((p) => ({ ...p, n: POI_FIX[p.src] || p.n, x: p.x * 0.1, z: p.z * 0.1 })).concat(POI_ADD),
     campus: w.campus ? w.campus.map(m) : [],
   };
 }

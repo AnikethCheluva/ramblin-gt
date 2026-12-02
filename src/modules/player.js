@@ -510,7 +510,7 @@ bool chOn(float code, vec4 s0, float s4) {
       const ax = p.x + (v.x / sp) * 0.4, az = p.z + (v.z / sp) * 0.4, ga = col.groundAt(ax, az, p.y, STEP);
       if (ga > p.y + 0.02 && ga > ctx.heightAt(ax, az) + 0.05) p.y = ga;   // a deck or step ahead, not just slope
     }
-    col.resolve(p, RADIUS, HEIGHT);
+    col.resolve(p, RADIUS, HEIGHT, STEP);
     ctx.trees?.pushOut(p, RADIUS);
     st.jumpBuf = input.pressed('jump') ? 0.15 : st.jumpBuf - dt;
     const g = col.groundAt(p.x, p.z, p.y, STEP);

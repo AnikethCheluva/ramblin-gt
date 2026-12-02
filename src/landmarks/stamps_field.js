@@ -14,7 +14,7 @@ export const meta = {
   facts: [
     'Lit multi-sport synthetic turf with a running loop',
     'Also called SAC Field, after the old Student Athletic Center',
-    'Renovated in 2025-26 with stormwater storage under the turf',
+    'New turf in 2025-26 over an existing stormwater detention vault',
   ],
 };
 

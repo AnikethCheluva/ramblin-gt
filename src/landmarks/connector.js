@@ -1,3 +1,745 @@
-// Downtown Connector: stub. One agent owns this file (see AGENTS.md).
-export const meta = { key: 'connector', name: "Downtown Connector", osmIds: [], anchor: [630, -150], facts: [] };
-export async function build() { return null; }
+// The Downtown Connector (I-75/85) through Midtown, 14th Street to south of North Avenue. Research: research/connector.md.
+// The terrain under the motorway is carved by src/core/trench.js before the ground is built (same owner); the road
+// surface and the bridge decks are drawn by ground.js on that carved terrain. This file adds what the 5 m grid cannot
+// show: vertical retaining walls where the cut is steep (cast-in-place panels, buff ashlar MSE blocks near 14th),
+// coping, chain-link or black picket fence on top, Jersey barriers at the wall foot, the tall median barrier (a
+// retaining wall where the NB lanes run higher south of North Ave), twin-arm median lights, high masts near 14th,
+// median piers under the decks, green overhead signs (plain text, no shields) on the bridge fascias and two gantries.
+// Three draw calls: concrete and metal (kinds painted in the shader), fences (cut out), signs (canvas atlas).
+import { trenchWays, TRENCH, FOOT } from '../core/trench.js';
+
+export const meta = {
+  key: 'connector',
+  name: 'Downtown Connector (I-75/85)',
+  osmIds: [],
+  anchor: [600, -250],
+  facts: [
+    'I-75 and I-85 share about 14 lanes through Midtown',
+    'Officially the James Wendell George Parkway',
+    'The 5th Street Bridge (2006) is a 68 m wide plaza with lawns',
+    'The road runs 6 to 10 m below the cross streets',
+  ],
+};
+
+// Shader kinds (aK.x).
+const PLAIN = 0, WALL = 1, MSE = 2, COPING = 3, BARRIER = 4, TOPG = 5, LAMP = 6, ASPH = 7, CHAIN = 8, PICKET = 9;
+
+// Signs (plain text, research/connector.md "Signage"). Lines: [text, size]; tab: small panel above; band: yellow strip.
+const SIGNS = [
+  { tab: 'LEFT  EXIT 251B', lines: [['I-85 NORTH', 1], ['Greenville', 1.15], ['3 LEFT LANES', 0.75]] },
+  { lines: [['I-75 NORTH', 1], ['Marietta', 1.15], ['Chattanooga', 1.15], ['3 RIGHT LANES', 0.75]] },
+  { tab: 'EXIT 250', lines: [['10th St', 1.2], ['14th St', 1.2], ['Georgia Tech', 1.2], ['EXIT 1/2 MILE', 0.75]] },
+  { tab: 'LEFT  HOV EXIT', lines: [['Williams', 1.2], ['Street', 1.2], ['1/2 MILE', 0.8]] },
+  { lines: [['SOUTH', 0.85], ['I-75  I-85', 1.1], ['Macon', 1.15], ['Montgomery', 1.15]] },
+  { tab: 'EXIT 249D', lines: [['North Ave', 1.2], ['Georgia Tech', 1.2]], band: 'EXIT ONLY' },
+  { tab: 'LEFT  HOV EXIT', lines: [['I-75 NORTH', 1.1], ['1/2 MILE', 0.8]] },
+  { tab: 'LEFT  EXIT 251B', lines: [['I-85 NORTH', 1], ['TO GA 400', 0.8], ['Greenville', 1.15]], band: 'EXIT ONLY' },
+  { lines: [['I-75 NORTH', 1], ['Marietta', 1.15], ['Chattanooga', 1.15]] },
+  { tab: 'EXIT 251A', lines: [['17th St', 1.2], ['Midtown', 1.2], ['1/4 MILE', 0.8]] },
+  { tab: 'EXIT 249C', lines: [['Williams St', 1.05], ['GWCC / Aquarium', 0.9], ['Mercedes-Benz Stadium', 0.75]], band: 'EXIT ONLY' },
+  { tab: 'EXIT 249D', lines: [['North Ave', 1.2], ['Georgia Tech', 1.2]], band: 'EXIT ONLY' },
+  { tab: 'LEFT  HOV EXIT', lines: [['Williams', 1.2], ['Street', 1.2], ['1 MILE', 0.8]] },
+  { lines: [['SOUTH', 0.85], ['I-75  I-85', 1.1], ['Macon', 1.15], ['Montgomery', 1.15]] },
+  { tab: 'EXIT 249D', lines: [['North Ave', 1.2], ['Georgia Tech', 1.2], ['1 MILE', 0.8]] },
+  { white: true, lines: [['SPEED', 1], ['LIMIT', 1], ['55', 2.1]] },
+  { tab: 'LEFT  HOV EXIT', lines: [['Williams', 1.2], ['Street', 1.2]] },
+  { tab: 'HOV LANE', lines: [['SOUTH', 0.85], ['I-75  I-85', 1.1]] },
+  { tab: 'EXIT 247', lines: [['I-20', 1.1], ['Augusta', 1.1], ['Birmingham', 1.1], ['2 MILES', 0.8]] },
+  { tab: 'EXIT 249A', lines: [['Courtland St', 1], ['Georgia State', 1], ['University', 1], ['3/4 MILE', 0.75]] },
+];
+const ROWS = Math.ceil(SIGNS.length / 4);
+// Where they hang: on a bridge fascia (deck entered by that carriageway near z) or on a gantry at z.
+const SETS = [
+  { nb: true, z: 372, deck: 'w38976991', signs: [0, 1, 2] },          // North Ave bridge, NB (p03)
+  { nb: false, z: 350, deck: 'w38976991', signs: [16, 17, 18, 19, 10] }, // North Ave bridge, SB (p15)
+  { nb: false, z: -250, deck: 'w560940891', signs: [3, 4, 5] },        // 5th Street plaza deck, SB (p13)
+  { nb: true, z: -760, deck: 'w42106698', signs: [6, 7, 8, 9] },      // 10th Street bridge, NB (p06)
+  { nb: false, z: -1324, deck: 'w9276298', signs: [12, 13, 14] },    // 14th Street bridge, SB (p11)
+  { nb: false, z: -71, deck: false, signs: [10, 11] },         // truss gantry, SB (p14)
+  { nb: true, z: -475, deck: false, signs: [], vms: true },    // truss gantry with a dark message sign, NB (p05)
+];
+const SIGN_W = 5.8, SIGN_H = 4.5, CELL_W = 512, CELL_H = 400;
+
+export async function build(ctx) {
+  const { THREE } = ctx;
+  const H = ctx.heightAt, C = (h) => ctx.look.lin(h);
+  const surf = (x, z) => (ctx.ground ? ctx.ground.surfaceAt(x, z) : H(x, z));
+  const ways = trenchWays(ctx.world.roads, 1);
+  if (!ways.length) return null;
+  for (const r of ways) {
+    const p = r.p, n = p.length / 2;
+    r.cum = new Float32Array(n);
+    for (let i = 1; i < n; i++) r.cum[i] = r.cum[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
+    r.len = r.cum[n - 1];
+  }
+  const at = (r, s) => {   // point and unit tangent at arc length s
+    const p = r.p, c = r.cum, n = p.length / 2;
+    s = Math.max(0, Math.min(r.len, s));
+    let i = 0;
+    while (i < n - 2 && c[i + 1] < s) i++;
+    const L = c[i + 1] - c[i] || 1, u = (s - c[i]) / L, tx = (p[i * 2 + 2] - p[i * 2]) / L, tz = (p[i * 2 + 3] - p[i * 2 + 1]) / L;
+    return { x: p[i * 2] + tx * L * u, z: p[i * 2 + 1] + tz * L * u, tx, tz };
+  };
+  const near = (r, x, z) => {
+    const p = r.p;
+    let best = 1e9, s = 0;
+    for (let i = 0; i < p.length - 2; i += 2) {
+      const ax = p[i], az = p[i + 1], bx = p[i + 2] - ax, bz = p[i + 3] - az, L2 = bx * bx + bz * bz || 1;
+      const u = Math.max(0, Math.min(1, ((x - ax) * bx + (z - az) * bz) / L2)), d = Math.hypot(ax + bx * u - x, az + bz * u - z);
+      if (d < best) { best = d; s = r.cum[i / 2] + u * Math.sqrt(L2); }
+    }
+    return { d: best, s };
+  };
+  const inZone = (x, z, self, slack = 0) => ways.some((r) => r !== self && near(r, x, z).d < r.e - slack);
+
+  // ---------------------------------------------------------------- obstacles: building footprints and street ribbons
+  // 1 m bitmap over the corridor window. Wall blocks stop short of them.
+  const OX = TRENCH.x0 - 20, OZ = TRENCH.z0 - 60, OW = Math.ceil(TRENCH.x1 - TRENCH.x0 + 40), OH = Math.ceil(TRENCH.z1 - TRENCH.z0 + 120);
+  const obst = new Uint8Array(OW * OH);
+  const inRing = (x, z, r) => {
+    let c = false;
+    for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+      const xi = r[i], zi = r[i + 1], xj = r[j], zj = r[j + 1];
+      if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+    }
+    return c;
+  };
+  for (const b of ctx.world.buildings) {
+    if (b.part || b.cx < OX - 150 || b.cx > OX + OW + 150 || b.cz < OZ - 150 || b.cz > OZ + OH + 150) continue;
+    const r = b.ring;
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (let i = 0; i < r.length; i += 2) { x0 = Math.min(x0, r[i]); x1 = Math.max(x1, r[i]); z0 = Math.min(z0, r[i + 1]); z1 = Math.max(z1, r[i + 1]); }
+    for (let z = Math.max(0, Math.floor(z0 - OZ - 1)); z <= Math.min(OH - 1, Math.ceil(z1 - OZ + 1)); z++)
+      for (let x = Math.max(0, Math.floor(x0 - OX - 1)); x <= Math.min(OW - 1, Math.ceil(x1 - OX + 1)); x++)
+        if (inRing(OX + x + 0.5, OZ + z + 0.5, r)) obst[z * OW + x] = 1;
+  }
+  const trenchIds = new Set(ways.flatMap((r) => r.ids));
+  for (const r of ctx.world.roads) {
+    if (r.bridge || r.tunnel || FOOT.has(r.kind) || trenchIds.has(r.id) || r.kind === 'motorway' || r.kind === 'motorway_link') continue;
+    const p = r.pts, hw = r.width / 2 + 0.4;
+    for (let i = 0; i < p.length - 2; i += 2) {
+      const ax = p[i], az = p[i + 1], bx = p[i + 2] - ax, bz = p[i + 3] - az, L2 = bx * bx + bz * bz || 1;
+      const x0 = Math.max(0, Math.floor(Math.min(ax, ax + bx) - hw - OX)), x1 = Math.min(OW - 1, Math.ceil(Math.max(ax, ax + bx) + hw - OX));
+      const z0 = Math.max(0, Math.floor(Math.min(az, az + bz) - hw - OZ)), z1 = Math.min(OH - 1, Math.ceil(Math.max(az, az + bz) + hw - OZ));
+      for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+        const px = OX + x + 0.5, pz = OZ + z + 0.5, u = Math.max(0, Math.min(1, ((px - ax) * bx + (pz - az) * bz) / L2));
+        if (Math.hypot(ax + bx * u - px, az + bz * u - pz) < hw) obst[z * OW + x] = 1;
+      }
+    }
+  }
+  const blocked = (x, z) => {
+    const i = Math.floor(x - OX), j = Math.floor(z - OZ);
+    return i >= 0 && j >= 0 && i < OW && j < OH && obst[j * OW + i] === 1;
+  };
+
+  // ---------------------------------------------------------------- geometry builders
+  const mk = () => ({ P: [], N: [], Cc: [], K: [], U: [] });
+  const G = mk(), F = mk(), S = mk();
+  const quad = (g, a, b, c, d, col, k, uv) => {   // a b c d counter-clockwise seen from the front
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+    const kk = Array.isArray(k[0]) ? k : null;   // per-corner kinds
+    for (const [q, t] of [[a, 0], [b, 1], [c, 2], [a, 0], [c, 2], [d, 3]]) {
+      g.P.push(q[0], q[1], q[2]); g.N.push(nx, ny, nz); g.Cc.push(col.r, col.g, col.b);
+      const e = kk ? kk[t] : k;
+      g.K.push(e[0], e[1] ?? 0, e[2] ?? 0, e[3] ?? 0);
+      if (uv) g.U.push(uv[t * 2], uv[t * 2 + 1]);
+    }
+  };
+  // Box with yaw (radians, about y), from y0 to y1. Faces: 4 sides and top.
+  const box = (g, cx, cz, hx, hz, y0, y1, yaw, col, k = [PLAIN]) => {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const pt = (a, b, y) => [cx + a * c - b * s, y, cz + a * s + b * c];
+    const q = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]];
+    for (let i = 0; i < 4; i++) {
+      const [a0, b0] = q[i], [a1, b1] = q[(i + 1) % 4];
+      quad(g, pt(a1, b1, y0), pt(a0, b0, y0), pt(a0, b0, y1), pt(a1, b1, y1), col, k);
+    }
+    quad(g, pt(-hx, hz, y1), pt(hx, hz, y1), pt(hx, -hz, y1), pt(-hx, -hz, y1), col, k);
+  };
+  // Box between two points (a thin member), square section w.
+  const member = (g, a, b, w, col, k = [PLAIN]) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], L = Math.hypot(dx, dy, dz) || 1;
+    const t = [dx / L, dy / L, dz / L];
+    const up = Math.abs(t[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+    let u = [t[1] * up[2] - t[2] * up[1], t[2] * up[0] - t[0] * up[2], t[0] * up[1] - t[1] * up[0]];
+    const ul = Math.hypot(...u); u = u.map((v) => (v / ul) * w / 2);
+    let v = [t[1] * u[2] - t[2] * u[1], t[2] * u[0] - t[0] * u[2], t[0] * u[1] - t[1] * u[0]];
+    const vl = Math.hypot(...v) || 1; v = v.map((q) => (q / vl) * w / 2);
+    const cs = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
+    for (let i = 0; i < 4; i++) {
+      const [p0, q0] = cs[i], [p1, q1] = cs[(i + 1) % 4];
+      const o0 = [u[0] * p0 + v[0] * q0, u[1] * p0 + v[1] * q0, u[2] * p0 + v[2] * q0], o1 = [u[0] * p1 + v[0] * q1, u[1] * p1 + v[1] * q1, u[2] * p1 + v[2] * q1];
+      quad(g, [a[0] + o0[0], a[1] + o0[1], a[2] + o0[2]], [a[0] + o1[0], a[1] + o1[1], a[2] + o1[2]], [b[0] + o1[0], b[1] + o1[1], b[2] + o1[2]], [b[0] + o0[0], b[1] + o0[1], b[2] + o0[2]], col, k);
+    }
+  };
+
+  const col = {
+    wall: C('#C2BCAE'), wallMse: C('#C9B99C'), coping: C('#CFCAC0'), barrier: C('#C6C1B4'), grass: C('#6F9046'),
+    pier: C('#BDB8AC'), steel: C('#A8ACAE'), truss: C('#9EA2A4'), lampHead: C('#B9BDBF'), chain: C('#8D9195'),
+    picket: C('#24272A'), shoulder: C('#5A5C5F'), signBack: C('#8E9294'), vms: C('#1E2124'),
+  };
+  const coll = ctx.collide;
+  const fl = (a) => new Float32Array(a);
+  const treeless = [];
+  const tops = [];   // wall tops for the high masts
+  let nWalls = 0;
+
+  // ---------------------------------------------------------------- retaining walls
+  const STEP = 4;
+  for (const r of ways) {
+    for (const side of [1, -1]) {
+      const all = [];
+      const flush = () => all.push(null);
+      const n = Math.max(2, Math.ceil(r.len / STEP) + 1);
+      for (let i = 0; i < n; i++) {
+        const s = (r.len * i) / (n - 1), c = at(r, s), nx = -c.tz * side, nz = c.tx * side;
+        let o = r.e, Tmax = 8, between = false;
+        // Another carriageway or ramp right beside this one: the wall stands halfway between their edges and is as
+        // thick as the gap (a ramp climbing beside the main line, exit 249D, the NB entries south of North Ave).
+        const other = ways.find((w) => w !== r && near(w, c.x + nx * (r.e + 1.5), c.z + nz * (r.e + 1.5)).d < w.e - 0.5);
+        if (other) {
+          const D = near(other, c.x, c.z).d;
+          if (D < r.hw + other.hw + 1.5) { flush(); continue; }
+          o = (r.hw + D - other.hw) / 2; Tmax = Math.min(8, D - other.hw - o - 0.3); between = true;
+        }
+        // The face stands at the toe: where the ground first rises off the floor (never on the lanes).
+        const yf = H(c.x + nx * (r.hw + 0.3), c.z + nz * (r.hw + 0.3)), oMax = between ? o + Tmax - 0.5 : o + 3;
+        let toe = o;
+        for (let k = r.hw + 1.2; k <= oMax; k += 0.5) if (H(c.x + nx * k, c.z + nz * k) > yf + 0.3) { toe = Math.max(r.hw + 1.2, k - 0.5); break; }
+        Tmax += o - toe; o = toe;
+        const px = c.x + nx * o, pz = c.z + nz * o;
+        if (pz < TRENCH.z0 + 40 || pz > TRENCH.z1 - 30) { flush(); continue; }
+        // The block reaches back to the rim (where the smeared DEM slope flattens out), short of streets and buildings.
+        let T = 0, top = -Infinity, hitStreet = 0;
+        const lim = between ? Tmax : 22;
+        for (let k = 0.5; k <= lim + 0.01; k += 0.5) {
+          const x = px + nx * k, z = pz + nz * k;
+          if (blocked(x + nx * 0.3, z + nz * 0.3)) { hitStreet = k; break; }
+          const h = H(x, z);
+          T = k; top = Math.max(top, h);
+          if (k >= 3 && H(x + nx * 3, z + nz * 3) - h < 0.25) break;   // flat for the next 3 m: the rim
+        }
+        // A street on the smeared slope right behind the toe (Williams St): the wall rises to the street's level and its
+        // top reaches the kerb.
+        if (hitStreet && !between && (T < 1 || top - yf < 1.4)) { T = Math.max(0.6, hitStreet); for (let k = 0; k <= hitStreet + 2; k += 0.5) top = Math.max(top, H(px + nx * k, pz + nz * k)); }
+        // A deck over any part of the wall block (a bridge abutment): stop just under its slab, no fence.
+        let cap = 1e4;
+        for (const k of [0, T * 0.5, Math.max(0.6, T)]) for (const a of [-2, 0, 2]) {
+          const x = px + nx * k + c.tx * a, z = pz + nz * k + c.tz * a, sd = surf(x, z);
+          if (sd > H(x, z) + 0.5) cap = Math.min(cap, sd - 1.25);
+        }
+        const under = cap < 1e4;
+        top = Math.min(top, cap);
+        top = Math.min(top + 0.04, yf + 14);
+        if (T < (hitStreet ? 0.6 : 1) || top - yf < 1.4) { flush(); continue; }
+        all.push({ s, x: px, z: pz, cx: c.x, cz: c.z, o, nx, nz, yf, top, T, between, under, cap, back: H(px + nx * T, pz + nz * T) });
+      }
+      // Bridge gaps of one or two samples, drop stubs shorter than three, emit the runs.
+      for (let i = 1; i < all.length - 1; i++) {
+        if (all[i]) continue;
+        let j = i;
+        while (j < all.length && !all[j]) j++;
+        if (j - i <= 2 && all[i - 1] && j < all.length) {
+          const a = all[i - 1], b = all[j];
+          for (let k = i; k < j; k++) {
+            const t = (k - i + 1) / (j - i + 1), q = {};
+            for (const key of Object.keys(a)) q[key] = typeof a[key] === 'number' ? a[key] + (b[key] - a[key]) * t : a[key];
+            q.cap = Math.min(a.cap, b.cap); q.under = a.under || b.under;
+            all[k] = q;
+          }
+        }
+        i = j;
+      }
+      let run = [];
+      for (const q of [...all, null]) {
+        if (q) { run.push(q); continue; }
+        if (run.length > 2) emitRun(r, side, run);
+        run = [];
+      }
+    }
+  }
+
+  function emitRun(r, side, run) {
+    // Even out the coping (the rim under it wanders with the 5 m grid): a 3-sample max, a 9-sample mean, kept under
+    // any deck slab, then its rise limited to 0.12 m per sample over the road's own grade, both ways.
+    const mx = run.map((q, i) => Math.max(q.top, run[Math.max(0, i - 1)].top, run[Math.min(run.length - 1, i + 1)].top));
+    const mean = mx.map((_, i) => {
+      let t = 0, k = 0;
+      for (let j = Math.max(0, i - 4); j <= Math.min(run.length - 1, i + 4); j++) { t += mx[j]; k++; }
+      return t / k;
+    });
+    run.forEach((q, i) => { q.top = Math.min(mean[i], q.cap); });
+    for (let i = 1; i < run.length; i++) { const a = run[i - 1], q = run[i]; q.top = Math.min(q.top, a.top + Math.abs(q.yf - a.yf) + 0.12); }
+    for (let i = run.length - 2; i >= 0; i--) { const a = run[i + 1], q = run[i]; q.top = Math.min(q.top, a.top + Math.abs(q.yf - a.yf) + 0.12); }
+    for (const q of run) q.top = Math.max(q.top, q.yf + 1.1);
+    // and the face line: the toe search moves in 0.5 m steps, a 5-sample mean takes the jogs out
+    const om = run.map((q, i) => { let t = 0, k = 0; for (let j = Math.max(0, i - 2); j <= Math.min(run.length - 1, i + 2); j++) { t += run[j].o; k++; } return t / k; });
+    run.forEach((q, i) => { if (!q.between) { q.x = q.cx + q.nx * om[i]; q.z = q.cz + q.nz * om[i]; } });
+    const mse = (z) => z < -1120;
+    // West side of the SB lanes from 3rd Street to south of North Ave: black picket fence (p14, p15); else chain-link.
+    const picket = (q) => !r.nb && r.main && side > 0 && q.z > 80 && q.z < 480;
+    for (let i = 0; i < run.length - 1; i++) {
+      // quads below are wound for the right-hand side; swapping the ends winds them for the left
+      const [a, b] = side > 0 ? [run[i], run[i + 1]] : [run[i + 1], run[i]];
+      if (Math.hypot(b.x - a.x, b.z - a.z) > STEP * 2.5) continue;
+      const wk = mse(a.z) ? MSE : WALL, kW = [[wk, b.s, b.top], [wk, a.s, a.top], [wk, a.s, a.top], [wk, b.s, b.top]];
+      const wc = mse(a.z) ? col.wallMse : col.wall;
+      const ya = a.yf - 0.8, yb = b.yf - 0.8;
+      // face (toward the road), coping lip, top, back
+      const A = (q, o, y) => [q.x + q.nx * o, y, q.z + q.nz * o];
+      quad(G, A(b, 0, yb), A(a, 0, ya), A(a, 0, a.top - 0.32), A(b, 0, b.top - 0.32), wc, kW);
+      quad(G, A(b, -0.12, b.top - 0.32), A(a, -0.12, a.top - 0.32), A(a, -0.12, a.top + 0.06), A(b, -0.12, b.top + 0.06), col.coping, [COPING]);
+      quad(G, A(b, 0, b.top - 0.32), A(a, 0, a.top - 0.32), A(a, -0.12, a.top - 0.32), A(b, -0.12, b.top - 0.32), col.coping, [COPING]);
+      quad(G, A(b, -0.12, b.top + 0.06), A(a, -0.12, a.top + 0.06), A(a, 0.55, a.top + 0.06), A(b, 0.55, b.top + 0.06), col.coping, [COPING]);
+      const Ta = Math.max(0.6, a.T), Tb = Math.max(0.6, b.T);
+      quad(G, A(b, 0.55, b.top + 0.04), A(a, 0.55, a.top + 0.04), A(a, Ta, a.top + 0.04), A(b, Tb, b.top + 0.04), col.grass, [TOPG]);
+      quad(G, A(a, Ta, a.back - 0.4), A(b, Tb, b.back - 0.4), A(b, Tb, b.top + 0.04), A(a, Ta, a.top + 0.04), col.coping, [PLAIN]);
+      // Jersey barrier at the wall foot: 0.81 m, sloped face
+      const ja = a.yf + 0.03, jb = b.yf + 0.03;
+      quad(G, A(b, -0.62, jb - 0.3), A(a, -0.62, ja - 0.3), A(a, -0.5, ja + 0.33), A(b, -0.5, jb + 0.33), col.barrier, [BARRIER]);
+      quad(G, A(b, -0.5, jb + 0.33), A(a, -0.5, ja + 0.33), A(a, -0.16, ja + 0.81), A(b, -0.16, jb + 0.81), col.barrier, [BARRIER]);
+      quad(G, A(b, -0.16, jb + 0.81), A(a, -0.16, ja + 0.81), A(a, 0.02, ja + 0.81), A(b, 0.02, jb + 0.81), col.barrier, [BARRIER]);
+      // fence on the coping: two-sided, cut out in its shader
+      const pk = picket(a), fh = a.between || a.under || b.under ? 0 : pk ? 1.9 : 2.6, fc = pk ? col.picket : col.chain, kind = pk ? PICKET : CHAIN;
+      const f0 = 0.25;
+      if (fh) quad(F, A(b, f0, b.top + 0.06), A(a, f0, a.top + 0.06), A(a, f0, a.top + 0.06 + fh), A(b, f0, b.top + 0.06 + fh), fc, [kind, 0, 0, fh], [b.s, 0, a.s, 0, a.s, fh, b.s, fh]);
+      // collision: the wall block (walkable top at the rim) and the fence
+      const poly = fl([a.x, a.z, b.x, b.z, b.x + b.nx * Tb, b.z + b.nz * Tb, a.x + a.nx * Ta, a.z + a.nz * Ta]);
+      coll.addPolygon(poly, { top: Math.max(a.top, b.top) + 0.06, bottom: Math.min(a.yf, b.yf) - 2, id: 'connector:wall' });
+      if (fh) coll.addPolygon(fl([a.x + a.nx * 0.15, a.z + a.nz * 0.15, b.x + b.nx * 0.15, b.z + b.nz * 0.15, b.x + b.nx * 0.4, b.z + b.nz * 0.4, a.x + a.nx * 0.4, a.z + a.nz * 0.4]),
+        { top: Math.max(a.top, b.top) + fh, bottom: Math.min(a.top, b.top) - 0.3, id: 'connector:fence', walkable: false });
+      coll.addPolygon(fl([a.x - a.nx * 0.65, a.z - a.nz * 0.65, b.x - b.nx * 0.65, b.z - b.nz * 0.65, b.x, b.z, a.x, a.z]),
+        { top: Math.max(ja, jb) + 0.81, bottom: Math.min(ja, jb) - 1, id: 'connector:barrier', walkable: false });
+      nWalls++;
+    }
+    // end caps
+    for (const [q, dir] of [[run[0], -1], [run[run.length - 1], 1]]) {
+      const T = Math.max(0.6, q.T), sg = dir * side;
+      const p0 = [q.x - q.nx * 0.12, q.yf - 0.8, q.z - q.nz * 0.12], p1 = [q.x + q.nx * T, q.back - 0.4, q.z + q.nz * T];
+      const a = [p0[0], p0[1], p0[2]], b = [p1[0], p1[1], p1[2]], c2 = [p1[0], q.top + 0.04, p1[2]], d = [p0[0], q.top + 0.06, p0[2]];
+      if (sg > 0) quad(G, a, b, c2, d, col.wall, [PLAIN]); else quad(G, b, a, d, c2, col.wall, [PLAIN]);
+    }
+    for (const q of run) tops.push(q);
+    // trees stay off the wall tops
+    const L = [], R2 = [];
+    for (const q of run) { L.push(q.x - q.nx * 1, q.z - q.nz * 1); R2.unshift(q.x + q.nx * (q.T + 2), q.z + q.nz * (q.T + 2)); }
+    for (let i = 0; i < R2.length; i += 2) L.push(R2[i], R2[i + 1]);
+    treeless.push(fl(L));
+  }
+
+  // ---------------------------------------------------------------- median: barrier or split-level wall, lights
+  const sbs = ways.filter((r) => r.main && !r.nb), nbs = ways.filter((r) => r.main && r.nb);
+  const lamps = [];
+  for (const r of sbs) {
+    const n = Math.max(2, Math.ceil(r.len / STEP) + 1);
+    let prev = null, since = 1e9;
+    for (let i = 0; i < n; i++) {
+      const s = (r.len * i) / (n - 1), c = at(r, s);
+      if (c.z < TRENCH.z0 + 60 || c.z > TRENCH.z1 - 40) { prev = null; continue; }
+      let best = null;
+      for (const m of nbs) { const h = near(m, c.x, c.z); if (!best || h.d < best.d) best = { ...h, m }; }
+      if (!best || best.d > r.hw + best.m.hw + 40) { prev = null; continue; }
+      const o = at(best.m, best.s), ux = (o.x - c.x) / best.d, uz = (o.z - c.z) / best.d;
+      const gap = best.d - r.hw - best.m.hw;
+      if (gap < 0.5) { prev = null; continue; }
+      const mid = r.hw + gap / 2, mx = c.x + ux * mid, mz = c.z + uz * mid;
+      if (inZone(mx, mz, null, 1) && ways.some((w) => !w.main && near(w, mx, mz).d < w.hw + 0.5)) { prev = null; continue; }
+      const yS = H(c.x + ux * (r.hw + 0.5), c.z + uz * (r.hw + 0.5)), yN = H(o.x - ux * (best.m.hw + 0.5), o.z - uz * (best.m.hw + 0.5));
+      const cur = { x: mx, z: mz, yS, yN, ux, uz, gap, s };
+      if (gap < 14 && prev) {
+        const a = prev, b = cur;
+        const split = Math.max(a.yN - a.yS, b.yN - b.yS) > 0.8;
+        const ya = Math.min(a.yS, a.yN), yb = Math.min(b.yS, b.yN);
+        const ta = (split ? a.yN : ya) + 1.15, tb = (split ? b.yN : yb) + 1.15;
+        const A = (q, o, y) => [q.x + q.ux * o, y, q.z + q.uz * o];
+        // two faces and a top, 0.6 m wide at the top (a tall single-slope barrier; a wall where NB runs higher)
+        quad(G, A(a, -0.45, ya - 0.6), A(b, -0.45, yb - 0.6), A(b, -0.3, tb), A(a, -0.3, ta), col.barrier, [split ? WALL : BARRIER, a.s, ta]);
+        quad(G, A(b, 0.45, yb - 0.6), A(a, 0.45, ya - 0.6), A(a, 0.3, ta), A(b, 0.3, tb), col.barrier, [BARRIER]);
+        quad(G, A(a, -0.3, ta), A(b, -0.3, tb), A(b, 0.3, tb), A(a, 0.3, ta), col.coping, [COPING]);
+        coll.addPolygon(fl([...[-0.45, 0.45].flatMap((o) => [a.x + a.ux * o, a.z + a.uz * o]), ...[0.45, -0.45].flatMap((o) => [b.x + b.ux * o, b.z + b.uz * o])]),
+          { top: Math.max(ta, tb), bottom: Math.min(ya, yb) - 1, id: 'connector:median', walkable: split });
+        treeless.push(fl([a.x - a.ux * 2, a.z - a.uz * 2, b.x - b.ux * 2, b.z - b.uz * 2, b.x + b.ux * 2, b.z + b.uz * 2, a.x + a.ux * 2, a.z + a.uz * 2]));
+      }
+      since += STEP;
+      const yl = Math.max(yS, yN), open = ![0, 6, -6].some((d) => surf(mx + uz * d, mz - ux * d) > yl + 2);   // no pole through a deck
+      if (since >= 52 && gap < 40 && open) { lamps.push(cur); since = 0; }
+      prev = gap < 14 ? cur : null;
+    }
+  }
+  // Twin-arm davit poles on the median (about 13 m), cobra heads over the lanes (p17).
+  for (const q of lamps) {
+    const y0 = Math.max(q.yS, q.yN) + (q.gap < 14 ? 1.1 : 0), top = Math.max(q.yS, q.yN) + 13;
+    member(G, [q.x, y0 - 0.3, q.z], [q.x, top, q.z], 0.26, col.steel);
+    for (const sg of [-1, 1]) {
+      const reach = Math.min(4.2, q.gap / 2 + 2.6);
+      const ex = q.x + q.ux * sg * reach, ez = q.z + q.uz * sg * reach;
+      member(G, [q.x, top - 1.6, q.z], [q.x + q.ux * sg * reach * 0.55, top + 0.25, q.z + q.uz * sg * reach * 0.55], 0.14, col.steel);
+      member(G, [q.x + q.ux * sg * reach * 0.55, top + 0.25, q.z + q.uz * sg * reach * 0.55], [ex, top + 0.05, ez], 0.14, col.steel);
+      box(G, ex + q.ux * sg * 0.35, ez + q.uz * sg * 0.35, 0.55, 0.225, top - 0.3, top + 0.05, Math.atan2(q.uz, q.ux), col.lampHead, [LAMP]);
+    }
+    coll.addCircle(q.x, q.z, 0.25, { top, bottom: y0 - 2, id: 'connector:pole', walkable: false });
+  }
+
+  // ---------------------------------------------------------------- shoulders: asphalt from the lane edge to the barrier
+  for (const r of [...sbs, ...nbs]) {
+    const opp = r.nb ? sbs : nbs, n = Math.max(2, Math.ceil(r.len / STEP) + 1);
+    let prev = null;
+    for (let i = 0; i < n; i++) {
+      const s = (r.len * i) / (n - 1), c = at(r, s);
+      if (c.z < TRENCH.z0 + 50 || c.z > TRENCH.z1 - 30) { prev = null; continue; }
+      const cur = { c, o: [] };
+      for (const side of [1, -1]) {
+        const nx = -c.tz * side, nz = c.tx * side;
+        let out = r.e - 0.6;
+        for (const m of opp) {
+          const h = near(m, c.x + nx * (r.hw + 2), c.z + nz * (r.hw + 2));
+          if (h.d < m.hw + 16) { const D = near(m, c.x, c.z).d; out = Math.min(out, (D - m.hw + r.hw) / 2 - 0.5); }
+        }
+        let o = out;
+        while (o > r.hw + 0.3 && ways.some((w) => w !== r && near(w, c.x + nx * o, c.z + nz * o).d < w.hw + 0.3)) o -= 0.5;
+        cur.o.push(o);
+      }
+      if (prev) for (let k = 0; k < 2; k++) {
+        const side = k ? -1 : 1, a = prev, b = cur, oa = a.o[k], ob = b.o[k], w0 = r.hw + 0.05;
+        if (oa < w0 + 0.3 || ob < w0 + 0.3) continue;
+        const pt = (q, o) => { const nx = -q.c.tz * side, nz = q.c.tx * side, x = q.c.x + nx * o, z = q.c.z + nz * o; return [x, H(x, z) + 0.05, z]; };
+        const A0 = pt(a, w0), A1 = pt(a, oa), B0 = pt(b, w0), B1 = pt(b, ob);
+        if (side > 0) quad(G, A0, A1, B1, B0, col.shoulder, [ASPH]); else quad(G, A1, A0, B0, B1, col.shoulder, [ASPH]);
+      }
+      prev = cur;
+    }
+  }
+
+  // ---------------------------------------------------------------- high masts near 14th Street (p07, p11, p22)
+  for (const [zt, sgn] of [[-1380, 1], [-1250, -1], [-1180, 1]]) {
+    let best = null;
+    for (const q of tops) if (Math.sign(q.nx) === sgn && (!best || Math.abs(q.z - zt) < Math.abs(best.z - zt))) best = q;
+    if (!best || Math.abs(best.z - zt) > 40) continue;
+    const x = best.x + best.nx * 2.2, z = best.z + best.nz * 2.2, y0 = best.top, top = y0 + 30;
+    member(G, [x, y0 - 0.5, z], [x, top, z], 0.7, col.steel);
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2;
+      box(G, x + Math.cos(a) * 1.1, z + Math.sin(a) * 1.1, 0.35, 0.2, top - 0.1, top + 0.45, a, col.lampHead, [LAMP]);
+    }
+    box(G, x, z, 1.3, 1.3, top + 0.4, top + 0.65, 0, col.steel);
+    coll.addCircle(x, z, 0.45, { top, bottom: y0 - 2, id: 'connector:mast', walkable: false });
+  }
+
+  // ---------------------------------------------------------------- decks: median piers, fascia signs
+  const decks = (ctx.ground && ctx.ground.decks) || [];
+  const deckAt = (x, z) => decks.find((d) => inRing(x, z, d.ring));
+  // Where a carriageway passes under a deck: [s_in, s_out, deck]
+  const under = (r) => {
+    const out = [];
+    let cur = null;
+    for (let s = 0; s <= r.len; s += 1) {
+      const c = at(r, s), d = deckAt(c.x, c.z);
+      if (d && (!cur || cur.d !== d)) { if (cur) out.push(cur); cur = { s0: s, s1: s, d }; }
+      else if (d && cur) cur.s1 = s;
+      else if (!d && cur) { out.push(cur); cur = null; }
+    }
+    if (cur) out.push(cur);
+    return out;
+  };
+  const crossings = [];
+  for (const r of [...sbs, ...nbs]) for (const u of under(r)) if (u.s1 - u.s0 > 6 && at(r, u.s0).z < TRENCH.z1 + 40) crossings.push({ r, ...u });
+  for (const a of crossings) {
+    if (a.r.nb) continue;
+    const b = crossings.find((q) => q.r.nb && q.d === a.d);
+    if (!b) continue;
+    const ca = at(a.r, (a.s0 + a.s1) / 2), cb = at(b.r, (b.s0 + b.s1) / 2);
+    const D = Math.hypot(cb.x - ca.x, cb.z - ca.z), ux = (cb.x - ca.x) / D, uz = (cb.z - ca.z) / D;
+    const gap = D - a.r.hw - b.r.hw;
+    if (gap < 0.8 || gap > 45) continue;
+    const off = a.r.hw + gap / 2, mx = ca.x + ux * off, mz = ca.z + uz * off;
+    const len = Math.max(a.s1 - a.s0, b.s1 - b.s0) + 1.5, yaw = Math.atan2(ca.tz, ca.tx);
+    const yb = Math.min(H(mx, mz), H(ca.x, ca.z)) - 0.8, yt = a.d.heightAt(mx, mz) - 1.24;
+    if (yt - yb < 2) continue;
+    box(G, mx, mz, len / 2, 0.6, yb, yt, yaw, col.pier, [WALL, 0, yt]);
+    coll.addBox(mx, mz, len / 2, 0.6, yaw, { top: yt, bottom: yb - 1, id: 'connector:pier', walkable: false });
+  }
+
+  // Girders under each deck, across the trench (dark steel at North Ave, light beams elsewhere; p03, p08, p13).
+  const GIRDER = { w38976991: ['#4A4642', 1.1], w42106698: ['#BDB8AC', 0.7], w9276298: ['#CFCBC0', 0.9], w287527637: ['#CFCBC0', 0.9], w560940891: ['#CBC6B9', 0.9] };
+  const seenDeck = new Set();
+  for (const a of crossings) {
+    if (seenDeck.has(a.d)) continue;
+    seenDeck.add(a.d);
+    const [hex, gd] = GIRDER[a.d.id] || ['#BDB8AC', 0.7], gc = C(hex);
+    const n = Math.max(2, Math.round((a.s1 - a.s0) / 2.6));
+    for (let i = 0; i <= n; i++) {
+      const c = at(a.r, a.s0 + 0.5 + ((a.s1 - a.s0 - 1) * i) / n), ex = -c.tz, ez = c.tx;
+      const end = (sg) => {
+        let t = 0;
+        while (t < 90) {
+          const x = c.x + ex * sg * (t + 1), z = c.z + ez * sg * (t + 1);
+          if (!inRing(x, z, a.d.ring) || H(x, z) > a.d.heightAt(x, z) - 1.25 - gd) break;
+          t += 1;
+        }
+        return t;
+      };
+      const t0 = end(-1), t1 = end(1);
+      if (t0 + t1 < 8) continue;
+      const p0 = [c.x - ex * t0, 0, c.z - ez * t0], p1 = [c.x + ex * t1, 0, c.z + ez * t1];
+      const y0 = a.d.heightAt(p0[0], p0[2]) - 1.21, y1 = a.d.heightAt(p1[0], p1[2]) - 1.21, w = i === 0 || i === n ? 0.5 : 0.36;
+      const P = (q, y, o) => [q[0] + c.tx * o, y, q[2] + c.tz * o];
+      quad(G, P(p0, y0 - gd, -w), P(p1, y1 - gd, -w), P(p1, y1, -w), P(p0, y0, -w), gc, [PLAIN]);
+      quad(G, P(p1, y1 - gd, w), P(p0, y0 - gd, w), P(p0, y0, w), P(p1, y1, w), gc, [PLAIN]);
+      quad(G, P(p0, y0 - gd, w), P(p1, y1 - gd, w), P(p1, y1 - gd, -w), P(p0, y0 - gd, -w), gc, [PLAIN]);
+      // tall chain-link on the parapets of the road bridges (p03, p06; 14th has 3 m panels, p08)
+      if ((i === 0 || i === n) && a.d.kind === 'bridge') {
+        const o = i === 0 ? -w - 0.6 : w + 0.6, h0 = y0 + 2.21, h1 = y1 + 2.21, fh = 2.8;
+        quad(F, P(p0, h0, o), P(p1, h1, o), P(p1, h1 + fh, o), P(p0, h0 + fh, o), col.chain, [CHAIN, 0, 0, fh], [0, 0, t0 + t1, 0, t0 + t1, fh, 0, fh]);
+        for (let t = 0; t <= t0 + t1; t += 9) {
+          const q = [p0[0] + ex * t, 0, p0[2] + ez * t], y = a.d.heightAt(q[0] + c.tx * o, q[2] + c.tz * o) + 1.0;
+          member(G, P(q, y - 1.2, o), P(q, y + fh + 2.2, o), 0.16, col.steel);
+          box(G, q[0] + c.tx * o, q[2] + c.tz * o, 0.55, 0.225, y + fh + 2.0, y + fh + 2.3, Math.atan2(ez, ex), col.lampHead, [LAMP]);
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- signs
+  const atlas = makeAtlas(THREE);
+  const signAt = (cx, cy, cz, fx, fz, rx, rz, idx, hw = SIGN_W / 2, hh = SIGN_H / 2) => {
+    // panel facing (fx, fz), centre (cx, cy, cz), right vector (rx, rz) as seen by the driver
+    const col0 = idx % 4, row0 = Math.floor(idx / 4), AH = ROWS * CELL_H;
+    const u0 = (col0 * CELL_W) / 2048, u1 = ((col0 + 1) * CELL_W) / 2048, v1 = 1 - (row0 * CELL_H) / AH, v0 = 1 - ((row0 + 1) * CELL_H) / AH;
+    const p = (a, b) => [cx + rx * a, cy + b, cz + rz * a];
+    quad(S, p(-hw, -hh), p(hw, -hh), p(hw, hh), p(-hw, hh), col.signBack, [0], [u0, v0, u1, v0, u1, v1, u0, v1]);
+    // back and edges in plain galvanised grey
+    const q = (a, b, o) => [cx + rx * a - fx * o, cy + b, cz + rz * a - fz * o];
+    quad(G, q(hw, -hh, 0.12), q(-hw, -hh, 0.12), q(-hw, hh, 0.12), q(hw, hh, 0.12), col.signBack, [PLAIN]);
+    quad(G, q(-hw, hh, 0.02), q(hw, hh, 0.02), q(hw, hh, 0.12), q(-hw, hh, 0.12), col.signBack, [PLAIN]);
+  };
+  const gantries = [];
+  for (const set of SETS) {
+    const cand = (set.nb ? nbs : sbs);
+    let best = null;
+    for (const r of cand) {
+      if (set.deck) {
+        const us = under(r);
+        for (let j = 0; j < us.length; j++) {
+          if (us[j].d.id !== set.deck) continue;
+          let j0 = j;   // a sidewalk deck mapped beside the road deck comes first: hang the signs on the outer face
+          while (j0 > 0 && us[j0].s0 - us[j0 - 1].s1 < 8) j0--;
+          if (us[j0].s0 < 0.5) continue;   // this way starts under the deck: its face is on the way before
+          const c = at(r, us[j0].s0);
+          if (!best || Math.abs(c.z - set.z) < Math.abs(best.c.z - set.z)) best = { r, s: us[j0].s0 - 0.4, c, d: us[j].d };
+        }
+      } else {
+        for (let s = 0; s <= r.len; s += 2) { const c = at(r, s); if (Math.abs(c.z - set.z) < 2 && (!best || Math.abs(c.z - set.z) < Math.abs(best.c.z - set.z))) best = { r, s, c }; }
+      }
+    }
+    if (!best) continue;
+    const { r } = best, c = at(r, best.s), fx = -c.tx, fz = -c.tz;   // faces oncoming traffic
+    const rx = -c.tz, rz = c.tx;                                       // driver's right
+    const floor = H(c.x, c.z);
+    const k = set.signs.length, span = k * SIGN_W + (k - 1) * 0.7;
+    let base;
+    if (set.deck) {
+      // bottoms 0.3 m below the girder soffit, so the panels rise above the parapet (p03, p15)
+      const dh = best.d.heightAt(c.x + c.tx * 1.5, c.z + c.tz * 1.5), gd = (GIRDER[best.d.id] || [0, 0.7])[1];
+      base = Math.max(floor + 5.1, dh - 1.21 - gd - 0.3);
+    } else base = floor + 5.6;
+    const cy = base + SIGN_H / 2;
+    for (let i = 0; i < k; i++) {
+      const o = -span / 2 + SIGN_W / 2 + i * (SIGN_W + 0.7) + (set.nb ? 1.2 : -1.2);
+      let qx = c.x + rx * o + fx * 0.05, qz = c.z + rz * o + fz * 0.05;
+      const inDeck = (x, z) => [-1, 0, 1].some((e) => deckAt(x - fx * 0.2 + rx * e * SIGN_W / 2, z - fz * 0.2 + rz * e * SIGN_W / 2));
+      if (set.deck) for (let t = 0; t < 16 && inDeck(qx, qz); t++) { qx += fx * 0.5; qz += fz * 0.5; }   // whole panel in front of a skewed face
+      signAt(qx, cy, qz, fx, fz, rx, rz, set.signs[i]);
+    }
+    if (!set.deck) gantries.push({ c, r, rx, rz, fx, fz, floor, top: base + SIGN_H + 0.3, vms: set.vms, base });
+  }
+  // SPEED LIMIT 55 on one post on the SB median shoulder, beside the barrier (p14): 0.9 x 1.2 m, 2.1 m up, facing
+  // southbound traffic.
+  for (const r of sbs) {
+    let s = -1;
+    for (let t = 0; t <= r.len; t += 2) if (Math.abs(at(r, t).z + 60) < 1.5) { s = t; break; }
+    if (s < 0) continue;
+    const c = at(r, s), rx = -c.tz, rz = c.tx, gap = Math.min(...nbs.map((m) => near(m, c.x, c.z).d - m.hw)) - r.hw;
+    const o = -(r.hw + Math.max(0.6, Math.min(1.5, gap / 2 - 0.8))), x = c.x + rx * o, z = c.z + rz * o, y = H(x, z);
+    member(G, [x + c.tx * 0.2, y - 0.3, z + c.tz * 0.2], [x + c.tx * 0.2, y + 3.3, z + c.tz * 0.2], 0.1, col.steel);
+    signAt(x, y + 2.7, z, -c.tx, -c.tz, rx, rz, 15, 0.45, 0.6);
+    coll.addCircle(x, z, 0.12, { top: y + 3.3, bottom: y - 1, id: 'connector:post', walkable: false });
+    break;
+  }
+  // Truss gantries: two posts beyond the shoulders, a box truss over the lanes (p05, p14, p28).
+  for (const g of gantries) {
+    const w = g.r.hw + 2.2, yT = g.top, yB = g.base + 0.2;
+    for (const sg of [-1, 1]) {
+      const x = g.c.x + g.rx * w * sg, z = g.c.z + g.rz * w * sg, y0 = H(x, z);
+      member(G, [x - g.fx * 0.5, y0 - 0.3, z - g.fz * 0.5], [x - g.fx * 0.5, yT, z - g.fz * 0.5], 0.32, col.truss);
+      member(G, [x - g.fx * 1.4, y0 - 0.3, z - g.fz * 1.4], [x - g.fx * 1.4, yT, z - g.fz * 1.4], 0.32, col.truss);
+      coll.addCircle(x - g.fx * 0.95, z - g.fz * 0.95, 0.7, { top: yT, bottom: y0 - 2, id: 'connector:gantry', walkable: false });
+    }
+    const P = (o, y, d) => [g.c.x + g.rx * o - g.fx * d, y, g.c.z + g.rz * o - g.fz * d];
+    for (const y of [yT, yB]) for (const d of [0.5, 1.4]) member(G, P(-w, y, d), P(w, y, d), 0.16, col.truss);
+    const bays = Math.round((2 * w) / 2.2);
+    for (let i = 0; i < bays; i++) {
+      const o0 = -w + (2 * w * i) / bays, o1 = -w + (2 * w * (i + 1)) / bays;
+      for (const d of [0.5, 1.4]) member(G, P(o0, yB, d), P(o1, yT, d), 0.07, col.truss);
+    }
+    if (g.vms) {   // dark variable message sign over the middle lanes
+      box(G, g.c.x + g.fx * 0.3 - g.fx * 0.6, g.c.z + g.fz * 0.3 - g.fz * 0.6, 4.2, 0.5, yB - 0.2, yT - 0.1, Math.atan2(g.rz, g.rx), col.vms, [PLAIN]);
+    }
+  }
+
+  // ---------------------------------------------------------------- meshes
+  const toGeom = (g, uv) => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(g.P, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.N, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(g.Cc, 3));
+    geo.setAttribute('aK', new THREE.Float32BufferAttribute(g.K, 4));
+    if (uv) geo.setAttribute('aUV', new THREE.Float32BufferAttribute(g.U, 2));
+    geo.computeBoundingBox(); geo.computeBoundingSphere();
+    return geo;
+  };
+  const kPars = 'attribute vec4 aK; varying vec4 vK;';
+  const concrete = ctx.look.litMaterial({
+    vertexColors: true, vertexPars: kPars, vertexMain: 'vK = aK;',
+    fragmentPars: 'varying vec4 vK; uniform vec3 uJoint; uniform vec3 uStain; uniform vec3 uLamp;',
+    fragmentMain: CONCRETE_FRAG,
+    uniforms: { uJoint: { value: ctx.look.linV('#8E8370') }, uStain: { value: ctx.look.linV('#8F8A80') }, uLamp: { value: ctx.look.linV('#FFB45A') } },
+  });
+  const fence = ctx.look.litMaterial({
+    vertexColors: true, side: THREE.DoubleSide, vertexPars: kPars + ' attribute vec2 aUV; varying vec2 vUV;', vertexMain: 'vK = aK; vUV = aUV;',
+    fragmentPars: 'varying vec4 vK; varying vec2 vUV;', fragmentMain: FENCE_FRAG,
+  });
+  const signs = ctx.look.litMaterial({
+    vertexPars: 'attribute vec2 aUV; varying vec2 vUV;', vertexMain: 'vUV = aUV;',
+    fragmentPars: 'varying vec2 vUV; uniform sampler2D uAtlas;',
+    fragmentMain: 'albedo = texture(uAtlas, vUV).rgb; emissive = albedo * 0.32 * uNight;',
+    uniforms: { uAtlas: { value: atlas } },
+  });
+  const group = new THREE.Group();
+  group.name = 'connector';
+  const mG = new THREE.Mesh(toGeom(G), concrete), mF = new THREE.Mesh(toGeom(F, true), fence), mS = new THREE.Mesh(toGeom(S, true), signs);
+  for (const m of [mG, mF, mS]) { m.matrixAutoUpdate = false; group.add(m); }
+  ctx.castShadow(mG);
+  ctx.castShadow(mS);
+
+  // ---------------------------------------------------------------- no trees in the trench
+  for (const r of ways) {
+    const L = [], R2 = [], n = Math.max(2, Math.ceil(r.len / 8) + 1);
+    for (let i = 0; i < n; i++) {
+      const c = at(r, (r.len * i) / (n - 1)), w = r.e + 1;
+      L.push(c.x + c.tz * w, c.z - c.tx * w);
+      R2.unshift(c.x - c.tz * w, c.z + c.tx * w);
+    }
+    for (let i = 0; i < R2.length; i += 2) L.push(R2[i], R2[i + 1]);
+    treeless.push(fl(L));
+  }
+  ctx.treeless.push(...treeless);
+  group.userData.stats = { walls: nWalls, lamps: lamps.length, tris: (G.P.length + F.P.length + S.P.length) / 9 };
+  return group;
+}
+
+// ------------------------------------------------------------------ shaders
+const CONCRETE_FRAG = /* glsl */ `
+  float kind = floor(vK.x + 0.5);
+  if (kind == 1.0) {            // cast-in-place wall: panel joints, lift lines, rain streaks from the coping
+    float u = vK.y, top = vK.z;
+    float j = abs(fract(u / 7.2) - 0.5) * 7.2;
+    float jl = 1.0 - smoothstep(0.02, 0.06, j);
+    float lift = 1.0 - smoothstep(0.01, 0.03, abs(fract(vWorld.y / 1.22) - 0.5) * 1.22 - 0.58);
+    float st = vnoise(vec2(u * 0.35, 3.0)) * smoothstep(3.5, 0.0, top - vWorld.y) * 0.5 + fbm3(vec2(u * 0.12, vWorld.y * 0.08)) * 0.35;
+    albedo = mix(albedo, uStain, clamp(st * 0.55, 0.0, 0.6));
+    albedo *= 1.0 - jl * 0.35 - lift * 0.06;
+  } else if (kind == 2.0) {     // MSE ashlar blocks (14th Street): staggered 1.5 m courses
+    float u = vK.y, y = vWorld.y;
+    float row = floor(y / 0.75);
+    float uu = u + mod(row, 2.0) * 0.75;
+    float jx = abs(fract(uu / 1.5) - 0.5) * 1.5, jy = abs(fract(y / 0.75) - 0.5) * 0.75;
+    float jn = 1.0 - smoothstep(0.012, 0.03, min(0.75 - jx, 0.375 - jy));
+    float tone = hash2(vec2(floor(uu / 1.5), row));
+    albedo *= 0.92 + tone * 0.14;
+    albedo = mix(albedo, uJoint, jn * 0.8);
+  } else if (kind == 4.0) {     // barriers: grime toward the road
+    albedo *= 0.88 + 0.12 * fbm3(vWorld.xz * 0.4);
+  } else if (kind == 5.0) {     // grass and ivy on the rim
+    albedo *= 0.8 + 0.35 * fbm3(vWorld.xz * 0.25);
+  } else if (kind == 7.0) {     // shoulder asphalt
+    albedo *= 0.9 + 0.16 * fbm3(vWorld.xz * 0.6);
+  } else if (kind == 6.0) {     // sodium lamps
+    emissive = uLamp * (2.2 * step(n.y, -0.3) + 1.3) * uNight;
+    albedo = mix(albedo, uLamp, 0.4 * uNight);
+  }
+`;
+const FENCE_FRAG = /* glsl */ `
+  float kind = floor(vK.x + 0.5), h = vK.w;
+  float u = vUV.x, v = vUV.y;
+  float c;
+  if (kind == 8.0) {            // chain-link diamonds, posts every 3 m, top rail
+    float a = (u + v) / 0.06, b = (u - v) / 0.06;
+    float fa = abs(fract(a) - 0.5), fb = abs(fract(b) - 0.5);
+    float wa = fwidth(a), wb = fwidth(b);
+    float lines = max(smoothstep(0.5 - 0.1 - wa, 0.5, fa), smoothstep(0.5 - 0.1 - wb, 0.5, fb));
+    float far = clamp(max(wa, wb) * 1.5, 0.0, 1.0);
+    c = mix(lines, 0.3, far);
+    float post = 1.0 - step(0.05, abs(fract(u / 3.0 + 0.5) - 0.5) * 3.0);
+    float rail = step(h - 0.06, v) + step(v, 0.04);
+    c = max(c, max(post, rail));
+  } else {                      // black picket: bars every 0.13 m, two rails
+    float a = u / 0.13, wa = fwidth(a);
+    float bar = 1.0 - smoothstep(0.17, 0.17 + wa, abs(fract(a) - 0.5));
+    float far = clamp(wa * 1.2, 0.0, 1.0);
+    c = mix(bar, 0.25, far);
+    float rail = 1.0 - step(0.05, min(abs(v - 0.15), abs(v - h + 0.12)));
+    float post = 1.0 - step(0.05, abs(fract(u / 2.6 + 0.5) - 0.5) * 2.6);
+    c = max(c, max(rail, post));
+  }
+  if (c < hash2(floor(gl_FragCoord.xy))) discard;
+`;
+
+// Sign atlas: 4 x 4 cells of 512 x 400 px, green panels with a white border and white letters (no shields, no logos).
+function makeAtlas(THREE) {
+  const cv = document.createElement('canvas');
+  cv.width = 2048; cv.height = ROWS * CELL_H;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#5A5E61'; g.fillRect(0, 0, 2048, cv.height);
+  SIGNS.forEach((s, i) => {
+    const x0 = (i % 4) * CELL_W, y0 = Math.floor(i / 4) * CELL_H;
+    const green = '#1F6E47', white = '#F2F2EC';
+    const tabH = s.tab ? 58 : 0, bandH = s.band ? 56 : 0;
+    const bx = x0 + 10, by = y0 + 10 + tabH, bw = CELL_W - 20, bh = CELL_H - 20 - tabH;
+    g.fillStyle = s.white ? '#ECECE6' : green; g.fillRect(bx, by, bw, bh);
+    g.strokeStyle = s.white ? '#1A1A1A' : white; g.lineWidth = 7; g.strokeRect(bx + 9, by + 9, bw - 18, bh - 18);
+    if (s.tab) {
+      g.font = '700 38px "Helvetica Neue", Helvetica, Arial, sans-serif';
+      const tw = Math.min(bw - 40, g.measureText(s.tab).width + 40);
+      const tx = s.tab.startsWith('LEFT') ? bx + 20 : bx + bw - tw - 20;
+      g.fillStyle = green; g.fillRect(tx, y0 + 10, tw, tabH + 10);
+      g.strokeStyle = white; g.lineWidth = 5; g.strokeRect(tx + 6, y0 + 16, tw - 12, tabH + 8);
+      g.fillStyle = white; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(s.tab, tx + tw / 2, y0 + 12 + tabH / 2);
+    }
+    if (s.band) {
+      g.fillStyle = '#F2C230'; g.fillRect(bx + 18, by + bh - bandH - 18, bw - 36, bandH);
+      g.fillStyle = '#1A1A1A'; g.font = '700 40px "Helvetica Neue", Helvetica, Arial, sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(s.band, bx + bw / 2, by + bh - bandH / 2 - 16);
+    }
+    const tot = s.lines.reduce((a, [, k]) => a + k, 0), avail = bh - 60 - bandH, unit = Math.min(64, avail / (tot * 1.18));
+    let y = by + 30 + (avail - tot * unit * 1.18) / 2;
+    g.fillStyle = s.white ? '#1A1A1A' : white; g.textAlign = 'center'; g.textBaseline = 'top';
+    for (const [t, k] of s.lines) {
+      const px = Math.round(unit * k);
+      g.font = `600 ${px}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+      const w = g.measureText(t).width, sx = Math.min(1, (bw - 60) / w);
+      g.setTransform(sx, 0, 0, 1, bx + bw / 2, y);
+      g.fillText(t, 0, 0);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      y += px * 1.18;
+    }
+  });
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  return t;
+}

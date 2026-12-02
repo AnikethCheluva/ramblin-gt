@@ -2,7 +2,7 @@
 // compass, minimap, full map, banners, toasts, prompt, panels), Tech Scan, waypoints, touch buttons, UI blips.
 // DOM and 2D canvas only. Text updates run at 4 Hz; per-frame work (minimap blit, overlay transforms) runs in a rAF
 // callback queued after the core's, so overlays line up with the frame just rendered. See AGENTS.md "ctx.ui".
-import { createMapArt, drawMinimap, MAP_COL } from '../ui/map.js';
+import { createMapArt, drawMinimap, hexPath, MAP_COL } from '../ui/map.js';
 import { createPlaces, greekLetters } from '../ui/places.js';
 import CSS from '../ui/style.js';
 
@@ -14,9 +14,9 @@ const FALLBACK_STOPS = [['Tech Tower', 245, 243], ['Clough Commons', 76, 0], ['C
   ['John Lewis Student Center', -116, 79], ['Van Leer', -1, -104], ['Klaus Building', 100, -270], ['Tech Square', 677, -290],
   ['CODA', 871, -92], ['Bobby Dodd Stadium', 422, 253]];
 const ACTIONS = [
-  [['forward', 'left', 'back', 'right'], 'Move'], [['sprint'], 'Sprint'], [['jump'], 'Jump'], [['down'], 'Crouch / descend'],
-  [['interact'], 'Interact'], [['transform'], 'Become Buzz'], [['fire'], 'Throw / fire'], [['ability'], 'Ability'], [['ability2'], 'Ability 2'],
-  [['horn'], 'Horn'], [['camera'], 'Camera'], [['reset'], 'Reset'], [['slot1', 'slot2', 'slot3'], 'Quick slots'], [['map'], 'Campus map'],
+  [['forward', 'left', 'back', 'right'], 'Move'], [['sprint'], 'Sprint'], [['jump'], 'Jump'], [['down'], 'Descend (Buzz)'],
+  [['interact'], 'Interact'], [['transform'], 'Become Buzz'], [['fire'], 'Throw / fire'], [['ability'], 'Ability'],
+  [['horn'], 'Horn'], [['reset'], 'Reset'], [['map'], 'Campus map'],
   [['scan'], 'Tech Scan'], [['menu'], 'Pause'],
 ];
 const KEYNAME = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: 'Left', ArrowRight: 'Right', ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl', Escape: 'Esc' };
@@ -53,16 +53,16 @@ const MARKUP = `
 <div class="rb-title">
   <div class="rb-scrim"></div><div class="rb-hexfield"></div>
   <div class="rb-t-main">
-    <div class="rb-k">33.7747° N · 84.3973° W · Atlanta, Georgia</div>
-    <h1 class="rb-wordmark">RAMBLIN<span>'</span></h1>
+    <div class="rb-k"><i class="rb-hexi"></i>33.7747° N · 84.3973° W · Atlanta, Georgia</div>
+    <h1 class="rb-wordmark" aria-label="RAMBLIN'">RAMBLIN<svg class="rb-sting" viewBox="-2 -1 18 32" aria-hidden="true"><use href="#rb-sting"/></svg></h1>
     <div class="rb-t-sub">a walkable Georgia Tech</div>
-    <div class="rb-menu rb-panel" data-menu="title">
+    <div class="rb-menuwrap"><div class="rb-menu rb-panel" data-menu="title">
       <button class="rb-mi" data-act="play"><span class="rb-mi-i">01</span>Play</button>
       <button class="rb-mi" data-act="customize"><span class="rb-mi-i">02</span>Customize</button>
       <button class="rb-mi" data-act="settings"><span class="rb-mi-i">03</span>Settings</button>
       <button class="rb-mi" data-act="controls"><span class="rb-mi-i">04</span>Controls</button>
       <button class="rb-mi" data-act="credits"><span class="rb-mi-i">05</span>Credits</button>
-    </div>
+    </div><div class="rb-orbit" aria-hidden="true"></div></div>
   </div>
   <div class="rb-tele rb-panel">
     <div class="rb-k"><i class="rb-hexi"></i><span class="rb-tele-k">Flyover</span> <span class="rb-tele-i"></span></div>
@@ -78,6 +78,9 @@ const MARKUP = `
     <h2 class="rb-h2">Paused</h2>
     <div class="rb-pause-where"><div class="rb-pw-a"></div><div class="rb-pw-b"></div></div>
     <div class="rb-menu rb-panel" data-menu="pause">
+      <i class="rb-perch" style="left:60%"><i class="rb-bee" style="--s:27px;transform:rotate(-14deg);--tt:5.2s;--dt:-1.1s"></i></i>
+      <i class="rb-perch" style="left:74%"><i class="rb-bee" style="--s:22px;transform:rotate(192deg);--tt:6.1s;--dt:-3.7s"></i></i>
+      <i class="rb-perch" style="left:87%"><i class="rb-bee" style="--s:25px;transform:rotate(-172deg);--tt:4.7s;--dt:-2.2s"></i></i>
       <button class="rb-mi" data-act="resume"><span class="rb-mi-i">01</span>Resume</button>
       <button class="rb-mi" data-act="customize"><span class="rb-mi-i">02</span>Customize</button>
       <button class="rb-mi" data-act="settings"><span class="rb-mi-i">03</span>Settings</button>
@@ -131,6 +134,28 @@ function setHexVars() {
   s.setProperty('--rb-hex-size', `${w.toFixed(3)}px ${h}px`);
 }
 
+const S3 = Math.sqrt(3);
+const hexD = (cx, cy, r) => { const w = (r * S3) / 2; return `M${cx.toFixed(2)},${(cy - r).toFixed(2)}l${w.toFixed(2)},${r / 2}v${r}l${(-w).toFixed(2)},${r / 2}l${(-w).toFixed(2)},${-r / 2}v${-r}z`; };
+const svgUrl = (svg) => `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
+// The title's corner comb (top-right, capped and honey cells in the corner, empty walls fading out) and the wipe's
+// capped leading edge. Static SVGs built once.
+function setCombVar() {
+  const W = 640, H = 460, r = 22, cw = r * S3;
+  let walls = '', honey = '', caps = '';
+  for (let row = -1; row < H / (r * 1.5) + 1; row++) for (let col = -1; col < W / cw + 1; col++) {
+    const x = (col + (row & 1 ? 0.5 : 0)) * cw, y = row * 1.5 * r, d = Math.hypot((W - x) / W, y / H) + (hash(col, row) - 0.5) * 0.14;
+    if (d > 0.9) continue;
+    const inner = hexD(x, y, r * 0.8);
+    walls += hexD(x, y, r);
+    if (d < 0.14 && hash(row, col) > 0.15) caps += inner;
+    else if ((d < 0.26 && hash(col + 3, row) > 0.3) || hash(col + 7, row) > 0.96) honey += inner;
+  }
+  const s = document.documentElement.style;
+  s.setProperty('--rb-comb', svgUrl(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${W} ${H}'><defs><linearGradient id='c' x1='0' y1='0' x2='.6' y2='1'><stop offset='0' stop-color='#E6DAA6'/><stop offset='.55' stop-color='#B9A96B'/><stop offset='1' stop-color='#857437'/></linearGradient></defs><path d='${walls}' fill='#001d38' fill-opacity='.35' stroke='#B3A369' stroke-opacity='.5' stroke-width='1.6'/><path d='${honey}' fill='#EAAA00' fill-opacity='.85'/><path d='${caps}' fill='url(#c)' fill-opacity='.85'/></svg>`));
+  s.setProperty('--rb-wipe-edge', svgUrl(`<svg xmlns='http://www.w3.org/2000/svg' width='68' height='78'><defs><linearGradient id='h' x1='0' y1='0' x2='.6' y2='1'><stop offset='0' stop-color='#FFE27D'/><stop offset='.55' stop-color='#EAAA00'/><stop offset='1' stop-color='#A97400'/></linearGradient></defs><path d='${hexD(22.5, 0, 26) + hexD(22.5, 78, 26)}' fill='url(#h)' stroke='#001a33' stroke-width='3'/><path d='${hexD(45, 39, 26)}' fill='#C9BB82' stroke='#001a33' stroke-width='3'/><path d='${hexD(45, 39, 14)}' fill='none' stroke='#F9F6E5' stroke-opacity='.45' stroke-width='2'/></svg>`));
+}
+
 const ss = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * t * (t * (t * 6 - 15) + 10));
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -143,6 +168,7 @@ export async function init(ctx) {
   const { THREE, input, camera } = ctx;
   loadCss();
   setHexVars();
+  setCombVar();
 
   const host = ctx.ui.root || document.getElementById('ui');
   host.replaceChildren();   // the core's unstyled stand-ins
@@ -164,6 +190,7 @@ export async function init(ctx) {
   const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; if (parent) parent.appendChild(e); return e; };
   const setText = (e, s) => { if (e._t !== s) { e._t = s; e.textContent = s; } };
   const touch = () => ctx.isTouch || input.state.touch;
+  const phoneish = () => matchMedia('(max-width: 760px), (max-height: 520px)').matches;
   root.classList.toggle('rb-touchui', !!touch());
   addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') root.classList.add('rb-touchui'); }, { capture: true, passive: true });
   const _v = new THREE.Vector3(), _dir = new THREE.Vector3(), _p = new THREE.Vector3(), _q = new THREE.Vector3(), _l = new THREE.Vector3(), _m = new THREE.Vector3();
@@ -234,13 +261,72 @@ export async function init(ctx) {
       if (from === 'title' || from === 'loading' || from === 'editor') forceBanner = true;
       miniSized = false;
     } else if (scan.on) setScan(false);
-    if (to === 'title') { closeSheet(false); teleDirty = true; focusFirst('[data-menu="title"] .rb-mi'); }
+    if (to === 'title') { closeSheet(false); teleDirty = true; buildOrbit(); focusFirst('[data-menu="title"] .rb-mi'); }
     if (to === 'pause' && !overlay) { pauseTick(); focusFirst('[data-menu="pause"] .rb-mi'); }
     if (to === 'editor') enterEditor(from);
     updateHint();
   });
 
+  // The title's lazy swarm: bees on ellipses around the menu (outside its corners on desktop; under its glass anyway),
+  // built once from the menu's size, CSS-animated, stopped by display:none outside the title.
+  let orbitKey = '';
+  function buildOrbit() {
+    const box = $('.rb-orbit'), menu = $('[data-menu="title"]');
+    const phone = phoneish(), w = menu.offsetWidth || 300, h = menu.offsetHeight || 240, key = `${phone}|${w}|${h}`;
+    if (!w || key === orbitKey) return;
+    orbitKey = key;
+    let html = '';
+    for (let i = 0, n = phone ? 6 : 16; i < n; i++) {
+      const T = 11 + hash(i, 1) * 7, ph = hash(i, 2);
+      const rx = phone ? w / 2 + 24 + hash(i, 3) * 14 : w * 0.71 + hash(i, 3) * 40, ry = phone ? h / 2 + 20 + hash(i, 4) * 20 : h / 2 + 6 + hash(i, 4) * 18;
+      const dx = -ph * T, dy = -((ph + 0.75) % 1) * T, dh = -((ph + 0.25) % 1) * T, sz = 20 + hash(i, 5) * 12;
+      html += `<i class="o" style="--T:${T.toFixed(2)}s;--rx:${rx.toFixed(0)}px;--dx:${dx.toFixed(2)}s"><i style="--ry:${ry.toFixed(0)}px;--dy:${dy.toFixed(2)}s"><i style="--dh:${dh.toFixed(2)}s"><i style="--tb:${(1 + hash(i, 6) * 0.9).toFixed(2)}s;--db:-${(hash(i, 7) * 2).toFixed(2)}s"><i class="rb-bee" style="--s:${sz.toFixed(1)}px;--fd:-${(hash(i, 8) * 0.066).toFixed(3)}s"></i></i></i></i></i>`;
+    }
+    box.innerHTML = html;
+  }
+  if (ctx.state === 'title') requestAnimationFrame(buildOrbit);
+  ctx.on('resize', () => { if (ctx.state === 'title') buildOrbit(); });
+
+  // Buzz transform flourish: a one-shot burst of 12 bees and a fading cell (the ring only under reduced motion).
+  ctx.on('modeChange', ({ to }) => {
+    if (to !== 'buzz' || ctx.state !== 'play') return;
+    const b = el('div', 'rb-swarmburst', root);
+    let html = '<b></b>';
+    for (let i = 0; i < 12; i++) {
+      const a = i * 30 + (hash(i, 21) - 0.5) * 20, r = 240 + hash(i, 22) * 180;
+      html += `<i style="transform:rotate(${a.toFixed(0)}deg)"><i style="--r:${r.toFixed(0)}px;animation-delay:${Math.round(hash(i, 23) * 60)}ms"><i class="rb-bee" style="--s:${(24 + hash(i, 24) * 10).toFixed(0)}px;--fd:-${(hash(i, 25) * 0.066).toFixed(3)}s"></i></i></i>`;
+    }
+    b.innerHTML = html;
+    setTimeout(() => b.remove(), 800);
+    sfx.banner();
+  });
+
   function startPlay() { sfx.select(); ctx.setState('play'); input.requestLock(); }
+  // Title -> play: the swarm drags a comb sheet across; the state flips at 450 ms under full cover. Sound and pointer
+  // lock are asked for synchronously, inside the click (user activation). A second click, tap or Enter skips.
+  let wipe = null;
+  function wipeToPlay() {
+    if (wipe) return;
+    sfx.select(); input.requestLock();
+    const n = phoneish() ? 16 : 30;
+    let bees = '';
+    for (let i = 0; i < n; i++) {
+      const lead = i % 3 !== 2, top = hash(i, 11) * 100, s = 30 + hash(i, 12) * 40, off = (hash(i, 13) - 0.5) * 90;
+      bees += `<i class="${lead ? 'l' : ''}" style="${lead ? 'right' : 'left'}:${((lead ? -20 : -10) + off).toFixed(0)}px;top:${top.toFixed(1)}%"><i style="--tb:${(0.7 + hash(i, 14) * 0.6).toFixed(2)}s;--db:-${hash(i, 15).toFixed(2)}s;--sl:${(60 + hash(i, 18) * 90).toFixed(0)}px"><i class="rb-bee" style="--s:${s.toFixed(0)}px;transform:rotate(${((hash(i, 16) - 0.5) * 40).toFixed(0)}deg);--fd:-${(hash(i, 17) * 0.066).toFixed(3)}s"></i></i></i>`;
+    }
+    const w = el('div', 'rb-wipe', root);
+    w.innerHTML = `<div class="rb-wipe-c">${bees}</div>`;
+    const flip = () => { if (ctx.state === 'title') ctx.setState('play'); };
+    const skip = (e) => { if (e.type === 'keydown' && !/^(Enter|NumpadEnter|Space)$/.test(e.code)) return; flip(); end(); };
+    const end = () => {
+      clearTimeout(t1); clearTimeout(t2); clearTimeout(t0);
+      removeEventListener('pointerdown', skip, true); removeEventListener('keydown', skip, true);
+      w.remove(); wipe = null;
+    };
+    const t0 = setTimeout(() => { addEventListener('pointerdown', skip, true); addEventListener('keydown', skip, true); }, 0);
+    const t1 = setTimeout(flip, 450), t2 = setTimeout(end, 950);
+    wipe = w;
+  }
   function openSheet(name, from) {
     sheetName = name; sheetFrom = from || null;
     root.dataset.sheet = name;
@@ -291,6 +377,7 @@ export async function init(ctx) {
     const b = e.target.closest('[data-act]');
     if (!b || !root.contains(b)) return;
     const act = b.dataset.act;
+    if (act === 'play' && ctx.state === 'title') return wipeToPlay();
     if (act === 'play' || act === 'resume') return startPlay();
     if (act === 'settings' || act === 'controls' || act === 'credits') { if (sheetName === act) return closeSheet(); sfx.select(); return openSheet(act, b.classList.contains('rb-mi') ? b : null); }
     if (act === 'back') return closeSheet();
@@ -319,18 +406,21 @@ export async function init(ctx) {
   // ---------------------------------------------------------------- styled ctx.ui (same signatures as the core stub)
   const bn = { el: $('.rb-banner'), k: $('.rb-bn-k'), t: $('.rb-bn-t'), s: $('.rb-bn-s'), timer: 0, gameUntil: 0, anim: null };
   function showBanner(title, sub, ms, kicker, isPlace) {
+    if (scan.on && isPlace) return;
     const now = performance.now();
     if (isPlace && now < bn.gameUntil) return;
     if (!isPlace) bn.gameUntil = now + ms;
     bn.k.textContent = kicker || '';
     bn.t.textContent = String(title ?? '');
     const n = bn.t.textContent.length;
-    if (n > 24) bn.el.dataset.len = 'l'; else if (n > 14) bn.el.dataset.len = 'm'; else delete bn.el.dataset.len;
+    if (n > 20) bn.el.dataset.len = 'l'; else if (n > 12) bn.el.dataset.len = 'm'; else delete bn.el.dataset.len;
     bn.s.textContent = String(sub ?? '');
     bn.anim?.cancel();
     bn.el.style.opacity = 1;
     bn.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 450, easing: 'cubic-bezier(.2,.7,.2,1)' });
-    bn.t.animate([{ letterSpacing: '.42em', opacity: 0 }, { letterSpacing: '.14em', opacity: 1 }], { duration: 700, easing: 'cubic-bezier(.2,.7,.2,1)' });
+    bn.box = bn.el.getBoundingClientRect(); bn.until = now + ms + 500;   // waypoint labels keep off it (wpFrame)
+    bn.t.animate(matchMedia('(prefers-reduced-motion: reduce)').matches ? [{ opacity: 0 }, { opacity: 1 }]
+      : [{ transform: 'scaleX(1.12)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 700, easing: 'cubic-bezier(.2,.7,.2,1)' });
     for (const r of bn.el.querySelectorAll('.rb-bn-row i')) r.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 650, easing: 'cubic-bezier(.2,.7,.2,1)' });
     clearTimeout(bn.timer);
     bn.timer = setTimeout(() => {
@@ -354,10 +444,12 @@ export async function init(ctx) {
     prompt(text) {
       if (text) { setText(promptT, String(text)); promptEl.classList.add('show'); } else promptEl.classList.remove('show');
     },
-    panel(id, html) {
+    panel(id, html, className) {
       let p = panels.get(id);
       if (html == null) { if (p) { p.el.remove(); panels.delete(id); } return; }
-      if (!p) { p = { el: el('div', 'rb-hp rb-panel', panelsBox), html: null }; panels.set(id, p); }
+      if (!p) { p = { el: el('div', 'rb-hp rb-panel', panelsBox), html: null, cls: '' }; panels.set(id, p); }
+      const cls = className ? String(className) : '';
+      if (p.cls !== cls) { p.cls = cls; p.el.className = `rb-hp rb-panel${cls ? ` ${cls}` : ''}`; }
       if (p.html !== html) { p.html = html; p.el.innerHTML = html; }
     },
     choose(title, options) {
@@ -641,7 +733,7 @@ export async function init(ctx) {
     setText(body.querySelector('.rb-vol-v'), `${Math.round(S.volume * 100)}%`);
   }
   function buildControls(body) {
-    const codes = (acts) => Object.entries(input.KEYMAP || {}).filter(([, a]) => acts.includes(a)).map(([c]) => c);
+    const codes = (acts) => acts.flatMap((a) => Object.entries(input.KEYMAP || {}).filter(([, x]) => x === a).map(([c]) => c));
     const keys = (acts) => {
       const cs = codes(acts);
       const names = [...new Set(cs.filter((c) => !c.startsWith('Arrow') || acts[0] !== 'forward').map((c) => KEYNAME[c] || (c.startsWith('Key') ? c.slice(3) : c.startsWith('Digit') ? c.slice(5) : c)))];
@@ -651,13 +743,15 @@ export async function init(ctx) {
       return names.map((n) => `<span class="rb-cap">${n}</span>`).join('');
     };
     const rows = ACTIONS.filter(([a]) => codes(a).length).map(([a, label]) => `<tr><td>${label}</td><td>${keys(a)}</td></tr>`).join('');
-    body.innerHTML = `
+    const kb = `
       <section><div class="rb-k">Keyboard and mouse</div><table class="rb-keys"><tr><td>Look</td><td><span class="rb-cap">Mouse</span></td></tr>${rows}</table>
-        <div class="rb-note">Click the view to capture the mouse. Esc releases it and pauses.</div></section>
+        <div class="rb-note">Click the view to capture the mouse. Esc releases it and pauses.</div></section>`;
+    const tc = `
       <section><div class="rb-k">Touch</div><table class="rb-keys">
         <tr><td>Move</td><td>Left thumb, anywhere on the left</td></tr><tr><td>Sprint</td><td>Push past the ring</td></tr>
         <tr><td>Look</td><td>Drag on the right</td></tr><tr><td>Zoom</td><td>Pinch</td></tr>
         <tr><td>Actions</td><td>Hex buttons, bottom right</td></tr><tr><td>Map, scan, pause</td><td>Top right</td></tr></table></section>`;
+    body.innerHTML = touch() ? tc + kb : kb + tc;
   }
   function buildCredits(body) {
     body.innerHTML = `<div class="rb-credits"><section>
@@ -666,6 +760,7 @@ export async function init(ctx) {
       <p><b>Map data</b> © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, ODbL. The baked campus data is a derivative database under the ODbL.</p>
       <p><b>Elevation</b> AWS Terrain Tiles (Mapzen Terrarium) from USGS 3DEP / NED, public domain.</p>
       <p><b>Typeface</b> JetBrains Mono, SIL Open Font License 1.1.</p>
+      <p>Hive theme: Tech Navy, Tech Gold, Buzz Gold. Font: JetBrains Mono (OFL).</p>
       <p><b>Engine</b> three.js (MIT). Every sound is synthesised in code.</p></section></div>`;
   }
 
@@ -673,7 +768,7 @@ export async function init(ctx) {
   const ro = { em: $('.rb-ro-place em'), name: $('.rb-ro-place span'), sub: $('.rb-ro-sub'), clock: $('.rb-ro-clock'), mode: $('.rb-ro-mode'), coords: $('.rb-ro-coords'), tele: $('.rb-ro-tele') };
   const pw = { a: $('.rb-pw-a'), b: $('.rb-pw-b') };
   function clockStr() { const h = ((ctx.clock.hour % 24) + 24) % 24, hh = Math.floor(h); return `${pad2(hh)}:${pad2(Math.floor((h - hh) * 60))}`; }
-  const coordStr = (x, z) => { const [lat, lon] = ctx.unproj(x, z); return `${lat.toFixed(5)}° N  ${Math.abs(lon).toFixed(5)}° W`; };
+  const coordStr = (x, z) => { const [lat, lon] = ctx.unproj(x, z), d = innerWidth < 400 ? 4 : 5; return `${lat.toFixed(d)}° N  ${Math.abs(lon).toFixed(d)}° W`; };
   const CARD = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
   let hdg = 0, lastPX = NaN, lastPZ = NaN, lastImp = -1, lastBanner = '', lastBannerAt = -1e9;
   const shownAt = new Map();
@@ -738,7 +833,7 @@ export async function init(ctx) {
       if (px < 8 || px > cmp.win - 8) { if (pip._on) { pip._on = false; pip.style.display = 'none'; } continue; }
       if (!pip._on) { pip._on = true; pip.style.display = ''; }
       pip.style.setProperty('--c', markerColor(w.m.color));
-      pip.style.transform = `translateX(${px.toFixed(1)}px) rotate(45deg)`;
+      pip.style.transform = `translateX(${px.toFixed(1)}px)`;
     }
   }
 
@@ -771,6 +866,7 @@ export async function init(ctx) {
       fm.vx = ctx.avatar.pos.x; fm.vz = ctx.avatar.pos.z; fm.s = touch() ? 0.7 : 0.95;
       fm.resize(); fm.labels = buildLabels(); fm.dirty = true;
       setText(fm.cur, coordStr(fm.vx, fm.vz));
+      $('.rb-map-tip').textContent = touch() ? 'Drag to pan · pinch to zoom · tap to pin' : 'Drag to pan · wheel to zoom · click to pin';
       fm.hud = [...root.querySelectorAll('.rb-map-head, .rb-map-legend, .rb-map-tip')].map((e) => { const b = e.getBoundingClientRect(); return [b.left - 4, b.top - 4, b.right + 4, b.bottom + 4]; });
     },
     close() { fm.ptrs.clear(); },
@@ -823,7 +919,7 @@ export async function init(ctx) {
       return true;
     };
     // Scale bar.
-    const nice = [20, 50, 100, 200, 500, 1000, 2000].find((m) => m * s >= 90) || 2000, bw = nice * s, bx = W - 24 - bw, by = H - 54;
+    const nice = [20, 50, 100, 200, 500, 1000, 2000].find((m) => m * s >= 90) || 2000, bw = nice * s, bx = W - 24 - bw, by = Math.min(H - 54, (fm.hud?.at(-1)?.[1] ?? H) - 12);
     g.strokeStyle = '#B3A369'; g.lineWidth = 2;
     g.beginPath(); g.moveTo(bx, by - 5); g.lineTo(bx, by); g.lineTo(bx + bw, by); g.lineTo(bx + bw, by - 5); g.stroke();
     g.font = FONTS.b; g.fillStyle = '#ffffff'; g.fillText(fmtDist(nice), bx + bw / 2, by - 10);
@@ -839,22 +935,18 @@ export async function init(ctx) {
     for (const m of ctx.markers.values()) {
       const x = (m.x - ox) * s, y = (m.z - oz) * s;
       if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
-      g.fillStyle = markerColor(m.color); g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 2;
-      g.beginPath();
-      if (m.kind === 'zone') for (let i = 0; i < 6; i++) g.lineTo(x + Math.cos((i * Math.PI) / 3) * 9, y + Math.sin((i * Math.PI) / 3) * 9);
-      else { g.moveTo(x, y - 8); g.lineTo(x + 8, y); g.lineTo(x, y + 8); g.lineTo(x - 8, y); }
-      g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = markerColor(m.color); g.strokeStyle = '#001a33'; g.lineWidth = 1.5;
+      hexPath(g, x, y, m.kind === 'zone' ? 11 : 9); g.fill(); g.stroke();
       free(x - 9, y - 9, x + 9, y + 9);
-      if (m.label) label(x, y, String(m.label), 'm', 17);
+      if (m.label) label(x, y, String(m.label), 'm', 19);
     }
     for (const l of fm.labels) {
       if (s < l.min) continue;
       const x = (l.x - ox) * s, y = (l.z - oz) * s;
       if (x < -60 || y < -20 || x > W + 60 || y > H + 20) continue;
       if (l.f === 'l' && free(x - 5, y - 5, x + 5, y + 5)) {
-        g.fillStyle = '#EAAA00'; g.beginPath();
-        for (let i = 0; i < 6; i++) g.lineTo(x + Math.cos((i * Math.PI) / 3) * 5, y + Math.sin((i * Math.PI) / 3) * 5);
-        g.closePath(); g.fill();
+        g.fillStyle = '#EAAA00'; g.strokeStyle = '#001a33'; g.lineWidth = 1;
+        hexPath(g, x, y, 6); g.fill(); g.stroke();
         label(x, y, l.t, 'l', -13);
       } else label(x, y, l.f === 'g' && s > 2.2 ? l.t2 : l.t, l.f);
     }
@@ -920,7 +1012,7 @@ export async function init(ctx) {
   // HUD boxes the cards keep clear of, measured when the scan opens (one layout read).
   function scanHud() {
     scan.hud.length = 0;
-    for (const e of document.querySelectorAll('.rb-readout, .rb-compass, .rb-mini, .rb-scanbar, .rb-hp, .rb-prompt.show, .rb-tbtn')) {
+    for (const e of document.querySelectorAll('.rb-readout, .rb-compass, .rb-mini, .rb-scanbar, .rb-hp, .rb-prompt.show, .rb-tbtn, .rb-hint, #credit')) {
       const b = e.getBoundingClientRect();
       if (b.width && b.height) scan.hud.push(b.left - 6, b.top - 6, b.right + 6, b.bottom + 6);
     }
@@ -946,6 +1038,7 @@ export async function init(ctx) {
     scan.on = on;
     root.classList.toggle('rb-scanning', on);
     if (on) {
+      clearTimeout(bn.timer); bn.anim?.cancel(); bn.el.style.opacity = 0; bn.until = 0;
       scan.max = Math.min(vw, vh) < 560 ? 4 : 6;
       scanSelect();
       scanHud();
@@ -1069,8 +1162,14 @@ export async function init(ctx) {
       if (!m && s.on) { s.on = false; s.r.classList.remove('on'); }
     });
   }
+  let wpAvoid = [], wpAvoidAt = -1e9;   // HUD boxes edge pins step around (minimap, touch buttons), re-measured every 0.5 s
   function wpFrame() {
     const placed = [];   // edge pins that kept their label this frame (slots run nearest first)
+    const now = performance.now(), bnOn = now < (bn.until || 0);
+    if (now - wpAvoidAt > 500) {
+      wpAvoidAt = now;
+      wpAvoid = [...document.querySelectorAll('.rb-mini, .rb-tbtn')].map((e) => e.getBoundingClientRect()).filter((b) => b.width && b.height);
+    }
     for (const s of wp.slots) {
       const m = s.m;
       if (!m) continue;
@@ -1089,13 +1188,15 @@ export async function init(ctx) {
         if (behind && Math.abs(dx) < 1e-3) dx = 1e-3;
         const k = Math.min((vw / 2 - 34) / Math.max(Math.abs(dx), 1e-6), (vh / 2 - 34) / Math.max(Math.abs(dy), 1e-6));
         x = vw / 2 + dx * k; y = vh / 2 + dy * k;
+        for (const b of wpAvoid) if (x > b.left - 16 && x < b.right + 16 && y > b.top - 26 && y < b.bottom + 26) y = b.top > vh / 2 ? b.top - 26 : b.bottom + 26;
       }
       if (!s.on) { s.on = true; s.r.classList.add('on'); }
       s.r.classList.toggle('edge', edge);
-      const mute = edge && placed.some(([px, py]) => Math.abs(px - x) < 120 && Math.abs(py - y) < 16);
+      const right = x > vw - 200;
+      const inBn = bnOn && y > bn.box.top - 12 && y < bn.box.bottom + 12 && (right ? x - 160 : x) < bn.box.right && (right ? x : x + 160) > bn.box.left;
+      const mute = scan.on || inBn || (edge && placed.some(([px, py]) => Math.abs(px - x) < 120 && Math.abs(py - y) < 16));
       if (edge && !mute) placed.push([x, y]);
       s.r.classList.toggle('mute', mute);
-      const right = x > vw - 200;
       if (right !== s.right) { s.right = right; s.r.classList.toggle('right', right); }
       s.r.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
     }

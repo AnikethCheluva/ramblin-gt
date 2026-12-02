@@ -423,8 +423,8 @@ export async function init(ctx) {
   }
   // Landmark tree rows (ctx.anchors.techGreenTrees: [x, z, species, scale] groups). The landmark vouches for each
   // spot, so no class or wall-clearance test; only keep clear of street furniture and the mapped trees.
-  const LT = ctx.anchors.techGreenTrees;
-  if (LT) for (let q = 0; q < LT.length; q += 4) {
+  // Tech Green's rows, plus trees other landmarks list in ctx.anchors.landmarkTrees (same [x, z, species, scale] groups).
+  for (const LT of [ctx.anchors.techGreenTrees, ctx.anchors.landmarkTrees]) if (LT) for (let q = 0; q < LT.length; q += 4) {
     const x = LT[q], z = LT[q + 1];
     if (roomFor(x, z, 3)) { occupy(x, z, 3); tx.push(x); tz.push(z); tsp.push(LT[q + 2]); tsc.push(LT[q + 3]); }
   }

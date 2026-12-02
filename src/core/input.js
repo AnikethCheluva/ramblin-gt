@@ -35,9 +35,9 @@ export function createInput(canvas) {
   addEventListener('keydown', (e) => {
     const a = KEYMAP[e.code];
     if (!a) return;
+    if (!state.enabled && a !== 'menu' && a !== 'map') return;   // menus keep Tab / Space / arrows
     if (a === 'scan' || a === 'jump' || e.code.startsWith('Arrow')) e.preventDefault();
     if (e.repeat) return;
-    if (!state.enabled && a !== 'menu' && a !== 'map') return;
     down(a);
   });
   addEventListener('keyup', (e) => { const a = KEYMAP[e.code]; if (a) up(a); });

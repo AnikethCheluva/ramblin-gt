@@ -103,6 +103,12 @@ export function createMapArt(world, isLandmarkId, isGreek) {
   };
 }
 
+// Pointy-top hex outline (the hive marker shape) as a path on g; caller fills / strokes.
+export function hexPath(g, x, y, r) {
+  const w = r * 0.8660254;
+  g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + w, y - r / 2); g.lineTo(x + w, y + r / 2); g.lineTo(x, y + r); g.lineTo(x - w, y + r / 2); g.lineTo(x - w, y - r / 2); g.closePath();
+}
+
 // Heading-up minimap: blit a rotated crop of the raster, then range ring, markers, north and the player arrow.
 export function drawMinimap(g, art, size, x, z, hdg, yaw, radius, markers, color) {
   const c = size / 2, k = c / radius, cos = Math.cos(-hdg), sin = Math.sin(-hdg);
@@ -117,20 +123,17 @@ export function drawMinimap(g, art, size, x, z, hdg, yaw, radius, markers, color
   // Range ring at half radius.
   g.strokeStyle = 'rgba(179,163,105,.28)'; g.lineWidth = 1;
   g.beginPath(); g.arc(c, c, c * 0.5, 0, Math.PI * 2); g.stroke();
-  // Markers: hexes for zones, diamonds otherwise; pinned to the rim when out of range.
+  // Markers: pointy-top cells in the marker colour with a navy wall; pinned to the rim when out of range.
   const edge = c - 7 * (size / 176);
   for (const m of markers.values()) {
     const dx = (m.x - x) * k, dz = (m.z - z) * k;
     let mx = cos * dx - sin * dz, mz = sin * dx + cos * dz;
     const l = Math.max(Math.abs(mx), Math.abs(mz)), out = l > edge;
     if (out) { mx *= edge / l; mz *= edge / l; }
-    const r = (m.kind === 'zone' ? 6 : 4.5) * (size / 176);
+    const r = (m.kind === 'zone' && !out ? 7 : 5.5) * (size / 176);
     g.fillStyle = color(m.color);
-    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.5;
-    g.beginPath();
-    if (m.kind === 'zone' && !out) for (let i = 0; i < 6; i++) { const a = (i * Math.PI) / 3; g.lineTo(c + mx + Math.cos(a) * r, c + mz + Math.sin(a) * r); }
-    else { g.moveTo(c + mx, c + mz - r); g.lineTo(c + mx + r, c + mz); g.lineTo(c + mx, c + mz + r); g.lineTo(c + mx - r, c + mz); }
-    g.closePath(); g.fill(); g.stroke();
+    g.strokeStyle = '#001a33'; g.lineWidth = 1.5 * (size / 176);
+    hexPath(g, c + mx, c + mz, r); g.fill(); g.stroke();
   }
   // North tick on the rim.
   const nx = c - Math.sin(hdg) * (c - 11), ny = c - Math.cos(hdg) * (c - 11);

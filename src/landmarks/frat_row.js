@@ -2,7 +2,7 @@
 // The 19 photographed houses are hand-modelled on their OSM pads (walls, roofs, porticos, porches, stairs, garden walls,
 // flags, lamps). All 39 houses carry their chapter's Greek letters: the 20 without a photo keep the procedural frat
 // archetype and get letters, porch furniture, porch lights and the odd hung flag at the porch ctx.buildings.frontOf
-// reports. Street dressing: parked cars, and the fenced empty BCM lot at 740 Techwood (demolished September 2025).
+// reports. Street dressing: parked cars, and the fenced BCM site at 740 Techwood (old building demolished September 2025; the new Baptist Collegiate Ministry building opens in 2027).
 // Two meshes: one opaque merged mesh (windows, brick, stucco, siding, half-timbering, slate, standing seam, glass, stone
 // and the flag are painted in the shader from per-vertex kinds) and one cut-out mesh for letters (canvas glyph atlas,
 // system fonts) and railings (balusters, Chinese Chippendale, chains, iron pickets).
@@ -18,7 +18,7 @@ export const meta = {
   anchor: [360, -150],
   keepNames: true,
   facts: [
-    '39 houses for 53 chapters: 30 IFC, 8 CPC and Alpha Delta Chi',
+    "Greek houses for Tech's 55 fraternity and sorority chapters",
     'Alpha Tau Omega, chartered 18 Sep 1888, was the first fraternity at Tech',
     "Chi Phi's 1929 house is on the National Register of Historic Places",
     "Sigma Chi's round brick rotunda marks the corner of 4th and Techwood",
@@ -1155,7 +1155,7 @@ export async function build(ctx) {
       }
     }
   });
-  // BCM site, 740 Techwood: demolished September 2025, an empty lot behind a green construction fence.
+  // BCM site, 740 Techwood: the old building was demolished in September 2025; the new one is under construction (opens 2027).
   run('bcm', () => {
     for (let i = 0; i < BCM_FENCE.length; i++) {
       const p = BCM_FENCE[i], r = BCM_FENCE[(i + 1) % BCM_FENCE.length], len = Math.hypot(r[0] - p[0], r[1] - p[1]), n = Math.ceil(len / 3);

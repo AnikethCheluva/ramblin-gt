@@ -24,7 +24,7 @@ const CX = 1035.5, CZ = 419.6, R2 = Math.SQRT1_2, HF = 27;
 // Shaft tiers: [bottom, top] in metres above the plaza pad, notch depth. The faces never set back; the notches deepen.
 const TIER = [[0, 169.1, 11.0], [169.1, 212.8, 13.4], [212.8, 229.5, 15.7]];
 // Surface kinds painted by the body shader.
-const GRAN = 0, FACE = 1, NOTCH = 2, GOLD = 3, STEEL = 4, DRUM = 5, PLANT = 6, FIN = 7, PORTAL = 8, BAL = 9;
+const GRAN = 0, FACE = 1, NOTCH = 2, GOLD = 3, STEEL = 4, DRUM = 5, FIN = 7, PORTAL = 8, BAL = 9;
 
 // Plan frame: u = 0.7071 (dx - dz) points NE, v = 0.7071 (dx + dz) points SE. rot() turns N corner -> E -> S -> W.
 const W = ([u, v]) => [CX + R2 * (u + v), CZ + R2 * (v - u)];
@@ -98,6 +98,33 @@ export async function build(ctx) {
     }
     if (top) hpolyUV([[-a1, -a1], [a1, -a1], [a1, a1], [-a1, a1]], y1, true);
   }
+  // Flat face through world points, normal taken from the points and turned away from the world point o.
+  function faceAway(pts, o) {
+    const [a, b, c] = pts, ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], wx = c[0] - a[0], wy = c[1] - a[1], wz = c[2] - a[2];
+    let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+    const l = Math.hypot(nx, ny, nz), m = pts.reduce((s, p) => [s[0] + p[0], s[1] + p[1], s[2] + p[2]], [0, 0, 0]).map((v) => v / pts.length);
+    if (nx * (m[0] - o[0]) + ny * (m[1] - o[1]) + nz * (m[2] - o[2]) < 0) { nx = -nx; ny = -ny; nz = -nz; }
+    if (pts.length === 4) quad(...pts, nx / l, ny / l, nz / l);
+    else { const v = pts.map((p) => vx(p[0], p[1], p[2], nx / l, ny / l, nz / l)); tri(v[0], v[1], v[2], nx / l, ny / l, nz / l); }
+  }
+  // Block lofted from plan rectangle r0 = [u0, u1, v0, v1] at y0 to r1 at y1 (sloped sides), in corner frame c;
+  // mirror reflects the plan across the notch diagonal (u, v) -> (-v, -u).
+  function loft(r0, r1, y0, y1, c, mirror) {
+    const pt = (r, i, y) => { let p = [[r[0], r[2]], [r[1], r[2]], [r[1], r[3]], [r[0], r[3]]][i]; if (mirror) p = [-p[1], -p[0]]; const [x, z] = W(rot(c, p)); return [x, y, z]; };
+    const lo = [0, 1, 2, 3].map((i) => pt(r0, i, y0)), hi = [0, 1, 2, 3].map((i) => pt(r1, i, y1));
+    const o = [0, 1, 2].map((k) => (lo.reduce((s, p) => s + p[k], 0) + hi.reduce((s, p) => s + p[k], 0)) / 8);
+    for (let i = 0; i < 4; i++) faceAway([lo[i], lo[(i + 1) % 4], hi[(i + 1) % 4], hi[i]], o);
+    faceAway(hi, o); faceAway(lo, o);
+  }
+  // Antiprism band between two plan squares around the axis (B[i] lies between A[i] and A[i + 1]).
+  function antiprism(A, yA, B, yB) {
+    const P3 = ([u, v], y) => { const [x, z] = W([u, v]); return [x, y, z]; }, o = [CX, (yA + yB) / 2, CZ];
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      faceAway([P3(A[i], yA), P3(A[j], yA), P3(B[i], yB)], o);
+      faceAway([P3(B[i], yB), P3(A[j], yA), P3(B[j], yB)], o);
+    }
+  }
 
   // ------------------------------------------------------------------ shaft faces
   // One grid per face, so the three tiers share edges (no T-junctions); columns <= 4 m let the plinth follow the plaza.
@@ -128,6 +155,9 @@ export async function build(ctx) {
       hpolyUV([[a, -a - 0.6], [a + 0.6, -a - 0.6], [a + 0.6, -a], [a, -a]].map(R), y1, true);
     }
   });
+  // Super-columns: 2.4 m granite pilasters 0.6 m proud, two per face, plinth to the capital (photo 22, base photos).
+  style(GRAN);
+  for (let c = 0; c < 4; c++) for (const s of [-10.1, 10.1]) boxUV(HF - 0.05, HF + 0.6, s - 1.2, s + 1.2, Yb, Y(230.7), c, false, false);
   // Setbacks: the L-shaped horn roofs get a flat granite cap with a 0.6 m coping projecting 0.3 m.
   for (let t = 0; t < 2; t++) {
     const a = HF - TIER[t][2], b = HF - TIER[t + 1][2], yt = Y(TIER[t][1]), yc = yt - 0.6, o = 0.3;
@@ -164,12 +194,10 @@ export async function build(ctx) {
     style(GRAN, '#BE9A8A');
     hpolyUV([A, B, R([16, -16])], Y(16), true);   // terrace over the portal
     style(GRAN);
-    for (const [h0, h1, p] of [[20.5, 21.5, 0.3], [21.5, 22.5, 0.6], [22.5, 23.5, 0.9]]) {
-      boxUV(16 - 4.6, 16 + p, -HF - p, -HF + 3.0, Y(h0), Y(h1), c);   // leg on the NW-face side of the notch
-      boxUV(HF - 3.0, HF + p, -16 - p, -16 + 4.6, Y(h0), Y(h1), c);   // leg on the NE-face side
-    }
+    // flared corbel capital on each leg: 3.0 m wide at 20.5 m to 5.5 m at 23.5 m, projecting 1.5 m (photos boap_3, up)
+    for (const m of [false, true]) loft([12.4, 15.4, -HF - 0.2, -HF + 3.0], [11.15, 16.65, -HF - 1.5, -HF + 3.0], Y(20.5), Y(23.5), c, m);
   }
-  // Portal wall across a notch mouth A -> B: stepped arch of six rings (0.4 m smaller, 0.25 m deeper each), glazed
+  // Portal wall across a notch mouth A -> B: stepped arch of six rings (0.4 m smaller, 0.35 m deeper each), glazed
   // arch with brass doors, balustrade on the terrace edge. The arch stands on the local ground. Returns that ground.
   function portal(A, B) {
     const M = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2], L = Math.hypot(B[0] - A[0], B[1] - A[1]);
@@ -179,7 +207,7 @@ export async function build(ctx) {
     const ex = R2 * (e[0] + e[1]), ez = R2 * (e[1] - e[0]);
     const ox = -R2 * (d[0] + d[1]), oz = -R2 * (d[1] - d[0]);   // outward normal (world)
     let g = -Infinity;
-    for (const a of [-5.2, -2.6, 0, 2.6, 5.2]) for (const dd of [-0.5, 0.75, 1.5]) { const [x, z] = at(a, dd); g = Math.max(g, ctx.heightAt(x, z)); }
+    for (const a of [-5.2, -2.6, 0, 2.6, 5.2]) for (const dd of [-0.5, 1.0, 2.1]) { const [x, z] = at(a, dd); g = Math.max(g, ctx.heightAt(x, z)); }
     const R0 = 5.2, ys = g + 8.0, S = 10;
     const outline = (r) => {
       const o = [[r, g], [r, ys]];
@@ -194,20 +222,22 @@ export async function build(ctx) {
       tri(ids[t[0]], ids[t[1]], ids[t[2]], ox, 0, oz);
     }
     for (let k = 0; k < 6; k++) {
-      const r = R0 - 0.4 * k, o = outline(r), d0 = 0.25 * k, d1 = d0 + 0.25, o2 = outline(r - 0.4);
+      const r = R0 - 0.4 * k, o = outline(r), d0 = 0.35 * k, d1 = d0 + 0.35, o2 = outline(r - 0.4);
       for (let j = 0; j < o.length - 1; j++) {
         const [a0, y0] = o[j], [a1, y1] = o[j + 1];
         let na = y0 - y1, ny = a1 - a0;   // soffit faces the opening's axis
         const l = Math.hypot(na, ny); na /= l; ny /= l;
+        style(GRAN, '#6D5D55');   // soffits in the arch's own shadow (bold dark lines in photos basefront, boap_3)
         quad(P3(a0, y0, d0), P3(a1, y1, d0), P3(a1, y1, d1), P3(a0, y0, d1), na * ex, ny, na * ez);
+        style(GRAN);
         if (k < 5) quad(P3(a0, y0, d1), P3(a1, y1, d1), P3(o2[j + 1][0], o2[j + 1][1], d1), P3(o2[j][0], o2[j][1], d1), ox, 0, oz);
       }
     }
     style(PORTAL, '#2A3540');
-    const gl = outline(R0 - 2.0), gi = gl.map(([a, y]) => { const [x, z] = at(a, 1.5); return vx(x, y, z, ox, 0, oz, a, y - g); });
+    const gl = outline(R0 - 2.0), gi = gl.map(([a, y]) => { const [x, z] = at(a, 2.1); return vx(x, y, z, ox, 0, oz, a, y - g); });
     for (const t of THREE.ShapeUtils.triangulateShape(gl.map(([a, y]) => new THREE.Vector2(a, y)), [])) tri(gi[t[0]], gi[t[1]], gi[t[2]], ox, 0, oz);
     style(GRAN, '#B08A7C');
-    quad(P3(-R0, g + 0.03, 0), P3(R0, g + 0.03, 0), P3(R0, g + 0.03, 1.5), P3(-R0, g + 0.03, 1.5), 0, 1, 0);
+    quad(P3(-R0, g + 0.03, 0), P3(R0, g + 0.03, 0), P3(R0, g + 0.03, 2.1), P3(-R0, g + 0.03, 2.1), 0, 1, 0);
     style(BAL);
     const h = L / 2, pq = [[-h, 0], [h, 0], [h, 0], [-h, 0]];
     quad(P3(-h, Y(16), 0), P3(h, Y(16), 0), P3(h, Y(17), 0), P3(-h, Y(17), 0), ox, 0, oz, pq);
@@ -217,13 +247,16 @@ export async function build(ctx) {
   }
 
   // ------------------------------------------------------------------ capital zone (230.7-235 m)
-  // Dark drum with X-bracing painted between the posts, sixteen posts, eight super-column finials.
-  style(DRUM, '#1A1719');
+  // Open steel drum, X-braced between the posts (cut-out, both sides), sixteen posts, eight super-column finials.
+  style(DRUM, '#3A2A2C');
   {
     const dr = octW(23), hw = 23 * Math.tan(Math.PI / 8);
     for (let k = 0; k < 8; k++) {
       const a = dr[k], b = dr[(k + 1) % 8], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
-      quad([a[0], Y(230.7), a[1]], [b[0], Y(230.7), b[1]], [b[0], Y(235.0), b[1]], [a[0], Y(235.0), a[1]], dz / l, 0, -dx / l, [[-hw, 0], [hw, 0], [hw, 0], [-hw, 0]]);
+      const pq = [[-hw, 0], [hw, 0], [hw, 0], [-hw, 0]];
+      quad([a[0], Y(230.7), a[1]], [b[0], Y(230.7), b[1]], [b[0], Y(235.0), b[1]], [a[0], Y(235.0), a[1]], dz / l, 0, -dx / l, pq);
+      // inner face: through the near side's gaps a level view sees the far side's bracing (photo 23 reads dark there)
+      quad([a[0], Y(230.7), a[1]], [b[0], Y(230.7), b[1]], [b[0], Y(235.0), b[1]], [a[0], Y(235.0), a[1]], -dz / l, 0, dx / l, pq);
     }
     hpoly(dr, Y(230.7), false);   // seen from below where it bridges the notches
   }
@@ -239,7 +272,7 @@ export async function build(ctx) {
     }
   }
   style(GRAN);
-  for (let c = 0; c < 4; c++) for (const s of [-10.1, 10.1]) boxUV(24.6, 27.0, s - 1.2, s + 1.2, Y(230.7), Y(233.8), c, true, false);
+  for (let c = 0; c < 4; c++) for (const s of [-10.1, 10.1]) boxUV(24.6, HF + 0.6, s - 1.2, s + 1.2, Y(230.7), Y(233.8), c, true, false);
 
   // ------------------------------------------------------------------ crown: ledges, plant core, finial
   for (const [h0, h1, a] of [[235.0, 235.7, 26.1], [242.2, 243.5, 23.0], [254.0, 255.4, 17.0], [274.6, 275.0, 6.95], [285.1, 286.1, 3.85]]) {
@@ -247,12 +280,13 @@ export async function build(ctx) {
     style(GOLD, '#D9BC8A'); ringW(o, Y(h0), Y(h1));
     style(STEEL, '#4A4246'); hpoly(o, Y(h1), true); hpoly(o, Y(h0), false);
   }
-  // Penthouses and cooling tower: photo 23 shows only a slightly darker middle, about 12 m wide, in tiers 1-2.
-  style(PLANT, '#5A4E50');
-  for (const [h0, h1, a] of [[235.7, 252.0, 6.0], [252.0, 262.0, 4.0]]) { const o = octW(a); ringW(o, Y(h0), Y(h1)); hpoly(o, Y(h1), true); }
   style(FIN, '#E2DDD4'); frustum(1.9, 1.9, Y(286.1), Y(290.0), true);
-  style(GOLD, '#D9BC8A'); frustum(1.6, 1.9, Y(290.0), Y(292.6), false);
-  style(FIN, '#E2DDD4'); frustum(1.9, 1.0, Y(292.6), Y(297.1), false); frustum(1.0, 1.0, Y(297.1), Y(308.8), false); frustum(1.0, 0, Y(308.8), Y(311.8), false);
+  // Faceted collar (photo 23): gold gables rise from the block's faces to a square turned 45 degrees, then cream
+  // facets fold back to the corner-on needle.
+  const sq = (h) => [[h, -h], [h, h], [-h, h], [-h, -h]], dia = (r) => [[r, 0], [0, r], [-r, 0], [0, -r]];
+  style(GOLD, '#D9BC8A'); antiprism(sq(1.9), Y(290.0), dia(1.9), Y(292.6));
+  style(FIN, '#E2DDD4'); antiprism(dia(1.9), Y(292.6), sq(1.0).slice(1).concat([sq(1.0)[0]]), Y(295.0));
+  frustum(1.0, 1.0, Y(295.0), Y(308.8), false); frustum(1.0, 0, Y(308.8), Y(311.8), false);
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
@@ -262,6 +296,7 @@ export async function build(ctx) {
   geo.setIndex(nv > 65535 ? new THREE.Uint32BufferAttribute(I, 1) : new THREE.Uint16BufferAttribute(I, 1));
   geo.computeBoundingSphere();
   const body = new THREE.Mesh(geo, bodyMaterial(THREE, look, Y0));
+  body.material.alphaToCoverage = true;   // only the capital gap (kind 5) writes alpha < 1
   body.name = 'boa_plaza:body';
   body.matrixAutoUpdate = false;
 
@@ -304,9 +339,9 @@ float cov = lc.x;
 float nt = smoothstep(0.3, 0.7, uNight);
 alpha = mix(cov, 1.0, nt);   // night: the shell glows solid, structure brighter than the gaps
 if (alpha < 0.02) discard;
-// mauve-brown louvres and members with pale sunlit top edges (photos 02 and 23)
-albedo = mix(mix(${glsl(look, '#7E6668')}, ${glsl(look, '#CDBDB8')}, lc.y), ${glsl(look, '#4A3C40')}, lc.z) * (0.9 + 0.2 * vnoise(vWorld.xz * 0.37 + H * 0.29));
-emissive += ${glsl(look, '#F0A848')} * 1.1 * uNight * mix(0.35, 1.0, cov);`,
+// red-brown louvres and members with warm sunlit top edges (photos 02, 14, 23)
+albedo = mix(mix(${glsl(look, '#7A4F4C')}, ${glsl(look, '#B98E86')}, lc.y), ${glsl(look, '#4A3C40')}, lc.z) * (0.9 + 0.2 * vnoise(vWorld.xz * 0.37 + H * 0.29));
+emissive += ${glsl(look, '#E8902A')} * 1.15 * uNight * mix(0.35, 1.0, cov);`,
   });
   latMat.alphaToCoverage = true;   // MSAA turns the coverage into real see-through; no sorting needed
   const lattice = new THREE.Mesh(lgeo, latMat);
@@ -331,6 +366,10 @@ emissive += ${glsl(look, '#F0A848')} * 1.1 * uNight * mix(0.35, 1.0, cov);`,
     C.addBox((A[0] + B[0]) / 2 - (0.2 * dz) / l, (A[1] + B[1]) / 2 + (0.2 * dx) / l, l / 2, 0.2, Math.atan2(-dz, dx), { top: Y(17), bottom: Y(15.9), id: id(`balustrade${c}`), walkable: false });
   }
   C.addPolygon(flat(ring12(11).map(W)), { top: Y(169.1), bottom: Yb - 3, id: id('t1') });
+  for (let c = 0; c < 4; c++) for (const s of [-10.1, 10.1]) {   // super-column pilasters
+    const a = W(rot(c, [HF + 0.3, s - 1.2])), b = W(rot(c, [HF + 0.3, s + 1.2]));
+    C.addBox((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 1.2, 0.3, Math.atan2(a[1] - b[1], b[0] - a[0]), { top: Y(230.7), bottom: Yb - 3, id: id(`pilaster${c}${s > 0 ? 'b' : 'a'}`) });
+  }
   C.addPolygon(flat(ring12(13.4).map(W)), { top: Y(212.8), bottom: Y(169.1), id: id('t2') });
   C.addPolygon(flat(ring12(15.7).map(W)), { top: Y(230.7), bottom: Y(212.8), id: id('t3') });
   let lo = 230.7;
@@ -346,7 +385,7 @@ emissive += ${glsl(look, '#F0A848')} * 1.1 * uNight * mix(0.35, 1.0, cov);`,
 
 const glsl = (look, hex) => { const c = look.lin(hex); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
 
-// Lattice coverage at H (above the pad) and L = (metres from the facet centre, facet half-width): 0.32 m louvres every
+// Lattice coverage at H (above the pad) and L = (metres from the facet centre, facet half-width): 0.48 m louvres every
 // 0.8 m, plus 0.7 m members on the hips, 0.4 m on the facet centre line and one X per panel (one panel per facet in tiers 1-2,
 // three in tier 3). Box-filtered, and the louvres fade to their average once they are under a pixel.
 // Returns (coverage, share of it that is a louvre's light top edge, share that is a louvre's shaded underside).
@@ -362,20 +401,20 @@ vec3 latCov(float H, vec2 L, float ax, float ah, vec3 wp) {
   float b = clamp((H - hb) / (ht - hb), 0.0, 1.0);
   float xd = abs(hw * (2.0 * b - 1.0));
   float sf = (ht - hb) / length(vec2(2.0 * hw, ht - hb));
-  float mh = pulseL(hw - x, -0.35, 0.35, ax);   // hips: pale edges that outline each facet (photos 04, 23)
+  float mh = pulseL(hw - x, -0.35, 0.35, ax);   // hips, louvre-coloured (photo 23: they do not stand out)
   float m = max(pulseL(x, -0.2, 0.2, ax), pulseL(abs(x - xd) * sf, -0.2, 0.2, ax * sf));
-  // Louvres 0.32 m thick and 0.6 m deep: seen from below, each one's shaded underside shows beneath its front edge,
+  // Louvres 0.48 m thick and 0.6 m deep: seen from below, each one's shaded underside shows beneath its front edge,
   // so from the street and campus the crown reads nearly solid and darker; level views (photo 23) see through.
   vec3 rv = wp - uCamPos;
-  float lo = -0.16 - min(0.6 * abs(rv.y) / max(length(rv.xz), 1.0), 0.24);   // stays inside the 0.8 m cell (<= 70%)
+  float lo = -0.24 - min(0.6 * abs(rv.y) / max(length(rv.xz), 1.0), 0.2);   // stays inside the 0.8 m cell (<= 85%)
   float xt = (fract(H / 0.8 + 0.325) - 0.5) * 0.8;
   float far = smoothstep(0.3, 0.6, ah / 0.8);
-  float tube = mix(pulseL(xt, lo, 0.16, ah), (0.16 - lo) / 0.8, far);
-  float hi = mix(pulseL(xt, 0.05, 0.16, ah), 0.1375, far);           // the sunlit top edge
-  float un = mix(pulseL(xt, lo, -0.16, ah), (-0.16 - lo) / 0.8, far); // the underside
+  float tube = mix(pulseL(xt, lo, 0.24, ah), (0.24 - lo) / 0.8, far);
+  float hi = mix(pulseL(xt, 0.13, 0.24, ah), 0.1375, far);           // the sunlit top edge
+  float un = mix(pulseL(xt, lo, -0.24, ah), (-0.24 - lo) / 0.8, far); // the underside
   float cov = 1.0 - (1.0 - tube) * (1.0 - m) * (1.0 - mh);
   float k = (1.0 - m) * (1.0 - mh) / max(cov, 1e-3);
-  return vec3(cov, hi * k + mh / max(cov, 1e-3), un * k);
+  return vec3(cov, hi * k, un * k);
 }`;
 
 // ---------------------------------------------------------------------- body material
@@ -391,15 +430,15 @@ uniform vec2 uC;
 uniform float uY0;
 varying vec4 vK;
 const vec3 GRANITE = ${c('#C6A99B')}, PLINTH = ${c('#6E3A35')}, GLASS = ${c('#1C1D2C')}, SPAND = ${c('#10161C')};
-const vec3 SLOTG = ${c('#1E2440')}, WARM = ${c('#FFE2A8')}, STEELC = ${c('#4A4246')}, AMBER = ${c('#F0A848')};
-const vec3 SLAT = ${c('#9C8584')};
+const vec3 SLOTG = ${c('#1E2440')}, WARM = ${c('#FFE2A8')};
+const vec3 SLAT = ${c('#9C8584')}, FARGLASS = ${c('#2A1A24')}, LATGLOW = ${c('#E8902A')} * 1.15;
 float pulse(float x, float a, float b, float w) { return (clamp(x + 0.5 * w, a, b) - clamp(x - 0.5 * w, a, b)) / w; }
 // Dark glass that mirrors the sky at grazing angles (looking up the face from the plaza).
 vec3 sheen(vec3 g, vec3 R, vec3 nn) {
   float k = clamp(-dot(R, nn), 0.0, 1.0);
   vec3 rf = reflect(R, nn);
   vec3 sky = mix(uHorizon, uSkyMid, clamp(rf.y * 1.4 + 0.1, 0.0, 1.0));
-  return mix(g, sky, 0.05 + 0.55 * pow(1.0 - k, 4.0));
+  return mix(g, sky, 0.03 + 0.35 * pow(1.0 - k, 4.0));
 }`,
     fragmentMain: /* glsl */ `
 int kind = int(vK.x + 0.5);
@@ -433,7 +472,7 @@ if (kind == 1 || kind == 2) {
     float sp = pulse(abs(fract((H - 0.6) / 4.0 + 0.5) - 0.5) * 4.0, -0.6, 0.6, aH);
     vec3 gl = mix(glass, SPAND, sp);
     // far away the piers read narrower than their 35% (their sides and the glass beside them fall in shadow)
-    vec3 strip = mix(mix(GRANITE, mix(glass, SPAND, 0.3), 0.72), mix(GRANITE, gl, gS), fine);
+    vec3 strip = mix(mix(GRANITE, mix(FARGLASS, SPAND, 0.3), 0.7), mix(GRANITE, gl, gS), fine);
     float bc = 0.5 * (sc + 1.2 + edge - 0.45);
     vec3 bayC = mix(gl, GRANITE * 0.85, pulse(as - bc, -0.07, 0.07, aw) * fine);
     float zone = step(3.7, hl) * step(H, 229.6);
@@ -441,15 +480,16 @@ if (kind == 1 || kind == 2) {
     albedo = mix(albedo, strip, inner * zone);
     albedo = mix(albedo, bayC, bay * zone);
     float k = floor(s / 1.55 + 0.5);
-    float lit = step(0.72, hash2(vec2(floor(k / 3.0) + fid * 61.0, fl + 11.0)));
-    float litB = step(0.7, hash2(vec2(floor(s / 2.0) + fid * 37.0 + 100.0, fl + 5.0)));
-    glow = zone * (inner * mix(0.72 * 0.7 * 0.28, gS * (1.0 - sp) * lit, fine) + bay * (1.0 - sp) * litB);
+    float lit = step(0.9, hash2(vec2(floor(k / 3.0) + fid * 61.0, fl + 11.0)));
+    float litB = step(0.9, hash2(vec2(floor(s / 2.0) + fid * 37.0 + 100.0, fl + 5.0)));
+    glow = zone * (inner * mix(0.65 * 0.7 * 0.1, gS * (1.0 - sp) * lit, fine) + bay * (1.0 - sp) * litB);
   } else {
-    // ---- notch wall: granite, one deep punched window per floor centred on the granite part, glazed slot in the
-    // last 2 m at the inside corner (the fin is geometry)
+    // ---- notch wall: granite pier with one punched window per floor, then a glazed slot to the inside corner:
+    // 3 m in the lower tier (photo 21: mostly granite), half the notch depth above (photos 23, 02, 04)
     float t = 27.0 - as;
-    float slotM = pulse(t, nn - 2.0, 40.0, aw) * step(17.0, H);
-    float tc = 0.5 * (nn - 2.0);
+    float g0 = H < 169.1 ? nn - 3.0 : 0.5 * nn;
+    float slotM = pulse(t, g0, 40.0, aw) * step(17.0, H);
+    float tc = 0.5 * g0;
     float win = pulse(t, tc - 0.9, tc + 0.9, aw) * pulse(fy, 1.0, 3.0, aH) * step(24.0, H);
     float rev = win * max(pulse(fy, 2.75, 3.2, aH), pulse(t, tc + 0.65, tc + 1.0, aw));   // painted reveal
     vec3 wg = sheen(SLOTG, R, n0);
@@ -458,7 +498,7 @@ if (kind == 1 || kind == 2) {
     float sm = pulse(abs(fract(H / 4.0 + 0.5) - 0.5) * 4.0, -0.09, 0.09, aH);
     albedo = mix(albedo, mix(wg, GRANITE * 0.55, sm), slotM);
     float cid = (U > 0.0 ? 1.0 : 0.0) + (V > 0.0 ? 2.0 : 0.0);
-    glow = (win - rev) * step(0.65, hash2(vec2(fid + 4.0 * cid + 300.0, fl))) + slotM * (1.0 - sm) * step(0.7, hash2(vec2(cid + 200.0, fl))) * 0.8;
+    glow = (win - rev) * step(0.88, hash2(vec2(fid + 4.0 * cid + 300.0, fl))) + slotM * (1.0 - sm) * step(0.9, hash2(vec2(cid + 200.0, fl))) * 0.8;
   }
   if (hl < 1.2) albedo = PLINTH;
 } else if (kind == 0) {
@@ -474,15 +514,16 @@ if (kind == 1 || kind == 2) {
 } else if (kind == 4) {
   albedo = vColor;                       // steel: ledge tops and undersides, posts
 } else if (kind == 5) {
-  // ---- dark drum under the base ledge, X-braced between the posts
+  // ---- open capital gap under the base ledge: one X-brace per facet between top and bottom chords, sky showing
+  // through (photo 02); alpha to coverage, about 40% solid once the members are under a pixel; solid glow at night
   float bx = abs(vK.z) / 9.527, by = clamp((H - 230.7) / 4.3, 0.0, 1.0);
   float dm = min(abs(bx - by), abs(bx - (1.0 - by))) * 3.92;
-  float br = pulse(dm, -0.15, 0.15, 0.41 * aP + 0.91 * aH);
-  albedo = mix(vColor, STEELC, br);
-  gem = AMBER * 0.35 * (0.3 + br);
-} else if (kind == 6) {
-  albedo = vColor;                       // plant inside the pyramid
-  gem = ${c('#C07830')} * 0.5;
+  float wb = 0.41 * aP + 0.91 * aH;
+  float br = max(pulse(dm, -0.2, 0.2, wb), max(pulse(H, 230.6, 231.0, aH), pulse(H, 234.6, 235.1, aH)));
+  alpha = mix(mix(br, 0.4, smoothstep(0.3, 0.6, wb)), 1.0, smoothstep(0.3, 0.7, uNight));
+  if (alpha < 0.02) discard;
+  albedo = vColor;
+  gem = LATGLOW * 0.6 * mix(0.35, 1.0, br);
 } else if (kind == 7) {
   albedo = vColor;                       // cream finial, floodlit white at night
   gem = ${c('#F4F1E8')} * 0.8;
@@ -500,6 +541,14 @@ if (kind == 1 || kind == 2) {
   float bal = pulse(abs(fract(vK.z / 0.4 + 0.5) - 0.5) * 0.4, -0.07, 0.07, aP);
   albedo = GRANITE;
   if (rail < 0.5) { albedo = mix(${c('#3A2C28')}, GRANITE, bal); shadeK *= mix(0.6, 1.0, bal); }
+}
+// Past ~250 m the photos show the darkest tower on the skyline (copper-mauve to navy): shadowed reveals and glass
+// take over, so facade and granite darken toward copper-maroon, keeping their pattern (offsets part of the haze lift).
+// Faces turned from the sun drop further (real shade is about half the engine's two-tone shade; photos 04, 11, 23).
+if (kind <= 2) {
+  float farD = smoothstep(250.0, 1000.0, length(vWorld - uCamPos));
+  albedo *= mix(vec3(1.0), vec3(0.62, 0.38, 0.36), farD);
+  shadeK *= 1.0 - 0.5 * farD * (1.0 - smoothstep(0.1, 0.55, dot(n, uSunDir)));
 }
 emissive += WARM * glow * 0.7 * uNight + gem * uNight;`,
   });

@@ -17,6 +17,7 @@ export const meta = {
     'Enclosed and expanded in 2001-04 to about 300,000 sq ft',
     'Home of the Coach Herb McAuley Aquatic Center',
     'Indoor track on the 5th floor: 6.5 laps to the mile',
+    'Esports arena and athletic training center opened on Level 2 in spring 2026',
   ],
 };
 
