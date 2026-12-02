@@ -71,7 +71,10 @@ try {
   await first.waitForFunction((x) => window.rb.ctx.scene.children.some((child) =>
     child.name === 'remote-player' && Math.abs(child.position.x - x) < 1), movedX, { timeout: 15000 });
 
+  await second.keyboard.down('w');
   await second.locator('[data-toggle]').click();
+  await second.keyboard.up('w');
+  assert.equal(await second.evaluate(() => window.rb.ctx.input.held('forward')), false);
   const beforeChat = await second.evaluate(() => window.rb.ctx.avatar.pos.toArray());
   await second.locator('input[aria-label="Message"]').fill('Hello campus');
   await second.locator('input[aria-label="Message"]').press('w');
@@ -87,6 +90,8 @@ try {
   await second.locator('input[aria-label="Message"]').press('Enter');
   await first.getByRole('log').getByText('<img src=x onerror=alert(1)>', { exact: false }).waitFor({ timeout: 10000 });
   assert.equal(await first.locator('[data-messages] img').count(), 0);
+  await second.locator('[data-toggle]').click();
+  assert.equal(await second.evaluate(() => document.activeElement === window.rb.ctx.canvas), true);
 
   await second.evaluate(() => window.rb.mode('rocket-bike'));
   await first.waitForFunction(() => window.rb.ctx.scene.children.some((child) =>

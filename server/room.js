@@ -29,8 +29,10 @@ export class CampusRoom extends Room {
     }, 1000 / 30);
     this.onMessage('look', (client, value) => {
       const player = this.players.get(client.sessionId);
-      if (!player || !value || typeof value !== 'object' ||
+      const now = Date.now();
+      if (!player || now - player.lastLook < 100 || !value || typeof value !== 'object' ||
           LOOK_KEYS.some((key) => typeof value[key] !== 'string' || value[key].length > 30)) return;
+      player.lastLook = now;
       const look = Object.fromEntries(LOOK_KEYS.map((key) => [key, value[key]]));
       player.look = look;
       const pending = this.pendingPoses.get(client.sessionId);
@@ -69,7 +71,7 @@ export class CampusRoom extends Room {
   }
 
   onJoin(client) {
-    this.players.set(client.sessionId, { pose: null, look: null, lastUpdate: 0, lastChat: 0 });
+    this.players.set(client.sessionId, { pose: null, look: null, lastUpdate: 0, lastChat: 0, lastLook: 0 });
     this.sendSnapshot(client);
     this.broadcast('joined', { id: client.sessionId }, { except: client });
   }

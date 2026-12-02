@@ -36,6 +36,7 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   assert.ok(session.roomId);
   const first = await client.joinById(session.roomId, { version: 1 });
   first.onMessage('snapshot', () => {});
+  first.onMessage('poses', () => {});
   first.onMessage('joined', () => {});
   first.onMessage('left', () => {});
   const second = await client.joinById(session.roomId, { version: 1 });
@@ -75,9 +76,20 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   for (let index = 0; index < 38; index++) {
     const guest = await client.joinById(session.roomId, { version: 1 });
     guest.onMessage('snapshot', () => {});
+    guest.onMessage('poses', () => {});
     guest.onMessage('joined', () => {});
     guest.onMessage('left', () => {});
     guests.push(guest);
   }
   await assert.rejects(client.joinById(session.roomId, { version: 1 }));
+  await guests.pop().leave();
+  let replacement;
+  for (let attempt = 0; attempt < 20 && !replacement; attempt++) {
+    try { replacement = await client.joinById(session.roomId, { version: 1 }); }
+    catch { await delay(50); }
+  }
+  assert.ok(replacement, 'a departing player should free a place');
+  replacement.onMessage('snapshot', () => {});
+  replacement.onMessage('left', () => {});
+  guests.push(replacement);
 });

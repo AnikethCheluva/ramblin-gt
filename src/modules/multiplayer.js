@@ -21,6 +21,8 @@ export async function init(ctx) {
   let teleport = false;
   let heartbeat = 0;
   let unread = 0;
+  let lookDirty = true;
+  let lastLookSent = 0;
 
   const panel = document.createElement('section');
   panel.setAttribute('aria-label', 'Campus chat');
@@ -41,6 +43,8 @@ export async function init(ctx) {
       unread = 0;
       toggle.textContent = 'Campus chat';
       input.focus();
+    } else {
+      ctx.canvas.focus();
     }
   };
   panel.addEventListener('keydown', (event) => {
@@ -48,7 +52,7 @@ export async function init(ctx) {
     if (event.key === 'Escape' && !chat.hidden) {
       chat.hidden = true;
       toggle.setAttribute('aria-expanded', 'false');
-      toggle.focus();
+      ctx.canvas.focus();
       event.preventDefault();
     }
   });
@@ -136,7 +140,7 @@ export async function init(ctx) {
         messages.scrollTop = messages.scrollHeight;
       });
       room.onDrop(() => { status.textContent = 'Reconnecting…'; });
-      room.onReconnect(() => { status.textContent = 'Connected'; lastSent = null; room.send('snapshot'); });
+      room.onReconnect(() => { status.textContent = 'Connected'; lastSent = null; lookDirty = true; room.send('snapshot'); });
       room.onLeave(() => {
         if (room !== joined) return;
         room = null;
@@ -145,6 +149,8 @@ export async function init(ctx) {
         retry = 3;
       });
       room.send('look', ctx.avatar.look);
+      lastLookSent = performance.now();
+      lookDirty = false;
       room.send('snapshot');
     } catch (error) {
       if (generation === attempt) {
@@ -158,7 +164,7 @@ export async function init(ctx) {
   }
 
   ctx.on('teleport', () => { teleport = true; });
-  ctx.on('player:look', (look) => { if (room) room.send('look', look); });
+  ctx.on('player:look', () => { lookDirty = true; });
   ctx.on('modeChange', () => { lastSent = null; });
   ctx.on('state', ({ to }) => {
     panel.hidden = to !== 'play' && to !== 'pause';
@@ -171,6 +177,11 @@ export async function init(ctx) {
       if (!room && !connecting && ctx.state === 'play' && endpoint) {
         retry -= dt;
         if (retry <= 0) connect();
+      }
+      if (room && lookDirty && performance.now() - lastLookSent >= 200) {
+        room.send('look', ctx.avatar.look);
+        lastLookSent = performance.now();
+        lookDirty = false;
       }
       elapsed += dt;
       heartbeat += dt;
