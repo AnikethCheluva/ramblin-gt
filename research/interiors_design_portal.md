@@ -34,7 +34,10 @@ mode and camera rig.
 The wall held the player at x = 111.5, exactly the wall face (112 - 0.15) minus the radius (0.35). `rb.tp` landed on
 the interior floor (`groundAt` = 1000). At 22:00, a global relight (section 2.6) kept the room and the
 student lit like a lit building, not like the navy night outside. Snapshots `proto.jpg` and `night.jpg` are in the
-same folder. The HUD kept showing "Klaus Advanced Computing Building" and the right minimap spot with no UI
+same folder. A second test (`shell_test.js`, `shell.jpg`) ran the `shell()` helper from section 5.1, verbatim,
+on CULC's real OSM footprint (4663 m²). It produced a walkable, windowed, collided shell in 2 meshes: 3 calls,
+2.5 k triangles, 0.65 ms. The floor was at local y 0, and a scripted walk south was stopped by the perimeter
+wall. The HUD kept showing "Klaus Advanced Computing Building" and the right minimap spot with no UI
 change. Two leaks showed up: the ELEV readout said 1284 m, and a waypoint was still drawn. Both are covered in 5.4.
 
 ### Why the portal beats a walk-through interior here

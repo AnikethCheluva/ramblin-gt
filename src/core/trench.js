@@ -16,7 +16,7 @@ const PROFILE = [
   [230, 2.8], [300, 4.3], [372, 5.3], [450, 4.0], [560, 4.2], [680, 4.4],
 ];
 export const TRENCH = { z0: -1440, z1: 660, x0: 440, x1: 900 };
-const split = (z) => 2.2 * ss(250, 420, z) * (1 - ss(560, 640, z));
+const split = (z) => 3.3 * ss(250, 420, z) * (1 - ss(560, 640, z));
 const ss = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 // Profile sampled every 5 m, linear between anchors, then box-smoothed (3 passes of +-30 m): no kinks, no bumps.
@@ -54,17 +54,34 @@ export function trenchWays(roads, scale = 0.1) {
     for (let i = 0; i < p.length; i += 2) if (p[i] > x0 && p[i] < x1 && p[i + 1] > z0 - 40 && p[i + 1] < z1 + 40) inside = true;
     if (!inside) continue;
     const n = p.length / 2, main = k === 'motorway', hw = (r.w !== undefined ? r.w * scale : r.width) / 2;
-    out.push({ id: r.id, main, nb: p[1] > p[n * 2 - 1], p, hw, e: main ? hw + 3 : Math.max(hw, 3) + 2, ha: 0, hb: 0, len: 0, cum: null });
+    out.push({ id: r.id, ids: [r.id], main, nb: p[1] > p[n * 2 - 1], p, hw, e: main ? hw + 3 : Math.max(hw, 3) + 2, ha: 0, hb: 0, len: 0, cum: null });
   }
-  return out;
+  // Chain ramps that continue one another (exit 249D is three ways) so each climbs once, over its whole length.
+  const links = out.filter((r) => !r.main);
+  for (let again = true; again;) {
+    again = false;
+    for (const a of links) {
+      if (a.gone) continue;
+      const n = a.p.length;
+      const b = links.find((q) => q !== a && !q.gone && Math.hypot(q.p[0] - a.p[n - 2], q.p[1] - a.p[n - 1]) < 1);
+      if (!b) continue;
+      const p = new Float32Array(n + b.p.length - 2);
+      p.set(a.p); p.set(b.p.subarray(2), n);
+      a.p = p; a.ids.push(...b.ids); a.hw = Math.max(a.hw, b.hw); a.e = Math.max(a.e, b.e);
+      b.gone = true; again = true;
+    }
+  }
+  return out.filter((r) => !r.gone);
 }
 
+// Paths along the rim may run over the wall tops; streets keep their ground.
+export const FOOT = new Set(['footway', 'path', 'cycleway', 'steps', 'pedestrian', 'track', 'bridleway', 'corridor']);
 const SLOPE = 0.55;   // grass bank rise per metre (about 29 degrees)
 
 export function carveTrench(w, H) {
   const { x0, z0, dx, nx, nz } = w.terrain;
   const t0 = performance.now();
-  const H0 = H.slice();
+  const H0 = H;   // read before any write: hAt runs first, and each vertex below is read once, then written once
   const hAt = (x, z) => {
     let fx = (x - x0) / dx, fz = (z - z0) / dx;
     fx = Math.max(0, Math.min(nx - 1.0001, fx)); fz = Math.max(0, Math.min(nz - 1.0001, fz));
@@ -114,7 +131,8 @@ export function carveTrench(w, H) {
   const I0 = Math.max(1, Math.floor((TRENCH.x0 - x0) / dx)), I1 = Math.min(nx - 2, Math.ceil((TRENCH.x1 - x0) / dx));
   const J0 = Math.max(1, Math.floor((TRENCH.z0 - 60 - z0) / dx)), J1 = Math.min(nz - 2, Math.ceil((TRENCH.z1 + 60 - z0) / dx));
   const W = I1 - I0 + 1, R = J1 - J0 + 1;
-  // Buildings: never lower under a footprint (1.5 m margin), rasterised into a vertex mask over the window.
+  // Buildings: never lower a vertex of any grid cell a footprint touches (so no point under it moves). Tested only for
+  // the vertices about to be lowered, against the footprints bucketed on a 50 m grid.
   const inRing = (x, z, r) => {
     let c = false;
     for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
@@ -123,31 +141,70 @@ export function carveTrench(w, H) {
     }
     return c;
   };
-  const segD = (x, z, r) => {
-    let m = Infinity;
-    for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
-      const ax = r[j], az = r[j + 1], bx = r[i] - ax, bz = r[i + 1] - az, L2 = bx * bx + bz * bz || 1;
-      const u = Math.max(0, Math.min(1, ((x - ax) * bx + (z - az) * bz) / L2));
-      m = Math.min(m, Math.hypot(ax + bx * u - x, az + bz * u - z));
-    }
-    return m;
-  };
-  const bmask = new Uint8Array(W * R);
-  const wx0 = (TRENCH.x0 - 400) * 10, wx1 = (TRENCH.x1 + 400) * 10, wz0 = (TRENCH.z0 - 460) * 10, wz1 = (TRENCH.z1 + 460) * 10;
+  const BK = 50, buckets = new Map();
+  const bx0w = (TRENCH.x0 - 20) * 10, bx1w = (TRENCH.x1 + 20) * 10, bz0w = (TRENCH.z0 - 80) * 10, bz1w = (TRENCH.z1 + 80) * 10;
   for (const b of w.buildings) {
     const q = b.r;
-    if (q[0] < wx0 || q[0] > wx1 || q[1] < wz0 || q[1] > wz1) continue;
+    let x0b = Infinity, z0b = Infinity, x1b = -Infinity, z1b = -Infinity;
+    for (let i = 0; i < q.length; i += 2) { if (q[i] < x0b) x0b = q[i]; if (q[i] > x1b) x1b = q[i]; if (q[i + 1] < z0b) z0b = q[i + 1]; if (q[i + 1] > z1b) z1b = q[i + 1]; }
+    if (x1b < bx0w || x0b > bx1w || z1b < bz0w || z0b > bz1w) continue;
     const ring = new Float32Array(q.length);
-    let bx0 = Infinity, bz0 = Infinity, bx1 = -Infinity, bz1 = -Infinity;
-    for (let i = 0; i < q.length; i += 2) {
-      const x = (ring[i] = q[i] * 0.1), z = (ring[i + 1] = q[i + 1] * 0.1);
-      bx0 = Math.min(bx0, x); bz0 = Math.min(bz0, z); bx1 = Math.max(bx1, x); bz1 = Math.max(bz1, z);
+    for (let i = 0; i < q.length; i++) ring[i] = q[i] * 0.1;
+    const f = { ring, bb: [x0b * 0.1, z0b * 0.1, x1b * 0.1, z1b * 0.1] };
+    for (let i = Math.floor((f.bb[0] - dx) / BK); i <= Math.floor((f.bb[2] + dx) / BK); i++) for (let j = Math.floor((f.bb[1] - dx) / BK); j <= Math.floor((f.bb[3] + dx) / BK); j++) {
+      const k = i * 100003 + j;
+      if (!buckets.has(k)) buckets.set(k, []);
+      buckets.get(k).push(f);
     }
-    const i0 = Math.max(I0, Math.ceil((bx0 - 1.5 - x0) / dx)), i1 = Math.min(I1, Math.floor((bx1 + 1.5 - x0) / dx));
-    const j0 = Math.max(J0, Math.ceil((bz0 - 1.5 - z0) / dx)), j1 = Math.min(J1, Math.floor((bz1 + 1.5 - z0) / dx));
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const x = x0 + i * dx, z = z0 + j * dx;
-      if (inRing(x, z, ring) || segD(x, z, ring) < 1.5) bmask[(j - J0) * W + (i - I0)] = 1;
+  }
+  const segBox = (ax, az, bx, bz, x0q, z0q, x1q, z1q) => {   // segment vs axis-aligned box (slab test)
+    let t0 = 0, t1 = 1;
+    const dxs = bx - ax, dzs = bz - az;
+    for (const [p, d, lo, hi] of [[ax, dxs, x0q, x1q], [az, dzs, z0q, z1q]]) {
+      if (Math.abs(d) < 1e-9) { if (p < lo || p > hi) return false; continue; }
+      let u0 = (lo - p) / d, u1 = (hi - p) / d;
+      if (u0 > u1) { const t = u0; u0 = u1; u1 = t; }
+      t0 = Math.max(t0, u0); t1 = Math.min(t1, u1);
+      if (t0 > t1) return false;
+    }
+    return true;
+  };
+  const underBuilding = (x, z) => {
+    const list = buckets.get(Math.floor(x / BK) * 100003 + Math.floor(z / BK));
+    if (!list) return false;
+    const x0q = x - dx, x1q = x + dx, z0q = z - dx, z1q = z + dx;   // the four cells around the vertex
+    for (const f of list) {
+      if (f.bb[2] < x0q || f.bb[0] > x1q || f.bb[3] < z0q || f.bb[1] > z1q) continue;
+      const r = f.ring;
+      if (inRing(x, z, r)) return true;
+      for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (segBox(r[j], r[j + 1], r[i], r[i + 1], x0q, z0q, x1q, z1q)) return true;
+    }
+    return false;
+  };
+
+  // Streets along the rim: the wall line may come close to them, but they keep their ground (no carving beside the
+  // lanes under a street ribbon). Marked as a vertex mask, half width + 0.5 m. Bridge ends too, footbridges included
+  // (from 3 m outside each end to 2 m in): the abutments keep their height, so no slot opens between
+  // a street and its deck; mid-span stays carved (lane clearance).
+  const smask = new Uint8Array(W * R), tIds = new Set(ways.flatMap((r) => r.ids));
+  for (const r of w.roads) {
+    if (r.tn || r.k === 'motorway' || r.k === 'motorway_link' || (FOOT.has(r.k) && !r.br) || tIds.has(r.id)) continue;
+    const q = r.p, n = q.length, hw = r.w * 0.05 + 0.5;
+    if (q[0] < bx0w - 4000 || q[0] > bx1w + 4000 || q[1] < bz0w - 4000 || q[1] > bz1w + 4000) continue;
+    const segs = [];
+    if (!r.br) for (let s0 = 0; s0 < n - 2; s0 += 2) segs.push([q[s0], q[s0 + 1], q[s0 + 2], q[s0 + 3]]);
+    else if (n >= 4) for (const [a, b] of [[0, 2], [n - 2, n - 4]]) {
+      const L = Math.hypot(q[b] - q[a], q[b + 1] - q[a + 1]) || 1, ux = (q[b] - q[a]) / L, uz = (q[b + 1] - q[a + 1]) / L;
+      segs.push([q[a] - ux * 30, q[a + 1] - uz * 30, q[a] + ux * 20, q[a + 1] + uz * 20]);
+    }
+    for (const sg of segs) {
+      const ax = sg[0] * 0.1, az = sg[1] * 0.1, bx = sg[2] * 0.1 - ax, bz = sg[3] * 0.1 - az, L2 = bx * bx + bz * bz || 1;
+      const i0 = Math.max(I0, Math.ceil((Math.min(ax, ax + bx) - hw - x0) / dx)), i1 = Math.min(I1, Math.floor((Math.max(ax, ax + bx) + hw - x0) / dx));
+      const j0 = Math.max(J0, Math.ceil((Math.min(az, az + bz) - hw - z0) / dx)), j1 = Math.min(J1, Math.floor((Math.max(az, az + bz) + hw - z0) / dx));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const x = x0 + i * dx, z = z0 + j * dx, u = Math.max(0, Math.min(1, ((x - ax) * bx + (z - az) * bz) / L2));
+        if (Math.hypot(ax + bx * u - x, az + bz * u - z) < hw) smask[(j - J0) * W + (i - I0)] = 1;
+      }
     }
   }
 
@@ -209,7 +266,7 @@ export function carveTrench(w, H) {
     else if (bank[q] && ex[q] < 20) y = T + ex[q] * SLOPE;
     if (y === Infinity) continue;
     const k = j * nx + i, cut = (H0[k] - y) * taper;
-    if (cut <= 0.01 || bmask[q]) continue;
+    if (cut <= 0.01 || (smask[q] && ex[q] > 0) || underBuilding(x, z)) continue;
     H[k] = H0[k] - cut;
     changed++;
   }

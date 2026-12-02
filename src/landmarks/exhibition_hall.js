@@ -140,21 +140,21 @@ export async function build(ctx) {
   const yBot = hall.y0 - 0.6;
   // Face recipes (heights above FL).
   const GLASSY = [[0, 0.3, PLAIN, CHAR], [0.3, 4.6, GLAZE, '#3E4F5C', 0], [4.6, 5.8, PANEL, CHAR], [5.8, 11.0, GLAZE, '#3E4F5C', 1], [11.0, 12.5, PANEL, CHAR]];
-  const FINNED = [[0, 0.3, PLAIN, CHAR], [0.3, 4.6, GLAZE, '#3E4F5C', 0], [4.6, 5.8, PANEL, CHAR], [5.8, 12.5, RIB, SILVER]];
   const EAST = [[0, 0.3, PLAIN, CHAR], [0.3, 4.6, GLAZE, '#3E4F5C', 0], [4.6, 5.8, PANEL, CHAR], [5.8, 11.0, RIB, SILVER], [11.0, 12.5, PANEL, CHAR]];
-  const BACK = [[0, 0.3, PLAIN, CHAR], [0.3, 11.0, RIB, SILVER], [11.0, 12.5, PANEL, CHAR]];
-  const X_FIN = -412;                            // the fin screen covers the north face west of this
+  const BACK = [[0, 0.3, PLAIN, CHAR], [0.3, 4.6, RIB, SILVER, 1], [4.6, 5.8, PANEL, CHAR], [5.8, 11.0, RIB, SILVER, 1], [11.0, 12.5, PANEL, CHAR]];   // w 1: slot windows
+  const X_FIN = -412, Z_FW = -1.0;   // the fin screen covers the north face west of X_FIN and the west face north of Z_FW
   for (let i = 0; i < hr.length; i++) {
     const p = hr[i], q = hr[(i + 1) % hr.length];
     const l = Math.hypot(q[0] - p[0], q[1] - p[1]), nx = (q[1] - p[1]) / l, nz = -(q[0] - p[0]) / l;
-    if (nz < -0.7 && p[1] < -18) {             // the long north face: fins on the west part
-      if (Math.min(p[0], q[0]) < X_FIN && Math.max(p[0], q[0]) > X_FIN) {
-        const t = (X_FIN - p[0]) / (q[0] - p[0]), m = [X_FIN, p[1] + t * (q[1] - p[1])];
-        const west = p[0] < q[0];
-        bands(p[0], p[1], m[0], m[1], FL, yBot, west ? FINNED : GLASSY);
-        bands(m[0], m[1], q[0], q[1], FL, yBot, west ? GLASSY : FINNED, Math.hypot(m[0] - p[0], m[1] - p[1]));
+    if (nz < -0.7) bands(p[0], p[1], q[0], q[1], FL, yBot, GLASSY);   // the north face and the entry notch (glass)
+    else if (nx < -0.7 && Math.min(p[1], q[1]) < Z_FW) {   // west face: glass behind the fins, north of Z_FW
+      if (Math.max(p[1], q[1]) > Z_FW) {
+        const t = (Z_FW - p[1]) / (q[1] - p[1]), m = [p[0] + t * (q[0] - p[0]), Z_FW], d = Math.hypot(m[0] - p[0], m[1] - p[1]);
+        const pN = p[1] < q[1];
+        bands(p[0], p[1], m[0], m[1], FL, yBot, pN ? GLASSY : BACK);
+        bands(m[0], m[1], q[0], q[1], FL, yBot, pN ? BACK : GLASSY, d);
       } else bands(p[0], p[1], q[0], q[1], FL, yBot, GLASSY);
-    } else if (nz < -0.7 || (nx > 0.7 && Math.max(p[1], q[1]) < -11)) bands(p[0], p[1], q[0], q[1], FL, yBot, GLASSY);   // the entry notch
+    } else if (nx > 0.7 && Math.max(p[1], q[1]) < -11) bands(p[0], p[1], q[0], q[1], FL, yBot, GLASSY);   // the entry notch
     else if (nx > 0.7) bands(p[0], p[1], q[0], q[1], FL, yBot, EAST);
     else bands(p[0], p[1], q[0], q[1], FL, yBot, BACK);
   }
@@ -168,7 +168,7 @@ export async function build(ctx) {
   C.addPolygon(F(hr), { top: TOP, bottom: yBot, id: 'exhibition_hall:hall' });
 
   // ---- porch: fin box (NW) and mono-pitch porch (N and NE entry)
-  const PN = -26.4, PW = -444.6, PE = -360.0, Z_FW = -1.0;   // porch outer lines; the west fins end at Z_FW
+  const PN = -26.4, PW = -444.6, PE = -360.0;   // porch outer lines; the west fins end at Z_FW
   const FB0 = FL + 12.75, FB1 = FL + 13.15;                  // fin box roof underside / top
   const finRoof = [rect(PW, PN, X_FIN, -20.0), rect(PW, -20.0, -438.4, Z_FW)];
   for (const r of finRoof) prism(r, FB0, FB1, { bottom: true, wallK: [PLAIN, '#8F969D'], topK: [PLAIN, '#5A5D63'], botK: [SOFFIT, SOFF] });
@@ -213,9 +213,9 @@ export async function build(ctx) {
   prism(rect(PW - 0.1, PN - 0.1, X_FIN, PN + 0.35), FIN0 - 0.5, FIN0);
   prism(rect(PW - 0.1, PN, PW + 0.35, Z_FW), FIN0 - 0.5, FIN0);
   function fin(x, z, tx, tz, nx, nz, k) {
-    const yt = FL + 13.4 + STAG[k % STAG.length] * 1.1, d = 0.75, t = 0.05;
+    const yt = FL + 13.4 + STAG[k % STAG.length] * 1.1, d = 0.65, t = 0.05;
     // outer edge (along n) high, inner edge lower: a pointed, raked top
-    const pts = ccw([[x - tx * t, z - tz * t, yt], [x + tx * t, z + tz * t, yt], [x + tx * t - nx * d, z + tz * t - nz * d, yt - 0.9], [x - tx * t - nx * d, z - tz * t - nz * d, yt - 0.9]]);
+    const pts = ccw([[x - tx * t, z - tz * t, yt], [x + tx * t, z + tz * t, yt], [x + tx * t - nx * d, z + tz * t - nz * d, yt - 0.6], [x - tx * t - nx * d, z - tz * t - nz * d, yt - 0.6]]);
     style(FIN, '#C9CED3');
     const yTop = pts.map((p) => p[2]);
     for (let i = 0; i < 4; i++) {
@@ -228,14 +228,16 @@ export async function build(ctx) {
     quad(tv, -nx * 0.7, 0.7, -nz * 0.7);
   }
   let k = 0;
-  for (let x = PW + 0.5; x < X_FIN - 0.3; x += 0.95) fin(x, PN - 0.05, 1, 0, 0, -1, k++);
-  for (let z = PN + 0.9; z < Z_FW - 0.2; z += 0.95) fin(PW - 0.05, z, 0, -1, -1, 0, k++);
+  for (let x = PW + 0.5; x < X_FIN - 0.3; x += 1.15) fin(x, PN - 0.05, 1, 0, 0, -1, k++);
+  for (let z = PN + 0.9; z < Z_FW - 0.2; z += 1.15) fin(PW - 0.05, z, 0, -1, -1, 0, k++);
 
   // NE entry: cantilevered balcony with the "EXHIBITION HALL" fascia, its stair and the pylon
   const BAL = FL + 5.6, BZ = -21.6;
   prism(rect(-381.5, BZ, -363.2, -12.75), BAL - 0.7, BAL, { bottom: true, wallK: [PLAIN, '#D3D5D6'], topK: [PAVE, '#B9B7B0', 0], botK: [SOFFIT, SOFF] });
   C.addPolygon(F(rect(-381.5, BZ, -363.2, -12.75)), { top: BAL, bottom: BAL - 0.7, id: 'exhibition_hall:balcony' });
-  signBoard(0, -372.3, BZ, 0, -1, BAL - 0.68, 0.62, 9);
+  style(PLAIN, SIGNS[0].bg);                    // the dark sign band on the fascia (gil_06)
+  prism(rect(-376.3, BZ - 0.04, -368.3, BZ), BAL - 0.69, BAL - 0.01, { top: false });
+  signBoard(0, -372.3, BZ - 0.01, 0, -1, BAL - 0.69, 0.68, 9);
   style(PLAIN, '#B9BDC0');                     // cable rail: top rail and posts
   prism(rect(-381.5, BZ, -363.2, BZ + 0.06), BAL + 1.02, BAL + 1.08);
   prism(rect(-381.5, BZ, -381.44, -12.75), BAL + 1.02, BAL + 1.08);
@@ -264,15 +266,17 @@ export async function build(ctx) {
     C.addBox(px, pz, 0.45, 0.18, 0, { top: g + 2.35, bottom: g - 1, id: 'exhibition_hall:pylon' });
   }
   // three rainwater cisterns on the south side (satellite)
-  style(PLAIN, '#B6BABD');
-  for (const x of [-414, -406, -398]) { cyl(x, 37.5, 1.7, H(x, 37.5) - 0.4, H(x, 37.5) + 6.5, 14); C.addCircle(x, 37.5, 1.8, { top: H(x, 37.5) + 6.5, bottom: H(x, 37.5) - 1, id: 'exhibition_hall:cistern' }, 10); }
+  for (const x of [-414, -406, -398]) {
+    style(RIB, '#A9AFB4'); cyl(x, 37.5, 1.7, H(x, 37.5) - 0.4, H(x, 37.5) + 6.2, 14, false);
+    style(PLAIN, '#7F868C'); cyl(x, 37.5, 1.72, H(x, 37.5) + 6.2, H(x, 37.5) + 6.5, 14);
+    C.addCircle(x, 37.5, 1.8, { top: H(x, 37.5) + 6.5, bottom: H(x, 37.5) - 1, id: 'exhibition_hall:cistern' }, 10); }
 
   // paving around the hall: concrete under the porch, brick at the NE entry
   style(PAVE, '#C4C0B6', 0);
-  drape(rect(PW - 0.6, PN - 0.6, -383, -19.9), 0.12);
-  drape(rect(PW - 0.6, -19.9, -438.4, Z_FW + 0.5), 0.12);
+  drape(rect(PW - 0.6, PN - 0.6, -383, -19.9), 0.17);
+  drape(rect(PW - 0.6, -19.9, -438.4, Z_FW + 0.5), 0.17);
   style(PAVE, '#9C5440', 2);
-  drape(rect(-383, -31.5, -353, -12.8), 0.16);
+  drape(rect(-383, -31.5, -353, -12.8), 0.2);
   treeless.push(F(rect(PW - 1.5, PN - 1.5, PE + 1, Z_FW + 1)), F(rect(-384, -32.5, -350, -12)), F(rect(-417, 34, -395, 41)));
 
   // ================================================================== THE PAVILIONS
@@ -328,7 +332,7 @@ export async function build(ctx) {
       C.addCircle(x, z, 0.2, { top: FLp + 3.75, bottom: H(x, z) - 1, id: `exhibition_hall:${tag}col` }, 6);
     }
     style(PAVE, '#C4C0B6', 0);
-    drape([can[0], can[1], [can[2][0] + nx * 0.6, can[2][1] + nz * 0.6], [can[3][0] + nx * 0.6, can[3][1] + nz * 0.6]], 0.12);
+    drape([can[0], can[1], [can[2][0] + nx * 0.6, can[2][1] + nz * 0.6], [can[3][0] + nx * 0.6, can[3][1] + nz * 0.6]], 0.17);
     treeless.push(F(offset(r, 1.2)), F(offset(can, 1.0)));
   }
 
@@ -338,25 +342,43 @@ export async function build(ctx) {
   const Pc = (u, v) => [CO[0] + UX * u + VX * v, CO[1] + UZ * u + VZ * v];
   const crect = (u0, v0, u1, v1) => [Pc(u0, v0), Pc(u1, v0), Pc(u1, v1), Pc(u0, v1)];
   const foot = [Pc(12.5, -8.3), Pc(12.5, 3.4), Pc(8.0, 3.4), Pc(8.0, 8.2), Pc(-12.5, 8.2), Pc(-12.5, -4.7), Pc(-7.7, -4.7), Pc(-7.7, -8.3)];
-  let FLc = -Infinity;
-  for (let u = -12.5; u <= 8; u += 2.5) FLc = Math.max(FLc, H(...Pc(u, 8.6)));
-  FLc += 0.12;
-  let gMin = Infinity; for (const p of foot) gMin = Math.min(gMin, H(p[0], p[1]));
-  // floor slab (porch deck) with a concrete kerb down to the grade
-  style(PLAIN, '#B5B1A8');
-  prism(foot, 'ground', FLc, { top: false });
+  const gs = foot.map((p) => H(p[0], p[1])).sort((a, b) => a - b);
+  let southMax = -Infinity;
+  for (let u = -12.5; u <= 8; u += 2.5) southMax = Math.max(southMax, H(...Pc(u, 8.6)));
+  const FLc = Math.max((gs[3] + gs[4]) / 2 + 0.12, southMax - 0.05);   // median grade, but never below the path side
+  const gMin = gs[0];
+  // floor slab (porch deck): a thin dark lip, then a grass bank (1:2.5) down to the grade where the ground falls away
+  {
+    const fp = ccw(foot), n = fp.length;
+    style(PLAIN, '#6F6A5E');
+    prism(fp, 'ground', FLc, { top: false });
+    style(PLAIN, '#5F8A3E');
+    const out = fp.map((p, i) => {
+      const a = fp[(i + n - 1) % n], b = fp[(i + 1) % n];
+      const l1 = Math.hypot(p[0] - a[0], p[1] - a[1]), l2 = Math.hypot(b[0] - p[0], b[1] - p[1]);
+      const n1 = [(p[1] - a[1]) / l1, -(p[0] - a[0]) / l1], n2 = [(b[1] - p[1]) / l2, -(b[0] - p[0]) / l2];
+      const d = Math.max(0, FLc - 0.1 - H(p[0], p[1])) * 2.5, k2 = d / (1 + n1[0] * n2[0] + n1[1] * n2[1]);
+      const x = p[0] + (n1[0] + n2[0]) * k2, z = p[1] + (n1[1] + n2[1]) * k2;
+      return [x, z, Math.min(FLc - 0.1, H(x, z) - 0.05)];
+    });
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, p = fp[i], q = fp[j], ex = (q[1] - p[1]), ez = -(q[0] - p[0]), el = Math.hypot(ex, ez);
+      quad([vx(p[0], FLc - 0.1, p[1], ex / el, 0.5, ez / el, p[0], p[1]), vx(q[0], FLc - 0.1, q[1], ex / el, 0.5, ez / el, q[0], q[1]),
+        vx(out[j][0], out[j][2], out[j][1], ex / el, 0.5, ez / el, out[j][0], out[j][1]), vx(out[i][0], out[i][2], out[i][1], ex / el, 0.5, ez / el, out[i][0], out[i][1])], ex / el, 1, ez / el);
+    }
+  }
   style(PAVE, '#C4C0B6', 0); flat(ccw(foot), FLc, 1);
   C.addPolygon(F(ccw(foot)), { top: FLc, bottom: gMin - 1, id: 'exhibition_hall:cafedeck' });
   // the enclosed café: black storefront walls (Dunkin' west, Jimmy John's east), brick base at the back
-  const DK = [[0, 0.15, PLAIN, '#26272B'], [0.15, 3.0, GLAZE, '#33414C', 2], [3.0, 4.8, PANEL, '#2E3035']];
-  const JJ = [[0, 0.15, PLAIN, '#26272B'], [0.15, 3.0, GLAZE, '#33414C', 3], [3.0, 4.8, PANEL, '#3A3C43']];
+  const DK = [[0, 0.15, PLAIN, '#26272B'], [0.15, 3.0, GLAZE, '#4C5D6B', 2], [3.0, 4.8, PANEL, '#2E3035']];
+  const JJ = [[0, 0.15, PLAIN, '#26272B'], [0.15, 3.0, GLAZE, '#4C5D6B', 3], [3.0, 4.8, PANEL, '#3A3C43']];
   const BACKC = [[0, 1.1, BRICK, BRK], [1.1, 4.8, PANEL, '#3E4049']];
   const cw = (u0, v0, u1, v1, list) => { const a = Pc(u0, v0), b = Pc(u1, v1); bands(a[0], a[1], b[0], b[1], FLc, FLc - 0.2, list); };
   cw(12.5, 3.4, 1.5, 3.4, JJ);                 // south storefront (faces the path), east part
   cw(1.5, 3.4, -7.7, 3.4, DK);                 // south storefront, west part
   cw(-7.7, 3.4, -7.7, -8.3, DK);               // west storefront
   cw(-7.7, -8.3, 12.5, -8.3, BACKC);           // north (IC Lawn)
-  cw(12.5, -8.3, 12.5, 3.4, [[0, 1.1, BRICK, BRK], [1.1, 3.0, GLAZE, '#33414C', 3], [3.0, 4.8, PANEL, '#3A3C43']]);   // east
+  cw(12.5, -8.3, 12.5, 3.4, [[0, 1.1, BRICK, BRK], [1.1, 3.0, GLAZE, '#4C5D6B', 3], [3.0, 4.8, PANEL, '#3A3C43']]);   // east
   prism(crect(-8.0, -8.6, 12.8, 3.7), FLc + 4.8, FLc + 5.15, { bottom: true, wallK: [PLAIN, '#D0D2D2'], topK: [PLAIN, '#CDCFCD'], botK: [PLAIN, '#BDBAB2'] });
   // clerestory monitor (silver, glass toward the path) and the brick block at the NE corner
   const mc = crect(-4.5, -5.8, 9.0, -0.4);
@@ -366,19 +388,19 @@ export async function build(ctx) {
   C.addPolygon(F(ccw(crect(-8.0, -8.6, 12.8, 3.7))), { top: FLc + 5.15, bottom: FLc - 0.5, id: 'exhibition_hall:cafe' });
   C.addPolygon(F(ccw(mc)), { top: FLc + 7.0, bottom: FLc + 5, id: 'exhibition_hall:cafemon' });
   // the broad flat canopy wrapping the south and west, deep fascia carrying the shop names
-  const CY0 = FLc + 3.65, CY1 = FLc + 4.45;
+  const CY0 = FLc + 3.7, CY1 = FLc + 4.45;
   const canS = crect(-12.5, 3.7, 8.0, 8.2), canW = crect(-12.5, -4.7, -8.0, 3.7);
   for (const r of [canS, canW]) {
-    prism(r, CY0, CY1, { bottom: true, wallK: [PLAIN, '#DADBD8'], topK: [PLAIN, '#BFC1C0'], botK: [SOFFIT, SOFF] });
+    prism(r, CY0, CY1, { bottom: true, wallK: [PLAIN, STEEL], topK: [PLAIN, '#BFC1C0'], botK: [SOFFIT, SOFF] });
     C.addPolygon(F(ccw(r)), { top: CY1, bottom: CY0, id: 'exhibition_hall:cafecan' });
   }
   // shop signs: plain lettering on the fascia (south: Dunkin' west half, Jimmy John's east half), the west end and
   // the east and north walls
   {
     const s1 = Pc(-5.4, 8.2), s2 = Pc(4.6, 8.2), sw = Pc(-12.5, 1.0), se = Pc(12.5, -2.5), sn1 = Pc(-2.5, -8.3), sn2 = Pc(7.0, -8.3);
-    signBoard(1, s1[0], s1[1], VX, VZ, CY0 + 0.06, 0.68, 4.2);
-    signBoard(2, s2[0], s2[1], VX, VZ, CY0 + 0.06, 0.68, 6.4);
-    signBoard(1, sw[0], sw[1], -UX, -UZ, CY0 + 0.06, 0.68, 6);
+    signBoard(1, s1[0], s1[1], VX, VZ, CY0 - 0.15, 1.05, 4.6);
+    signBoard(2, s2[0], s2[1], VX, VZ, CY0 - 0.15, 1.05, 6.6);
+    signBoard(1, sw[0], sw[1], -UX, -UZ, CY0 - 0.15, 1.05, 6);
     signBoard(2, se[0], se[1], UX, UZ, FLc + 3.25, 0.9, 7);
     signBoard(1, sn1[0], sn1[1], -VX, -VZ, FLc + 3.4, 0.9, 6);
     signBoard(2, sn2[0], sn2[1], -VX, -VZ, FLc + 3.4, 0.9, 7);
@@ -429,7 +451,7 @@ export async function build(ctx) {
     return { p, nx, nz, arc };
   });
   style(PAVE, '#C8C2B4', 1);
-  const ids = rows.map(({ p, nx, nz, arc: s }) => [-HW, 0, HW].map((t) => { const x = p[0] + nx * t, z = p[1] + nz * t; return vx(x, H(x, z) + 0.08, z, 0, 1, 0, s, t); }));
+  const ids = rows.map(({ p, nx, nz, arc: s }) => [-HW, 0, HW].map((t) => { const x = p[0] + nx * t, z = p[1] + nz * t; return vx(x, H(x, z) + 0.13, z, 0, 1, 0, s, t); }));
   for (let i = 0; i + 1 < ids.length; i++) for (let j = 0; j < 2; j++) quad([ids[i][j], ids[i + 1][j], ids[i + 1][j + 1], ids[i][j + 1]], 0, 1, 0);
   const left = rows.map(({ p, nx, nz }) => [p[0] - nx * (HW + 1.6), p[1] - nz * (HW + 1.6)]);
   const right = rows.map(({ p, nx, nz }) => [p[0] + nx * (HW + 1.6), p[1] + nz * (HW + 1.6)]);
@@ -438,6 +460,8 @@ export async function build(ctx) {
   rows.forEach(({ p, nx, nz, arc: s }, i) => {
     if (i % 10 !== 5) return;
     const side = Math.floor(i / 10) % 2 ? 1 : -1, x = p[0] + nx * (HW + 0.6) * side, z = p[1] + nz * (HW + 0.6) * side, g = H(x, z);
+    const cu = (x - CO[0]) * UX + (z - CO[1]) * UZ, cv = (x - CO[0]) * VX + (z - CO[1]) * VZ;
+    if (cu > -13 && cu < 13 && cv > -9 && cv < 8.7) return;   // would stand on the café deck
     style(PLAIN, '#1E1F22');
     cyl(x, z, 0.16, g - 0.2, g + 0.5, 6);
     cyl(x, z, 0.07, g + 0.5, g + 3.6, 5, false);
@@ -560,21 +584,26 @@ if (kd == ${PLAIN}) {
   float rib = mix(0.84 + 0.22 * smoothstep(0.25, 0.75, s), 0.95, clamp(aa / 0.3, 0.0, 1.0));
   float j = grid(b, 3.05, 0.012, ab);
   albedo = base * rib * (1.0 - 0.12 * j) * (0.96 + 0.06 * vnoise(vec2(a * 0.2, b * 0.2)));
+  if (w > 0.5) {                      // tall slot windows on the back walls, 0.9 m wide every 12 m
+    float slot = inside(fract(a / 12.0 + 0.5) * 12.0, 5.55, 6.45, aa) * max(inside(b, 1.0, 4.4, ab), inside(b, 6.0, 10.5, ab));
+    albedo = mix(albedo, ${v3('#3E4F5C')} * 0.8 + uHorizon * 0.05, slot);
+    emissive += vec3(0.95, 0.9, 0.8) * slot * 0.3 * uNight;
+  }
 } else if (kd == ${GLAZE}) {
   // storefront / curtain wall: a along the wall, b height above the floor
   int t = int(w + 0.5);
   vec4 g4 = t == 0 ? vec4(0.3, 4.6, 1.6, 3.2) : t == 1 ? vec4(5.8, 11.0, 2.0, 8.4) : t == 4 ? vec4(0.2, 3.4, 1.8, 2.6)
           : t == 5 ? vec4(5.2, 6.25, 1.5, 9.0) : vec4(0.15, 3.0, 1.5, 2.4);
-  bool dark = t == 2 || t == 3;
   float fx = (fract(a / g4.z) - 0.5) * g4.z;
   float mull = thin(g4.z * 0.5 - abs(fx), 0.04, aa);
   float rails = max(inside(b, g4.x - 0.05, g4.x + 0.07, ab), inside(b, g4.y - 0.1, g4.y + 0.05, ab));
   float trans = thin(abs(b - g4.w), 0.035, ab);
   float frame = clamp(max(max(mull, rails), trans), 0.0, 1.0);
   float wy = clamp((b - g4.x) / max(g4.y - g4.x, 0.1), 0.0, 1.0);
-  vec3 g = base * (0.75 + 0.45 * wy) + uHorizon * (0.04 + 0.12 * wy);
+  vec3 g = base * (0.5 + 0.4 * wy) + uHorizon * (0.02 + 0.07 * wy);
+  if (t == 2 || t == 3) g += uHorizon * 0.12 * wy;   // café storefront: reflective glass
   float bay = floor(a / g4.z);
-  g = mix(g, WARM * 0.3, 0.18 + 0.1 * hash2(vec2(bay, w)));
+  g = mix(g, WARM * 0.22, 0.08 + 0.08 * hash2(vec2(bay, w)));
   // the hall's diagonal steel braces behind the upper glass
   float brace = 0.0;
   if (t == 1) {
@@ -586,10 +615,11 @@ if (kd == ${PLAIN}) {
   float stripe = inside(b, 2.45, 2.72, ab);
   if (t == 2) g = mix(g, mix(ORANGE, PINK, step(2.6, b)), stripe * 0.9);
   if (t == 3) g = mix(g, RED, stripe * 0.9);
-  albedo = mix(g, dark ? FRAME_D : FRAME_L, frame);
-  float lit = step(0.25, hash2(vec2(bay, w + 3.0)));
+  albedo = mix(g, FRAME_L, frame);
+  float lit = t <= 1 ? 1.0 : step(0.25, hash2(vec2(bay, w + 3.0)));
   vec3 inner = t <= 1 ? vec3(0.95, 0.9, 0.8) : WARM;
-  emissive += inner * (1.0 - frame) * (0.55 + 0.3 * hash2(vec2(bay, 9.0))) * lit * (0.04 + 0.96 * uNight) * (1.0 - brace);
+  float glow = t <= 1 ? 0.30 + 0.06 * hash2(vec2(bay, 9.0)) : 0.38 + 0.25 * hash2(vec2(bay, 9.0));
+  emissive += inner * (1.0 - frame) * glow * lit * (0.04 + 0.96 * uNight) * (1.0 - brace);
   if (t == 2 || t == 3) emissive += (t == 2 ? ORANGE : RED) * stripe * 0.6 * uNight;
 } else if (kd == ${SIGN}) {
   vec3 bg = SBG[int(row)], fg = SFG[int(row)];

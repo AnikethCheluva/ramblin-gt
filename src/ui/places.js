@@ -133,7 +133,10 @@ export function createPlaces(ctx) {
     for (const [key, L] of ctx.landmarks) {
       const m = L.meta || {};
       const name = m.name || key, facts = Array.isArray(m.facts) && m.facts.length ? m.facts : null;
-      if (m.keepNames && key !== 'frat_row') continue;   // its buildings keep their own names (see the building loop)
+      // Named parts without their own OSM ring (meta.names: [{ name, sub, ring: [x, z, ...] }]).
+      for (const n of m.names || []) list.push(polyPlace({ name: n.name, kind: 'building', sub: n.sub || '' }, [[new Float32Array(n.ring)]], 6));
+      // Its buildings keep their own names (see the building loop); showName also labels the landmark itself.
+      if (m.keepNames && key !== 'frat_row' && !m.showName) continue;
       if (key === 'tech_square' || key === 'frat_row') {
         const d = key === 'tech_square' ? techSquare : fratRow;
         if (d) { d.facts = facts; d.lm = key; }

@@ -171,7 +171,6 @@ export async function init(ctx) {
     }
     const pitched = roof !== 'flat';
     let roofCol = b.roofColor && cssBytes(THREE, b.roofColor);
-    if (!roofCol && /bank of america plaza/i.test(b.name)) roofCol = hexBytes('#C9A245');   // the gilded pyramid
     if (!roofCol) roofCol = vary(pick(pitched ? L.pitched || LOOK.house.pitched : L.roof, rnd), rnd, 0.06);
     const win = L.win;
     return {

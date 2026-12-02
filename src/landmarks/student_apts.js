@@ -1,7 +1,7 @@
 // Student apartments: the off-campus towers where many Georgia Tech students live, hand-modelled at massing level from
 // the photos and plans in research/student_apts.md. Real heights replace the OSM values (most are untagged defaults or
 // levels x 3.8 m). Modelled: The Standard, The Mark, Hub Atlanta, Kinetic with its twin Momentum Midtown (they share a
-// garage), Inspire, The Rive Spring St, Rambler, 100 Midtown, The Rive Atlanta and The Connector. University House stays
+// garage), Inspire, The Hive (not in OSM), The Rive Spring St, Rambler, 100 Midtown, The Rive Atlanta and The Connector. University House stays
 // procedural (taco_bell.js builds its storefront) and SQ5 has its own file.
 // Two meshes: one merged opaque mesh (punched windows, curtain walls, cladding, floor bands, roofs, pools and decks are
 // painted in the shader from per-vertex kinds) and one cut-out mesh for sign letters (canvas glyph atlas, system fonts)
@@ -25,10 +25,16 @@ export const meta = {
     'w1001561466', 'w1344630055', 'w1344630054', 'w1344630053', // The Connector Apartments
   ],
   anchor: [790, -400],
+  // extra place-name rings (flat x, z) for parts with no OSM footprint: Hub's east part to Spring St and The Hive.
+  // Read only if src/ui/places.js registers meta.names (see the report); harmless otherwise.
+  names: [
+    { name: 'Hub Atlanta', sub: 'Student apartments', ring: [733.6, -659.4, 756.1, -660.7, 754.1, -694.7, 731.7, -693.4] },
+    { name: 'The Hive', sub: 'Student apartments', ring: [408, 469, 466, 469, 466, 519, 437, 519, 437, 513, 408, 513] },
+  ],
   facts: [
     "Georgia Tech's 2025 housing guide names The Standard, SQ5, The Mark, UHouse and 935M",
     'Most lease by the bed: The Mark 780+, Hub 792, Rambler 798',
-    'Kinetic, 35 storeys on Spring St, is the tallest student tower in Midtown',
+    'Kinetic, 34 storeys and 752 beds on Spring St, opened in 2024',
     "The Standard's 40,467 sq ft roof deck is billed as the largest in Atlanta",
   ],
 };
@@ -209,7 +215,7 @@ export async function build(ctx) {
   // OSM draws the whole block at 72.8 m; really a 19-storey L tower (about 61 m above 4th St) on the north half and a
   // 10-storey block (deck about 36 m above 3rd St) with the big pool deck on the south half.
   run('standard', () => {
-    const T = [[726.4, -38.4], [766.7, -39.3], [773.5, -39.1], [773.6, -23.8], [773.6, 16.8], [754.2, 16.8], [754.2, -19.7], [726.1, -19.3]];
+    const T = [[726.4, -38.4], [766.7, -39.0], [773.5, -39.1], [773.6, -23.8], [773.6, 16.8], [754.2, 16.8], [754.2, -19.7], [726.1, -19.3]];
     const S = [[771.6, 17], [770.7, 76.5], [723.5, 75.7], [724.8, -0.4], [754.2, 0.1], [754.1, 5.1], [752.6, 5.1], [752.4, 16.7]];
     const base = Math.min(gmin(T), gmin(S)) - 1.2;
     const lg = wall({ c: '#D2D7DA', c2: '#3E434A', g: '#2B3238', f0: 16.1, fh: 3.05, nf: 18, bay: 3.2, ww: 0.44, sill: 0.75, head: 2.5, lit: 0.42, dark: true });
@@ -228,15 +234,19 @@ export async function build(ctx) {
     balconies(Ef, 46, 53, 19.15, 3.05, 17, 1.4, '#C9CDD0', '#9AA4AA');
     balconies(Ef, 5, 10.5, 25.25, 3.05, 15, 1.4, '#C9CDD0', '#9AA4AA');
     // the charcoal box over the Starbucks corner, warm wood soffit
-    prism(rect(761, -40.9, 775.5, -31), 16.1, 22.2, vary(lg, { c: '#6A6E75', c2: '#2E3237', nf: 2, dark: false, ww: 0.5 }), { bottom: roof('#A87748', SOFFIT), roof: plain('#5E6268', 0.04) });
+    prism(rect(761, -42.5, 777, -31), 19.6, 25.7, vary(lg, { c: '#6A6E75', c2: '#2E3237', nf: 2, dark: false, ww: 0.5 }), { bottom: roof('#A87748', SOFFIT), roof: plain('#5E6268', 0.04) });
     const shop = glass({ g: '#2B3238', m: '#2E3236', sp: '#2E3236', f0: 11.5, fh: 4.0, ms: 2.0, spH: 0, lit: 0.75 });
     skin(N, 0.4, 46, 11.5, 15.5, shop);
     skin(Ef, 0.4, 55, 11.5, 15.5, shop);
+    // double-height storefront under the corner box (std02)
+    const shop2 = vary(shop, { fh: 8.1 });
+    skin(N, -0.08, 12.4, 11.5, 19.6, shop2, 0.08);
+    skin(Ef, -0.08, 7.9, 11.5, 19.6, shop2, 0.08);
     // vertical STANDARD blade on Spring St, just above the box: a white lit blade with dark letters
     const bz = -36.4;
-    prism(rect(773.6, bz - 0.2, 775.2, bz + 0.2), 22.6, 31.8, plain('#E6E8E9', 0.02, 0.55));
-    word('STANDARD', [774.4, bz - 0.2], [0, -1], 27.2, 0.78, C('#2E3237'), { vertical: true, glow: 0, off: 0.03 });
-    word('STANDARD', [774.4, bz + 0.2], [0, 1], 27.2, 0.78, C('#2E3237'), { vertical: true, glow: 0, off: 0.03 });
+    prism(rect(773.6, bz - 0.2, 775.2, bz + 0.2), 26.2, 35.4, plain('#E6E8E9', 0.02, 0.55));
+    word('STANDARD', [774.4, bz - 0.2], [0, -1], 30.8, 0.78, C('#2E3237'), { vertical: true, glow: 0, off: 0.03 });
+    word('STANDARD', [774.4, bz + 0.2], [0, 1], 30.8, 0.78, C('#2E3237'), { vertical: true, glow: 0, off: 0.03 });
     // the 10-storey southern block and its deck: pool, putting green, glass lounge, cabanas, shade frames
     const lgS = vary(lg, { f0: 6.95, nf: 12, dark: false });
     prism(S, base, 44.55, lgS, { par: 1.0, id: 'standard_deck', roof: roof('#CFCBC3', PAVERS), style: (f) => (f.i === 7 ? null : lgS) });
@@ -280,7 +290,7 @@ export async function build(ctx) {
       rail(add(e.p, e.n, 0.4), add(e.q, e.n, 0.4), 30.0, 36.4, '#EEECE7', XBRACE, 6.4, 0.11);
     }
     // dark blue glass: a stripe on 10th St, a column at the north-west corner, a wide band on the slab over the deck
-    const blue = glass({ g: '#2A4560', m: '#3B5874', sp: '#284058', f0: 14.0, fh: 3.2, ms: 1.6, spH: 0.35, lit: 0.45, glow: 0.15 });
+    const blue = glass({ g: '#2A4560', m: '#3B5874', sp: '#284058', f0: 14.0, fh: 3.2, ms: 1.6, spH: 0.35, lit: 0.45, glow: 0.6 });
     const Nf = E(tw, 0), Wf = E(tw, 5), Sl = E(tw, 3);   // 10th St face (west to east), west face (south to north), slab over the deck (south to north)
     skin(Nf, 31, 38, 14.0, 101.6, blue, 0.08);
     skin(Wf, Wf.L - 3.6, Wf.L, 14.0, 101.6, blue, 0.08);
@@ -318,7 +328,7 @@ export async function build(ctx) {
     const gar = P([[-55.5, -18.5], [0, -18.5], [0, -31], [-55.5, -31]]);
     const base = Math.min(gmin(tw), gmin(gar)) - 1.2;
     prism(tw, base, 12.2, wall({ c: '#3B3B3E', c2: '#1F2124', g: '#2B3238', tex: BRICK, f0: 0.2, fh: 4.0, nf: 3, bay: 6.5, ww: 0.78, sill: 0.3, head: 3.5, lit: 0.6 }), { top: false });
-    const org = wall({ c: '#C99460', c2: '#23282E', g: '#3F5A5C', tex: PLANK, f0: 12.2, fh: 3.15, nf: 17, bay: 2.5, ww: 0.48, sill: 0.35, head: 2.85, band: 3, lit: 0.42 });
+    const org = wall({ c: '#C99460', c2: '#23282E', g: '#3F5A5C', tex: PLANK, f0: 12.2, fh: 3.15, nf: 17, bay: 2.5, ww: 0.48, sill: 0.35, head: 2.85, band: 4, lit: 0.42 });
     const wht = vary(org, { c: '#D6D8D8', tex: PANEL, c2: '#3A3F45', band: 0, bay: 3.0, ww: 0.45 });
     prism(tw, 12.2, 66.9, org, { par: 1.15, id: 'hub', cb: base - 2, roof: roof('#CFCFCB'), style: (f) => (f.i === 5 || f.i === 6 ? wht : org) });
     const pr = glass({ g: '#6E8A8C', m: '#DCE3E4', sp: '#55686E', f0: 12.2, fh: 3.15, ms: 1.55, mw: 0.09, spH: 0.3, lit: 0.45 });
@@ -352,11 +362,13 @@ export async function build(ctx) {
     const kb = 13.6;
     const wh = wall({ c: '#D3D5D8', c2: '#1F2226', g: '#2E363E', pat: STAGGER, f0: 20.8, fh: 3.05, nf: 30, bay: 2.9, ww: 0.32, sill: 0.5, head: 2.65, lit: 0.42 });
     const gr = wall({ c: '#8C8E96', c2: '#1F2226', g: '#2E363E', pat: PAIR, f0: 20.8, fh: 3.05, nf: 27, bay: 3.2, ww: 0.62, sill: 0.6, head: 2.6, lit: 0.42 });
-    // the grey bar also runs along the bottom ten floors of the Spring St half (the entrance front), white above
-    prism(rect(761.5, -889.6, 790.7, -867.8), kb, 45.2, gr, { top: false, id: 'kinetic', colTop: 112.3, style: (f) => (f.i === 1 ? null : gr) });
+    // the grey bar also runs along the bottom ten floors of the Spring St half (the entrance front), white above;
+    // on the south face only the bottom three floors are grey (kin01)
+    prism(rect(761.5, -889.6, 790.7, -867.8), kb, 24.6, gr, { top: false, id: 'kinetic', colTop: 112.3, style: (f) => (f.i === 1 ? null : gr) });
+    prism(rect(761.5, -889.6, 790.7, -867.8), 24.6, 45.2, gr, { top: false, style: (f) => (f.i === 1 ? null : f.i === 2 ? wh : gr) });
     prism(rect(761.5, -889.6, 790.7, -867.8), 45.2, 112.3, wh, { top: false, style: (f) => (f.i === 1 ? null : wh) });
-    prism(rect(790.7, -901.5, 812.7, -867.8), kb, 105.5, gr, { par: 1.0, id: 'kinetic_grey', roof: roof('#BDBEBF') });
-    prism(rect(790.7, -889.6, 812.2, -867.8), 105.5, 112.3, wh, { top: false, style: (f) => (f.i === 3 ? null : wh) });
+    prism(rect(790.7, -901.5, 812.7, -867.8), kb, 91.0, gr, { top: false, id: 'kinetic_grey', colTop: 112.3 });
+    prism(rect(790.7, -901.5, 812.7, -867.8), 91.0, 112.3, wh, { par: 1.0, roof: roof('#BDBEBF') });
     const whU = vary(wh, { nf: 34 });
     prism(rect(761.5, -889.6, 782, -867.8), 112.3, 123.0, whU, { par: 1.2, id: 'kinetic_w', roof: roof('#C9CACB'), style: (f) => (f.i === 1 ? null : whU) });
     prism(rect(782, -891.2, 813.7, -866.6), 112.3, 128.6, vary(wh, { nf: 35 }), { par: 1.5, id: 'kinetic_crown', roof: roof('#CACBCC'), bottom: roof('#B8834E', SOFFIT) });
@@ -368,6 +380,7 @@ export async function build(ctx) {
     const cnp = plain('#2A2D31');
     prism(rect(758.6, -885.5, 761.5, -877.5), 20.3, 20.75, cnp, { style: (f) => (f.i === 1 ? null : cnp), roof: cnp, bottom: roof('#B8834E', SOFFIT, 1) });
     word('kinetic', [761.5, -878.4], [-1, 0], 23.6, 0.55, C('#B8955A'), { vertical: true, glow: 0.35, off: 0.05 });
+    clear(rect(756, -872, 766, -862));
     // the ten-storey block on the north-west corner: shops on Spring St, flats above, pool deck on top
     const pw = vary(gr, { nf: 8 });
     prism(rect(761.9, -902, 790.7, -889.6), kb, 45.2, pw, { par: 1.0, id: 'kinetic_podium', roof: roof('#C9C6BE', PAVERS), style: (f) => (f.i === 1 || f.i === 2 ? null : pw) });
@@ -421,6 +434,23 @@ export async function build(ctx) {
     prism(I3, b3, 32.4, mk(WH, 11.0, 6), { par: 1.0, segL: 6, id: 'inspire_3', roof: roof('#E6E6E6'), style: (f) => mk(f.mid[0] > 300 ? RED : WH, 11.0, 6) });
   });
 
+  // ================================================================ The Hive (566 Centennial Olympic Park Dr, 2024)
+  // Not in OSM: outline traced by eye from the Esri aerial (aer05). Eight storeys (~27 m) of taupe panels with big
+  // black-framed windows around a pool courtyard (hiv01); condenser rows on the white roof. Street faces unseen.
+  run('hive', () => {
+    const R = [[408, 469], [466, 469], [466, 519], [437, 519], [437, 513], [408, 513]], hole = rect(426, 488, 450, 507);
+    const g = ctx.terrain.ringStats(R.flat()), base = g.min - 1.2, top = g.median + 27;
+    const tp = wall({ c: '#C4B5A4', c2: '#1E1E1E', g: '#2E3A42', f0: g.median + 0.5, fh: 3.25, nf: 8, bay: 3.4, ww: 0.55, sill: 0.55, head: 2.6, lit: 0.42 });
+    prism(R, base, top, tp, { holes: [hole], par: 1.0, id: 'hive', roof: roof('#DCDCD8') });
+    const dy = ctx.terrain.ringStats(hole.flat()).max + 0.12;
+    cap([hole], dy, roof('#9A9C9C', PAVERS));
+    cap([rect(431, 494, 446, 502)], dy + 0.03, roof('#5FC9D6', POOL));
+    for (const [x0, x1, z] of [[412, 424, 474], [412, 424, 480], [452, 462, 474], [452, 462, 480], [452, 462, 512], [412, 422, 506]]) {
+      prism(rect(x0, z, x1, z + 1.2), top - 1.0, top + 0.1, plain('#9EA2A4'));
+    }
+    clear(offset(R, 1.0));
+  });
+
   // ================================================================ The Rive Spring St (ex-Whistler, 859 Spring St, 2023)
   // A slim 25-storey slab, about 80 m (OSM: 14.9 m default): dark curtain-wall band in a greige frame on Spring St,
   // stacked balconies, a double-height glazed amenity level over a charcoal glazed-brick ground floor.
@@ -433,7 +463,9 @@ export async function build(ctx) {
     const fr = vary(body, { c: '#ACA5A3' });
     prism(R, 19.2, 88.0, body, { par: 1.0, id: 'rive_spring', cb: base - 2, roof: roof('#CBCBC6'), style: (f) => (f.n[0] < -0.9 ? fr : body) });
     const Wf = edge([802, -381.3], [801.9, -406.3], [-1, 0]);
-    skin(Wf, 3.0, Wf.L - 3.0, 19.2, 86.4, glass({ g: '#2A3846', m: '#3A4652', sp: '#26313C', f0: 19.2, fh: 3.08, ms: 1.6, spH: 0.7, lit: 0.45 }), 0.08);
+    // Wf runs from the south corner (d 0) north: a solid greige pier beside the south balconies, then ~12 m of glass (whi01)
+    skin(Wf, 0, 10.0, 19.2, 88.0, wall({ c: '#D3CBC2', pat: NONE }), 0.08);
+    skin(Wf, 10.0, Wf.L - 3.0, 19.2, 86.4, glass({ g: '#2A3846', m: '#3A4652', sp: '#26313C', f0: 19.2, fh: 3.08, ms: 1.6, spH: 0.7, lit: 0.45 }), 0.08);
     balconies(edge([802, -381.3], [855.2, -380.3], [0, 1]), 1.0, 9.0, 22.28, 3.08, 21, 1.6, '#3A3B3D', '#2E3236', PICKET);
     prism(rect(799.2, -405.5, 801.9, -382), 11.2, 11.55, plain('#1B1C1E'), { bottom: true });
     cap([rect(816, -399, 834, -385)], 87.04, roof('#BFC3C0', PAVERS));
@@ -459,11 +491,13 @@ export async function build(ctx) {
     prism(R, 39.0, 86.4, gy, { par: 1.2, id: 'rambler', cb: base - 2, roof: roof('#CBCAC6') });
     const dkS = vary(gy, { c: '#55575B', c2: '#1E1F21', g: '#23282D' });
     const eN = E(R, 0), eE = E(R, 1), eW = E(R, 3);
-    fascia(eE, 11, 27, 39.0, 85.2, 0.6, dkS);
+    // Peachtree end: dark grey from the south corner to about 6 m short of 4th St, two balcony stacks (ram04)
+    fascia(eE, 6, 27, 39.0, 85.2, 0.6, dkS);
     const eE2 = { ...eE, p: add(eE.p, eE.n, 0.6), q: add(eE.q, eE.n, 0.6) };
-    balconies(eE2, 12.6, 18.8, 42.08, 3.08, 14, 1.3, '#4A4C50', '#1E1F21', PICKET);
-    balconies(eE2, 20.2, 26.4, 42.08, 3.08, 14, 1.3, '#4A4C50', '#1E1F21', PICKET);
-    for (const [d0, d1, f0, f1] of [[96, 112, 0, 14], [70, 84, 3, 11], [44, 56, 6, 15], [18, 30, 1, 9]]) fascia(eN, d0, d1, 39 + f0 * 3.08, 39 + f1 * 3.08, 0.55, dkS);
+    balconies(eE2, 7.6, 15.2, 42.08, 3.08, 14, 1.3, '#4A4C50', '#1E1F21', PICKET);
+    balconies(eE2, 16.4, 24.0, 42.08, 3.08, 14, 1.3, '#4A4C50', '#1E1F21', PICKET);
+    // 4th St face: light grey with balcony stacks, no dark boxes
+    for (const d of [20, 46, 72, 98]) balconies(eN, d, d + 6, 42.08, 3.08, 14, 1.3, '#C2BFBC', '#3A3C40', PICKET);
     // in the recess: round concrete columns, a white canopy with the red script sign, a dark brick end with COFFEE
     for (const b of [13.75, 26.4]) prism(ngon(...F(114.5, b), 0.5), 23.0, 31.2, plain('#C2B8A6', 0.06), { top: false });
     const eR = edge(F(112.8, 0), F(112.8, 27.5), eE.n);
@@ -496,7 +530,7 @@ export async function build(ctx) {
     skin(edge([658.2, -737.1], [657.2, -654.1], [1, 0]), 4.0, 7.6, 5.5, 35.5, mir, 0.08);
     // mirror-glass penthouse mid-roof on the Williams St side, with a glazed top storey running south from it
     const mirT = vary(mir, { f0: 35.5, fh: 3.6, m: '#3B4C5C', spH: 0.3 });
-    prism([[645.5, -714], [657.9, -714], [657.65, -694], [645.5, -694]], 35.5, 46.6, mirT, { par: 0.4, roof: roof('#8C8E8F'), id: 'm100_top' });
+    prism([[645.5, -714], [657.9, -714], [657.65, -694], [645.5, -694]], 35.5, 42.0, mirT, { par: 0.4, roof: roof('#8C8E8F'), id: 'm100_top' });
     prism([[651, -694], [657.65, -694], [657.25, -656], [651, -656]], 35.5, 39.6, mirT, { par: 0.3, roof: roof('#8C8E8F') });
     const mt = (i) => C(i < 3 || i > 11 ? '#F4F4F2' : '#D9A93C');
     word('100 MIDTOWN STUDENT LIVING', [639.6, -725.5], [-1, 0], 33.4, 1.05, mt, { glow: 0.5 });
@@ -508,11 +542,12 @@ export async function build(ctx) {
     const yg = hAt(680, -742);
     prism(rect(667, -746.5, 691, -737.2), yg + 5.2, yg + 8.4, wall({ c: '#4D6C82', tex: PLANK, pat: NONE }), { roof: plain('#3F5A6E'), bottom: plain('#2E3133') });
     for (const x of [667.8, 690.2]) prism(ngon(x, -745.7, 0.35), yg - 1, yg + 5.2, plain('#DAD8D2'), { top: false });
-    word('100', [682.6, -746.5], [0, -1], yg + 7.05, 1.5, C('#F4F4F2'), { glow: 0.5 });
+    word('100', [683.4, -746.5], [0, -1], yg + 7.05, 1.5, C('#F4F4F2'), { glow: 0.5 });
     word('MIDTOWN', [677.2, -746.5], [0, -1], yg + 7.05, 1.1, C('#D9A93C'), { glow: 0.5 });
     word('STUDENT LIVING', [679, -746.5], [0, -1], yg + 5.75, 0.42, C('#F4F4F2'), { glow: 0.4 });
     prism(rect(661.8, -741, 667.2, -737.2), yg - 1, yg + 4.6, plain('#E8441A', 0.04), { roof: plain('#C83A14') });
     prism(rect(658.5, -740.5, 667, -737.2), yg + 4.6, yg + 4.9, plain('#3A3C40'), { bottom: true });
+    clear(rect(658, -747.5, 692, -737));
   });
 
   // ================================================================ The Rive Atlanta (ex-Theory Interlock, Northside Dr, 2023)

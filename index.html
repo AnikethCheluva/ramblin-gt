@@ -5,31 +5,107 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>RAMBLIN' — a walkable Georgia Tech (unofficial)</title>
 <meta name="description" content="An unofficial, walkable, 1:1 stylised Georgia Tech campus in the browser. Drive the Wreck, become Buzz, fight for Nav or Willage.">
-<meta name="theme-color" content="#003057">
-<link rel="icon" href="data:,">
+<meta name="theme-color" content="#001a33">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 86.6 100'%3E%3Cpath d='M43.3 4L82.6 27V73L43.3 96L4 73V27Z' fill='%23EAAA00' stroke='%23001A33' stroke-width='8'/%3E%3Cpath d='M8 40H79V50H8ZM8 60H79V70H8Z' fill='%230B1A2B'/%3E%3C/svg%3E">
+<link rel="preload" href="./assets/fonts/JetBrainsMono-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
   html, body { margin: 0; height: 100%; background: #001a33; overflow: hidden; overscroll-behavior: none; -webkit-user-select: none; user-select: none; touch-action: none; }
   #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
   #ui { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
   #ui > * { pointer-events: auto; }
   #vignette { position: fixed; inset: 0; pointer-events: none; z-index: 5; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 62%, rgba(0,10,25,.28) 100%); }
-  #credit { position: fixed; right: calc(8px + env(safe-area-inset-right)); bottom: calc(6px + env(safe-area-inset-bottom)); z-index: 30; font: 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; color: rgba(255,255,255,.7); text-shadow: 0 1px 2px #000; pointer-events: auto; }
+  #credit { position: fixed; right: calc(8px + env(safe-area-inset-right)); bottom: calc(6px + env(safe-area-inset-bottom)); z-index: 30; font: 11px/1.2 'RB Mono', ui-monospace, SFMono-Regular, Menlo, monospace; color: rgba(255,255,255,.7); text-shadow: 0 1px 2px #000; pointer-events: auto; }
   #credit a { color: inherit; }
-  #boot { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background:
-    radial-gradient(circle at 50% 38%, #0a3d6b 0%, #003057 45%, #001a33 100%); color: #fff;
-    font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; transition: opacity .7s ease; }
-  #boot.done { opacity: 0; pointer-events: none; }
-  #boot .wrap { width: min(560px, 86vw); }
-  #boot .k { letter-spacing: .3em; font-size: 11px; color: #B3A369; }
-  #boot h1 { margin: 6px 0 2px; font: 700 clamp(44px, 11vw, 88px)/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .06em; color: #fff; }
-  #boot h1 span { color: #EAAA00; }
-  #boot .sub { opacity: .75; margin-bottom: 26px; }
-  #boot .track { height: 3px; background: rgba(179,163,105,.25); position: relative; overflow: hidden; }
-  #boot-bar { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, #B3A369, #EAAA00); transition: width .25s ease; }
-  #boot .row { display: flex; justify-content: space-between; margin-top: 8px; opacity: .8; }
-  #boot-err { margin-top: 14px; padding: 10px 12px; border: 1px solid #e04f39; color: #ffd9d2; background: rgba(224,79,57,.12); }
-  #boot-slow { margin-top: 10px; color: #B3A369; }
-  #boot .fine { margin-top: 28px; opacity: .5; font-size: 11px; }
+</style>
+<style id="boot-css">
+@font-face{font-family:'RB Mono';font-style:normal;font-weight:100 800;font-display:swap;src:url('./assets/fonts/JetBrainsMono-latin.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+:root{--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px)}
+#boot{position:fixed;inset:0;z-index:50;overflow:hidden;color:#fff;font:13px/1.4 'RB Mono',ui-monospace,SFMono-Regular,Menlo,monospace;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;--p:0;--d:0s}
+#boot::before{content:'';position:absolute;inset:0;background:radial-gradient(ellipse 36% 30% at 50% var(--cy),rgba(234,170,0,calc(.04 + var(--p)*.14)),rgba(234,170,0,0)),radial-gradient(ellipse 75% 65% at 50% 44%,#0a3c69,#003057 40%,#001a33 78%,#000c19)}
+#boot .tex{position:absolute;inset:0;opacity:.06;-webkit-mask-image:radial-gradient(ellipse 64% 60% at 50% 45%,#000 25%,transparent 80%);mask-image:radial-gradient(ellipse 64% 60% at 50% 45%,#000 25%,transparent 80%)}
+#boot .comb,#boot .swarm{position:absolute;left:50%;top:var(--cy);width:0;height:0}
+#boot .bp{position:absolute;left:calc(var(--R)*-21);top:calc(var(--R)*-13);width:calc(var(--R)*42);height:calc(var(--R)*26);overflow:visible;fill:none;stroke:#B3A369;opacity:.22}
+#boot .bp path{vector-effect:non-scaling-stroke}
+#boot .sw,#boot .sx,#boot .sy,#boot .cr,#boot .cm,#boot .pb,#boot .rid{position:absolute;left:0;top:0}
+#boot .c,#boot .cr,#boot .sw,#boot .pb{left:calc(var(--R)*var(--u));top:calc(var(--R)*var(--v))}
+#boot .c{position:absolute;width:var(--cw);height:calc(var(--R)*2);margin:calc(var(--R)*-1) 0 0 calc(var(--cw)/-2);opacity:0;background:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 86.6 100'><defs><radialGradient id='g' cx='.5' cy='.4' r='.62'><stop offset='0' stop-color='%23073560'/><stop offset='1' stop-color='%23001830'/></radialGradient></defs><path d='M43.3 0L86.6 25V75L43.3 100L0 75V25Z' fill='url(%23g)' stroke='%23B3A369' stroke-width='4.5'/></svg>") 0 0/100% 100%}
+#boot .c::before,#boot .c::after{content:'';position:absolute;inset:0;opacity:0;background:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 86.6 100'><defs><radialGradient id='h' cx='.36' cy='.32' r='.78'><stop offset='0' stop-color='%23FFE27D'/><stop offset='.42' stop-color='%23F2B500'/><stop offset='1' stop-color='%23A97400'/></radialGradient></defs><path d='M43.3 8L79.7 29V71L43.3 92L6.9 71V29Z' fill='url(%23h)'/><path d='M24 31Q37 21 55 24.5' stroke='%23FFF7D6' stroke-width='5' fill='none' stroke-linecap='round' opacity='.8'/></svg>") 0 0/100% 100%}
+#boot .c::after{background-image:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 86.6 100'><defs><linearGradient id='c' x1='.15' y1='0' x2='.7' y2='1'><stop offset='0' stop-color='%23F2D88A'/><stop offset='.55' stop-color='%23D6B356'/><stop offset='1' stop-color='%239C7B2C'/></linearGradient></defs><path d='M43.3 8L79.7 29V71L43.3 92L6.9 71V29Z' fill='url(%23c)'/><path d='M43.3 24L65.8 37V63L43.3 76L20.8 63V37Z' fill='none' stroke='%23F9F6E5' stroke-opacity='.4' stroke-width='2.5'/></svg>")}
+#boot .c.on{animation:bw .36s cubic-bezier(.2,.9,.3,1.3) calc(var(--d) + .5s) both}
+#boot .c.on::before{animation:bh .9s cubic-bezier(.3,.8,.3,1) calc(var(--d) + .68s) both}
+#boot .c.on.k::after{animation:bc .38s ease-out calc(var(--d) + 1.5s) both}
+@keyframes bw{from{opacity:0;transform:scale(.4) rotate(-30deg)}to{opacity:1;transform:none}}
+@keyframes bh{0%{opacity:0;transform:scale(.1)}30%{opacity:1}72%{transform:scale(1.06)}to{opacity:1;transform:none}}
+@keyframes bc{from{opacity:0;transform:scale(1.25)}to{opacity:1;transform:none}}
+#boot .cm{opacity:0}
+#boot .cr.on .cm{animation:bm 1.9s linear var(--d) both}
+#boot .cr.on .rb-bee{--s:calc(var(--R)*.9);animation:bt 1.9s linear var(--d) both}
+@keyframes bm{0%{opacity:0;transform:translate(-300px,-46px);animation-timing-function:cubic-bezier(.15,.55,.35,1)}7%{opacity:1}34%{transform:translate(-2px,0);animation-timing-function:ease-in-out}54%{transform:translate(0,-3px);animation-timing-function:cubic-bezier(.55,0,.85,.45)}90%{opacity:1}to{opacity:0;transform:translate(300px,-170px)}}
+@keyframes bt{0%,50%{transform:rotate(0)}62%,to{transform:rotate(-29deg)}}
+.rb-bee{position:absolute;left:0;top:0;width:var(--s,22px);height:calc(var(--s,22px)*.5833);margin:calc(var(--s,22px)*-.2917) 0 0 calc(var(--s,22px)*-.646);transform-origin:64.6% 50%;pointer-events:none;background:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 28'><defs><path id='b' d='M25.5 14C25.5 9 20.5 7.9 15 8.4C10 8.9 6.4 11.5 3.4 14C6.4 16.5 10 19.1 15 19.6C20.5 20.1 25.5 19 25.5 14Z'/><clipPath id='a'><use href='%23b'/></clipPath></defs><use href='%23b' fill='%23EAAA00' stroke='%230B1A2B' stroke-width='.6'/><path clip-path='url(%23a)' fill='%230B1A2B' d='M7 6Q9.7 14 7 22H9.5Q12.2 14 9.5 6ZM12.2 6Q14.9 14 12.2 22H14.8Q17.5 14 14.8 6ZM17.6 6Q20.2 14 17.6 22H19.9Q22.5 14 19.9 6Z'/><path d='M21.5 10.4Q15 9.2 9.2 11.6' stroke='%23FFE48F' stroke-width='1.3' fill='none' stroke-linecap='round' opacity='.8'/><path d='M3.8 13.1L.6 14L3.8 14.9Z' fill='%230B1A2B'/><ellipse cx='26.4' cy='14' rx='1.7' ry='1.9' fill='%230B1A2B'/><g fill='%230B1A2B' stroke='%23F2D27A' stroke-width='.8'><ellipse cx='31' cy='14' rx='4.7' ry='4.4'/><ellipse cx='37.6' cy='14' rx='3.2' ry='3.8'/></g><path d='M28.2 10.9Q31.2 9.6 33.9 11.3Q31.2 11 28.2 12.2ZM28.2 17.1Q31.2 18.4 33.9 16.7Q31.2 17 28.2 15.8ZM39.1 10.8Q42 14 39.1 17.2Q40.3 14 39.1 10.8Z' fill='%23EAAA00'/><path d='M39.6 11.5Q42.6 9.4 45.8 8.2M39.6 16.5Q42.6 18.6 45.8 19.8' stroke='%23F2D27A' stroke-width='1' fill='none' stroke-linecap='round'/></svg>") 0 0/100% 100%}
+.rb-bee::before{content:'';position:absolute;left:0;top:-35.7%;width:100%;height:171.4%;transform-origin:64.6% 50%;animation:rbfl 66ms linear var(--fd,0s) infinite alternate;background:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 -10 48 48'><g fill='%23E6EEF8' fill-opacity='.42' stroke='%23fff' stroke-opacity='.9' stroke-width='.8'><path d='M31 12.4C28.5 6.5 24.5-2.5 20.5-5.6C18.8-6.9 17.6-5.4 18.4-3.4C20.2 1.4 24.8 8 31 12.4Z'/><path d='M29.6 12.9C27.4 9.4 24.6 5 22 3.4C20.8 2.7 20 3.8 20.6 5C22 7.8 25.4 11 29.6 12.9Z'/><path d='M31 15.6C28.5 21.5 24.5 30.5 20.5 33.6C18.8 34.9 17.6 33.4 18.4 31.4C20.2 26.6 24.8 20 31 15.6Z'/><path d='M29.6 15.1C27.4 18.6 24.6 23 22 24.6C20.8 25.3 20 24.2 20.6 23C22 20.2 25.4 17 29.6 15.1Z'/></g></svg>") 0 0/100% 100%}
+@keyframes rbfl{to{transform:scaleY(.28);opacity:.55}}
+#boot .sx{animation:bx var(--tx) cubic-bezier(.37,0,.63,1) var(--dx) infinite alternate}
+#boot .sy{animation:by var(--ty) cubic-bezier(.37,0,.63,1) var(--dy) infinite alternate}
+#boot .sy .rb-bee{animation:bb var(--tb) ease-in-out var(--db) infinite alternate}
+@keyframes bx{from{transform:translateX(calc(var(--R)*var(--ax)*-1))}to{transform:translateX(calc(var(--R)*var(--ax)))}}
+@keyframes by{from{transform:translateY(calc(var(--R)*var(--ay)*-1))}to{transform:translateY(calc(var(--R)*var(--ay)))}}
+@keyframes bb{from{transform:rotate(calc(var(--h) - 20deg))}to{transform:rotate(calc(var(--h) + 20deg))}}
+#boot .wm{position:absolute;left:0;top:0;transform:translate(-50%,-56%);white-space:nowrap;font:800 var(--wf)/1 'RB Mono',ui-monospace,Menlo,monospace;letter-spacing:.03em;-webkit-text-stroke:.12em #001a33;paint-order:stroke fill;text-shadow:0 .05em .45em rgba(0,12,28,.8)}
+#boot .wm::before{content:'';position:absolute;inset:-.35em -.6em;background:radial-gradient(ellipse 60% 70% at 50% 52%,rgba(0,22,44,.78),rgba(0,22,44,0) 72%);animation:bo 1s ease-out .2s reverse both}
+#boot .wm span,#boot .wm i{position:relative;display:inline-block;animation:bl 1s cubic-bezier(.2,.85,.25,1.12) calc(.3s + var(--i)*.1s) both}
+#boot .wm i{width:.34em;height:.6em;margin-left:.03em;vertical-align:.32em;background:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-2 -1 18 32'><defs><path id='s' d='M7 1.5C10.9 1.5 12.5 4.4 12.5 8.4C12.5 13.8 9.7 19.8 7 27.4C4.3 19.8 1.5 13.8 1.5 8.4C1.5 4.4 3.1 1.5 7 1.5Z'/><clipPath id='k'><use href='%23s'/></clipPath></defs><g transform='rotate(14 7 15)'><use href='%23s' fill='%23EAAA00' stroke='%23001A33' stroke-width='2.6' paint-order='stroke'/><path clip-path='url(%23k)' fill='%230B1A2B' d='M0 8.6Q7 11 14 8.6V11.2Q7 13.6 0 11.2ZM0 14.2Q7 16.6 14 14.2V16.6Q7 19 0 16.6Z'/><path d='M4.6 5.2Q5.9 3.6 8.2 3.5' stroke='%23FFF3C4' stroke-width='1.3' fill='none' stroke-linecap='round'/><path d='M7 26.4V30' stroke='%230B1A2B' stroke-width='1.3' stroke-linecap='round'/></g></svg>") 0 0/100% 100%}
+@keyframes bl{from{opacity:0;transform:translateY(.5em) scale(.55)}to{opacity:1;transform:none}}
+#boot .ui{position:absolute;inset:0;pointer-events:none}
+#boot .kick{position:absolute;left:calc(16px + env(safe-area-inset-left,0px));top:calc(16px + var(--sat));font-size:11px;line-height:1.7;letter-spacing:.32em;color:rgba(255,255,255,.56)}
+#boot .kick b{display:block;font-weight:400;color:#B3A369}
+#boot .stat{position:absolute;left:50%;top:calc(var(--cy) + var(--ch) + 22px);width:var(--tw);transform:translateX(-50%)}
+#boot .sub{text-align:center;font-size:14px;letter-spacing:.1em;color:rgba(255,255,255,.76);margin-bottom:10px}
+#boot .row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;color:rgba(255,255,255,.76)}
+#boot-msg{font-size:12px;letter-spacing:.16em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#boot-msg::after{content:'\258D';margin-left:.3em;animation:bk 1s steps(1) infinite}
+@keyframes bk{50%{opacity:0}}
+#boot .pc{font-size:14px;color:rgba(255,255,255,.56);white-space:nowrap}
+#boot .pc b{font-size:44px;font-weight:800;line-height:1;color:#EAAA00}
+#boot .band{position:relative;margin-top:8px}
+#boot .band svg{display:block;width:100%;height:auto;overflow:visible}
+#boot .band .bw{position:absolute;left:0;top:0;fill:none;stroke:rgba(179,163,105,.3);stroke-width:.14}
+#boot-bar{display:none}
+#boot .rid{top:-4px;transform:translateX(calc(var(--pq,0)*var(--tw)));transition:transform .9s cubic-bezier(.2,.7,.2,1)}
+#boot .rid .rb-bee{--s:20px;animation:br .44s ease-in-out infinite alternate}
+@keyframes br{from{transform:translateY(-2px) rotate(-6deg)}to{transform:translateY(2px) rotate(4deg)}}
+#boot .log{margin:10px 0 0;padding:0;list-style:none;font-size:11px;line-height:1.5;letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.56);min-height:3em}
+#boot .log b{color:#B3A369}
+#boot .log li:first-child:not(:only-child){color:rgba(255,255,255,.36)}
+#boot-slow{margin-top:8px;color:#B3A369;text-align:center}
+#boot-err{position:absolute;left:50%;top:var(--cy);width:min(560px,calc(100% - 32px));box-sizing:border-box;transform:translate(-50%,-50%);padding:12px 14px;border:1px solid #e04f39;color:#ffd9d2;background:rgba(40,10,18,.94);pointer-events:auto;overflow-wrap:anywhere;max-height:60%;overflow:auto}
+#boot .tele{position:absolute;left:16px;bottom:calc(44px + var(--sab));display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+#boot .tele span{padding:5px 9px 6px;border:1px solid rgba(179,163,105,.28);background:rgba(0,26,51,.6);font-size:10px;letter-spacing:.16em;color:rgba(255,255,255,.56)}
+#boot .tele i{display:inline-block;width:8px;height:9.2px;margin-right:7px;background:#EAAA00;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+#boot .tele b{margin-left:6px;font-size:13px;font-weight:600;letter-spacing:.04em;color:#fff}
+#boot .fine{position:absolute;left:16px;right:16px;bottom:calc(16px + var(--sab));text-align:center;font-size:11px;color:rgba(255,255,255,.56)}
+#boot.done{pointer-events:none}
+#boot.done .c.on,#boot.done .c.on::before,#boot.done .c.on.k::after{animation-delay:0s}
+#boot.done .sw{animation:bu .72s cubic-bezier(.45,0,.9,.5) var(--bd) both}
+@keyframes bu{60%{opacity:1}to{opacity:0;transform:translate(var(--bx),var(--by)) scale(2.6)}}
+#boot.done .comb{animation:bz .8s cubic-bezier(.6,0,.85,.45) both,bo .42s ease-in .06s both}
+#boot.done .wm{animation:bo .16s ease-in both}
+@keyframes bz{to{transform:scale(2.6)}}
+#boot.done::before,#boot.done .tex{animation:bo .6s ease-out .15s both}
+#boot.done .ui{animation:bo .24s ease-in both}
+@keyframes bo{to{opacity:0}}
+#boot .pb{display:none}
+#boot.rm .sw,#boot.rm .cour,#boot.rm .rid{display:none}
+#boot.rm .pb{display:block}
+#boot.rm .rb-bee::before{animation:none;transform:scaleY(.4)}
+#boot.rm #boot-msg::after{animation:none}
+#boot.rm .c.on,#boot.rm .c.on::before,#boot.rm .c.on.k::after,#boot.rm .wm span,#boot.rm .wm i{animation-name:bf}
+#boot.rm.done .comb{animation:bo .6s both}
+#boot.rm.done::before,#boot.rm.done .tex,#boot.rm.done .ui{animation-duration:.6s;animation-delay:0s}
+@keyframes bf{from{opacity:0}to{opacity:1}}
+@media (max-width:759px){#boot .tele{display:none}}
+@media (max-width:599px){#boot .kick{font-size:12px;letter-spacing:.2em}#boot .kick b{display:none}#boot .fine,#boot .log{font-size:12px;letter-spacing:.04em}#boot-msg{letter-spacing:.1em}#boot .pc b{font-size:64px}}
+@media (max-height:520px) and (min-width:600px){#boot .sub,#boot .log,#boot .tele,#boot .kick b{display:none}#boot .pc b{font-size:30px}#boot .fine{font-size:12px}#boot .kick{font-size:12px;letter-spacing:.2em}}
 </style>
 <script type="importmap">
 { "imports": {
@@ -39,21 +115,149 @@
 </script>
 </head>
 <body>
+<svg id="rb-sprites" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- Hive theme sprites (see the hive SPEC). Pointy-top hexes, viewBox 86.6x100. Use: <svg><use href="#rb-bee"/></svg> -->
+  <defs>
+    <linearGradient id="rb-g-honey" x1=".15" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#FFE27D"/><stop offset=".55" stop-color="#EAAA00"/><stop offset="1" stop-color="#A97400"/></linearGradient>
+    <linearGradient id="rb-g-wax" x1=".15" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#E6DAA6"/><stop offset=".55" stop-color="#B9A96B"/><stop offset="1" stop-color="#857437"/></linearGradient>
+    <path id="rb-p-abd" d="M25.5 14C25.5 9 20.5 7.9 15 8.4C10 8.9 6.4 11.5 3.4 14C6.4 16.5 10 19.1 15 19.6C20.5 20.1 25.5 19 25.5 14Z"/>
+    <clipPath id="rb-c-abd"><use href="#rb-p-abd"/></clipPath>
+    <path id="rb-p-sting" d="M7 1.5C10.9 1.5 12.5 4.4 12.5 8.4C12.5 13.8 9.7 19.8 7 27.4C4.3 19.8 1.5 13.8 1.5 8.4C1.5 4.4 3.1 1.5 7 1.5Z"/>
+    <clipPath id="rb-c-sting"><use href="#rb-p-sting"/></clipPath>
+  </defs>
+  <!-- yellowjacket, top view, facing +x; thorax at (31,14) = 64.6% 50% -->
+  <symbol id="rb-bee" viewBox="0 0 48 28">
+    <use href="#rb-p-abd" fill="#EAAA00" stroke="#0B1A2B" stroke-width=".6"/>
+    <path clip-path="url(#rb-c-abd)" fill="#0B1A2B" d="M7 6Q9.7 14 7 22H9.5Q12.2 14 9.5 6ZM12.2 6Q14.9 14 12.2 22H14.8Q17.5 14 14.8 6ZM17.6 6Q20.2 14 17.6 22H19.9Q22.5 14 19.9 6Z"/>
+    <path d="M21.5 10.4Q15 9.2 9.2 11.6" stroke="#FFE48F" stroke-width="1.3" fill="none" stroke-linecap="round" opacity=".8"/>
+    <path d="M3.8 13.1L.6 14L3.8 14.9Z" fill="#0B1A2B"/>
+    <ellipse cx="26.4" cy="14" rx="1.7" ry="1.9" fill="#0B1A2B"/>
+    <g fill="#0B1A2B" stroke="#F2D27A" stroke-width=".8"><ellipse cx="31" cy="14" rx="4.7" ry="4.4"/><ellipse cx="37.6" cy="14" rx="3.2" ry="3.8"/></g>
+    <path d="M28.2 10.9Q31.2 9.6 33.9 11.3Q31.2 11 28.2 12.2ZM28.2 17.1Q31.2 18.4 33.9 16.7Q31.2 17 28.2 15.8ZM39.1 10.8Q42 14 39.1 17.2Q40.3 14 39.1 10.8Z" fill="#EAAA00"/>
+    <path d="M39.6 11.5Q42.6 9.4 45.8 8.2M39.6 16.5Q42.6 18.6 45.8 19.8" stroke="#F2D27A" stroke-width="1" fill="none" stroke-linecap="round"/>
+  </symbol>
+  <!-- the four wings, drawn over rb-bee at 100% width x 171.4% height, top -35.7% -->
+  <symbol id="rb-bee-wings" viewBox="0 -10 48 48">
+    <g fill="#E6EEF8" fill-opacity=".42" stroke="#fff" stroke-opacity=".9" stroke-width=".8">
+      <path d="M31 12.4C28.5 6.5 24.5-2.5 20.5-5.6C18.8-6.9 17.6-5.4 18.4-3.4C20.2 1.4 24.8 8 31 12.4Z"/>
+      <path d="M29.6 12.9C27.4 9.4 24.6 5 22 3.4C20.8 2.7 20 3.8 20.6 5C22 7.8 25.4 11 29.6 12.9Z"/>
+      <path d="M31 15.6C28.5 21.5 24.5 30.5 20.5 33.6C18.8 34.9 17.6 33.4 18.4 31.4C20.2 26.6 24.8 20 31 15.6Z"/>
+      <path d="M29.6 15.1C27.4 18.6 24.6 23 22 24.6C20.8 25.3 20 24.2 20.6 23C22 20.2 25.4 17 29.6 15.1Z"/>
+    </g>
+  </symbol>
+  <!-- one comb wall (stroke on the boundary: clip half, neighbours share it); colour = currentColor -->
+  <symbol id="rb-hex" viewBox="0 0 86.6 100"><path d="M43.3 0L86.6 25V75L43.3 100L0 75V25Z" fill="none" stroke="currentColor" stroke-width="4.5"/></symbol>
+  <symbol id="rb-hex-fill" viewBox="0 0 86.6 100"><path d="M43.3 0L86.6 25V75L43.3 100L0 75V25Z" fill="currentColor"/></symbol>
+  <!-- honey and wax cap: inset hex at ~84% -->
+  <symbol id="rb-cell-honey" viewBox="0 0 86.6 100"><path d="M43.3 8L79.7 29V71L43.3 92L6.9 71V29Z" fill="url(#rb-g-honey)"/><path d="M24 31Q37 21 55 24.5" stroke="#FFF7D6" stroke-width="5" fill="none" stroke-linecap="round" opacity=".8"/></symbol>
+  <symbol id="rb-cell-cap" viewBox="0 0 86.6 100"><path d="M43.3 8L79.7 29V71L43.3 92L6.9 71V29Z" fill="url(#rb-g-wax)"/><path d="M43.3 24L65.8 37V63L43.3 76L20.8 63V37Z" fill="none" stroke="#F9F6E5" stroke-opacity=".4" stroke-width="2.5"/></symbol>
+  <!-- comb tab for panels: one honey cell, two outlined -->
+  <symbol id="rb-combtab" viewBox="0 0 31 11"><path d="M5 .5L9.3 3V8L5 10.5L.7 8V3Z" fill="#EAAA00"/><path d="M15.5 .5L19.8 3V8L15.5 10.5L11.2 8V3ZM26 .5L30.3 3V8L26 10.5L21.7 8V3Z" fill="#001d38" stroke="#B3A369"/></symbol>
+  <!-- comb lattice pattern, R=10 pointy-top walls, tile 17.321 x 30; use fill="url(#rb-pat-comb)" -->
+  <defs><pattern id="rb-pat-comb" width="17.321" height="30" patternUnits="userSpaceOnUse"><path d="M0 -10L8.66 -5V5L0 10L-8.66 5V-5ZM17.321 -10L25.981 -5V5L17.321 10L8.66 5V-5ZM0 20L8.66 25V35L0 40L-8.66 35V25ZM17.321 20L25.981 25V35L17.321 40L8.66 35V25ZM8.66 5L17.321 10V20L8.66 25L0 20V10Z" fill="none" stroke="#B3A369" stroke-width="1"/></pattern></defs>
+  <!-- the stinger apostrophe: slim teardrop, tilted 14deg, navy stroke so it holds on honey; sits at cap height -->
+  <symbol id="rb-sting" viewBox="-2 -1 18 32">
+    <g transform="rotate(14 7 15)">
+      <use href="#rb-p-sting" fill="#EAAA00" stroke="#001A33" stroke-width="2.6" paint-order="stroke"/>
+      <path clip-path="url(#rb-c-sting)" fill="#0B1A2B" d="M0 8.6Q7 11 14 8.6V11.2Q7 13.6 0 11.2ZM0 14.2Q7 16.6 14 14.2V16.6Q7 19 0 16.6Z"/>
+      <path d="M4.6 5.2Q5.9 3.6 8.2 3.5" stroke="#FFF3C4" stroke-width="1.3" fill="none" stroke-linecap="round"/>
+      <path d="M7 26.4V30" stroke="#0B1A2B" stroke-width="1.3" stroke-linecap="round"/>
+    </g>
+  </symbol>
+</svg>
 <canvas id="c" tabindex="0"></canvas>
 <div id="vignette"></div>
 <div id="ui"></div>
+<!-- Loading screen (hive theme). style#boot-css + div#boot + script#boot-js stay under 20 KB raw / 8 KB gzip.
+  The swarm builds a comb, one cell per slice of progress; a 3 x 60 honeycomb band caps whole columns; the stage log
+  keeps the last three messages. Everything that moves is a CSS animation of transform or opacity, so the bees keep
+  flying on the compositor while main.js blocks the main thread. main.js's boot object calls rbBoot.set(p, msg) and
+  adds .done to #boot (pointer-events stop at once; the exit fits in 800 ms, then main.js removes #boot).
+  .rb-bee and @keyframes rbfl are global: the game UI reuses them after #boot is gone. ?rm=1 or reduced motion: no flight. -->
 <div id="boot">
-  <div class="wrap">
-    <div class="k">33.7747° N · 84.3973° W · ATLANTA</div>
-    <h1>RAMBLIN<span>'</span></h1>
-    <div class="sub">a walkable Georgia Tech</div>
-    <div class="track"><div id="boot-bar"></div></div>
-    <div class="row"><span id="boot-msg">Starting</span><span>v0.1</span></div>
-    <div id="boot-slow" hidden>Still building. Phones take a little longer.</div>
+  <div class="tex"></div>
+  <div class="comb"><svg class="bp" viewBox="-21 -13 42 26" aria-hidden="true"><path/></svg><div class="cells"></div><div class="cour"></div><div class="wm" role="img" aria-label="RAMBLIN'"><span style="--i:3">R</span><span style="--i:2">A</span><span style="--i:1">M</span><span style="--i:0">B</span><span style="--i:0">L</span><span style="--i:1">I</span><span style="--i:2">N</span><i style="--i:3"></i></div></div>
+  <div class="swarm"></div>
+  <div class="ui">
+    <div class="kick"><b>RAMBLIN' HIVE · BOOT 0.1</b>33.7747° N · 84.3973° W · ATLANTA</div>
+    <div class="stat">
+      <div class="sub">a walkable Georgia Tech</div>
+      <div class="row"><span id="boot-msg">Waking the hive</span><span class="pc"><b id="boot-pc">0</b>%</span></div>
+      <div class="band"><svg class="bf" aria-hidden="true"><path fill="url(#rb-g-honey)"/></svg><svg class="bw" aria-hidden="true"><path/></svg><div id="boot-bar"></div><i class="rid"><i class="rb-bee"></i></i></div>
+      <ol class="log"></ol>
+      <div id="boot-slow" hidden>Still building. Phones take a little longer.</div>
+    </div>
+    <div class="tele"><span><i></i>CELLS<b>0</b></span><span><i></i>SWARM<b>0</b></span><span><i></i>ATL<b>--:--</b></span></div>
+    <div class="fine">Unofficial fan project. Not affiliated with or endorsed by the Georgia Institute of Technology. v0.1</div>
     <div id="boot-err" hidden></div>
-    <div class="fine">Unofficial fan project. Not affiliated with or endorsed by the Georgia Institute of Technology.</div>
   </div>
 </div>
+<script id="boot-js">
+(function () {
+var B = document.getElementById('boot'); if (!B) return;
+var M = Math, S3 = M.sqrt(3), po = innerHeight > innerWidth * 1.1, ax = po ? 5.1 : 7.2, ay = po ? 5.6 : 3.4;
+if (matchMedia('(prefers-reduced-motion: reduce)').matches || /[?&]rm=1/.test(location.search)) B.classList.add('rm');
+function h(a, b) { var s = M.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - M.floor(s); }
+function f(n, d) { return n.toFixed(d == null ? 2 : d); }
+function hx(x, y) { return 'M' + f(x) + ',' + f(y - 1) + 'l.866,.5v1l-.866,.5l-.866-.5v-1z'; }
+function lay() {
+var W = innerWidth, H = innerHeight, p = H > W * 1.1, kh = ay * 1.5 + 1, S = H > 520 ? 172 : 84,
+R = M.round(M.max(14, M.min(p ? W / 20.5 : W / 40, p ? H / 30 : (H - 132 - S) / (2 * kh), 34))), ch = M.round(kh * R),
+v = { R: R + 'px', cw: f(S3 * R) + 'px', cy: M.round(p ? H * .4 : 60 + ch + M.max(0, (H - 132 - S - 2 * ch) / 2)) + 'px', ch: ch + 'px', tw: M.round(M.min(W - 48, 560)) + 'px', wf: M.round(S3 * R * (po ? 1.535 : 1.737)) + 'px' };
+for (var k in v) B.style.setProperty('--' + k, v[k]);
+}
+lay(); addEventListener('resize', lay);
+var L = [];
+for (var r = -8; r <= 8; r++) for (var c = -11; c <= 11; c++) {
+var u = c + (r & 1 ? .5 : 0), e = (u / ax) * (u / ax) + (r / ay) * (r / ay);
+if (e <= 1 + (h(c, r) - .5) * .45) L.push({ u: u * S3, v: r * 1.5, k: M.sqrt(e) + h(r, c) * .28, a: M.atan2(r * 1.5, u * S3) });
+}
+L.sort(function (a, b) { return a.k - b.k; });
+var N = L.length, A = '', K = '', P = '', Z = '', nb = po ? 16 : 26;
+L.forEach(function (o, i) {
+var q = '--u:' + f(o.u) + ';--v:' + o.v, t = (o.k < .1 ? h(i, 9) * 360 : o.a * 57.3 + (h(i, 3) - .5) * 80) + 180;
+A += '<i class="c' + (i < N * .2 ? ' k' : '') + '" style="' + q + '"></i>';
+K += '<i class="cr" style="' + q + ';transform:rotate(' + f(t, 0) + 'deg)"><i class="cm"><i class="rb-bee"></i></i></i>';
+P += hx(o.u, o.v);
+});
+for (var j = 0, rx = ax * S3 + 1, ry = ay * 1.5 + 2; j < nb; j++) {
+var an = j / nb * 6.283 + h(j, 1) * .8, rr = .6 + h(j, 2) * .7, x = M.cos(an) * rx * rr, y = M.sin(an) * ry * rr * 1.15;
+an = M.atan2(y, x);
+Z += '<i class="sw" style="--u:' + f(x) + ';--v:' + f(y) + ';--bx:' + f(M.cos(an) * 90, 0) + 'vw;--by:' + f(M.sin(an) * 90, 0) + 'vh;--bd:' + f(h(j, 6) * .08, 3) + 's">'
++ '<i class="sx" style="--ax:' + f(1 + h(j, 7) * 2.6) + ';--tx:' + f(2.2 + h(j, 8) * 3) + 's;--dx:-' + f(h(j, 9) * 5) + 's">'
++ '<i class="sy" style="--ay:' + f(.6 + h(j, 10) * 1.6) + ';--ty:' + f(1.6 + h(j, 11) * 2.4) + 's;--dy:-' + f(h(j, 12) * 4) + 's">'
++ '<i class="rb-bee" style="--s:calc(var(--R)*' + f(.55 + h(j, 4) * .7) + ');--h:' + f(an * 57.3 + 180 + (h(j, 13) - .5) * 160, 0) + 'deg;--tb:' + f(.8 + h(j, 14)) + 's;--db:-' + f(h(j, 15) * 2) + 's;--fd:-' + f(h(j, 16) * .066, 3) + 's;opacity:' + f(.65 + h(j, 4) * .35) + '"></i></i></i></i>';
+}
+for (j = 1; j < 5; j++) { var o = L[N - j * 5]; Z += '<i class="pb" style="--u:' + f(o.u) + ';--v:' + (o.v - .5) + '"><i class="rb-bee" style="--s:calc(var(--R)*.8);transform:rotate(' + f(h(j, 20) * 360, 0) + 'deg)"></i></i>'; }
+var $ = function (q) { return B.querySelector(q); };
+$('.cells').innerHTML = A; $('.cour').innerHTML = K; $('.bp path').setAttribute('d', P); $('.swarm').innerHTML = Z;
+var tr = 14, tx = tr * S3, ty = tr * 3, hp = function (a, b) { return 'M' + f(a) + ',' + f(b - tr) + 'l' + f(tx / 2) + ',7v14l-' + f(tx / 2) + ',7l-' + f(tx / 2) + ',-7v-14z'; };
+$('.tex').style.background = 'url("data:image/svg+xml,' + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='" + f(tx, 3) + "' height='" + ty + "'><path d='" + hp(0, 0) + hp(tx, 0) + hp(0, ty) + hp(tx, ty) + hp(tx / 2, ty / 2) + "' fill='none' stroke='#B3A369'/></svg>") + '") 0 0/' + f(tx, 3) + 'px ' + ty + 'px';
+var BC = [], bw = '', vb = '0 0 ' + f(60.5 * S3) + ' 5';
+for (r = 0; r < 3; r++) for (c = 0; c < 60; c++) { var x = (c + (r & 1 ? 1 : .5)) * S3, y = 1 + r * 1.5; bw += hx(x, y); BC.push([c, 'M' + f(x) + ',' + f(y - .8) + 'l.69,.4v.8l-.69,.4l-.69-.4v-.8z']); }
+$('.bw').setAttribute('viewBox', vb); $('.bf').setAttribute('viewBox', vb); $('.bw path').setAttribute('d', bw);
+var C = $('.cells').children, Q = $('.cour').children, T = $('.tele').getElementsByTagName('b'), n0 = 0, bk = -1, cur = '', lg = [],
+pc = document.getElementById('boot-pc'), ms = document.getElementById('boot-msg'), fp = $('.bf path'), lo = $('.log'),
+tf = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+T[1].textContent = B.classList.contains('rm') ? 4 : nb;
+function set(p, msg) {
+p = M.max(0, M.min(1, +p || 0));
+var n = M.round(p * N), st = M.min(.09, 1.2 / M.max(n - n0, 1)), k = M.floor(p * 60), i, d;
+for (i = n0; i < n; i++) { d = f((i - n0) * st, 3) + 's'; C[i].style.setProperty('--d', d); Q[i].style.setProperty('--d', d); C[i].classList.add('on'); Q[i].classList.add('on'); }
+if (n > n0) n0 = n;
+if (k > bk) { bk = k; d = ''; for (i = 0; i < BC.length; i++) if (BC[i][0] < k) d += BC[i][1]; fp.setAttribute('d', d); B.style.setProperty('--pq', f(k / 60, 4)); }
+B.style.setProperty('--p', f(p, 3)); pc.textContent = M.round(p * 100);
+if (msg && msg !== cur) {
+if (cur) { lg.push(cur.replace(/</g, '&lt;')); if (lg.length > 3) lg.shift(); lo.innerHTML = '<li><b>OK</b> ' + lg.join('</li><li><b>OK</b> ') + '</li>'; }
+ms.textContent = cur = msg;
+}
+T[0].textContent = n0 + '/' + N;
+try { T[2].textContent = tf.format(new Date()); } catch (e) {}
+}
+set(0, ms.textContent);
+window.rbBoot = { set: set, cells: N, done: function () { B.classList.add('done'); } };
+})();
+</script>
 <div id="credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></div>
 <script type="module" src="./src/main.js"></script>
 </body>

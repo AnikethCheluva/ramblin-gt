@@ -22,7 +22,7 @@ export function createUI(root) {
       promptEl.style.display = text ? '' : 'none';
       if (text) promptEl.textContent = `[E] ${text}`;
     },
-    panel(id, html) {
+    panel(id, html, className) {   // className: optional extra class for the styled UI (e.g. 'rb-ms')
       let p = panels.get(id);
       if (html == null) { if (p) { p.remove(); panels.delete(id); } return; }
       if (!p) { p = document.createElement('div'); p.style.cssText = 'background:rgba(0,48,87,.75);padding:6px 10px;border-left:2px solid #B3A369'; panelBox.appendChild(p); panels.set(id, p); }

@@ -116,6 +116,10 @@ Every phase checks against this file.
 21. McCamish Pavilion
 22. Freshman Hill
 23. The Downtown Connector: "make the highway recede downwards more" (a deeper trench with retaining walls)
+24. Peters Parking Deck: "fix peters parking deck to have the basketball courts and pickleball courts on the top and you need to make peters more accurate"
+
+Freshness (as of December 2026): places, names and facts follow the current campus, with one exception the user chose: Smith and Howell residence halls stay as they were before their 2026 renovation ("lets keep the dorms smith and howell pre construciotn"), with no fence or renovation fact.
+Buildings under construction are shown as they will look when completed ("lets asume the new on campus apartment that is beign being built will look likw how it will look when its completed"): the new Baptist Collegiate Ministry building at 740 Techwood (opens Fall 2027) is modelled finished, from its renderings.
 
 Deployment plan (the user's words): "deployment 1 add all the buildigns and stuff i told you and then deployment after taht will be the insides". Deployment 1 is every building and change asked for so far, plus the hive theme. Deployment 2 is "the insides of the major buildings". Deployment 3: "also deploy 3 will be to make it multiplayer". The user's collaborator owns deployment 3 ("lets leave deployment 3 to him"); this build only keeps the code easy to extend for it. The site is static on Vercel, so multiplayer needs a realtime service.
 

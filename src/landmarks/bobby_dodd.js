@@ -1,4 +1,4 @@
-// Bobby Dodd Stadium at Grant Field (1913), as of December 2026. Research: research/athletics.md; contracts: AGENTS.md.
+// Bobby Dodd Stadium at Hyundai Field (1913), as of December 2026. Research: research/athletics.md; contracts: AGENTS.md.
 // A sunken bowl of four open stands around the field (y -4.72, level with Bobby Dodd Way, ~9 m below North Avenue):
 // - west: the tall press-box side dug into the Hill. Lower bowl of gold seats with white portals, two glass suite
 //   bands with blue LED ribbons, the 1968 upper deck to a rim ~45 m above the field, three white lattice light frames;
@@ -27,7 +27,7 @@ export const meta = {
     'Opened 1913: the oldest on-campus stadium in major college football',
     'Capacity 51,913; record crowd 60,316 against Georgia in 1973',
     'The field sits about 9 m below North Avenue',
-    'Named for coach Bobby Dodd in 1988; the field is historic Grant Field',
+    'Named for coach Bobby Dodd in 1988; the field was Grant Field until it became Hyundai Field in 2023',
   ],
 };
 
@@ -624,7 +624,7 @@ export async function build(ctx) {
       addC(rect(x - 0.15, z - 0.15, x + 0.15, z + 0.15), PLZ + 4.8, PLZ - 1, 'lantern', false);
     }
     // videoboard: dark frame on the roof edge with the champions band, the screen, the header and a navy TECH sign;
-    // wings with WELCOME TO BOBBY DODD STADIUM (east) and AT HISTORIC GRANT FIELD (west) under GT-pattern panels
+    // wings with WELCOME TO BOBBY DODD STADIUM (east) and AT HYUNDAI FIELD (west; Grant Field until 2023) under GT-pattern panels
     const bz = 318.0;
     G.box(404.85, 423.15, 12.0, 27.6, bz, 320.5, col.frame, PLAIN, col.frame, PLAIN);
     G.sign([423.15, bz - 0.02], [404.85, bz - 0.02], 12.05, 13.0, atlasUV('champs'), col.frame, 0, 0.6, 0.0);
@@ -876,7 +876,7 @@ function atlasUV(key) {
     { key: 'header', text: 'GEORGIA TECH   YELLOW JACKETS', aspect: 18.3 / 2.2, font: SANS, weight: 800 },
     { key: 'champs', text: '1917     1928     NATIONAL CHAMPIONS     1952     1990', aspect: 18.3 / 0.95, font: SANS, weight: 700 },
     { key: 'welcome', text: 'WELCOME TO BOBBY DODD STADIUM', aspect: 25.25 / 1.8, font: SANS, weight: 700 },
-    { key: 'grant', text: 'AT HISTORIC GRANT FIELD', aspect: 15.95 / 1.8, font: SANS, weight: 700 },
+    { key: 'grant', text: 'AT HYUNDAI FIELD', aspect: 15.95 / 1.8, font: SANS, weight: 700 },
     { key: 'git', text: 'GEORGIA INSTITUTE OF TECHNOLOGY', aspect: 34 / 1.1, font: SANS, weight: 600 },
     { key: 'football', text: 'GEORGIA TECH FOOTBALL', aspect: 16.6 / 1.8, font: SANS, weight: 800 },
     { key: 'wardlaw', text: 'WILLIAM C. WARDLAW JR. CENTER', aspect: 11.6 / 0.45, font: 'Georgia, "Times New Roman", serif', weight: 400 },

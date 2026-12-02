@@ -41,10 +41,13 @@ const QUALITY = {
 const SPAWN = { x: 0, z: 0, yaw: Math.PI / 2 };
 
 const boot = {
+  // loading status lines in the hive voice (the loading screen shows them uppercase); keep each <= 26 characters
+  say: { ui: 'Building the hive UI', player: 'Hatching the player', ground: 'Pouring the ground', buildings: 'Raising the halls', trees: 'Planting the quad', landmarks: 'Raising the landmarks', dining_wars: 'Stocking Nav and Willage', buzz: 'Waking Buzz', wreck: 'Polishing the Wreck', traditions: 'Winding the steam whistle' },
   set(p, msg) {
     const bar = $('boot-bar');
     if (bar) bar.style.width = `${(p * 100).toFixed(1)}%`;
-    if (msg && $('boot-msg')) $('boot-msg').textContent = msg;
+    if (window.rbBoot) window.rbBoot.set(p, msg);   // the comb, band, percentage and stage log (index.html)
+    else if (msg && $('boot-msg')) $('boot-msg').textContent = msg;
   },
   fail(e) {
     console.error(e);
@@ -53,9 +56,11 @@ const boot = {
     if (box) { box.hidden = false; box.textContent = `Could not start: ${window.rb.fatal}`; }
   },
   done() {
-    const b = $('boot');
+    const b = $('boot'), sl = $('boot-slow');
+    if (sl) sl.hidden = true;   // the slow notice must not outlive 'Hive ready'
     if (!b) return;
-    b.classList.add('done');
+    if (params.has('snap')) { b.remove(); return; }   // snapshots: no exit overlay in the shot
+    b.classList.add('done');   // #boot.done stops catching input at once; the exit animation fits in 800 ms
     setTimeout(() => b.remove(), 800);
   },
 };
@@ -83,7 +88,7 @@ async function main() {
 
   boot.set(0.02, 'Downloading campus');
   const world = await loadData('./data/', (p) => boot.set(0.02 + p * 0.68));
-  boot.set(0.72, 'Building the world');
+  boot.set(0.72, 'Laying the comb');
 
   const scene = new THREE.Scene();
   scene.matrixWorldAutoUpdate = true;
@@ -201,13 +206,15 @@ async function main() {
   // Landmark metas first: they decide which OSM buildings the procedural pass skips.
   const lms = [];
   if (enabled('landmarks')) {
-    for (const L of LANDMARKS) {
-      if (lmOnly && !lmOnly.has(L.key)) continue;
-      try {
-        const mod = await L.load();
-        lms.push({ key: L.key, mod });
-        for (const id of mod.meta?.osmIds || []) { ctx.suppress.add(id); if (mod.meta.keepNames) ctx.named.add(id); }
-      } catch (e) { report(`landmark ${L.key} import`, e); }
+    // Import in parallel (keeps registry order and per-landmark error isolation); progress fills 0.72..0.76.
+    const list = LANDMARKS.filter((L) => !lmOnly || lmOnly.has(L.key));
+    let n = 0;
+    const got = await Promise.all(list.map((L) => L.load().then(
+      (mod) => { boot.set(0.72 + 0.04 * (++n / list.length)); return { L, mod }; },
+      (e) => { report(`landmark ${L.key} import`, e); return null; })));
+    for (const g of got) if (g) {
+      lms.push({ key: g.L.key, mod: g.mod });
+      for (const id of g.mod.meta?.osmIds || []) { ctx.suppress.add(id); if (g.mod.meta.keepNames) ctx.named.add(id); }
     }
   }
   for (const b of world.buildings) if (b.of && ctx.suppress.has(b.of)) ctx.suppress.add(b.id);
@@ -221,7 +228,7 @@ async function main() {
   let step = 0;
   for (const [name, load] of MODULES) {
     step++;
-    boot.set(0.72 + (0.24 * step) / MODULES.length, name === 'landmarks' ? 'Raising the landmarks' : `Building ${name.replace('_', ' ')}`);
+    boot.set(0.76 + (0.2 * step) / MODULES.length, boot.say[name] || `Building ${name.replace('_', ' ')}`);
     if (!enabled(name)) continue;
     if (name === 'landmarks') {
       for (const { key, mod } of lms) {
@@ -313,7 +320,7 @@ async function main() {
     requestAnimationFrame(loop);
     const ms = now - last;
     last = now;
-    frame(Math.min(0.1, ms / 1000));
+    frame(Math.min(0.1, Math.max(0, ms / 1000)));   // the first rAF stamp can precede last
     // Auto quality: steer resolution from real frame times.
     emaMs = emaMs * 0.95 + Math.min(ms, 100) * 0.05;
     if (ctx.quality.auto && ctx.state === 'play') {
@@ -371,7 +378,7 @@ async function main() {
   if (params.get('mode')) ctx.avatar.setMode(params.get('mode'));
   boot.set(0.97, 'First frame');
   frame(1 / 60);
-  boot.set(1, 'Ready');
+  boot.set(1, 'Hive ready');
   clearTimeout(slow);
   boot.done();
   window.rb.ready = true;

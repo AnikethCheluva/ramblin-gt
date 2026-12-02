@@ -30,4 +30,8 @@ export const LANDMARKS = [
   { key: 'mccamish', load: () => import('./mccamish.js') },
   { key: 'freshman_hill', load: () => import('./freshman_hill.js') },
   { key: 'connector', load: () => import('./connector.js') },
+  { key: 'peters_deck', load: () => import('./peters_deck.js') },
+  { key: 'peterson_hall', load: () => import('./peterson_hall.js') },
+  { key: 'divine_nine', load: () => import('./divine_nine.js') },
+  { key: 'new_towers', load: () => import('./new_towers.js') },
 ];
