@@ -567,6 +567,7 @@ bool chOn(float code, vec4 s0, float s4) {
   bikePart(new THREE.CylinderGeometry(0.12, 0.15, 0.65, 12).rotateX(Math.PI / 2).translate(0, 1.09, 0.87), '#45494B');
   const bikeMesh = new THREE.Mesh(ctx.utils.mergeGeometries(parts), bikeMat);
   bike.add(bikeMesh); bike.visible = false; scene.add(bike); ctx.castShadow(bikeMesh);
+  ctx.characters.makeBikeMesh = () => bikeMesh.clone();
   const exhaust = new THREE.Group();
   const flameMaterial = (color) => ctx.look.unlitMaterial({
     uniforms: { uFlame: { value: ctx.look.linV(color) } },
