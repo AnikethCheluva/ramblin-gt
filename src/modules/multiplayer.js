@@ -1,7 +1,7 @@
 import { Client } from '@colyseus/sdk';
 import { PoseBuffer } from './pose-buffer.js';
 
-const VERSION = 1;
+const VERSION = 2;
 const INTERVAL = 1 / 15;
 
 export async function init(ctx) {
@@ -121,7 +121,11 @@ export async function init(ctx) {
       room.reconnection.minUptime = 0;
       status.textContent = 'Connected';
       room.onMessage('snapshot', (players) => { clearPeers(); players.forEach(receivePose); });
-      room.onMessage('poses', (poses) => poses.forEach(receivePose));
+      room.onMessage('poses', (poses) => {
+        for (const [id, seq, x, y, z, yaw, mode, teleport, look] of poses) {
+          receivePose({ id, seq, x, y, z, yaw, mode, teleport, look });
+        }
+      });
       room.onMessage('look', ({ id, look }) => {
         looks.set(id, look);
         peers.get(id)?.character.setLook(look);

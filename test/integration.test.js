@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { Client } from '@colyseus/sdk';
+import { requireFreePorts } from './ports.js';
 
 const port = 28671;
 const address = 'http://127.0.0.1:' + port;
@@ -16,6 +17,7 @@ async function waitForMessage(room, type, trigger) {
 }
 
 test('one shared campus synchronizes poses and chat', async (t) => {
+  await requireFreePorts(port);
   const server = spawn(process.execPath, ['server/index.js'], {
     env: { ...process.env, PORT: String(port) },
     stdio: 'ignore',
@@ -34,12 +36,12 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   const client = new Client(address);
   const session = await (await fetch(address + '/session')).json();
   assert.ok(session.roomId);
-  const first = await client.joinById(session.roomId, { version: 1 });
+  const first = await client.joinById(session.roomId, { version: 2 });
   first.onMessage('snapshot', () => {});
   first.onMessage('poses', () => {});
   first.onMessage('joined', () => {});
   first.onMessage('left', () => {});
-  const second = await client.joinById(session.roomId, { version: 1 });
+  const second = await client.joinById(session.roomId, { version: 2 });
   second.onMessage('snapshot', () => {});
   second.onMessage('joined', () => {});
   second.onMessage('left', () => {});
@@ -60,32 +62,46 @@ test('one shared campus synchronizes poses and chat', async (t) => {
 
   const pose = { seq: 1, x: 5, y: 2, z: -3, yaw: 1, mode: 'walk', teleport: false };
   const received = await waitForMessage(second, 'poses', () => first.send('pose', pose));
-  assert.deepEqual(received, [{ id: first.sessionId, ...pose }]);
+  assert.deepEqual(received, [[first.sessionId, pose.seq, pose.x, pose.y, pose.z, pose.yaw, pose.mode, pose.teleport]]);
 
   const look = { skin: '#E6B591', hairStyle: 'short', hairColor: '#3B2519', top: 'GT tee',
     topColor: '#003057', bottom: 'shorts', bottomColor: '#C3B091', shoes: 'white sneakers', hat: 'none' };
   const lookMessage = await waitForMessage(second, 'look', () => first.send('look', look));
   assert.deepEqual(lookMessage, { id: first.sessionId, look });
+  first.onMessage('look', () => {});
+  second.send('look', look);
+  await delay(20);
+  const initialPose = { ...pose, x: 9 };
+  const firstPose = await waitForMessage(first, 'poses', () => second.send('pose', initialPose));
+  const secondEntry = firstPose.find((entry) => entry[0] === second.sessionId);
+  assert.deepEqual(secondEntry, [second.sessionId, initialPose.seq, initialPose.x, initialPose.y,
+    initialPose.z, initialPose.yaw, initialPose.mode, initialPose.teleport, look]);
+  await delay(120);
+  first.send('look', { ...look, hat: 'x'.repeat(31) });
+  await delay(80);
   const snapshot = await waitForMessage(second, 'snapshot', () => second.send('snapshot'));
   assert.deepEqual(snapshot, [{ id: first.sessionId, ...pose, look }]);
   first.onMessage('chat', () => {});
   const chat = await waitForMessage(second, 'chat', () => first.send('chat', ' Hello campus '));
   assert.deepEqual(chat, { id: first.sessionId, text: 'Hello campus' });
-  await assert.rejects(client.create('campus', { version: 1 }));
+  await delay(1010);
+  const longChat = await waitForMessage(second, 'chat', () => first.send('chat', 'x'.repeat(300)));
+  assert.equal(longChat.text.length, 240);
+  await assert.rejects(client.create('campus', { version: 2 }));
   await assert.rejects(client.joinById(session.roomId, { version: 99 }));
   for (let index = 0; index < 38; index++) {
-    const guest = await client.joinById(session.roomId, { version: 1 });
+    const guest = await client.joinById(session.roomId, { version: 2 });
     guest.onMessage('snapshot', () => {});
     guest.onMessage('poses', () => {});
     guest.onMessage('joined', () => {});
     guest.onMessage('left', () => {});
     guests.push(guest);
   }
-  await assert.rejects(client.joinById(session.roomId, { version: 1 }));
+  await assert.rejects(client.joinById(session.roomId, { version: 2 }));
   await guests.pop().leave();
   let replacement;
   for (let attempt = 0; attempt < 20 && !replacement; attempt++) {
-    try { replacement = await client.joinById(session.roomId, { version: 1 }); }
+    try { replacement = await client.joinById(session.roomId, { version: 2 }); }
     catch { await delay(50); }
   }
   assert.ok(replacement, 'a departing player should free a place');

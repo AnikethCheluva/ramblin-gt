@@ -1,7 +1,7 @@
 import { Room } from '@colyseus/core';
 import { randomBytes } from 'node:crypto';
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 export const CREATION_KEY = randomBytes(32).toString('hex');
 const LOOK_KEYS = ['skin', 'hairStyle', 'hairColor', 'top', 'topColor', 'bottom', 'bottomColor', 'shoes', 'hat'];
 const VALID_MODES = new Set(['walk', 'rocket-bike', 'wreck', 'buzz', 'trike']);
@@ -24,7 +24,13 @@ export class CampusRoom extends Room {
     if (options.creationKey !== CREATION_KEY) throw new Error('This server has one shared campus.');
     this.clock.setInterval(() => {
       if (!this.pendingPoses.size) return;
-      this.broadcast('poses', [...this.pendingPoses.values()]);
+      const poses = [];
+      for (const pose of this.pendingPoses.values()) {
+        const packed = [pose.id, pose.seq, pose.x, pose.y, pose.z, pose.yaw, pose.mode, pose.teleport];
+        if (pose.look) packed.push(pose.look);
+        poses.push(packed);
+      }
+      this.broadcast('poses', poses);
       this.pendingPoses.clear();
     }, 1000 / 30);
     this.onMessage('look', (client, value) => {

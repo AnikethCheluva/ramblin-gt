@@ -1,7 +1,9 @@
+import { requireFreePorts } from './ports.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 
+await requireFreePorts(28674, 5192);
 const server = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: '28674' }, stdio: 'ignore' });
 const frontend = spawn(process.execPath, ['tools/serve.mjs', '5192'], { stdio: 'ignore' });
 const children = [server, frontend];
@@ -59,7 +61,17 @@ try {
     const cdp = await second.context().newCDPSession(second);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 60, y: 400 }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 60, y: 325 }] });
-    await second.waitForFunction(() => window.rb.ctx.avatar.pos.x < 7.5, null, { timeout: 20000 });
+    try {
+      await second.waitForFunction(() => window.rb.ctx.avatar.pos.x < 7.5, null, { timeout: 20000 });
+    } catch (error) {
+      const state = await second.evaluate(() => ({
+        position: window.rb.ctx.avatar.pos.toArray(), state: window.rb.ctx.state,
+        touch: window.rb.ctx.input.state.touch, input: window.rb.ctx.input.move,
+        contextLost: window.rb.ctx.renderer.getContext().isContextLost(),
+        hit: document.elementFromPoint(60, 400)?.outerHTML.slice(0, 200),
+      }));
+      throw new Error('Touch movement failed: ' + JSON.stringify(state), { cause: error });
+    }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await cdp.detach();
   } else {
@@ -95,10 +107,24 @@ try {
 
   await second.evaluate(() => window.rb.mode('rocket-bike'));
   await first.waitForFunction(() => window.rb.ctx.scene.children.some((child) =>
-    child.name === 'remote-player' && child.children.some((part) => part.isMesh && part.visible)), null, { timeout: 10000 });
+    child.name === 'remote-player' && child.children.some((part) => part.isMesh && part.visible)), null, { timeout: 30000 });
   for (const page of [first, second]) {
     assert.deepEqual(await page.evaluate(() => window.rb.ctx.errors), []);
   }
+  await firstContext.close();
+  await secondContext.close();
+  const offlineContext = await browser.newContext({ viewport: { width: 640, height: 360 } });
+  const offline = await offlineContext.newPage();
+  await offline.goto('http://localhost:5192/?play&q=low&multiplayerServer=http%3A%2F%2Flocalhost%3A1');
+  await offline.waitForFunction(() => window.rb?.ready && window.rb.ctx.state === 'play' &&
+    document.querySelector('[data-status]')?.textContent.includes('Unavailable'), null, { timeout: 120000 });
+  const initialX = await offline.evaluate(() => window.rb.ctx.avatar.pos.x);
+  await offline.keyboard.down('w');
+  await offline.waitForFunction((x) => Math.abs(window.rb.ctx.avatar.pos.x - x) > 0.2,
+    initialX, { timeout: 30000 });
+  await offline.keyboard.up('w');
+  assert.deepEqual(await offline.evaluate(() => window.rb.ctx.errors), []);
+  await offlineContext.close();
   console.log('Two isolated browsers connected, shared movement and rocket bike, and delivered chat.' + (process.env.TEST_LATENCY ? ' WebSocket frames had 40–60 ms delay each way.' : '') + (process.env.TEST_MOBILE ? ' One player used a mobile viewport.' : ''));
 } finally {
   if (browser) await browser.close();

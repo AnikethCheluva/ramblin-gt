@@ -1,3 +1,4 @@
+import { requireFreePorts } from '../test/ports.js';
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 import { Client } from '@colyseus/sdk';
@@ -5,6 +6,7 @@ import { Client } from '@colyseus/sdk';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const runSeconds = Number(process.env.RUN_SECONDS || 300);
 const runs = Number(process.env.RUNS || 3);
+await requireFreePorts(28675, 5193);
 const server = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: '28675' }, stdio: 'ignore' });
 const frontend = spawn(process.execPath, ['tools/serve.mjs', '5193'], { stdio: 'ignore' });
 const rooms = [];
@@ -54,7 +56,7 @@ try {
   const { roomId } = await (await fetch('http://localhost:28675/session')).json();
   let seq = 1;
   for (let i = 0; i < 39; i++) {
-    const room = await client.joinById(roomId, { version: 1 });
+    const room = await client.joinById(roomId, { version: 2 });
     room.onMessage('snapshot', () => {});
     room.onMessage('joined', () => {});
     room.onMessage('left', () => {});

@@ -1,3 +1,4 @@
+import { requireFreePorts } from '../test/ports.js';
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { Client } from '@colyseus/sdk';
@@ -8,6 +9,7 @@ const duration = Number(process.env.DURATION_SECONDS || 30);
 const port = Number(process.env.BENCH_PORT || 28672);
 const address = 'http://127.0.0.1:' + port;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+await requireFreePorts(port);
 const server = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: String(port) }, stdio: 'ignore' });
 const rooms = [];
 const sent = new Map();
@@ -29,7 +31,7 @@ try {
   const { roomId } = await (await fetch(address + '/session')).json();
   const client = new Client(address);
   for (let i = 0; i < count; i++) {
-    const room = await client.joinById(roomId, { version: 1 });
+    const room = await client.joinById(roomId, { version: 2 });
     room.onMessage('snapshot', () => {});
     room.onMessage('joined', () => {});
     room.onMessage('left', () => {});
@@ -37,10 +39,10 @@ try {
     room.onLeave(() => { if (measuring) unexpectedLeaves++; });
     room.onMessage('poses', (poses) => {
       packets++;
-      for (const pose of poses) {
-        if (pose.id === room.sessionId) continue;
+      for (const [id, sequence] of poses) {
+        if (id === room.sessionId) continue;
         received++;
-        const time = sent.get(pose.id + ':' + pose.seq);
+        const time = sent.get(id + ':' + sequence);
         if (time !== undefined) {
           delayBins[Math.min(10000, Math.floor((performance.now() - time) * 10))]++;
           measured++;
@@ -57,6 +59,8 @@ try {
       rssKb: Number(status.match(/^VmRSS:\s+(\d+)/m)?.[1]),
       cpuTicks: Number(fields[11]) + Number(fields[12]) });
   }
+  const readBytes = () => rooms.map((room) => room.connection.transport.ws?._socket?.bytesRead ?? null);
+  const bytesBefore = readBytes();
   let seq = 0;
   const started = performance.now();
   measuring = true;
@@ -88,7 +92,11 @@ try {
     }
     return null;
   }
+  const bytesAfter = readBytes();
+  const receivedBytes = bytesAfter.every((value) => value !== null) && bytesBefore.every((value) => value !== null)
+    ? bytesAfter.reduce((total, value, index) => total + value - bytesBefore[index], 0) : null;
   console.log(JSON.stringify({
+    receivedBytes,
     players: count, seconds: (performance.now() - started) / 1000, updatesPerPlayer: seq,
     received, packets, drops, unexpectedLeaves, resources, maximumUpdates: seq * count * (count - 1), delayP50ms: percentile(0.5),
     delayP95ms: percentile(0.95), serverRss: rss,
