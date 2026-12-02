@@ -1,9 +1,10 @@
-"""Bake data/raw (Overpass JSON + terrain tiles) into the game's data pack:
+"""Bake data/raw (Overpass JSON + the 3DEP elevation raster) into the game's data pack:
   data/world.json      vectors in local decimetres (see AGENTS.md "World data")
   data/terrain.bin.gz  Int16 decimetres, rows along +z, each row delta-coded along +x, gzip
   data/manifest.json   file names and sizes (the loading bar's denominator)
 
-python3 tools/bake.py
+python3 tools/bake.py            everything
+python3 tools/bake.py terrain    terrain only: rewrites terrain.bin.gz and world.json's "terrain"/"h0", keeps the rest
 """
 import gzip, json, math, os, re, sys
 from array import array
@@ -14,7 +15,7 @@ from shapely.geometry.polygon import orient
 from shapely.ops import polygonize, unary_union
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fetch import CORE, LAT0, LON0, OUTER, tile_xy  # noqa: E402
+from fetch import CORE, GRID, LAT0, LON0, OUTER  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, "data", "raw")
@@ -22,11 +23,87 @@ OUT = os.path.join(ROOT, "data")
 KX = 111320 * math.cos(math.radians(LAT0))
 KZ = 110574.0
 CAMPUS_REL = 3341535
-GRID = dict(x0=-2400.0, z0=-2400.0, dx=5.0, nx=961, nz=961)
+# Fixed datum: game y = NAVD88 - H0 (Tech Green). The trench PROFILE and every research note use it.
+H0 = 284.1
 
 
 def proj(lat, lon):
     return ((lon - LON0) * KX, -(lat - LAT0) * KZ)
+
+
+# ------------------------------------------------------------------ terrain
+dem3 = None
+
+
+def elev(lat, lon):
+    """3DEP ground (m, NAVD88) at lat/lon: bilinear, tent-averaged over a 5 m footprint (the grid spacing)."""
+    global dem3
+    if dem3 is None:
+        im = Image.open(os.path.join(RAW, "dem3dep.tif"))
+        dem3 = (im.load(), im.size, json.load(open(os.path.join(RAW, "dem3dep.json"))))
+    px, (w, h), e = dem3
+
+    def at(la, lo):
+        fx = (lo - e["xmin"]) / (e["xmax"] - e["xmin"]) * w - 0.5
+        fy = (e["ymax"] - la) / (e["ymax"] - e["ymin"]) * h - 0.5
+        x0, y0 = min(max(int(math.floor(fx)), 0), w - 2), min(max(int(math.floor(fy)), 0), h - 2)
+        u, v = fx - x0, fy - y0
+        return (px[x0, y0] * (1 - u) * (1 - v) + px[x0 + 1, y0] * u * (1 - v)
+                + px[x0, y0 + 1] * (1 - u) * v + px[x0 + 1, y0 + 1] * u * v)
+    s = 0.0
+    for a, wa in ((-2.5, 1), (0, 2), (2.5, 1)):
+        for b, wb in ((-2.5, 1), (0, 2), (2.5, 1)):
+            s += at(lat - b / KZ, lon + a / KX) * wa * wb
+    return s / 16
+
+
+# Hand fixes where the 5 m grid smooths a built step away, in metres relative to H0 at grid vertices (x, z):
+# the ground at the foot of the Student Center's 2.5 m granite terrace wall (research/student_center_campanile.md).
+DEM_FIX = {(-115, 20): 7.25, (-115, 25): 7.2, (-115, 30): 7.1, (-115, 35): 7.0,
+           (-110, 15): 7.3, (-110, 20): 7.25, (-110, 25): 7.2, (-110, 30): 7.1, (-110, 35): 7.0}
+
+
+def bake_terrain():
+    g = GRID
+    H = array("h")
+    for j in range(g["nz"]):
+        z = g["z0"] + j * g["dx"]
+        lat = LAT0 - z / KZ
+        prev = 0
+        for i in range(g["nx"]):
+            x = g["x0"] + i * g["dx"]
+            v = DEM_FIX[(x, z)] if (x, z) in DEM_FIX else elev(lat, LON0 + x / KX) - H0
+            if not -3000 < v < 3000:
+                sys.exit("terrain: no data at %g, %g" % (x, z))
+            v = int(round(v * 10))
+            H.append(v - prev)
+            prev = v
+    if sys.byteorder != "little":
+        H.byteswap()
+    with gzip.open(os.path.join(OUT, "terrain.bin.gz.tmp"), "wb", compresslevel=9) as f:
+        f.write(H.tobytes())
+    print("terrain %d x %d, origin ground %+.2f m above the H0 datum" % (g["nx"], g["nz"], elev(LAT0, LON0) - H0))
+
+
+def write(world):
+    with open(os.path.join(OUT, "world.json.tmp"), "w") as f:
+        json.dump(world, f, separators=(",", ":"), ensure_ascii=False)
+    # Swap in atomically so a page loading mid-bake never sees half a file.
+    for n in ("world.json", "terrain.bin.gz"):
+        os.replace(os.path.join(OUT, n + ".tmp"), os.path.join(OUT, n))
+    files = [{"name": n, "bytes": os.path.getsize(os.path.join(OUT, n))} for n in ("world.json", "terrain.bin.gz")]
+    with open(os.path.join(OUT, "manifest.json.tmp"), "w") as f:
+        json.dump({"files": files}, f)
+    os.replace(os.path.join(OUT, "manifest.json.tmp"), os.path.join(OUT, "manifest.json"))
+    print("wrote", files)
+
+
+if sys.argv[1:] == ["terrain"]:
+    bake_terrain()
+    w = json.load(open(os.path.join(OUT, "world.json")))
+    w["terrain"], w["h0"] = GRID, H0
+    write(w)
+    sys.exit()
 
 
 def dm(v):
@@ -443,73 +520,13 @@ for key, e in ways.items():
         pois.append({"n": nm, "k": kk, "x": dm(x), "z": dm(z), "src": "n%d" % nid})
 print("trees", len(trees) // 2, "pois", len(pois), "props", len(props), "barriers", len(barriers))
 
-# ------------------------------------------------------------------ terrain
-tiles = {}
-
-
-def tile(z, x, y):
-    k = (x, y)
-    if k not in tiles:
-        p = os.path.join(RAW, "tiles", "%d_%d_%d.png" % (z, x, y))
-        im = Image.open(p).convert("RGB")
-        px = im.load()
-        w = im.size[0]
-        tiles[k] = (w, [[(px[i, j][0] * 256 + px[i, j][1] + px[i, j][2] / 256.0) - 32768 for i in range(w)] for j in range(w)])
-    return tiles[k]
-
-
-def elev(lat, lon, z=15):
-    fx, fy = tile_xy(lat, lon, z)
-    w = 256
-    gx, gy = fx * w - 0.5, fy * w - 0.5
-    x0, y0 = math.floor(gx), math.floor(gy)
-    u, v = gx - x0, gy - y0
-
-    def px(X, Y):
-        tw, data = tile(z, X // w, Y // w)
-        return data[Y % w][X % w]
-    return (px(x0, y0) * (1 - u) * (1 - v) + px(x0 + 1, y0) * u * (1 - v) + px(x0, y0 + 1) * (1 - u) * v + px(x0 + 1, y0 + 1) * u * v)
-
-
-# Hand fixes where the 5 m grid smooths a built step away, in metres relative to h0 at grid vertices (x, z):
-# the ground at the foot of the Student Center's 2.5 m granite terrace wall (research/student_center_campanile.md).
-DEM_FIX = {(-115, 20): 7.25, (-115, 25): 7.2, (-115, 30): 7.1, (-115, 35): 7.0,
-           (-110, 15): 7.3, (-110, 20): 7.25, (-110, 25): 7.2, (-110, 30): 7.1, (-110, 35): 7.0}
-
-g = GRID
-h0 = elev(LAT0, LON0)
-H = array("h")
-for j in range(g["nz"]):
-    z = g["z0"] + j * g["dx"]
-    lat = LAT0 - z / KZ
-    prev = 0
-    for i in range(g["nx"]):
-        x = g["x0"] + i * g["dx"]
-        lon = LON0 + x / KX
-        v = int(round((DEM_FIX[(x, z)] if (x, z) in DEM_FIX else elev(lat, lon) - h0) * 10))
-        H.append(v - prev)
-        prev = v
-if sys.byteorder != "little":
-    H.byteswap()
-with gzip.open(os.path.join(OUT, "terrain.bin.gz.tmp"), "wb", compresslevel=9) as f:
-    f.write(H.tobytes())
-print("terrain origin elevation %.1f m" % h0)
-
 # ------------------------------------------------------------------ write
 world = {
-    "v": 1, "origin": [LAT0, LON0], "terrain": g, "h0": round(h0, 2),
+    "v": 1, "origin": [LAT0, LON0], "terrain": GRID, "h0": H0,
     "core": [round(cx0, 1), round(cz0, 1), round(cx1, 1), round(cz1, 1)],
     "outer": [round(v, 1) for v in (proj(OUTER[0], OUTER[1])[0], proj(OUTER[2], OUTER[3])[1], proj(OUTER[2], OUTER[3])[0], proj(OUTER[0], OUTER[1])[1])],
     "buildings": buildings, "roads": roads, "areas": areas, "trees": trees, "pois": pois, "props": props,
     "barriers": barriers, "campus": campus_rings,
 }
-with open(os.path.join(OUT, "world.json.tmp"), "w") as f:
-    json.dump(world, f, separators=(",", ":"), ensure_ascii=False)
-# Swap in atomically so a page loading mid-bake never sees half a file.
-for n in ("world.json", "terrain.bin.gz"):
-    os.replace(os.path.join(OUT, n + ".tmp"), os.path.join(OUT, n))
-files = [{"name": n, "bytes": os.path.getsize(os.path.join(OUT, n))} for n in ("world.json", "terrain.bin.gz")]
-with open(os.path.join(OUT, "manifest.json.tmp"), "w") as f:
-    json.dump({"files": files}, f)
-os.replace(os.path.join(OUT, "manifest.json.tmp"), os.path.join(OUT, "manifest.json"))
-print("wrote", files)
+bake_terrain()
+write(world)

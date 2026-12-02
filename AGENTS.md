@@ -44,12 +44,14 @@ Plain ES modules + three.js r187 (import map: `three`, `three/addons/`). No buil
 - Module errors are isolated: a throwing module is logged to `ctx.errors` and skipped, the rest still runs.
 
 ## Coordinates and conventions
-- Metres. Origin = centre of Tech Green (33.77466, -84.39733), ground there y = 0. +x east, +z south, y up.
+- Metres. Origin = centre of Tech Green (33.77466, -84.39733), ground there y ≈ 0.3 (datum: y = NAVD88 elevation − 284.1 m). +x east, +z south, y up.
   `ctx.proj(lat, lon) -> [x, z]`, `ctx.unproj(x, z) -> [lat, lon]`.
 - `yaw` is a compass heading in radians: 0 = facing north (-z), pi/2 = east (+x). Facing vector =
   `(sin(yaw), 0, -cos(yaw))`. Models are built facing -z (north) at rest; place them with `object.rotation.y = -yaw`.
 - Ground height: `ctx.heightAt(x, z)` (terrain only) or `ctx.collide.groundAt(x, z, y)` (terrain, roofs, decks).
-- The terrain grid is 5 m; `ctx.terrain.gridGeometry(i0, j0, i1, j1, step)` builds meshes that match
+- The terrain grid is 5 m and spans x −2400..3680, z −2560..2640 (east and north to Piedmont Park and the BeltLine); read
+  `ctx.terrain.x0 / z0 / xMax / zMax`, never hard-code ±2400. OSM outer data still stops at ±2.4 km.
+- `ctx.terrain.gridGeometry(i0, j0, i1, j1, step)` builds meshes that match
   `heightAt` exactly (vertex (i, j) is at x = x0 + i*dx, z = z0 + j*dx). `ctx.terrain.ringStats(ring)` gives
   min / median / max ground under a footprint.
 

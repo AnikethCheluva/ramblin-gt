@@ -45,6 +45,7 @@ const MARKUP = `
     <button type="button" data-transport="buzz">Buzz</button>
     <button type="button" data-transport="wreck">Wreck</button>
     <button type="button" data-transport="trike">Trike</button>
+    <div class="rb-tv"></div>
   </div>
   <div class="rb-hint">CLICK TO LOOK AROUND</div>
 </div>
@@ -358,7 +359,8 @@ export async function init(ctx) {
     const target = button.dataset.transport, current = ctx.avatar.mode;
     if (target === current) return;
     if (ctx.activity) { ctx.ui.toast('Finish your activity before changing transport.'); return; }
-    if (current !== 'walk' && current !== 'rocket-bike') {
+    if (target.startsWith('veh:')) { ctx.teamVehicles?.pick(target.slice(4)); return; }   // SCC garage: summon and drive
+    if (current !== 'walk' && current !== 'rocket-bike' && !current.startsWith('veh:')) {
       ctx.ui.toast(current === 'buzz' ? 'Press B to land and return to walking.' : 'Leave your current vehicle first.');
       return;
     }
@@ -955,7 +957,7 @@ export async function init(ctx) {
   const zoomAt = (cx, cy, f) => {
     const wx = fm.vx + (cx - fm.W / 2) / fm.s, wz = fm.vz + (cy - fm.H / 2) / fm.s;
     fm.s = clamp(fm.s * f, 0.12, 9);
-    fm.vx = clamp(wx - (cx - fm.W / 2) / fm.s, -2400, 2400); fm.vz = clamp(wz - (cy - fm.H / 2) / fm.s, -2400, 2400);
+    fm.vx = clamp(wx - (cx - fm.W / 2) / fm.s, ctx.terrain.x0, ctx.terrain.xMax); fm.vz = clamp(wz - (cy - fm.H / 2) / fm.s, ctx.terrain.z0, ctx.terrain.zMax);
     fm.dirty = true;
   };
   fm.c.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0016)); }, { passive: false });
@@ -978,7 +980,7 @@ export async function init(ctx) {
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     p.x = e.clientX; p.y = e.clientY;
     if (fm.down && Math.hypot(e.clientX - fm.down.x, e.clientY - fm.down.y) > 6) fm.down.moved = true;
-    fm.vx = clamp(fm.vx - dx / fm.s, -2400, 2400); fm.vz = clamp(fm.vz - dy / fm.s, -2400, 2400); fm.dirty = true;
+    fm.vx = clamp(fm.vx - dx / fm.s, ctx.terrain.x0, ctx.terrain.xMax); fm.vz = clamp(fm.vz - dy / fm.s, ctx.terrain.z0, ctx.terrain.zMax); fm.dirty = true;
   });
   const fmUp = (e) => {
     fm.ptrs.delete(e.pointerId);

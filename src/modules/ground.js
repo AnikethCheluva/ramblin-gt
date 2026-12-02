@@ -947,7 +947,11 @@ export async function init(ctx) {
     const jfAt = (s) => { let d = Infinity; for (const [cs, R] of cuts) d = Math.min(d, Math.abs(s - cs) - R); return Math.max(0, Math.min(1, d / 2)); };
     const lift = !NEVER_LIFT.has(r.kind) && !drawTunnel.has(r.id);
     const code = st.T + 8 * st.F + 256 * (st.lanes || 0), col = linCol(st.col);
-    const rows = S.map((o) => {
+    // Samples are up to a few metres apart: lift a row by how far the ground between it and its neighbours bulges
+    // above the straight line, so ribbons never dip under a crest (off decks; motorways in the trench never lift).
+    const bump = (k) => { let e = 0; for (const q of [k - 1, k + 1]) { const o2 = S[q]; if (!o2) continue; const mx = (S[k].x + o2.x) / 2, mz = (S[k].z + o2.z) / 2; e = Math.max(e, H(mx, mz) - (H(S[k].x, S[k].z) + H(o2.x, o2.z)) / 2); } return e; };
+    const rows = S.map((o, k) => {
+      const bk = lift ? bump(k) : 0;
       const d = lift ? deckAt(o.x, o.z) : null;
       const on = d && (d.src.has(r.id) || Math.abs(o.tx * d.dx + o.tz * d.dz) > 0.6) ? d : null;
       const jf = st.vehicle ? jfAt(o.s) : 1;
@@ -956,7 +960,7 @@ export async function init(ctx) {
         o, jf, inside: inFine(o.x, o.z, 2),
         v: prof.map(([u, dy, cs]) => {
           const x = o.x + sx * u * o.m, z = o.z + sz * u * o.m;
-          return [x, (on ? deckH(on, x, z) : H(x, z)) + st.lift + dy + cs * CURB_H * jf, z, u];
+          return [x, (on ? deckH(on, x, z) : H(x, z)) + st.lift + dy + (on ? 0 : bk) + cs * CURB_H * jf, z, u];
         }),
       };
     });
