@@ -567,13 +567,25 @@ bool chOn(float code, vec4 s0, float s4) {
   bikePart(new THREE.CylinderGeometry(0.12, 0.15, 0.65, 12).rotateX(Math.PI / 2).translate(0, 1.09, 0.87), '#45494B');
   const bikeMesh = new THREE.Mesh(ctx.utils.mergeGeometries(parts), bikeMat);
   bike.add(bikeMesh); bike.visible = false; scene.add(bike); ctx.castShadow(bikeMesh);
+  const exhaust = new THREE.Group();
+  const flameMaterial = (color) => ctx.look.unlitMaterial({
+    uniforms: { uFlame: { value: ctx.look.linV(color) } },
+    fragmentPars: 'uniform vec3 uFlame;',
+    fragmentMain: 'albedo = uFlame; emissive = uFlame * 1.2;',
+  });
+  const outerFlame = new THREE.Mesh(new THREE.ConeGeometry(0.22, 2.2, 12).rotateX(Math.PI / 2).translate(0, 0, 1.1), flameMaterial('#FF6A12'));
+  const innerFlame = new THREE.Mesh(new THREE.ConeGeometry(0.12, 1.35, 12).rotateX(Math.PI / 2).translate(0, 0, 0.675), flameMaterial('#FFF1A1'));
+  exhaust.add(outerFlame, innerFlame);
+  exhaust.position.set(0, 1.09, 1.2);
+  exhaust.visible = false;
+  bike.add(exhaust);
   const bikeRider = ctx.characters.make(A.look);
   bike.add(bikeRider.object);
   let bikeSpeed = 0;
   A.modes.set('rocket-bike', {
     label: 'Rocket Bike',
     enter() {
-      bikeSpeed = 0; bike.visible = true; bikeRider.setLook(A.look);
+      bikeSpeed = 0; bike.visible = true; exhaust.visible = false; bikeRider.setLook(A.look);
       bike.position.copy(A.pos); bike.rotation.y = -A.yaw;
       Object.assign(A.cam, { dist: 4.5, height: 1.5, fov: 65, shoulder: 0, follow: true });
       ctx.emit('ui:buttons', { owner: 'bike', buttons: [{ action: 'slot1', label: 'GET OFF' }, { action: 'sprint', label: 'BOOST' }] });
@@ -582,9 +594,12 @@ bool chOn(float code, vec4 s0, float s4) {
     exit() { bike.visible = false; bikeSpeed = 0; A.vel.set(0, 0, 0); ctx.emit('ui:buttons', { owner: 'bike', buttons: [] }); },
     update(dt) {
       if (input.pressed('slot1')) { A.setMode('walk'); return; }
-      const m = input.move, max = input.held('sprint') ? 18 : 10;
+      const m = input.move, boosting = input.held('sprint') && m.y > 0.05;
+      const max = boosting ? 36 : 10;
+      exhaust.visible = boosting;
+      if (boosting) exhaust.scale.z = 0.9 + 0.1 * Math.sin(ctx.time * 35);
       bikeSpeed += (m.y * max - bikeSpeed) * Math.min(1, dt * 2);
-      A.yaw = wrap(A.yaw + m.x * bikeSpeed * dt * 0.15);
+      A.yaw = wrap(A.yaw + m.x * bikeSpeed * dt * 0.15 / (1 + Math.abs(bikeSpeed) * 0.08));
       const fx = Math.sin(A.yaw), fz = -Math.cos(A.yaw);
       A.pos.x += fx * bikeSpeed * dt; A.pos.z += fz * bikeSpeed * dt;
       if (col.resolve(A.pos, 0.45, 1.5)) bikeSpeed *= 0.4;
