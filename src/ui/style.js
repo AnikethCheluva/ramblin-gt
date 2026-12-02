@@ -141,6 +141,14 @@ export default String.raw`
 .rb-prompt.show { display: flex; }
 .rb-key { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 6px; font-size: 13px; font-weight: 700; color: #001c36; background: var(--rb-buzz); box-shadow: inset 0 -3px 0 var(--rb-darkgold); }
 
+.rb-transport { position: absolute; right: calc(var(--rb-pad) + var(--sar)); bottom: calc(28px + var(--sab)); padding: 8px; display: flex; flex-direction: column; gap: 2px; pointer-events: auto; min-width: 125px; }
+.rb-transport .rb-k { padding: 2px 6px 4px; }
+.rb-transport button { padding: 4px 8px; font-size: 11px; color: var(--rb-t2); }
+.rb-transport button:hover, .rb-transport button:focus-visible { background: rgba(179,163,105,.25); color: #fff; }
+.rb-transport button[aria-pressed="true"] { color: #fff; background: rgba(179,163,105,.3); }
+.rb-transport button[aria-pressed="true"]::before { content: '◆ '; color: var(--rb-buzz); }
+.rb-touchui .rb-transport { bottom: calc(175px + var(--sab)); }
+
 .rb-hint { position: absolute; left: 50%; top: 56%; transform: translateX(-50%); display: none; padding: 7px 14px; font-size: 11px; letter-spacing: .24em; color: var(--rb-t2);
   border: 1px solid var(--rb-rule); background: rgba(0,30,56,.55); }
 .rb-root.rb-unlocked .rb-hint { display: block; animation: rb-pulse 2.4s ease-in-out infinite; }
