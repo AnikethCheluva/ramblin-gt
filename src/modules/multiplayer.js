@@ -5,9 +5,12 @@ const VERSION = 1;
 const INTERVAL = 1 / 15;
 
 export async function init(ctx) {
-  const endpoint = document.querySelector('meta[name="multiplayer-server"]')?.content ||
-    (location.hostname === 'localhost' || location.hostname === '127.0.0.1' ? 'http://localhost:2567' : '');
+  const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+  const endpoint = (local && ctx.params.get('multiplayerServer')) ||
+    document.querySelector('meta[name="multiplayer-server"]')?.content ||
+    (local ? 'http://localhost:2567' : '');
   const peers = new Map();
+  const looks = new Map();
   let room = null;
   let connecting = false;
   let generation = 0;
@@ -17,6 +20,7 @@ export async function init(ctx) {
   let lastSent = null;
   let teleport = false;
   let heartbeat = 0;
+  let unread = 0;
 
   const panel = document.createElement('section');
   panel.setAttribute('aria-label', 'Campus chat');
@@ -28,9 +32,26 @@ export async function init(ctx) {
   const chat = panel.querySelector('[data-chat]');
   const messages = panel.querySelector('[data-messages]');
   const input = panel.querySelector('input');
-  panel.querySelector('[data-toggle]').onclick = () => { chat.hidden = !chat.hidden; if (!chat.hidden) input.focus(); };
-  panel.addEventListener('keydown', (event) => event.stopPropagation());
-  panel.addEventListener('keyup', (event) => event.stopPropagation());
+  const toggle = panel.querySelector('[data-toggle]');
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.onclick = () => {
+    chat.hidden = !chat.hidden;
+    toggle.setAttribute('aria-expanded', String(!chat.hidden));
+    if (!chat.hidden) {
+      unread = 0;
+      toggle.textContent = 'Campus chat';
+      input.focus();
+    }
+  };
+  panel.addEventListener('keydown', (event) => {
+    event.stopPropagation();
+    if (event.key === 'Escape' && !chat.hidden) {
+      chat.hidden = true;
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.focus();
+      event.preventDefault();
+    }
+  });
   panel.querySelector('form').onsubmit = (event) => {
     event.preventDefault();
     const message = input.value.trim();
@@ -46,13 +67,14 @@ export async function init(ctx) {
   function clearPeers() {
     for (const peer of peers.values()) peer.character.dispose();
     peers.clear();
+    looks.clear();
   }
 
   function receivePose(pose) {
     if (!pose || pose.id === room?.sessionId) return;
     let peer = peers.get(pose.id);
     if (!peer) {
-      const character = ctx.characters.make();
+      const character = ctx.characters.make(looks.get(pose.id) || pose.look);
       character.object.name = 'remote-player';
       character.object.userData.playerId = pose.id;
       const bike = ctx.characters.makeBikeMesh();
@@ -95,13 +117,21 @@ export async function init(ctx) {
       room.reconnection.minUptime = 0;
       status.textContent = 'Connected';
       room.onMessage('snapshot', (players) => { clearPeers(); players.forEach(receivePose); });
-      room.onMessage('pose', receivePose);
-      room.onMessage('left', ({ id }) => { peers.get(id)?.character.dispose(); peers.delete(id); });
+      room.onMessage('poses', (poses) => poses.forEach(receivePose));
+      room.onMessage('look', ({ id, look }) => {
+        looks.set(id, look);
+        peers.get(id)?.character.setLook(look);
+      });
+      room.onMessage('left', ({ id }) => { peers.get(id)?.character.dispose(); peers.delete(id); looks.delete(id); });
       room.onMessage('joined', () => { lastSent = null; });
       room.onMessage('chat', ({ id, text }) => {
         const line = document.createElement('div');
         line.textContent = (id === room?.sessionId ? 'You' : 'Player ' + id.slice(-4)) + ': ' + text;
         messages.appendChild(line);
+        if (chat.hidden && id !== room?.sessionId) {
+          unread++;
+          toggle.textContent = 'Campus chat (' + unread + ')';
+        }
         while (messages.childElementCount > 50) messages.firstElementChild.remove();
         messages.scrollTop = messages.scrollHeight;
       });
@@ -114,6 +144,7 @@ export async function init(ctx) {
         status.textContent = 'Disconnected. Retrying…';
         retry = 3;
       });
+      room.send('look', ctx.avatar.look);
       room.send('snapshot');
     } catch (error) {
       if (generation === attempt) {
@@ -127,6 +158,7 @@ export async function init(ctx) {
   }
 
   ctx.on('teleport', () => { teleport = true; });
+  ctx.on('player:look', (look) => { if (room) room.send('look', look); });
   ctx.on('modeChange', () => { lastSent = null; });
   ctx.on('state', ({ to }) => {
     panel.hidden = to !== 'play' && to !== 'pause';

@@ -4,7 +4,7 @@ import { CampusRoom, CREATION_KEY } from './room.js';
 
 let campusRoomId = null;
 const server = new Server({
-  transport: new WebSocketTransport(),
+  transport: new WebSocketTransport({ maxPayload: 4096 }),
   express(app) {
     app.get('/healthz', (_request, response) => response.status(campusRoomId ? 200 : 503).json({ ok: !!campusRoomId }));
     app.get('/session', (_request, response) => {

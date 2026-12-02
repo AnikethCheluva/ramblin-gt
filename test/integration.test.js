@@ -58,11 +58,15 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   assert.equal(first.sessionId, originalSession);
 
   const pose = { seq: 1, x: 5, y: 2, z: -3, yaw: 1, mode: 'walk', teleport: false };
-  const received = await waitForMessage(second, 'pose', () => first.send('pose', pose));
-  assert.deepEqual(received, { id: first.sessionId, ...pose });
+  const received = await waitForMessage(second, 'poses', () => first.send('pose', pose));
+  assert.deepEqual(received, [{ id: first.sessionId, ...pose }]);
 
+  const look = { skin: '#E6B591', hairStyle: 'short', hairColor: '#3B2519', top: 'GT tee',
+    topColor: '#003057', bottom: 'shorts', bottomColor: '#C3B091', shoes: 'white sneakers', hat: 'none' };
+  const lookMessage = await waitForMessage(second, 'look', () => first.send('look', look));
+  assert.deepEqual(lookMessage, { id: first.sessionId, look });
   const snapshot = await waitForMessage(second, 'snapshot', () => second.send('snapshot'));
-  assert.deepEqual(snapshot, [{ id: first.sessionId, ...pose }]);
+  assert.deepEqual(snapshot, [{ id: first.sessionId, ...pose, look }]);
   first.onMessage('chat', () => {});
   const chat = await waitForMessage(second, 'chat', () => first.send('chat', ' Hello campus '));
   assert.deepEqual(chat, { id: first.sessionId, text: 'Hello campus' });

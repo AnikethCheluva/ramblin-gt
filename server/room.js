@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 
 export const PROTOCOL_VERSION = 1;
 export const CREATION_KEY = randomBytes(32).toString('hex');
+const LOOK_KEYS = ['skin', 'hairStyle', 'hairColor', 'top', 'topColor', 'bottom', 'bottomColor', 'shoes', 'hat'];
 const VALID_MODES = new Set(['walk', 'rocket-bike', 'wreck', 'buzz', 'trike']);
 
 export function validPose(pose, previousSequence = -1) {
@@ -17,9 +18,25 @@ export class CampusRoom extends Room {
   maxClients = 40;
   autoDispose = false;
   players = new Map();
+  pendingPoses = new Map();
 
   onCreate(options) {
     if (options.creationKey !== CREATION_KEY) throw new Error('This server has one shared campus.');
+    this.clock.setInterval(() => {
+      if (!this.pendingPoses.size) return;
+      this.broadcast('poses', [...this.pendingPoses.values()]);
+      this.pendingPoses.clear();
+    }, 1000 / 30);
+    this.onMessage('look', (client, value) => {
+      const player = this.players.get(client.sessionId);
+      if (!player || !value || typeof value !== 'object' ||
+          LOOK_KEYS.some((key) => typeof value[key] !== 'string' || value[key].length > 30)) return;
+      const look = Object.fromEntries(LOOK_KEYS.map((key) => [key, value[key]]));
+      player.look = look;
+      const pending = this.pendingPoses.get(client.sessionId);
+      if (pending?.look) pending.look = look;
+      this.broadcast('look', { id: client.sessionId, look }, { except: client });
+    });
     this.onMessage('chat', (client, value) => {
       const player = this.players.get(client.sessionId);
       const now = Date.now();
@@ -34,9 +51,15 @@ export class CampusRoom extends Room {
       const player = this.players.get(client.sessionId);
       const now = Date.now();
       if (!player || !validPose(pose, player.pose?.seq) || now - player.lastUpdate < 40) return;
+      const isFirstPose = !player.pose;
       player.lastUpdate = now;
       player.pose = { seq: pose.seq, x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw, mode: pose.mode, teleport: pose.teleport };
-      this.broadcast('pose', { id: client.sessionId, ...player.pose }, { except: client });
+      const previous = this.pendingPoses.get(client.sessionId);
+      this.pendingPoses.set(client.sessionId, {
+        id: client.sessionId, ...player.pose,
+        teleport: player.pose.teleport || !!previous?.teleport,
+        ...((isFirstPose && player.look) || previous?.look ? { look: previous?.look || player.look } : {}),
+      });
     });
   }
 
@@ -46,7 +69,7 @@ export class CampusRoom extends Room {
   }
 
   onJoin(client) {
-    this.players.set(client.sessionId, { pose: null, lastUpdate: 0, lastChat: 0 });
+    this.players.set(client.sessionId, { pose: null, look: null, lastUpdate: 0, lastChat: 0 });
     this.sendSnapshot(client);
     this.broadcast('joined', { id: client.sessionId }, { except: client });
   }
@@ -65,7 +88,7 @@ export class CampusRoom extends Room {
 
   sendSnapshot(client) {
     client.send('snapshot', [...this.players].filter(([id, player]) => id !== client.sessionId && player.pose)
-      .map(([id, player]) => ({ id, ...player.pose })));
+      .map(([id, player]) => ({ id, ...player.pose, ...(player.look ? { look: player.look } : {}) })));
   }
 
   onLeave(client) {
@@ -73,6 +96,7 @@ export class CampusRoom extends Room {
   }
 
   removePlayer(client) {
+    this.pendingPoses.delete(client.sessionId);
     if (this.players.delete(client.sessionId)) this.broadcast('left', { id: client.sessionId });
   }
 }

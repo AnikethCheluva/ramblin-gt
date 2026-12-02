@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 
-const server = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: '2567' }, stdio: 'ignore' });
+const server = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: '28674' }, stdio: 'ignore' });
 const frontend = spawn(process.execPath, ['tools/serve.mjs', '5192'], { stdio: 'ignore' });
 const children = [server, frontend];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let browser;
 
 try {
-  for (const url of ['http://localhost:2567/healthz', 'http://localhost:5192/']) {
+  for (const url of ['http://localhost:28674/healthz', 'http://localhost:5192/']) {
     let ready = false;
     for (let i = 0; i < 100 && !ready; i++) {
       try { ready = (await fetch(url)).ok; } catch {}
@@ -20,24 +20,73 @@ try {
   browser = await chromium.launch({
     executablePath: process.env.CHROME || undefined,
     headless: true,
-    args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+    args: process.env.CHROME_GPU
+      ? ['--no-sandbox', '--use-gl=angle', '--use-angle=vulkan', '--enable-features=Vulkan', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-background-timer-throttling', '--disable-renderer-backgrounding']
+      : ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
   });
   const firstContext = await browser.newContext({ viewport: { width: 960, height: 540 } });
-  const secondContext = await browser.newContext({ viewport: { width: 960, height: 540 } });
+  const secondContext = await browser.newContext(process.env.TEST_MOBILE
+    ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
+    : { viewport: { width: 960, height: 540 } });
+  if (process.env.TEST_LATENCY) {
+    await secondContext.routeWebSocket('**/*', (socket) => {
+      const remote = socket.connectToServer();
+      function forwardInOrder(source, target) {
+        let last = 0;
+        let sequence = 0;
+        source.onMessage((message) => {
+          sequence++;
+          const now = Date.now();
+          const due = Math.max(now + (sequence % 2 ? 40 : 60), last + 1);
+          last = due;
+          setTimeout(() => { try { target.send(message); } catch {} }, due - now);
+        });
+      }
+      forwardInOrder(socket, remote);
+      forwardInOrder(remote, socket);
+    });
+  }
   const first = await firstContext.newPage();
   const second = await secondContext.newPage();
-  await Promise.all([first, second].map((page) => page.goto('http://localhost:5192/?play&q=low')));
+  await Promise.all([first, second].map((page) => page.goto('http://localhost:5192/?play&q=low&multiplayerServer=http%3A%2F%2Flocalhost%3A28674')));
   await Promise.all([first, second].map((page) => page.waitForFunction(() =>
     window.rb?.ready && document.querySelector('[data-status]')?.textContent === 'Connected', null, { timeout: 120000 })));
   await second.evaluate(() => window.rb.tp(8, 0, 270));
   await first.waitForFunction(() => window.rb.ctx.scene.children.some((child) =>
     child.name === 'remote-player' && Math.abs(child.position.x - 8) < 1), null, { timeout: 15000 });
 
-  await first.locator('[data-toggle]').click();
+  if (process.env.TEST_MOBILE) {
+    const cdp = await second.context().newCDPSession(second);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 60, y: 400 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 60, y: 325 }] });
+    await second.waitForFunction(() => window.rb.ctx.avatar.pos.x < 7.5, null, { timeout: 20000 });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+  } else {
+    await second.keyboard.down('w');
+    await second.waitForFunction(() => window.rb.ctx.avatar.pos.x < 7.5, null, { timeout: 20000 });
+    await second.keyboard.up('w');
+  }
+  const movedX = await second.evaluate(() => window.rb.ctx.avatar.pos.x);
+  await first.waitForFunction((x) => window.rb.ctx.scene.children.some((child) =>
+    child.name === 'remote-player' && Math.abs(child.position.x - x) < 1), movedX, { timeout: 15000 });
+
   await second.locator('[data-toggle]').click();
+  const beforeChat = await second.evaluate(() => window.rb.ctx.avatar.pos.toArray());
   await second.locator('input[aria-label="Message"]').fill('Hello campus');
+  await second.locator('input[aria-label="Message"]').press('w');
+  const afterChat = await second.evaluate(() => window.rb.ctx.avatar.pos.toArray());
+  assert.ok(Math.hypot(...beforeChat.map((value, i) => value - afterChat[i])) < 0.2);
   await second.locator('button[type="submit"]').click();
+  await first.getByRole('button', { name: 'Campus chat (1)' }).waitFor({ timeout: 10000 });
+  await first.locator('[data-toggle]').click();
   await first.getByRole('log').getByText('Hello campus', { exact: false }).waitFor({ timeout: 10000 });
+  assert.equal(await first.locator('[data-toggle]').getAttribute('aria-expanded'), 'true');
+  await sleep(1100);
+  await second.locator('input[aria-label="Message"]').fill('<img src=x onerror=alert(1)>');
+  await second.locator('input[aria-label="Message"]').press('Enter');
+  await first.getByRole('log').getByText('<img src=x onerror=alert(1)>', { exact: false }).waitFor({ timeout: 10000 });
+  assert.equal(await first.locator('[data-messages] img').count(), 0);
 
   await second.evaluate(() => window.rb.mode('rocket-bike'));
   await first.waitForFunction(() => window.rb.ctx.scene.children.some((child) =>
@@ -45,7 +94,7 @@ try {
   for (const page of [first, second]) {
     assert.deepEqual(await page.evaluate(() => window.rb.ctx.errors), []);
   }
-  console.log('Two isolated browsers connected, shared movement and rocket bike, and delivered chat.');
+  console.log('Two isolated browsers connected, shared movement and rocket bike, and delivered chat.' + (process.env.TEST_LATENCY ? ' WebSocket frames had 40–60 ms delay each way.' : '') + (process.env.TEST_MOBILE ? ' One player used a mobile viewport.' : ''));
 } finally {
   if (browser) await browser.close();
   for (const child of children) child.kill();

@@ -3,13 +3,15 @@ import { chromium } from 'playwright';
 import { Client } from '@colyseus/sdk';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const server = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: '2567' }, stdio: 'ignore' });
+const runSeconds = Number(process.env.RUN_SECONDS || 300);
+const runs = Number(process.env.RUNS || 3);
+const server = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, PORT: '28675' }, stdio: 'ignore' });
 const frontend = spawn(process.execPath, ['tools/serve.mjs', '5193'], { stdio: 'ignore' });
 const rooms = [];
 let browser;
 let timer;
 try {
-  for (const url of ['http://localhost:2567/healthz', 'http://localhost:5193/']) {
+  for (const url of ['http://localhost:28675/healthz', 'http://localhost:5193/']) {
     let ready = false;
     for (let i = 0; i < 100 && !ready; i++) {
       try { ready = (await fetch(url)).ok; } catch {}
@@ -18,48 +20,55 @@ try {
     if (!ready) throw new Error('Service failed to start: ' + url);
   }
   browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, headless: true,
-    args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+    args: ['--no-sandbox', '--use-gl=angle', '--use-angle=vulkan', '--enable-features=Vulkan', '--enable-gpu', '--ignore-gpu-blocklist'] });
   const page = await browser.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
-  await page.goto('http://localhost:5193/?play&q=low');
+  await page.goto('http://localhost:5193/?play&q=low&multiplayerServer=http%3A%2F%2Flocalhost%3A28675');
   await page.waitForFunction(() => window.rb?.ready && document.querySelector('[data-status]')?.textContent === 'Connected', null, { timeout: 120000 });
   await page.evaluate(() => { window.rb.ctx.setQuality('low', false); window.rb.tp(0, 0, 90); });
 
   async function sample(label) {
     await sleep(1500);
-    const result = await page.evaluate(async () => {
+    const result = await page.evaluate(async (duration) => {
       const frames = [];
       let previous = 0;
-      while (frames.length < 150) {
+      const start = performance.now();
+      while (performance.now() - start < duration * 1000) {
         const now = await new Promise(requestAnimationFrame);
         if (previous) frames.push(now - previous);
         previous = now;
       }
       frames.sort((a, b) => a - b);
-      return { p50: frames[75], p95: frames[142], info: window.rb.info() };
-    });
+      const gl = window.rb.ctx.renderer.getContext();
+      const debug = gl.getExtension('WEBGL_debug_renderer_info');
+      const gpu = debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : 'unavailable';
+      const renderSamples = [];
+      for (let i = 0; i < 12; i++) renderSamples.push(window.rb.bench(10).ms);
+      renderSamples.sort((a, b) => a - b);
+      return { p50: frames[Math.floor(frames.length * 0.5)], p95: frames[Math.floor(frames.length * 0.95)], frameCount: frames.length, renderP50: renderSamples[6],
+        renderP95: renderSamples[11], gpu, info: window.rb.info() };
+    }, runSeconds);
     console.log(JSON.stringify({ scenario: label, ...result }));
   }
-  await sample('solo');
-  const client = new Client('http://localhost:2567');
-  const { roomId } = await (await fetch('http://localhost:2567/session')).json();
+  for (let run = 1; run <= runs; run++) await sample('solo ' + run);
+  const client = new Client('http://localhost:28675');
+  const { roomId } = await (await fetch('http://localhost:28675/session')).json();
+  let seq = 1;
   for (let i = 0; i < 39; i++) {
     const room = await client.joinById(roomId, { version: 1 });
     room.onMessage('snapshot', () => {});
     room.onMessage('joined', () => {});
     room.onMessage('left', () => {});
-    room.onMessage('pose', () => {});
+    room.onMessage('poses', () => {});
     rooms.push(room);
     if (rooms.length === 3) {
-      for (let j = 0; j < rooms.length; j++) rooms[j].send('pose', { seq: 1, x: 7 + j, y: 0, z: j, yaw: 0, mode: 'walk', teleport: false });
-      await sample('four players');
+      timer = setInterval(() => {
+        seq++;
+        rooms.forEach((peer, index) => peer.send('pose', { seq, x: 7 + (index % 8), y: 0, z: Math.floor(index / 8) + Math.sin(seq / 20), yaw: 0, mode: 'walk', teleport: false }));
+      }, 1000 / 15);
+      for (let run = 1; run <= runs; run++) await sample('four players ' + run);
     }
   }
-  let seq = 1;
-  timer = setInterval(() => {
-    seq++;
-    rooms.forEach((room, i) => room.send('pose', { seq, x: 7 + (i % 8), y: 0, z: Math.floor(i / 8) + Math.sin(seq / 20), yaw: 0, mode: 'walk', teleport: false }));
-  }, 1000 / 15);
-  await sample('forty players moving');
+  for (let run = 1; run <= runs; run++) await sample('forty players moving ' + run);
 } finally {
   clearInterval(timer);
   await Promise.allSettled(rooms.map((room) => room.leave()));
