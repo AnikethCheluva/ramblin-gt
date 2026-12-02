@@ -87,17 +87,30 @@ export function createMapArt(world, isLandmarkId, isGreek) {
   const rg = raster.getContext('2d');
   rg.fillStyle = MAP_COL.bg; rg.fillRect(0, 0, raster.width, raster.height);
   vector(rg, 1, cx0, cz0, raster.width, raster.height);
+  // A coarse 4 m/px raster over every tile (the east, Midtown, the SCC lot) under the core one.
+  const FK = 0.25;
+  let fx0 = Infinity, fz0 = Infinity, fx1 = -Infinity, fz1 = -Infinity;
+  for (const t of tileList) { fx0 = Math.min(fx0, t.x0); fz0 = Math.min(fz0, t.z0); fx1 = Math.max(fx1, t.x0 + TILE); fz1 = Math.max(fz1, t.z0 + TILE); }
+  const far = document.createElement('canvas');
+  far.width = Math.ceil((fx1 - fx0) * FK); far.height = Math.ceil((fz1 - fz0) * FK);
+  const fgc = far.getContext('2d');
+  fgc.fillStyle = MAP_COL.bg; fgc.fillRect(0, 0, far.width, far.height);
+  vector(fgc, FK, fx0, fz0, far.width, far.height);
 
   return {
-    raster, x0: cx0, z0: cz0,
+    raster, x0: cx0, z0: cz0, far, fx0, fz0, FK,
     draw(g, k, ox, oz, w, h) {
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.fillStyle = MAP_COL.bg; g.fillRect(0, 0, w, h);
-      if (k <= 1.05) {
+      const inCore = ox >= cx0 && oz >= cz0 && ox + w / k <= cx1 && oz + h / k <= cz1;
+      if (k > 1.05 || (!inCore && k > 0.4)) vector(g, k, ox, oz, w, h);
+      else {
         g.imageSmoothingEnabled = true;
+        g.setTransform(k / FK, 0, 0, k / FK, (fx0 - ox) * k, (fz0 - oz) * k);
+        g.drawImage(far, 0, 0);
         g.setTransform(k, 0, 0, k, (cx0 - ox) * k, (cz0 - oz) * k);
         g.drawImage(raster, 0, 0);
-      } else vector(g, k, ox, oz, w, h);
+      }
       g.setTransform(1, 0, 0, 1, 0, 0);
     },
   };
@@ -116,6 +129,14 @@ export function drawMinimap(g, art, size, x, z, hdg, yaw, radius, markers, color
   g.fillStyle = MAP_COL.bg; g.fillRect(0, 0, size, size);
   const px = x - art.x0, pz = z - art.z0, half = radius * 1.45;
   g.setTransform(k * cos, k * sin, -k * sin, k * cos, c - k * (cos * px - sin * pz), c - k * (sin * px + cos * pz));
+  const fpx = (x - art.fx0) * art.FK, fpz = (z - art.fz0) * art.FK, fh = half * art.FK;
+  const fsx = Math.max(0, fpx - fh), fsz = Math.max(0, fpz - fh);
+  const fsw = Math.min(art.far.width, fpx + fh) - fsx, fsh = Math.min(art.far.height, fpz + fh) - fsz;
+  const inCore = px >= half && pz >= half && px + half <= art.raster.width && pz + half <= art.raster.height;   // core raster covers it all
+  if (!inCore && fsw > 1 && fsh > 1) {
+    g.save(); g.transform(1 / art.FK, 0, 0, 1 / art.FK, art.fx0 - art.x0, art.fz0 - art.z0);
+    g.drawImage(art.far, fsx, fsz, fsw, fsh, fsx, fsz, fsw, fsh); g.restore();
+  }
   const sx = Math.max(0, px - half), sz = Math.max(0, pz - half);
   const sw = Math.min(art.raster.width, px + half) - sx, sh = Math.min(art.raster.height, pz + half) - sz;
   if (sw > 1 && sh > 1) g.drawImage(art.raster, sx, sz, sw, sh, sx, sz, sw, sh);

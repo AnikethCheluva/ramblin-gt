@@ -68,7 +68,8 @@ async function gunzip(bytes) {
   return new Uint8Array(await new Response(s).arrayBuffer());
 }
 
-// Where the 5 m DEM smooths a built grade away (the landmark builders measured these against photos). Only lowers ground.
+// Where the 5 m DEM smooths a built grade away or fills a passage (the landmark builders measured these against
+// photos). Only lowers ground.
 function fixTerrain(t, H) {
   const { x0, z0, dx, nx } = t;
   // Bobby Dodd Stadium: the field is flat at the turf (field top -4.72); the DEM rises up to 1.1 m at both ends.
@@ -96,6 +97,22 @@ function fixTerrain(t, H) {
     for (let i = Math.floor((-26 - x0) / dx); i <= Math.ceil((55 - x0) / dx); i++) {
       const x = x0 + i * dx, z = z0 + j * dx, d = Math.max(-18 - x, x - 47, -122 - z, z + 78, 0);
       if (d < 8) H[j * nx + i] -= (1 - d / 8) * Math.max(0, H[j * nx + i] + 0.8);
+    }
+  }
+  // Krog Street Tunnel: Krog St SE passes under the CSX embankment between the portals at (3099, 2344) and
+  // (3141, 2460) (t = 1.6 and 121.7 m along the road), but the DEM runs over the top (~29.4). Cut the road bed to the
+  // street level at both portals (24.6): 9.5 m each side at the portals, widening to 14.6 m under the embankment so
+  // every 5 m triangle that reaches the road between the side walls (ground.js lids it and walls it at 7.5 m) is
+  // flat, 7 m on the approaches.
+  {
+    const ax = 3099, az = 2344, L = Math.hypot(42, 116), ux = 42 / L, uz = 116 / L;
+    for (let j = Math.floor((2300 - z0) / dx); j <= Math.ceil((2510 - z0) / dx); j++) {
+      for (let i = Math.floor((3060 - x0) / dx); i <= Math.ceil((3190 - x0) / dx); i++) {
+        const px = x0 + i * dx - ax, pz = z0 + j * dx - az, t = px * ux + pz * uz, s = Math.abs(pz * ux - px * uz);
+        if (t < -8 || t > 130) continue;
+        const w = t < 1.6 || t > 121.7 ? 7 : 9.5 + 5.1 * Math.min(1, (t - 1.6) / 6.4, (121.7 - t) / 6.4);
+        if (s <= w) H[j * nx + i] = Math.min(H[j * nx + i], 24.6);
+      }
     }
   }
 }

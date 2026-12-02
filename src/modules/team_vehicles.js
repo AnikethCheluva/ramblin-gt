@@ -7,7 +7,7 @@
 // and numbers are plain block letters on one small canvas atlas; liveries are colour blocks, bands and shader patterns
 // (carbon check, solar cells, honeycomb). No GT marks, no sponsor decals.
 //
-//   ctx.teamVehicles = { list (defs), got (Set of keys), pick(key), collect(key), state(key) }
+//   ctx.teamVehicles = { list (defs), got (Set of keys), pick(key), collect(key), state(key), getOut() }
 //   save key 'teamVehicles': { got: [keys] }
 import * as THREE from 'three';
 
@@ -847,7 +847,6 @@ export async function init(ctx) {
     let html = `<div class="rb-k" style="padding:6px 6px 2px;grid-column:1/-1">Garage ${got.size}/${NV}</div>`;
     for (const d of DEFS) if (got.has(d.key)) html += `<button type="button" data-transport="veh:${d.key}" aria-pressed="${A.mode === `veh:${d.key}`}">${d.short}</button>`;
     panelEl.innerHTML = html;
-    panelEl.style.cssText = `display:grid;grid-template-columns:1fr 1fr;gap:2px;max-height:${panelEl.closest('.rb-touchui') ? 17 : 40}vh;overflow-y:auto`;
   }
   function collect(S) {
     const d = S.d;
@@ -918,7 +917,7 @@ export async function init(ctx) {
     } else if (exitSpot(S, exitP)) A.setMode('walk');
     else ctx.ui.toast('No room to get out here', 1500);
   }
-  const BUTTONS = [{ action: 'horn', label: 'HORN' }, { action: 'interact', label: 'EXIT' }, { action: 'jump', label: 'DRIFT' }];
+  const BUTTONS = [{ action: 'horn', label: 'HORN' }, { action: 'interact', label: 'EXIT' }, { action: 'jump', label: 'DRIFT' }, { action: 'sprint', label: 'BOOST' }];
   const told = new Set(ctx.save.get('teamVehicles:told', []) || []);
   let panelT = 0, audioT = 0, tipT = 0;
   for (const S of VS) {
@@ -953,7 +952,7 @@ export async function init(ctx) {
         if (input.pressed('horn')) horn();
         if (S.H.sun && (S.sunT -= dt) <= 0) {   // the solar car picks up a little speed in open sun
           S.sunT = 0.5;
-          const sd = ctx.U.uSunDir.value, lit = sd.y > 0.08 && collide.segmentHit(S.x, S.y + 1.3, S.z, S.x + sd.x * 60, S.y + 1.3 + sd.y * 60, S.z + sd.z * 60) >= 1;
+          const sd = ctx.U.uSunDirSky.value, lit = sd.y > 0.08 && collide.segmentHit(S.x, S.y + 1.3, S.z, S.x + sd.x * 60, S.y + 1.3 + sd.y * 60, S.z + sd.z * 60) >= 1;
           S.sunMul = lit ? S.H.sun : 1;
         }
         sim(S, dt, true);
@@ -980,6 +979,7 @@ export async function init(ctx) {
   ctx.teamVehicles = {
     list: DEFS, got, pick, collect: (key) => { const S = VS.find((s) => s.d.key === key); if (S) collect(S); },
     state: (key) => VS.find((s) => s.d.key === key), tris,
+    getOut: () => { if (drv && !drv.wantExit) getOut(); },   // pull over (at speed) or step out
   };
 
   return {
@@ -1017,7 +1017,7 @@ export async function init(ctx) {
         tipT -= dt;
         if ((panelT -= dt) <= 0) {
           panelT = 0.25;
-          const tip = tipT > 0 ? `<div style="opacity:.75;margin-top:6px;line-height:1.45">${ctx.isTouch ? 'Stick drives · HORN · DRIFT · EXIT' : 'WASD drive · Shift open it up · Space drift · H horn · E get out · R back to the SCC'}</div>` : '';
+          const tip = tipT > 0 ? `<div style="opacity:.75;margin-top:6px;line-height:1.45">${ctx.isTouch ? 'Stick drives · BOOST · HORN · DRIFT · EXIT' : 'WASD drive · Shift open it up · Space drift · H horn · E get out · R back to the SCC'}</div>` : '';
           ctx.ui.panel('tv', `<div class="rb-k">${S.d.team}</div><b style="font-size:20px">${Math.round(Math.abs(S.vf) * 2.237)}</b> mph · ${S.d.short}${S.sunMul > 1 ? ' · ☀ sun boost' : ''}${tip}`);
         }
       }

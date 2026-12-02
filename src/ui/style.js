@@ -165,7 +165,13 @@ export default String.raw`
 .rb-transport button:hover, .rb-transport button:focus-visible { background: rgba(179,163,105,.25); color: #fff; }
 .rb-transport button[aria-pressed="true"] { color: #fff; background: rgba(179,163,105,.3); }
 .rb-transport button[aria-pressed="true"]::before { content: '◆ '; color: var(--rb-buzz); }
-.rb-touchui .rb-transport { bottom: calc(175px + var(--sab)); }
+.rb-tv { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; max-height: 40vh; overflow-y: auto; }
+.rb-touchui .rb-transport { bottom: calc(175px + var(--sab)); overflow-y: auto; }
+.rb-touchui .rb-transport:not(.open) > :not(.rb-k) { display: none; }
+.rb-touchui .rb-transport > .rb-k { cursor: pointer; padding: 10px 8px; }
+.rb-touchui .rb-transport > .rb-k::after { content: ' ▴'; color: var(--rb-buzz); }
+.rb-touchui .rb-transport.open > .rb-k::after { content: ' ▾'; }
+.rb-touchui .rb-transport.open { top: calc(200px + var(--sat)); bottom: calc(175px + var(--sab)); }
 
 .rb-hint { position: absolute; left: 50%; top: 56%; transform: translateX(-50%); display: none; padding: 7px 14px; font-size: 11px; letter-spacing: .24em; color: var(--rb-t2);
   border: 1px solid var(--rb-rule); background: rgba(0,30,56,.62); }
@@ -530,6 +536,8 @@ body:has(.rb-root[data-sheet]) #credit { display: none; }
   .rb-touchui .rb-mini::after { width: 104px; height: 104.6px; }
   .rb-touchui .rb-panels { top: calc(140px + var(--sat)); max-width: 300px; }
   .rb-touchui .rb-prompt { bottom: calc(150px + var(--sab)); }
+  .rb-touchui .rb-transport { bottom: calc(160px + var(--sab)); }
+  .rb-touchui .rb-transport.open { top: calc(10px + var(--sat)); bottom: calc(10px + var(--sab)); right: calc(160px + var(--sar)); }
   .rb-touchui .rb-toasts { bottom: calc(196px + var(--sab)); left: calc(262px + var(--sal)); right: calc(170px + var(--sar)); }
   .rb-banner { top: 15%; }
   .rb-legal { left: auto; right: calc(6vw + var(--sar)); width: min(330px, 40vw); bottom: calc(10px + var(--sab)); text-align: right; }

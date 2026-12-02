@@ -12,9 +12,9 @@ UA = {"User-Agent": "ramblin-bake/0.1 (campus model bake script)"}
 LAT0, LON0 = 33.77466, -84.39733
 CORE = (33.7660, -84.4100, 33.7860, -84.3830)          # S, W, N, E
 _KX = 111320 * math.cos(math.radians(LAT0))
-_D = 2400.0
-OUTER = (LAT0 - _D / 110574, LON0 - _D / _KX, LAT0 + _D / 110574, LON0 + _D / _KX)
-# Terrain grid (metres, +x east, +z south). Wider than OUTER to the east and north so Piedmont Park, the BeltLine
+# Outer OSM bbox = the terrain grid below (x -2400..3680, z -2560..2640), so the east and north have streets too.
+OUTER = (LAT0 - 2640 / 110574, LON0 - 2400 / _KX, LAT0 + 2560 / 110574, LON0 + 3680 / _KX)
+# Terrain grid (metres, +x east, +z south), same extent as OUTER: wider than ±2.4 km to the east and north so Piedmont Park, the BeltLine
 # Eastside Trail, Ponce City Market and the Krog Street tunnel stand on real ground (research/beltline.md, +150 m).
 # nx - 1 and nz - 1 stay multiples of 4 (ground.js draws the outer mesh at a 4-vertex stride).
 GRID = dict(x0=-2400.0, z0=-2560.0, dx=5.0, nx=1217, nz=1041)
@@ -62,6 +62,8 @@ Q_OUTER = """[out:json][timeout:300][maxsize:1073741824];
   way["landuse"~"forest|grass|recreation_ground|cemetery|meadow"]({b});
   way["leisure"~"park|golf_course|pitch|stadium"]({b}); relation["leisure"~"park|stadium"]({b});
   way["natural"~"wood|water|scrub"]({b}); relation["natural"~"wood|water"]({b});
+  way["landuse"~"^(commercial|retail|industrial|railway|construction)$"]({b});
+  way["building"]["name"]({b});
 );
 out body;
 >;

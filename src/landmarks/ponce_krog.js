@@ -259,18 +259,30 @@ export async function build(ctx) {
         prev = { r: row, s: ss };
       }
       s += L;
+      ctx.treeless.push(flat([ax + tz * (hw + 1), az - tx * (hw + 1), bx + tz * (hw + 1), bz - tx * (hw + 1), bx - tz * (hw + 1), bz + tx * (hw + 1), ax - tz * (hw + 1), az + tx * (hw + 1)]));
     }
   };
   road([3062, 1892, 3058, 1915, 3054, 1940, 3052, 1966, 3051, 1996, 3052, 2033, 3056, 2080, 3060, 2118, 3066, 2177, 3072, 2216, 3089, 2304, 3096, 2336], 5);
   road([3141, 2462, 3150, 2490], 5);
 
   // portals: graffiti concrete faces across the road at the toe of the embankment, painted openings, wing walls
-  const portal = (x, z, tx, tz, wHalf, yr, ytop, graf) => {
+  // op > 0 cuts a real opening (|u| < op, up to yo) through the face, matching ground.js's tunnel walls and lid
+  const portal = (x, z, tx, tz, wHalf, yr, ytop, graf, op = 0, yo = 0) => {
     // (tx, tz) points into the embankment; face spans +-wHalf across
     const sx = -tz, sz = tx, out = [-tx, 0, -tz];
     kind = GRAF; col = lin('#9A968C');
     const p = (u, y, d = 0) => [x + sx * u + tx * d, y, z + sz * u + tz * d];
-    quad(p(-wHalf, yr - 1), p(wHalf, yr - 1), p(wHalf, ytop), p(-wHalf, ytop), out, [-wHalf, -1, graf], [wHalf, -1, graf], [wHalf, ytop - yr, graf], [-wHalf, ytop - yr, graf]);
+    const face = (u0, u1, y0, y1) => quad(p(u0, y0), p(u1, y0), p(u1, y1), p(u0, y1), out, [u0, y0 - yr, graf], [u1, y0 - yr, graf], [u1, y1 - yr, graf], [u0, y1 - yr, graf]);
+    const yaw = Math.atan2(-tx, -tz), box = (u0, u1, y0, y1) => C.addBox(x + sx * (u0 + u1) / 2 - tx * 0.2, z + sz * (u0 + u1) / 2 - tz * 0.2, (u1 - u0) / 2, 0.4, yaw, { top: y1, bottom: y0, id: 'ponce_krog:portal', walkable: false });
+    if (op > 0) {
+      face(-wHalf, -op, yr - 1, ytop); face(op, wHalf, yr - 1, ytop); face(-op, op, yo, ytop);
+      kind = PLAIN; col = lin('#8E8A80');
+      quad(p(-op, yo), p(op, yo), p(op, yo, 1.0), p(-op, yo, 1.0), [0, -1, 0]);   // soffit back to the lid
+      box(-wHalf, -op, yr - 1, ytop); box(op, wHalf, yr - 1, ytop); box(-op, op, yo, ytop);
+    } else {
+      face(-wHalf, wHalf, yr - 1, ytop);
+      box(-wHalf, wHalf, yr - 1, ytop);
+    }
     // parapet cap and wing walls angled back up the bank
     kind = PLAIN; col = lin('#8E8A80');
     quad(p(-wHalf, ytop), p(wHalf, ytop), p(wHalf, ytop, 1.2), p(-wHalf, ytop, 1.2), [0, 1, 0]);
@@ -279,13 +291,14 @@ export async function build(ctx) {
       const a = p(sgn * wHalf, yr - 1), b = p(sgn * (wHalf + 9), yr - 1, 6), b1 = [b[0], S(b[0], b[2]) + 0.4, b[2]], a1 = p(sgn * wHalf, ytop);
       quad(a, b, b1, a1, out, [sgn * wHalf, -1, graf], [sgn * (wHalf + 9), -1, graf], [sgn * (wHalf + 9), b1[1] - yr, graf], [sgn * wHalf, ytop - yr, graf]);
     }
-    C.addBox(x - tx * 0.2, z - tz * 0.2, wHalf, 0.4, Math.atan2(-tx, -tz), { top: ytop, bottom: yr - 1, id: 'ponce_krog:portal', walkable: false });
   };
   {
-    // Krog St SE: north toe about (3099, 2344), south toe about (3141, 2460); the trail underpass box just east
+    // Krog St SE: north toe about (3099, 2344), south toe about (3141, 2460); portals 1 and 2 open onto ground.js's
+    // tunnel (road bed cut, side walls at +-KT.half, lid underside KT.under) when it is there
     const ux = 3141 - 3099, uz = 2460 - 2344, l = Math.hypot(ux, uz), tx = ux / l, tz = uz / l;
-    portal(3099.5, 2345.5, tx, tz, 9, Math.min(h5(3099, 2344), S(3099, 2344)), 30.6, 1);
-    portal(3140.5, 2458.5, -tx, -tz, 9, Math.min(h5(3141, 2460), S(3141, 2460)), 30.6, 2);
+    const KT = ctx.ground && ctx.ground.krogTunnel, op = KT && KT.under ? KT.half : 0, yo = KT ? KT.under : 0;
+    portal(3099.5, 2345.5, tx, tz, 9, Math.min(h5(3099, 2344), S(3099, 2344)), 30.6, 1, op, yo);
+    portal(3140.5, 2458.5, -tx, -tz, 9, Math.min(h5(3141, 2460), S(3141, 2460)), 30.6, 2, op, yo);
     portal(3110.5, 2344.5, 0.36, 0.93, 3.2, Math.min(h5(3108, 2344), S(3108, 2344)), 30.4, 3);
     ctx.treeless.push(flat([3085, 2330, 3125, 2325, 3160, 2470, 3125, 2475]));
   }

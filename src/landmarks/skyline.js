@@ -313,6 +313,14 @@ export async function build(ctx) {
       const yb = seat(r), cx = 1128, cz = -1460.5, H = -45.5 * Math.PI / 180;
       style(K.STONE, '#CBBBA1', 0.27); walls(r, yb, Y(150));
       style(K.ROOF, '#C9BEA9'); cap(r, Y(150));
+      // wide dark grey-violet glass central bays between the tan piers
+      style(K.GLASS, '#5A5F6E', 0.3);
+      for (let j = 0; j < r.length; j += 2) {
+        const ax = r[j], az = r[j + 1], bx = r[(j + 2) % r.length], bz = r[(j + 3) % r.length], L = Math.hypot(bx - ax, bz - az);
+        if (L < 25) continue;
+        const nx = (bz - az) / L, nz = -(bx - ax) / L, p = (t, yy) => [ax + (bx - ax) * t + nx * 0.2, yy, az + (bz - az) * t + nz * 0.2];
+        k.quad([p(0.3, yb + 6), p(0.7, yb + 6), p(0.7, Y(149)), p(0.3, Y(149))], [nx, 0, nz], [[0, yb + 6 - k.pad], [L * 0.4, yb + 6 - k.pad], [L * 0.4, 149], [0, 149]]);
+      }
       // ziggurat: tiers stepping in on both axes (width across, length along the 135 deg axis)
       let y = Y(150);
       for (const [w, l, h] of [[34, 48, 156], [30, 42, 162], [26, 36, 168], [21, 30, 174], [16, 24, 180], [12, 18, 185], [8, 12, 190]]) {

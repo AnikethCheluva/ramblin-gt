@@ -12,6 +12,7 @@ export const meta = {
   osmIds: ['w43329453'],
   anchor: [-826, -1339],
   showName: false,
+  names: [{ name: 'Student Competition Center', sub: 'Team Row', ring: [-890, -1306, -838, -1306, -838, -1286, -890, -1286] }],
   facts: [
     'Home of 7 student competition teams since 2011',
     'HyTech, GT Motorsports, Solar Racing, Off-Road, Wreck Racing, EcoCAR, RoboJackets',

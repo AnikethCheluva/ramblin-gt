@@ -443,7 +443,7 @@ def add_area(key, t, g):
         if p.area < 15:
             continue
         cen = p.centroid
-        if key in outer_ids and not in_core(cen.x, cen.y) and k not in ("water", "wood", "grass", "stadium", "pitch"):
+        if key in outer_ids and not in_core(cen.x, cen.y) and k not in ("water", "wood", "grass", "stadium", "pitch", "lu_commercial", "lu_retail", "lu_industrial", "lu_railway"):
             continue
         r, holes = encode_poly(p, 1.0, 20.0)
         if not r:

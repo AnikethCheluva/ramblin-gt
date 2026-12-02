@@ -354,8 +354,11 @@ export async function init(ctx) {
   }
 
   $('.rb-transport').addEventListener('click', (e) => {
+    const tp = $('.rb-transport');
+    if (e.target.closest('.rb-transport > .rb-k')) { tp.classList.toggle('open'); return; }   // touch: header chip opens the list
     const button = e.target.closest('[data-transport]');
     if (!button || ctx.state !== 'play') return;
+    tp.classList.remove('open');
     const target = button.dataset.transport, current = ctx.avatar.mode;
     if (target === current) return;
     if (ctx.activity) { ctx.ui.toast('Finish your activity before changing transport.'); return; }
@@ -364,6 +367,7 @@ export async function init(ctx) {
       ctx.ui.toast(current === 'buzz' ? 'Press B to land and return to walking.' : 'Leave your current vehicle first.');
       return;
     }
+    if (target === 'walk' && current.startsWith('veh:') && ctx.teamVehicles?.getOut) { ctx.teamVehicles.getOut(); return; }   // pull over first
     if (target === 'walk') { ctx.avatar.setMode('walk'); return; }
     if (current !== 'walk') { ctx.ui.toast('Switch to walking first.'); return; }
     if (target === 'wreck' || target === 'trike') {
@@ -1170,7 +1174,7 @@ export async function init(ctx) {
     const now = performance.now(), bnOn = now < (bn.until || 0);
     if (now - wpAvoidAt > 500) {
       wpAvoidAt = now;
-      wpAvoid = [...document.querySelectorAll('.rb-mini, .rb-tbtn')].map((e) => e.getBoundingClientRect()).filter((b) => b.width && b.height);
+      wpAvoid = [...document.querySelectorAll('.rb-mini, .rb-tbtn, .rb-readout, .rb-transport')].map((e) => e.getBoundingClientRect()).filter((b) => b.width && b.height);
     }
     for (const s of wp.slots) {
       const m = s.m;
@@ -1196,7 +1200,9 @@ export async function init(ctx) {
       s.r.classList.toggle('edge', edge);
       const right = x > vw - 200;
       const inBn = bnOn && y > bn.box.top - 12 && y < bn.box.bottom + 12 && (right ? x - 160 : x) < bn.box.right && (right ? x : x + 160) > bn.box.left;
-      const mute = scan.on || inBn || (edge && placed.some(([px, py]) => Math.abs(px - x) < 120 && Math.abs(py - y) < 16));
+      const lx0 = right ? x - 160 : x, lx1 = right ? x : x + 160;   // label over a HUD panel: hide the label, keep the cell
+      const inHud = wpAvoid.some((b) => y > b.top - 12 && y < b.bottom + 12 && lx0 < b.right && lx1 > b.left);
+      const mute = scan.on || inBn || inHud || (edge && placed.some(([px, py]) => Math.abs(px - x) < 120 && Math.abs(py - y) < 16));
       if (edge && !mute) placed.push([x, y]);
       s.r.classList.toggle('mute', mute);
       if (right !== s.right) { s.right = right; s.r.classList.toggle('right', right); }

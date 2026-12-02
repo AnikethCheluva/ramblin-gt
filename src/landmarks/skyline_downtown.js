@@ -75,18 +75,18 @@ export async function build(ctx) {
     const r = ring('w41390676');
     if (r) {
       const yb = seat(r), c = [997, 1322];
-      style(K.STONE, '#8A8D91', 0.2); walls(r, yb, Y(226));
+      style(K.STONE, '#73777C', 0.2); walls(r, yb, Y(226));
       let y = Y(226), prev = r;
       for (const [s, h] of [[0.86, 234], [0.72, 242], [0.58, 250]]) {
         const t = scaleR(r, s, c);
         style(K.ROOF, '#A9ABAE'); cap(prev, y);
-        style(K.LIT, '#B4B7BB', 0.32); walls(t, y, Y(h));
+        style(K.LIT, '#B4B7BB', 0.95); walls(t, y, Y(h));
         prev = t; y = Y(h);
       }
       style(K.ROOF, '#A9ABAE'); cap(prev, y);
       const sq = (h) => rect(c[0] - h, c[0] + h, c[1] - h, c[1] + h);
-      style(K.LIT, '#B4B7BB', 0.32); box(sq(10), y, Y(258.5));
-      style(K.LIT, '#C2C5C8', 0.45); box(sq(6), Y(258.5), Y(264.3));
+      style(K.LIT, '#C2C5C8', 1.05); box(sq(10), y, Y(258.5));
+      style(K.LIT, '#D0D3D6', 1.2); box(sq(6), Y(258.5), Y(264.3));
       style(K.PLAIN, '#9A9EA2'); beam([c[0], Y(264), c[1]], [c[0], Y(275), c[1]], 0.9);
       style(K.LIT, '#FFFFFF', 2.5); beam([c[0], Y(271.5), c[1]], [c[0], Y(273.5), c[1]], 1.8);   // beacon
       // TRUIST in plain block capitals on the north face of the top block (no logo); read from the north, east is left

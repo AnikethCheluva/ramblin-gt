@@ -177,6 +177,8 @@ export async function build(ctx) {
   // stepped crown so the collider follows the cone (about 77 m at the rim to 93 m at the centre)
   for (const [r, t] of [[60, 79], [45, 82.5], [30, 86], [15, 89.5]]) C.addCircle(CX, CZ, r, { top: Y0 + t, bottom: Y0 + BOX, id: 'mercedes_benz:crown' + r });
   ctx.treeless.push(F(inset(ring, -4)));
+  // The Home Depot Backyard (old Georgia Dome site): an open event lawn, no groves
+  for (const id of ['w25312496', 'w800491486', 'w800491487']) { const a = ctx.world.areas.find((o) => o.id === id); if (a) ctx.treeless.push(a.ring); }
   return group;
 }
 

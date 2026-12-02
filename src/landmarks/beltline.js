@@ -253,17 +253,21 @@ export async function build(ctx) {
       }
     }
 
-    // walkable trail where it sits above the 5 m terrain (the avatar stands on heightAt otherwise)
-    for (let k = 0; k + 2 < sm.length; k += 2) {
-      const A = sm[k], B = sm[k + 2];
-      if (A.span || B.span) continue;
-      const top = Math.max(A.y, sm[k + 1].y, B.y) - 0.05;
-      let hmin = Infinity;
-      for (const o of [A, sm[k + 1], B]) for (const u of [-W / 2, 0, W / 2]) hmin = Math.min(hmin, h5(o.x - o.tz * u, o.z + o.tx * u));
-      if (top - hmin < 0.1) continue;
-      const hw = W / 2 + 0.2;
-      const r = [A.x + A.tz * hw, A.z - A.tx * hw, B.x + B.tz * hw, B.z - B.tx * hw, B.x - B.tz * hw, B.z + B.tx * hw, A.x - A.tz * hw, A.z + A.tx * hw];
-      C.addPolygon(ccw(r), { top, bottom: hmin - 0.5, id: `beltline:trail${segId++}` });
+    // walkable trail where it sits above the 5 m terrain (the avatar stands on heightAt otherwise); every 3 m pair (in two
+    // pieces) so tops step < 0.5 m on the steep grades; pairs touching a span close the gap to the deck edge
+    for (let k = 0; k + 1 < sm.length; k++) {
+      if (sm[k].span && sm[k + 1].span) continue;
+      // two 1.5 m pieces per pair, so the flat tops step at most half the profile's rise over 3 m
+      const M = { x: (sm[k].x + sm[k + 1].x) / 2, z: (sm[k].z + sm[k + 1].z) / 2, y: (sm[k].y + sm[k + 1].y) / 2, tx: sm[k].tx, tz: sm[k].tz };
+      for (const [A, B] of [[sm[k], M], [M, sm[k + 1]]]) {
+        const top = Math.max(A.y, B.y) - 0.05;
+        let hmin = Infinity;
+        for (const o of [A, B]) for (const u of [-W / 2, 0, W / 2]) hmin = Math.min(hmin, h5(o.x - o.tz * u, o.z + o.tx * u));
+        if (top - hmin < 0.1) continue;
+        const hw = W / 2 + 0.2;
+        const r = [A.x + A.tz * hw, A.z - A.tx * hw, B.x + B.tz * hw, B.z - B.tx * hw, B.x - B.tz * hw, B.z + B.tx * hw, A.x - A.tz * hw, A.z + A.tx * hw];
+        C.addPolygon(ccw(r), { top, bottom: hmin - 0.5, id: `beltline:trail${segId++}` });
+      }
     }
 
     // retaining walls where the line runs in a cut (deeper than 1.6 m within 7.5 m of the centre)
@@ -335,6 +339,7 @@ export async function build(ctx) {
   // ------------------------------------------------------------------ streets under the bridges
   buf = FLAT; kind = ROAD; col = COL.road;
   for (const [x, z, ux, uz, hl, hw] of roads) {
+    ctx.treeless.push(new Float32Array(buffer([x - ux * hl, z - uz * hl, x + ux * hl, z + uz * hl], hw + 1)));
     const M = Math.ceil((2 * hw) / 2.5);
     let prev = null;
     for (let s = -hl; s <= hl + 0.01; s += 2.5) {
@@ -350,10 +355,10 @@ export async function build(ctx) {
     const r = POND, n = r.length / 2;
     let cx = 0, cz = 0;
     for (let i = 0; i < n; i++) { cx += r[i * 2] / n; cz += r[i * 2 + 1] / n; }
-    // water level: a little under the lowest ground just inside the rim
-    let lo = Infinity;
-    for (let i = 0; i < n; i++) { const x = r[i * 2] + (cx - r[i * 2]) * 0.15, z = r[i * 2 + 1] + (cz - r[i * 2 + 1]) * 0.15; lo = Math.min(lo, h5(x, z)); }
-    const yw = lo - 0.4, top = Math.max(yw + 1.0, ctx.terrain.ringStats(new Float32Array(r)).max + 0.1);
+    // water level: just over the highest ground inside the ring (the 5 m terrain fills the basin)
+    let lo = -Infinity;
+    for (let x = 2960; x < 3036; x += 2) for (let z = 598; z < 742; z += 2) if (inRing(r, x, z)) lo = Math.max(lo, h5(x, z));
+    const yw = lo + 0.1, top = Math.max(yw + 1.0, ctx.terrain.ringStats(new Float32Array(r)).max + 0.1);
     const v2 = [];
     for (let i = 0; i < n; i++) v2.push(new THREE.Vector2(r[i * 2], r[i * 2 + 1]));
     buf = FLAT; kind = WATER; col = COL.water;
@@ -415,10 +420,11 @@ export async function build(ctx) {
   }
   const prevT = ctx.anchors.landmarkTrees;
   ctx.anchors.landmarkTrees = prevT ? Float32Array.from([...prevT, ...trees]) : new Float32Array(trees);
-  ctx.treeless.push(new Float32Array(buffer(EAST, W / 2 + SH)), new Float32Array(buffer(NE, W / 2 + SH)));
+  ctx.treeless.push(new Float32Array(buffer(EAST, W / 2 + SH)), new Float32Array(buffer(NE, W / 2 + SH)),
+    new Float32Array([3080, 380, 3088, 400, 2990, 330, 2990, 300]));   // the open skyline view west from the North Ave bridge
 
   ctx.markers.set('beltline:trailhead', { x: EAST[0], z: EAST[1], label: 'Atlanta BeltLine Eastside Trail', color: '#B3A369', kind: 'pin', range: 350 });
-  ctx.anchors.beltline = { east: east.map((o) => [o.x, o.y, o.z]), trailhead: [EAST[0], EAST[1]] };
+  ctx.anchors.beltline = { east: east.map((o) => [o.x, o.y, o.z]), trailhead: [EAST[0], EAST[1]], lines: [EAST, NE] };   // lines: flat [x, z, ...] for the map
   return group;
 }
 

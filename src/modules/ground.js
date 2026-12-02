@@ -1,12 +1,15 @@
 // ground: everything you walk on (AGENTS.md, DESIGN.md).
-// - Terrain: 5 m tiles (~500 m) over the core + 150 m, one 20 m outer grid plus a far ring that melts into the horizon.
-//   Skirts hide the cracks where the two resolutions meet.
+// - Terrain: 5 m tiles (~500 m) over the core + 150 m and (~1 km) over the east (Piedmont Park, the BeltLine, Ponce
+//   City Market, Krog St), one 20 m outer grid plus a far ring that melts into the horizon. Skirts hide the cracks
+//   where the two resolutions meet.
+// - The Krog Street Tunnel: a lid with side walls over the road bed data.js cuts. Water shores get invisible walls.
 // - Land cover painted into two canvases (1 m/px core, 4 m/px whole map), sampled in world space with three noise
 //   scales on top. The cover's alpha channel is the water mask: water is shaded by the terrain shader itself.
 // - Roads and paths: draped ribbons (<= 3 m samples), markings drawn procedurally, one material, 3x3 blocks.
 // - Bridge decks over the Downtown Connector trench, level between the rims, with parapets and collision. Where the
 //   highway is tagged as a tunnel under a wide deck (the 5th Street Bridge) a "lid" deck is built over it.
-// ctx.ground = { coverAt(x, z) -> class, surfaceAt(x, z) -> terrain or deck height, decks }
+// ctx.ground = { coverAt(x, z) -> class, surfaceAt(x, z) -> terrain or deck height, visibleAt(x, z) -> height of the
+//   mesh you see, decks, krogTunnel }
 
 const CLASSES = ['none', 'grass', 'paved', 'road', 'water', 'wood', 'pitch', 'dirt', 'parking'];
 const CLS = Object.fromEntries(CLASSES.map((c, i) => [c, i]));
@@ -370,6 +373,13 @@ export async function init(ctx) {
   const J0 = snapLo((kz0 - 150 - T.z0) / T.dx), J1 = snapHi((kz1 + 150 - T.z0) / T.dx, T.nz);
   const FX0 = T.x0 + I0 * T.dx, FX1 = T.x0 + I1 * T.dx, FZ0 = T.z0 + J0 * T.dx, FZ1 = T.z0 + J1 * T.dx;
   const inFine = (x, z, m = 1) => x > FX0 + m && x < FX1 - m && z > FZ0 + m && z < FZ1 - m;
+  // East fine terrain (Piedmont Park, the BeltLine, Ponce City Market, Historic Fourth Ward Park, Krog St): 5 m tiles
+  // so landmark ribbons and footprints that follow heightAt neither float nor sink. Grid index boxes [i0, j0, i1, j1],
+  // snapped like the core and not overlapping (cover and roads there stay the coarse paint).
+  const EAST = [[1690, -2400, 2760, -900], [1690, -900, 2600, -780], [2600, -900, 3560, 2480]]
+    .map(([a, b, c, d]) => [snapLo((a - T.x0) / T.dx), snapLo((b - T.z0) / T.dx), snapHi((c - T.x0) / T.dx, T.nx), snapHi((d - T.z0) / T.dx, T.nz)]);
+  const EASTW = EAST.map(([a, b, c, d]) => [T.x0 + a * T.dx, T.z0 + b * T.dx, T.x0 + c * T.dx, T.z0 + d * T.dx]);
+  const inFiveM = (x, z) => inFine(x, z, 0) || EASTW.some((e) => x >= e[0] && x <= e[2] && z >= e[1] && z <= e[3]);
   const lowMem = ctx.quality.detail < 0.7 || ctx.isTouch;
 
   // ---------------------------------------------------------------- decks (bridges over dips, lids over trenches)
@@ -467,6 +477,20 @@ export async function init(ctx) {
       });
       for (const t of g) drawTunnel.add(t.id);
     }
+  }
+  // The Krog Street Tunnel (Krog St SE under the CSX embankment; fixTerrain in data.js cuts the road bed to 24.6):
+  // a level lid at the embankment top between the portals (t 2.2..121.1 m along the road, just behind the portal
+  // faces ponce_krog.js draws at t 1.6 and 121.7), 9.5 m each side at the portals widening to 22 m over the cut, and
+  // concrete side walls at 7.5 m from the road bed up to the lid's underside. Travel (d) runs across the road, so only
+  // the two portal ends get a parapet.
+  const KROG = { ax: 3099, az: 2344, ux: 42 / Math.hypot(42, 116), uz: 116 / Math.hypot(42, 116), y0: 24.6, half: 7.5, t0: 2.2, t1: 121.1 };
+  {
+    const K = KROG, P = (t, s) => [K.ax + K.ux * t - K.uz * s, K.az + K.uz * t + K.ux * s];
+    let top = -Infinity;
+    for (let t = 20; t <= 105; t += 5) for (const s of [-22, 22]) top = Math.max(top, H(...P(t, s)));
+    K.top = top + 0.03; K.under = K.top - DECK_T;
+    const ring = [[K.t0, -9.5], [18, -22], [K.t1 - 15.8, -22], [K.t1, -9.5], [K.t1, 9.5], [K.t1 - 15.8, 22], [18, 22], [K.t0, 9.5]].flatMap(([t, s]) => P(t, s));
+    addDeck({ id: 'krog_tunnel', kind: 'lid', ring, cx: K.ax, cz: K.az, dx: -K.uz, dz: K.ux, h0: K.top, g: 0, t0: -22, t1: 22, src: new Set(), lawn: null, walls: K });
   }
   const deckAt = (x, z) => {
     for (const d of decks) if (x >= d.bb[0] && x <= d.bb[2] && z >= d.bb[1] && z <= d.bb[3] && inRing(x, z, d.ring)) return d;
@@ -568,6 +592,11 @@ export async function init(ctx) {
       // In the fine canvas paint stays a little inside the ribbon so the shader's edge jitter never shows it.
       g.lineWidth = Math.max(0.5, s.hw * 2 + (fine ? -0.35 : (s.F & F_CURB ? 0.6 : 0)));
       strokeLine(g, r.pts);
+    }
+    {   // the Krog Street Tunnel's road bed (OSM east of the data edge is not in the pack)
+      const K = KROG;
+      g.strokeStyle = style('road'); g.lineWidth = 2 * K.half + 4;   // the walls hide the overlap
+      strokeLine(g, [K.ax - K.ux * 10, K.az - K.uz * 10, K.ax + K.ux * 132, K.az + K.uz * 132]);
     }
     g.fillStyle = style('road');
     for (const [cx, cz, ax, az, bx, bz] of fillets) {
@@ -759,38 +788,46 @@ export async function init(ctx) {
   const gridPt = (i, j) => [T.x0 + i * T.dx, T.H[j * T.nx + i], T.z0 + j * T.dx];
   const edge = (i0, j0, i1, j1, st) => { const o = []; const n = Math.max(Math.abs(i1 - i0), Math.abs(j1 - j0)) / st; for (let k = 0; k <= n; k++) o.push(...gridPt(i0 + Math.sign(i1 - i0) * k * st, j0 + Math.sign(j1 - j0) * k * st)); return o; };
 
-  // Fine tiles: about 500 m, 5 m grid, skirts on the region boundary.
-  const NTX = Math.ceil((I1 - I0) / 100), NTZ = Math.ceil((J1 - J0) / 100);
+  // Fine tiles: 5 m grid, at most `size` cells a side (core about 500 m; each east box is one mesh, so the east costs
+  // 3 calls at most), skirts on each region's boundary.
   let fineTris = 0;
-  for (let a = 0; a < NTX; a++) for (let b = 0; b < NTZ; b++) {
-    const i0 = I0 + Math.round((a * (I1 - I0)) / NTX), i1 = I0 + Math.round(((a + 1) * (I1 - I0)) / NTX);
-    const j0 = J0 + Math.round((b * (J1 - J0)) / NTZ), j1 = J0 + Math.round(((b + 1) * (J1 - J0)) / NTZ);
-    const parts = [T.gridGeometry(i0, j0, i1, j1, 1)];
-    if (b === 0) parts.push(skirtGeometry(edge(i0, j0, i1, j0, 1), 4));
-    if (b === NTZ - 1) parts.push(skirtGeometry(edge(i0, j1, i1, j1, 1), 4));
-    if (a === 0) parts.push(skirtGeometry(edge(i0, j0, i0, j1, 1), 4));
-    if (a === NTX - 1) parts.push(skirtGeometry(edge(i1, j0, i1, j1, 1), 4));
-    const geo = parts.length > 1 ? ctx.utils.mergeGeometries(parts) : parts[0];
-    geo.computeBoundingSphere();
-    fineTris += geo.index.count / 3;
-    const m = new THREE.Mesh(geo, terrainMat);
-    m.name = `ground:tile:${a},${b}`;
-    group.add(m);
+  function fineTiles(I0, J0, I1, J1, size, tag) {
+    const NTX = Math.ceil((I1 - I0) / size), NTZ = Math.ceil((J1 - J0) / size);
+    for (let a = 0; a < NTX; a++) for (let b = 0; b < NTZ; b++) {
+      const i0 = I0 + Math.round((a * (I1 - I0)) / NTX), i1 = I0 + Math.round(((a + 1) * (I1 - I0)) / NTX);
+      const j0 = J0 + Math.round((b * (J1 - J0)) / NTZ), j1 = J0 + Math.round(((b + 1) * (J1 - J0)) / NTZ);
+      const parts = [T.gridGeometry(i0, j0, i1, j1, 1)];
+      if (b === 0) parts.push(skirtGeometry(edge(i0, j0, i1, j0, 1), 4));
+      if (b === NTZ - 1) parts.push(skirtGeometry(edge(i0, j1, i1, j1, 1), 4));
+      if (a === 0) parts.push(skirtGeometry(edge(i0, j0, i0, j1, 1), 4));
+      if (a === NTX - 1) parts.push(skirtGeometry(edge(i1, j0, i1, j1, 1), 4));
+      const geo = parts.length > 1 ? ctx.utils.mergeGeometries(parts) : parts[0];
+      geo.computeBoundingSphere();
+      fineTris += geo.index.count / 3;
+      const m = new THREE.Mesh(geo, terrainMat);
+      m.name = `ground:tile:${tag}${a},${b}`;
+      group.add(m);
+    }
   }
+  fineTiles(I0, J0, I1, J1, 100, '');
+  EAST.forEach(([i0, j0, i1, j1], k) => fineTiles(i0, j0, i1, j1, 1e9, `e${k}:`));
 
-  // Outer: one 20 m grid over the whole map with the fine region cut out, its skirt, and a far ring to ~9 km.
+  // Outer: one 20 m grid over the whole map with the fine regions cut out, their skirts, and a far ring to ~9 km.
   {
     const go = T.gridGeometry(0, 0, T.nx - 1, T.nz - 1, 4);
     const cols = (T.nx - 1) / 4, rows = (T.nz - 1) / 4, src = go.index.array, keep = new Uint32Array(src.length);
+    const cut = [[I0, J0, I1, J1], ...EAST];
     let q = 0;
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-      if (c * 4 >= I0 && c * 4 + 4 <= I1 && r * 4 >= J0 && r * 4 + 4 <= J1) continue;
+      if (cut.some(([a0, b0, a1, b1]) => c * 4 >= a0 && c * 4 + 4 <= a1 && r * 4 >= b0 && r * 4 + 4 <= b1)) continue;
       const k = (r * cols + c) * 6;
       for (let e = 0; e < 6; e++) keep[q++] = src[k + e];
     }
     go.setIndex(new THREE.BufferAttribute(keep.slice(0, q), 1));
     const parts = [go];
-    for (const [a0, b0, a1, b1] of [[I0, J0, I1, J0], [I0, J1, I1, J1], [I0, J0, I0, J1], [I1, J0, I1, J1]]) parts.push(skirtGeometry(edge(a0, b0, a1, b1, 4), 4));
+    for (const [i0, j0, i1, j1] of cut) {
+      for (const [a0, b0, a1, b1] of [[i0, j0, i1, j0], [i0, j1, i1, j1], [i0, j0, i0, j1], [i1, j0, i1, j1]]) parts.push(skirtGeometry(edge(a0, b0, a1, b1, 4), 4));
+    }
     // Far ring: the map's edge at 20 m spacing, pushed outward and down so it slips under the horizon.
     const loop = [];
     for (let i = 0; i < T.nx - 1; i += 4) loop.push([i, 0]);
@@ -993,16 +1030,17 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- deck structures, parapets, collision
   const DB = { pos: [], col: [], road: [], misc: [], idx: [], n: 0 };
-  const cTop = linCol('#BDB7AA'), cPlaza = linCol('#C3BDAF'), cSide = linCol('#B3AEA2'), cUnder = linCol('#8E8A82'), cLawn = linCol('#6B9A45');
+  const cTop = linCol('#BDB7AA'), cPlaza = linCol('#C3BDAF'), cSide = linCol('#B3AEA2'), cUnder = linCol('#8E8A82'), cLawn = linCol('#6B9A45'), cYard = linCol(COVER.yard[0]);
   const plain = T_PLAIN, quad = (a, b, c, d) => DB.idx.push(a, b, c, c, b, d, a, c, b, c, d, b);
   for (const d of decks) {
     const r = d.ring, n = r.length / 2, h = (x, z) => deckH(d, x, z);
     const contour = [];
     for (let i = 0; i < n; i++) contour.push(new THREE.Vector2(r[i * 2], r[i * 2 + 1]));
     const tris = THREE.ShapeUtils.triangulateShape(contour, []);
-    const top = d.kind === 'lid' ? cPlaza : cTop;
+    // the Krog lid is the embankment's grassy top (lawn shading, like the terrain's yard paint around it)
+    const top = d.walls ? cYard : d.kind === 'lid' ? cPlaza : cTop, topT = d.walls ? T_LAWN : plain;
     const tb = DB.n;
-    for (let i = 0; i < n; i++) vert(DB, r[i * 2], h(r[i * 2], r[i * 2 + 1]) + 0.01, r[i * 2 + 1], 0, 0, 0, plain, 1, 0.5, top);
+    for (let i = 0; i < n; i++) vert(DB, r[i * 2], h(r[i * 2], r[i * 2 + 1]) + 0.01, r[i * 2 + 1], 0, 0, 0, topT, 1, 0.5, top);
     const bb = DB.n;
     for (let i = 0; i < n; i++) vert(DB, r[i * 2], h(r[i * 2], r[i * 2 + 1]) - DECK_T, r[i * 2 + 1], 0, 0, 0, plain, 1, 0, cUnder);
     for (const [a, b, c] of tris) DB.idx.push(tb + a, tb + b, tb + c, tb + a, tb + c, tb + b, bb + a, bb + c, bb + b, bb + a, bb + b, bb + c);
@@ -1035,6 +1073,17 @@ export async function init(ctx) {
         ctx.collide.addPolygon(new Float32Array([x0, z0, x1, z1, x1 + nx * 0.35, z1 + nz * 0.35, x0 + nx * 0.35, z0 + nz * 0.35]), { top: hh + 1.0, bottom: hh - DECK_T - 0.5, id: `ground:parapet:${d.id}` });
       }
     }
+    if (d.walls) {   // tunnel side walls under a lid, along the road (t) at s = +-half, with colliders
+      const K = d.walls, P = (t, s) => [K.ax + K.ux * t - K.uz * s, K.az + K.uz * t + K.ux * s];
+      for (const sg of [-1, 1]) {
+        const [x0, z0] = P(K.t0, sg * K.half), [x1, z1] = P(K.t1, sg * K.half), s = DB.n;
+        vert(DB, x0, K.under, z0, 0, 0, 0, plain, 1, 0, cSide); vert(DB, x1, K.under, z1, 0, 0, 0, plain, 1, 0, cSide);
+        vert(DB, x0, K.y0 - 0.4, z0, 0, 0, 0, plain, 1, 0, cSide); vert(DB, x1, K.y0 - 0.4, z1, 0, 0, 0, plain, 1, 0, cSide);
+        quad(s, s + 2, s + 1, s + 3);
+        const [x2, z2] = P(K.t1, sg * (K.half + 0.4)), [x3, z3] = P(K.t0, sg * (K.half + 0.4));
+        ctx.collide.addPolygon(new Float32Array([x0, z0, x1, z1, x2, z2, x3, z3]), { top: K.top, bottom: K.y0 - 1, id: `ground:wall:${d.id}`, walkable: false });
+      }
+    }
     for (const lr of lawnRings(d)) {
       const m = lr.length / 2, base = DB.n, c2 = [];
       for (let i = 0; i < m; i++) { vert(DB, lr[i * 2], h(lr[i * 2], lr[i * 2 + 1]) + 0.07, lr[i * 2 + 1], 0, 0, 0, T_LAWN, 1, 1.0, cLawn); c2.push(new THREE.Vector2(lr[i * 2], lr[i * 2 + 1])); }
@@ -1064,7 +1113,41 @@ export async function init(ctx) {
 
   ctx.addLayer('ground', group);
 
+  // Water is not for walking: an invisible knee-high wall along every lake and pond shore (Lake Clara Meer, the
+  // reservoirs, park ponds; not pools or fountains), in pieces of <= 6 m whose tops follow the bank. Added once the
+  // landmarks are built, so a pier or deck reaching over the water (Dockside) leaves its stretch of shore open.
+  let waterWalls = 0;
+  ctx.on('ready', () => {
+    for (const a of W.areas) {
+      if (a.kind !== 'water' || /swim/.test(a.tag) || /fountain/i.test(a.name) || Math.abs(ringArea(a.ring)) < 150) continue;
+      const r = a.ring, n = r.length / 2, sg = ringArea(r) > 0 ? 1 : -1;
+      for (let i = 0; i < n; i++) {
+        const ax = r[i * 2], az = r[i * 2 + 1], bx = r[((i + 1) % n) * 2], bz = r[((i + 1) % n) * 2 + 1], L = Math.hypot(bx - ax, bz - az);
+        if (L < 0.05) continue;
+        const nx = (-(bz - az) / L) * sg, nz = ((bx - ax) / L) * sg;   // into the water
+        for (let k = 0, m = Math.ceil(L / 6); k < m; k++) {
+          const x0 = ax + ((bx - ax) * k) / m, z0 = az + ((bz - az) * k) / m, x1 = ax + ((bx - ax) * (k + 1)) / m, z1 = az + ((bz - az) * (k + 1)) / m;
+          const wx = (x0 + x1) / 2 + nx * 1.5, wz = (z0 + z1) / 2 + nz * 1.5;
+          if (ctx.collide.groundAt(wx, wz) > H(wx, wz) + 0.3) continue;   // something walkable over the water here
+          const top = Math.max(H(x0, z0), H(x1, z1), H(x0 - nx * 1.5, z0 - nz * 1.5), H(x1 - nx * 1.5, z1 - nz * 1.5)) + 1.2;
+          ctx.collide.addPolygon(new Float32Array([x0, z0, x1, z1, x1 + nx * 0.5, z1 + nz * 0.5, x0 + nx * 0.5, z0 + nz * 0.5]), { top, bottom: top - 8, id: 'ground:water', walkable: false });
+          waterWalls++;
+        }
+      }
+    }
+    ctx.ground.stats.waterWalls = waterWalls;
+  });
+
   // ---------------------------------------------------------------- public
+  // The outer mesh's height: the grid at every 4th vertex, split like terrain.js splits a cell.
+  const NX4 = (T.nx - 1) / 4, NZ4 = (T.nz - 1) / 4, D4 = T.dx * 4, v4 = (i, j) => T.H[j * 4 * T.nx + i * 4];
+  function h20(x, z) {
+    let fx = (x - T.x0) / D4, fz = (z - T.z0) / D4;
+    fx = fx < 0 ? 0 : fx > NX4 - 1.0001 ? NX4 - 1.0001 : fx;
+    fz = fz < 0 ? 0 : fz > NZ4 - 1.0001 ? NZ4 - 1.0001 : fz;
+    const i = fx | 0, j = fz | 0, u = fx - i, w = fz - j, a = v4(i, j), b = v4(i + 1, j), c = v4(i, j + 1), d = v4(i + 1, j + 1);
+    return u + w <= 1 ? a + (b - a) * u + (c - a) * w : d + (c - d) * (1 - u) + (b - d) * (1 - w);
+  }
   const lookup = (R, x, z) => {
     const i = Math.floor((x - R.x0) * R.sx), j = Math.floor((z - R.z0) * R.sz);
     return i >= 0 && j >= 0 && i < R.w && j < R.h ? R.data[j * R.w + i] : -1;
@@ -1079,6 +1162,12 @@ export async function init(ctx) {
     },
     // Walkable ground height: bridge deck where there is one, else terrain.
     surfaceAt(x, z) { const d = deckAt(x, z); return d ? deckH(d, x, z) : H(x, z); },
+    // Height of the ground mesh you see: a deck or lid where there is one, else the 5 m tiles (= heightAt) or the
+    // 20 m outer grid between and beyond them.
+    visibleAt(x, z) { const d = deckAt(x, z); return d ? deckH(d, x, z) : inFiveM(x, z) ? H(x, z) : h20(x, z); },
+    // The Krog Street Tunnel: road axis from (ax, az) along (ux, uz), portals at t 1.6 / 121.7 m, road bed y0, side
+    // walls at +-half, lid underside `under` and top `top` (ponce_krog.js opens its portals to match).
+    krogTunnel: { ...KROG },
     decks: decks.map((d) => ({ id: d.id, kind: d.kind, ring: d.ring, heightAt: (x, z) => deckH(d, x, z) })),
     stats: {
       ms: { paint: +(tPaint - t0).toFixed(0), terrain: +(tTerrain - tPaint).toFixed(0), roads: +(tRoads - tTerrain).toFixed(0), total: +(performance.now() - t0).toFixed(0) },
