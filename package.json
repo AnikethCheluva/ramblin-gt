@@ -1,0 +1,16 @@
+{
+  "name": "ramblin",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "serve": "node tools/serve.mjs 5173",
+    "snap": "node tools/snap.mjs",
+    "build": "node tools/build.mjs"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

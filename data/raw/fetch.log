@@ -1,0 +1,20 @@
+terrain tiles fetched 30 x 8699 8704 y 13112 13116
+try https://overpass-api.de/api/interpreter
+fail https://overpass-api.de/api/interpreter HTTP Error 504: Gateway Timeout
+try https://overpass.private.coffee/api/interpreter
+fail https://overpass.private.coffee/api/interpreter HTTP Error 504: Gateway Timeout
+try https://overpass.kumi.systems/api/interpreter
+fail https://overpass.kumi.systems/api/interpreter The read operation timed out
+try https://maps.mail.ru/osm/tools/overpass/api/interpreter
+ok /Users/anikethcheluva/Library/Application Support/Claude/scratch-workspaces/87395785-ad7a-467d-ab98-5f7c55a1f121/d8f6d6eb-3451-4004-9776-4ab41074d033/scratch-2026-12-02-f2dce7/ramblin/data/raw/osm_core.json 7578 KB 61861 elements
+try https://overpass-api.de/api/interpreter
+fail https://overpass-api.de/api/interpreter HTTP Error 502: Bad Gateway
+try https://overpass.private.coffee/api/interpreter
+fail https://overpass.private.coffee/api/interpreter HTTP Error 504: Gateway Timeout
+try https://overpass.kumi.systems/api/interpreter
+fail https://overpass.kumi.systems/api/interpreter HTTP Error 504: Gateway Timeout
+try https://maps.mail.ru/osm/tools/overpass/api/interpreter
+fail https://maps.mail.ru/osm/tools/overpass/api/interpreter HTTP Error 504: Gateway Timeout
+cached /Users/anikethcheluva/Library/Application Support/Claude/scratch-workspaces/87395785-ad7a-467d-ab98-5f7c55a1f121/d8f6d6eb-3451-4004-9776-4ab41074d033/scratch-2026-12-02-f2dce7/ramblin/data/raw/osm_core.json
+try https://overpass-api.de/api/interpreter
+ok /Users/anikethcheluva/Library/Application Support/Claude/scratch-workspaces/87395785-ad7a-467d-ab98-5f7c55a1f121/d8f6d6eb-3451-4004-9776-4ab41074d033/scratch-2026-12-02-f2dce7/ramblin/data/raw/osm_outer.json 4971 KB 41356 elements

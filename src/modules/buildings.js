@@ -1,0 +1,779 @@
+// Procedural buildings. Every ordinary OSM building ((c) OpenStreetMap contributors, ODbL) is extruded, given a
+// Georgia Tech archetype (Hill red brick, modern brick + glass, 60s-70s concrete, dorms, decks, Midtown glass,
+// Tech Square, Home Park and frat row houses, shops, sheds) and merged into ~250 m chunks: one draw call per chunk,
+// ONE shared facade material. Floors, windows, mullions, trim and night lights are painted in the fragment shader
+// from per-vertex parameters. Landmarks replace some buildings (ctx.suppress). See AGENTS.md.
+
+const ARCH = ['historic', 'modern', 'concrete', 'dorm', 'deck', 'tower', 'techsq', 'house', 'frat', 'commercial',
+  'industrial', 'office', 'church', 'shed', 'canopy'];
+const AI = Object.fromEntries(ARCH.map((a, i) => [a, i]));
+const FACADE = 0, PLAIN = 1, TRIM = 2, FLAT = 3, PITCH = 4, BOX = 5;   // surface kinds (aFac.w)
+
+// Colours are sRGB hex. win: [bay m, window width (fraction of bay), sill, head (fractions of floor)].
+// fh: floor height m. par: parapet m (0 = none). pitch: roof pitch in degrees when pitched.
+const LOOK = {
+  historic: { wall: ['#9A4B36', '#8F4431', '#A0533B', '#93472F', '#9E4E37'], trim: ['#D8CCAE', '#D2C6A6'], glass: ['#36434D'], roof: ['#86857F', '#7A7974'], pitched: ['#4B5157', '#475058', '#555A5E'], win: [3.0, 0.42, 0.24, 0.8], fh: 4.2, par: 0.9, pitch: 28 },
+  modern: { wall: ['#9A4B36', '#A0573F', '#8C4532', '#B49A7A', '#BEA486'], trim: ['#B9B4A8', '#8E9499', '#C8C4BA'], glass: ['#3E4F5C', '#41556A', '#3A4A56'], roof: ['#A9A8A2', '#C4C3BD', '#9A9993'], win: [3.4, 0.6, 0.2, 0.86], fh: 4.0, par: 1.0 },
+  concrete: { wall: ['#8C4A36', '#9A5A43', '#8A4A38', '#AE9070', '#A8A397'], trim: ['#B9B4A8', '#C3BEB2', '#ADA89C'], glass: ['#37444E', '#3E4F5C'], roof: ['#8F8E88', '#85847E'], win: [2.3, 0.72, 0.34, 0.82], fh: 3.8, par: 1.0 },
+  dorm: { wall: ['#9A4B36', '#A55A42', '#8F4431', '#B49A7A', '#9E5039'], trim: ['#D8CCAE', '#C9C3B5'], glass: ['#3E4F5C', '#36434D'], roof: ['#8F8E88'], pitched: ['#4B5157', '#55524D'], win: [3.0, 0.4, 0.32, 0.8], fh: 3.1, par: 0.9, pitch: 26 },
+  deck: { wall: ['#B9B4A8', '#C2BDB1', '#ADA89C'], trim: ['#A9A398', '#B3AEA2'], glass: ['#202326'], roof: ['#7D7B76', '#86847E'], win: [8.5, 1, 0, 1], fh: 3.2, par: 1.05 },
+  tower: { wall: ['#C9C2B4', '#BEB6A6', '#A9A49A'], trim: ['#B5BEC4', '#9AA4AA', '#C4CACD'], glass: ['#6E8899', '#7E95A5', '#8CA3B2', '#9DB2C0', '#788C99', '#647D8E', '#5A7181', '#4F6575'], roof: ['#8F8E88', '#9A9993'], win: [1.5, 0.6, 0.25, 0.85], fh: 3.9, par: 1.4 },
+  techsq: { wall: ['#9A4B36', '#B49A7A', '#7A3F30', '#8A8680', '#A0573F'], trim: ['#D8CCAE', '#6E7378', '#B9B4A8'], glass: ['#3E4F5C', '#3A4A58', '#41525F'], roof: ['#8F8E88'], win: [3.2, 0.62, 0.18, 0.9], fh: 4.0, par: 1.0 },
+  house: { wall: ['#EDEBE4', '#E8DDBF', '#B8BCBC', '#E9DC9C', '#A9B7BF', '#A8B19A', '#F2EFE6', '#9A4B36', '#8A4632', '#D9D2C3'], trim: ['#F4F2EC', '#EFEDE6'], glass: ['#3A4752'], roof: ['#8F8E88'], pitched: ['#4B5157', '#55524D', '#3F4246', '#5E4E44', '#6A6560', '#4E4A47'], win: [3.4, 0.32, 0.3, 0.8], fh: 3.0, par: 0, pitch: 32 },
+  frat: { wall: ['#9A4B36', '#9A4B36', '#8F4431', '#A0533B', '#EFEDE6', '#E6DCC2', '#93472F'], trim: ['#F4F2EC'], glass: ['#36434D'], roof: ['#8F8E88'], pitched: ['#4B5157', '#3F4246', '#55524D'], win: [3.0, 0.36, 0.28, 0.8], fh: 3.4, par: 0, pitch: 30 },
+  commercial: { wall: ['#9A4B36', '#8E5A43', '#D9CDB4', '#CFC3A8', '#BDB6A6', '#B49A7A', '#A8A397'], trim: ['#C8C2B4', '#5D6266', '#E2DBC9'], glass: ['#3E4F5C'], roof: ['#8F8E88', '#9A9993'], win: [3.6, 0.5, 0.3, 0.8], fh: 3.8, par: 0.8 },
+  industrial: { wall: ['#A7AAA6', '#B8B2A2', '#8F959A', '#C4BBA5', '#9C9F98'], trim: ['#7E837F', '#8F8E88'], glass: ['#4A5660'], roof: ['#9A9994', '#8F8E88'], win: [2.6, 0.42, 0, 1], fh: 4.5, par: 0.4 },
+  office: { wall: ['#C9C2B4', '#BEB6A6', '#D4CCBC', '#9A4B36', '#B49A7A', '#A9A49A'], trim: ['#B9B4A8', '#5D6266', '#D8CCAE'], glass: ['#3E4F5C', '#465A6A'], roof: ['#8F8E88'], win: [3.0, 0.5, 0.3, 0.82], fh: 3.6, par: 1.0 },
+  church: { wall: ['#8F4431', '#9A4B36', '#CFC3A6'], trim: ['#D8CCAE'], glass: ['#3A3550', '#2F3D52'], roof: ['#8F8E88'], pitched: ['#4B5157'], win: [4.5, 0.26, 0.15, 0.85], fh: 9.5, par: 0, pitch: 40 },
+  shed: { wall: ['#B9B4A8', '#A7AAA6', '#9A4B36', '#C4BBA5'], trim: ['#8F8E88'], glass: ['#3E4F5C'], roof: ['#8F8E88'], win: [3, 0, 0, 0], fh: 3.5, par: 0 },
+  canopy: { wall: ['#9DA3A6', '#B9B4A8'], trim: ['#C8C6C0', '#B5B3AD'], glass: ['#3E4F5C'], roof: ['#9DA3A6', '#A9A8A2'], win: [3, 0, 0, 0], fh: 4, par: 0 },
+};
+
+const HOUSE_T = new Set(['house', 'detached', 'semidetached_house', 'terrace', 'bungalow', 'residential', 'cabin', 'static_caravan']);
+const SHED_T = new Set(['shed', 'kiosk', 'hut', 'garage', 'garages', 'carport', 'guardhouse', 'booth', 'toilets', 'storage_tank', 'transformer_tower', 'steps']);
+const IND_T = new Set(['industrial', 'warehouse', 'hangar', 'manufacture', 'service', 'train_station', 'transportation']);
+const COM_T = new Set(['retail', 'commercial', 'supermarket', 'store', 'fast_food', 'retail;apartments']);
+const COM_A = new Set(['restaurant', 'fast_food', 'bar', 'cafe', 'bank', 'fuel', 'pharmacy', 'nightclub', 'pub', 'atm']);
+// Older GT buildings on and around the Hill: red brick, limestone trim, hipped slate roofs where small.
+const HISTORIC_RE = /lyman|carnegie|savant|swann|french building|holland|bradley|chapin|smith building|old civil|william emerson|hall building|guggenheim|knight building|engineering science and mechanics|hinman|alumni and faculty|information technology engineering|daniel|coon building|brittain|success center|academy of medicine|president/i;
+const GREEK_RE = /^((alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|omicron|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega)\s*){2,3}$/i;
+const OLD_DORMS_RE = /brown resid|harris resid|cloudman|howell|harrison resid|smith resid/i;
+// The Downtown Connector centre line (x by z), from the motorway carriageways in world.json.
+const CONN = [[-1300, 542], [-900, 566], [-500, 583], [-300, 595], [-200, 611], [-100, 631], [0, 645], [100, 658], [200, 660], [400, 672], [600, 660], [800, 770], [1000, 1075]];
+
+export async function init(ctx) {
+  const { THREE, world, collide } = ctx;
+  const t0 = performance.now();
+  const resRings = world.areas.filter((a) => a.kind === 'lu_residential').map((a) => a.ring);
+  const nearestRoad = roadIndex(world.roads);
+  const arch = new Map(), fronts = new Map(), chunks = new Map();
+  let K = null;   // look record of the building being written (vertex attributes shared by all its vertices)
+
+  // ------------------------------------------------------------- vertex writer
+  const newBatch = () => ({ p: [], n: [], c: [], t: [], g: [], w: [], f: [], uv: [], i: [], nv: 0 });
+  function vtx(bt, x, y, z, nx, ny, nz, col, surf, u, v, len, hb) {
+    bt.p.push(x, y, z); bt.n.push(nx, ny, nz); bt.c.push(col[0], col[1], col[2]);
+    bt.t.push(K.trim[0], K.trim[1], K.trim[2]); bt.g.push(K.glass[0], K.glass[1], K.glass[2]);
+    bt.w.push(K.w[0], K.w[1], K.w[2], K.w[3]); bt.f.push(K.f[0], K.f[1], K.f[2], surf);
+    bt.uv.push(u, v, len, hb);
+    return bt.nv++;
+  }
+  // Triangle, wound so its geometric normal agrees with (nx, ny, nz): no winding bugs anywhere.
+  function tri(bt, a, b, c, nx, ny, nz) {
+    const P = bt.p, ax = P[a * 3], ay = P[a * 3 + 1], az = P[a * 3 + 2];
+    const ux = P[b * 3] - ax, uy = P[b * 3 + 1] - ay, uz = P[b * 3 + 2] - az;
+    const vx = P[c * 3] - ax, vy = P[c * 3 + 1] - ay, vz = P[c * 3 + 2] - az;
+    const d = (uy * vz - uz * vy) * nx + (uz * vx - ux * vz) * ny + (ux * vy - uy * vx) * nz;
+    if (d < 0) bt.i.push(a, c, b); else bt.i.push(a, b, c);
+  }
+  // Vertical walls along a ring (outer rings positive area, holes negative: the normal (dz, -dx) faces out of the
+  // solid either way). u runs along each wall from 0 to its length; v is height above the pad.
+  function walls(bt, ring, y0, y1, pad, hb, surf, col, flip = false) {
+    const n = ring.length / 2;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, ax = ring[i * 2], az = ring[i * 2 + 1], bx = ring[j * 2], bz = ring[j * 2 + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.05) continue;
+      let nx = (bz - az) / len, nz = -(bx - ax) / len;
+      if (flip) { nx = -nx; nz = -nz; }
+      const a = vtx(bt, ax, y0, az, nx, 0, nz, col, surf, 0, y0 - pad, len, hb);
+      const b = vtx(bt, bx, y0, bz, nx, 0, nz, col, surf, len, y0 - pad, len, hb);
+      const c = vtx(bt, bx, y1, bz, nx, 0, nz, col, surf, len, y1 - pad, len, hb);
+      const d = vtx(bt, ax, y1, az, nx, 0, nz, col, surf, 0, y1 - pad, len, hb);
+      tri(bt, a, b, c, nx, 0, nz); tri(bt, a, c, d, nx, 0, nz);
+    }
+  }
+  // Horizontal polygon with holes (earcut), facing up or down.
+  function hpoly(bt, ring, holes, y, up, col, surf, pad) {
+    const contour = [], hs = [];
+    for (let i = 0; i < ring.length; i += 2) contour.push(new THREE.Vector2(ring[i], ring[i + 1]));
+    for (const h of holes || []) { const a = []; for (let i = 0; i < h.length; i += 2) a.push(new THREE.Vector2(h[i], h[i + 1])); hs.push(a); }
+    const faces = THREE.ShapeUtils.triangulateShape(contour, hs);
+    const base = bt.nv, ny = up ? 1 : -1;
+    for (const p of contour.concat(...hs)) vtx(bt, p.x, y, p.y, 0, ny, 0, col, surf, p.x, y - pad, 0, 999);
+    for (const f of faces) tri(bt, base + f[0], base + f[1], base + f[2], 0, ny, 0);
+  }
+  // Planar convex polygon ([x, y, z] points), flat normal oriented along `hint`.
+  function poly(bt, pts, hint, col, surf, pad, hb = 999) {
+    let nx = 0, ny = 0, nz = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q = pts[(i + 1) % pts.length];
+      nx += (p[1] - q[1]) * (p[2] + q[2]); ny += (p[2] - q[2]) * (p[0] + q[0]); nz += (p[0] - q[0]) * (p[1] + q[1]);
+    }
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    if (nx * hint[0] + ny * hint[1] + nz * hint[2] < 0) { nx = -nx; ny = -ny; nz = -nz; }
+    const base = bt.nv;
+    for (const p of pts) vtx(bt, p[0], p[1], p[2], nx, ny, nz, col, surf, 0, p[1] - pad, 0, hb);
+    for (let k = 1; k < pts.length - 1; k++) tri(bt, base, base + k, base + k + 1, nx, ny, nz);
+  }
+  // Oriented box: centre, unit axis (ax, az), half length along it, half width across, from y0 to y1.
+  function box(bt, cx, cz, ax, az, hl, hw, y0, y1, side, sideSurf, top, topSurf, pad) {
+    const r = new Float32Array(8);
+    [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]].forEach(([a, b], i) => { r[i * 2] = cx + ax * a - az * b; r[i * 2 + 1] = cz + az * a + ax * b; });
+    if (signedArea(r) < 0) r.set([r[6], r[7], r[4], r[5], r[2], r[3], r[0], r[1]]);
+    walls(bt, r, y0, y1, pad, 999, sideSurf, side);
+    if (top) hpoly(bt, r, null, y1, true, top, topSurf, pad);
+  }
+
+  // ------------------------------------------------------------- classification
+  function classify(b) {
+    const t = b.type, am = b.amenity, nm = b.name;
+    if (b.arch) return b.arch;
+    if (t === 'roof') return 'canopy';
+    if (t === 'stadium' || t === 'grandstand') return 'deck';             // open concrete concourses, no glass
+    if (t === 'parking' || (am === 'parking' && b.h > 4.5) || /parking (deck|garage)/i.test(nm)) return 'deck';
+    if (b.campus && (am === 'social_centre' || am === 'social_center' || GREEK_RE.test(nm))) return 'frat';
+    if (am === 'place_of_worship' || t === 'church' || t === 'chapel' || t === 'cathedral') return b.campus ? (b.area < 900 ? 'house' : 'historic') : 'church';
+    if (SHED_T.has(t) || b.area < 45) return 'shed';
+    if (IND_T.has(t)) return 'industrial';
+    if (HOUSE_T.has(t) && b.h <= 14 && !(b.campus && b.area > 700)) return 'house';
+    const east = b.cx > connX(b.cz) + 10;
+    if (b.h >= 40 && !b.campus) return 'tower';
+    if (b.campus) {
+      if (t === 'dormitory' || t === 'residential' || t === 'apartments' || am === 'student_accommodation' || /residence|apartments|living center|houses$/i.test(nm)) return 'dorm';
+      if (east) return b.h >= 40 ? 'tower' : 'techsq';
+      if (Math.hypot(b.cx - 245, b.cz - 243) < 175 || HISTORIC_RE.test(nm)) return 'historic';
+      if (b.h >= 40) return 'tower';
+      const r = (hashStr(b.id) % 1000) / 1000;
+      return b.area > 2500 ? (r < 0.6 ? 'modern' : 'concrete') : r < 0.45 ? 'modern' : r < 0.85 ? 'concrete' : 'historic';
+    }
+    if (east && b.cx < connX(b.cz) + 430 && b.cz > -480 && b.cz < -40 && b.h < 40) return 'techsq';
+    if (east && b.h > 30) return 'tower';
+    if (t === 'apartments' || t === 'dormitory' || t === 'hotel') return b.area < 500 && b.h <= 12.5 ? 'house' : 'office';
+    if (COM_T.has(t) || COM_A.has(am)) return b.h > 16 ? 'office' : 'commercial';
+    if (t !== 'yes') return 'office';
+    if (b.area < 400 && resRings.some((r) => inRing(b.cx, b.cz, r))) return 'house';
+    return b.h > 16 ? 'office' : 'commercial';
+  }
+
+  // Per-building look: colours (sRGB bytes) with a small seeded hue/value spread, window parameters, roof plan.
+  function lookFor(b, a, rnd) {
+    const L = LOOK[a];
+    const wall = (b.color && cssBytes(THREE, b.color)) || vary(pick(L.wall, rnd), rnd, a === 'tower' ? 0.04 : 0.07);
+    const trim = vary(pick(L.trim, rnd), rnd, 0.03);
+    const glass = vary(pick(L.glass, rnd), rnd, 0.05);
+    const H = b.top - b.pad;
+    let fh = L.fh;
+    if (b.levels > 0 && a !== 'church') fh = clamp((H - (b.roofH || 0)) / b.levels, 2.7, 5.5);
+    if (a === 'church') fh = Math.min(9.9, Math.max(4, H * 0.7));
+    let roof = 'flat';
+    const rs = b.roof;
+    if (/gabled|crosspitched|round|saltbox|gambrel/.test(rs)) roof = 'gable';
+    else if (/hipped|mansard|half/.test(rs)) roof = 'hip';
+    else if (/pyramid|dome|cone|onion/.test(rs)) roof = 'pyramid';
+    else if (!rs && !b.holes) {
+      if (a === 'house') roof = b.area < 900 ? (rnd() < 0.55 ? 'hip' : 'gable') : 'flat';
+      else if (a === 'frat') roof = rnd() < 0.65 ? 'hip' : 'gable';
+      else if (a === 'church') roof = 'gable';
+      else if (a === 'historic' && b.area < 1500 && !b.part) roof = 'hip';
+      else if (a === 'dorm' && OLD_DORMS_RE.test(b.name) && b.area < 1700) roof = 'hip';
+    }
+    const pitched = roof !== 'flat';
+    let roofCol = b.roofColor && cssBytes(THREE, b.roofColor);
+    if (!roofCol && /bank of america plaza/i.test(b.name)) roofCol = hexBytes('#C9A245');   // the gilded pyramid
+    if (!roofCol) roofCol = vary(pick(pitched ? L.pitched || LOOK.house.pitched : L.roof, rnd), rnd, 0.06);
+    const win = L.win;
+    return {
+      a, wall, trim, glass, roofCol, roof, fh, pitch: L.pitch || 30,
+      par: a === 'house' || a === 'shed' || a === 'canopy' || b.area < 120 ? 0 : L.par,
+      w: [Math.round((win[0] / 10) * 255), Math.round(win[1] * 255), Math.round(win[2] * 255), Math.round(win[3] * 255)],
+      f: [Math.round((Math.min(fh, 9.9) / 10) * 255), Math.floor(rnd() * 256), AI[a]],
+    };
+  }
+
+  // ------------------------------------------------------------- one building
+  function build(bt, b, rnd) {
+    const k = K, pad = b.pad, top = b.top;
+    const yb = b.mh > 0.5 ? b.bottom : b.y0 - 0.5;
+    const rings = [b.ring, ...(b.holes || [])];
+    if (k.a === 'canopy') {
+      const y0 = top - 0.45;
+      for (const r of rings) walls(bt, r, y0, top, pad, 999, TRIM, k.trim);
+      hpoly(bt, b.ring, b.holes, top, true, k.roofCol, FLAT, pad);
+      hpoly(bt, b.ring, b.holes, y0, false, k.trim, TRIM, pad);
+      const n = b.ring.length / 2;
+      if (n <= 12) for (let i = 0; i < n; i++) {
+        let x = b.ring[i * 2], z = b.ring[i * 2 + 1];
+        const dx = b.cx - x, dz = b.cz - z, d = Math.hypot(dx, dz) || 1;
+        x += (dx / d) * 0.4; z += (dz / d) * 0.4;
+        box(bt, x, z, 1, 0, 0.12, 0.12, ctx.heightAt(x, z) - 0.3, y0, k.trim, TRIM, null, 0, pad);
+      }
+      return;
+    }
+    // Roof plan first: it decides where the walls stop.
+    let plan = null;
+    if (k.roof !== 'flat' && b.ring.length <= 160) plan = pitchedPlan(b, k);
+    const H = top - pad;
+    if (plan) {
+      const eave = top - plan.rh;
+      for (const r of rings) walls(bt, r, yb, eave, pad, eave - pad - 0.3, FACADE, k.wall);
+      emitPitched(bt, plan, eave, pad);
+      if (b.mh > 0.5) hpoly(bt, b.ring, b.holes, yb, false, k.trim, TRIM, pad);
+      return plan;
+    }
+    // Flat roof at the data top (that is where collision puts the walkable roof), parapet above it.
+    const ph = k.par;
+    const hb = ph > 0 ? H - 0.35 : H - (k.a === 'house' ? 0.25 : 0.4);
+    for (const r of rings) walls(bt, r, yb, top + ph, pad, hb, FACADE, k.wall);
+    hpoly(bt, b.ring, b.holes, top, true, k.roofCol, FLAT, pad);
+    if (b.mh > 0.5) hpoly(bt, b.ring, b.holes, yb, false, k.trim, TRIM, pad);
+    if (ph > 0) for (const r of rings) {
+      const ins = offsetRing(r, 0.3);
+      walls(bt, ins, top, top + ph, pad, 999, PLAIN, k.wall, true);
+      capRing(bt, r, ins, top + ph, k.trim, pad);
+    }
+    if (!b.part && !b.holes && b.area > 1400 && H > 7) roofBoxes(bt, b, k, top, rnd);
+    else if (b.part && H > 40 && b.area > 400) roofBoxes(bt, b, k, top, rnd);
+    return null;
+  }
+
+  function capRing(bt, outer, inner, y, col, pad) {
+    const n = outer.length / 2;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      poly(bt, [[outer[i * 2], y, outer[i * 2 + 1]], [outer[j * 2], y, outer[j * 2 + 1]], [inner[j * 2], y, inner[j * 2 + 1]], [inner[i * 2], y, inner[i * 2 + 1]]], [0, 1, 0], col, TRIM, pad);
+    }
+  }
+
+  // Pitched roofs: an oriented-box hip / gable / pyramid when the footprint is close to a rectangle, else a hip made
+  // by insetting the outline (validated, else null -> flat). Ridge at b.top, eaves below it.
+  function pitchedPlan(b, k) {
+    const o = obb(b.ring);
+    if (!o) return null;
+    const ov = k.a === 'house' ? 0.45 : k.a === 'frat' || k.a === 'historic' ? 0.6 : 0.35;
+    const tan = Math.tan((k.pitch * Math.PI) / 180);
+    const H = b.top - b.pad;
+    const minWall = b.levels > 0 ? b.levels * 2.75 : k.a === 'house' ? 2.7 : 3.2;
+    const fit = (rh) => {
+      if (b.roofH > 0.5) rh = b.roofH;   // a tagged roof:height wins over the archetype pitch (Bank of America Plaza: 27 m)
+      rh = Math.min(rh, H - minWall);
+      return rh >= 1.0 ? rh : H > 4.2 ? Math.min(1.0, H - 2.6) : 0;
+    };
+    if (b.area / (4 * o.hl * o.hw) >= 0.8) {
+      const rh = fit((o.hw + ov) * tan);
+      return rh > 0 ? { kind: k.roof, o, ov, rh } : null;
+    }
+    if (b.ring.length > 120) return null;
+    const eaveRing = offsetRing(b.ring, -ov);
+    if (!ringOk(b.ring, eaveRing)) return null;
+    for (let s = (o.hw + ov) * 0.9, i = 0; i < 4; i++, s *= 0.62) {
+      const inner = offsetRing(eaveRing, s);
+      if (!ringOk(eaveRing, inner)) continue;
+      const rh = fit(s * tan);
+      return rh > 0 ? { kind: 'inset', eaveRing, inner, rh, s } : null;
+    }
+    return null;
+  }
+
+  function emitPitched(bt, plan, ye, pad) {
+    const k = K, rc = k.roofCol, yr = ye + plan.rh;
+    if (plan.kind === 'inset') {
+      const E = plan.eaveRing, T = plan.inner, n = E.length / 2;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        poly(bt, [[E[i * 2], ye, E[i * 2 + 1]], [E[j * 2], ye, E[j * 2 + 1]], [T[j * 2], yr, T[j * 2 + 1]], [T[i * 2], yr, T[i * 2 + 1]]], [0, 1, 0], rc, PITCH, pad);
+      }
+      hpoly(bt, T, null, yr, true, rc, PITCH, pad);
+      hpoly(bt, E, null, ye, false, k.trim, TRIM, pad);
+      return;
+    }
+    const o = plan.o, L = o.hl + plan.ov, W = o.hw + plan.ov, ax = o.ax, az = o.az;
+    const P = (a, c, y) => [o.cx + ax * a - az * c, y, o.cz + az * a + ax * c];
+    const up = [0, 1, 0];
+    if (plan.kind === 'gable') {
+      const r0 = P(-L, 0, yr), r1 = P(L, 0, yr);
+      poly(bt, [P(-L, W, ye), P(L, W, ye), r1, r0], up, rc, PITCH, pad);
+      poly(bt, [P(L, -W, ye), P(-L, -W, ye), r0, r1], up, rc, PITCH, pad);
+      poly(bt, [P(L, -W, ye), P(L, W, ye), r1], [ax, 0, az], k.wall, FACADE, pad);
+      poly(bt, [P(-L, W, ye), P(-L, -W, ye), r0], [-ax, 0, -az], k.wall, FACADE, pad);
+    } else {
+      const rl = plan.kind === 'pyramid' ? 0 : Math.max(0, L - W);
+      const r0 = P(-rl, 0, yr), r1 = P(rl, 0, yr);
+      poly(bt, [P(-L, W, ye), P(L, W, ye), r1, r0], up, rc, PITCH, pad);
+      poly(bt, [P(L, -W, ye), P(-L, -W, ye), r0, r1], up, rc, PITCH, pad);
+      poly(bt, [P(L, W, ye), P(L, -W, ye), r1], up, rc, PITCH, pad);
+      poly(bt, [P(-L, -W, ye), P(-L, W, ye), r0], up, rc, PITCH, pad);
+    }
+    poly(bt, [P(-L, -W, ye), P(L, -W, ye), P(L, W, ye), P(-L, W, ye)], [0, -1, 0], k.trim, TRIM, pad);
+  }
+
+  // Mechanical penthouses and boxes on big flat roofs; a stepped crown on towers.
+  function roofBoxes(bt, b, k, top, rnd) {
+    const o = obb(b.ring);
+    if (!o) return;
+    const col = vary(pick(['#B4B2AC', '#A9AAA6', '#C2C0B8'], rnd), rnd, 0.04);
+    const H = top - b.pad;
+    if (H > 40) {
+      const r = offsetRing(b.ring, Math.min(o.hw * 0.28, 9));
+      const hh = 4 + rnd() * 3;
+      if (!b.holes && b.ring.length <= 200 && ringOk(b.ring, r)) {
+        walls(bt, r, top - 0.5, top + hh, b.pad, 999, BOX, col);
+        hpoly(bt, r, null, top + hh, true, k.roofCol, FLAT, b.pad);
+        return;
+      }
+    }
+    const count = b.area > 6000 ? 3 : b.area > 2800 ? 2 : 1;
+    for (let c = 0; c < count; c++) for (let tries = 0; tries < 5; tries++) {
+      const hl = o.hl * (0.1 + 0.12 * rnd()) + 1.2, hw = o.hw * (0.14 + 0.14 * rnd()) + 1.2;
+      const ca = (rnd() - 0.5) * 1.6 * Math.max(0, o.hl - hl), cb = (rnd() - 0.5) * 1.2 * Math.max(0, o.hw - hw);
+      const cx = o.cx + o.ax * ca - o.az * cb, cz = o.cz + o.az * ca + o.ax * cb;
+      let ok = true;
+      for (const [sa, sb] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        const x = cx + o.ax * hl * sa - o.az * hw * sb, z = cz + o.az * hl * sa + o.ax * hw * sb;
+        if (!inRing(x, z, b.ring)) { ok = false; break; }
+      }
+      if (!ok) continue;
+      box(bt, cx, cz, o.ax, o.az, hl, hw, top - 0.2, top + 2.2 + rnd() * 2.2, col, BOX, vary('#9A9993', rnd, 0.04), FLAT, b.pad);
+      break;
+    }
+  }
+
+  // Porches on the street side of houses; two-storey white porticos with a pediment on frat row.
+  function porch(bt, b, plan) {
+    const k = K, frat = k.a === 'frat';
+    const q = nearestRoad(b.cx, b.cz, 70);
+    if (!q) return;
+    let dx = q[0] - b.cx, dz = q[1] - b.cz;
+    const dl = Math.hypot(dx, dz) || 1;
+    dx /= dl; dz /= dl;
+    const r = b.ring, n = r.length / 2;
+    let best = null, bs = 0.55;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, ex = r[j * 2] - r[i * 2], ez = r[j * 2 + 1] - r[i * 2 + 1], len = Math.hypot(ex, ez);
+      if (len < (frat ? 6 : 3.6)) continue;
+      const s = (ez / len) * dx + (-ex / len) * dz + Math.min(len, 16) * 0.012;
+      if (s > bs) { bs = s; best = i; }
+    }
+    if (best === null) return;
+    const i = best, j = (i + 1) % n, ax0 = r[i * 2], az0 = r[i * 2 + 1], len = Math.hypot(r[j * 2] - ax0, r[j * 2 + 1] - az0);
+    const tx = (r[j * 2] - ax0) / len, tz = (r[j * 2 + 1] - az0) / len, nx = tz, nz = -tx;
+    const mx = ax0 + tx * len * 0.5, mz = az0 + tz * len * 0.5;
+    const wb = Math.min(len * (frat ? 0.31 : 0.36), frat ? 7 : 4.4), D = frat ? 3.2 : 2.4;
+    const eave = plan ? b.top - plan.rh : b.top;
+    const floorY = b.pad + (frat ? 0.65 : 0.5);
+    const roofY = Math.min(frat && eave - b.pad > 7.2 ? b.pad + 6.7 : b.pad + 3.0, eave - 0.25);
+    if (roofY - floorY < 2.2) return;
+    const at = (s, d) => [mx + tx * s + nx * d, mz + tz * s + nz * d];
+    let g = Infinity;
+    for (const [s, d] of [[-wb, D], [wb, D], [0, D], [-wb, 0.3], [wb, 0.3]]) { const p = at(s, d); g = Math.min(g, ctx.heightAt(p[0], p[1])); }
+    const pc = at(0, D / 2);
+    box(bt, pc[0], pc[1], tx, tz, wb, D / 2, g - 0.3, floorY, frat ? k.trim : hexBytes('#8A4632'), frat ? TRIM : PLAIN, hexBytes('#A49C90'), FLAT, b.pad);
+    const nc = frat ? (wb > 4.6 ? 6 : 4) : Math.max(2, Math.round((2 * wb) / 2.6) + 1);
+    const cw = frat ? 0.27 : 0.11;
+    for (let c = 0; c < nc; c++) {
+      const s = -wb + cw + 0.15 + ((2 * wb - 2 * cw - 0.3) * c) / (nc - 1);
+      const p = at(s, D - cw - 0.1);
+      box(bt, p[0], p[1], tx, tz, cw, cw, floorY, roofY, k.trim, TRIM, null, 0, b.pad);
+    }
+    const rc = at(0, D / 2 - 0.1);
+    if (!frat) {
+      box(bt, rc[0], rc[1], tx, tz, wb + 0.15, D / 2 + 0.2, roofY, roofY + 0.22, k.trim, TRIM, k.roofCol, FLAT, b.pad);
+    } else {
+      const ye = roofY + 0.7, hp = (wb + 0.2) * 0.42;
+      box(bt, rc[0], rc[1], tx, tz, wb + 0.2, D / 2 + 0.2, roofY, ye, k.trim, TRIM, k.trim, TRIM, b.pad);
+      const P = (s, d, y) => { const p = at(s, d); return [p[0], y, p[1]]; };
+      const W = wb + 0.2, d0 = -0.3, d1 = D + 0.1;
+      poly(bt, [P(-W, d0, ye), P(-W, d1, ye), P(0, d1, ye + hp), P(0, d0, ye + hp)], [0, 1, 0], k.roofCol, PITCH, b.pad);
+      poly(bt, [P(W, d1, ye), P(W, d0, ye), P(0, d0, ye + hp), P(0, d1, ye + hp)], [0, 1, 0], k.roofCol, PITCH, b.pad);
+      poly(bt, [P(-W, d1, ye), P(W, d1, ye), P(0, d1, ye + hp)], [nx, 0, nz], k.trim, TRIM, b.pad);
+    }
+    fronts.set(b.id, { x: mx, z: mz, nx, nz, y: roofY, width: 2 * wb });
+  }
+
+  // Small untagged structures got a generic 9-19 m height in the bake (no height, no levels): make them sheds and
+  // keep collision in step.
+  function fixTiny(b) {
+    if (b.levels || b.part || b.type !== 'yes' || b.area >= 150 || /tower/i.test(b.name)) return;
+    if (Math.abs(b.h - Math.min(9 + Math.sqrt(b.area) / 6, 19)) > 0.35) return;
+    b.h = b.area < 60 ? 3.2 : 4.6;
+    b.top = b.pad + b.h;
+    collide.remove(b.id);
+    collide.addPolygon(b.ring, { holes: b.holes, top: b.top, bottom: b.y0 - 3, id: b.id });
+  }
+
+  // Pitched roofs: walls stop at the eave and terraces follow the slope (steps <= 0.45 m, within rh / (2N)), so roofs are
+  // walkable where they are drawn instead of at the ridge height. Same remove-then-add as fixTiny; parts with an outline
+  // have no collider (main.js).
+  function stepRoof(b, plan) {
+    const ye = b.top - plan.rh, N = Math.min(20, Math.max(2, Math.ceil(plan.rh / 0.45)));
+    const bottom = b.type === 'roof' ? b.top - 0.8 : b.mh > 0.5 ? b.bottom : b.y0 - 3;
+    collide.remove(b.id);
+    collide.addPolygon(b.ring, { holes: b.holes, top: ye, bottom, id: b.id });
+    for (let s = 1; s <= N; s++) {
+      const q = 1 - (s - 0.5) / N, o = { top: ye + (plan.rh * s) / N, bottom: ye, id: b.id };
+      if (plan.kind === 'inset') { const r = offsetRing(plan.eaveRing, plan.s * (1 - q)); if (ringOk(plan.eaveRing, r)) collide.addPolygon(r, o); continue; }
+      const p = plan.o, L = p.hl + plan.ov, W = p.hw + plan.ov;
+      const hl = plan.kind === 'gable' ? L : plan.kind === 'pyramid' ? L * q : L - W + W * q;
+      collide.addBox(p.cx, p.cz, hl, W * q, Math.atan2(-p.az, p.ax), o);
+    }
+  }
+
+  // ------------------------------------------------------------- build all
+  for (const b of world.buildings) {
+    if (ctx.suppress.has(b.id)) { arch.set(b.id, classify(b)); continue; }
+    if (!b.hasParts) fixTiny(b);
+    const a = classify(b);
+    arch.set(b.id, a);
+    if (b.hasParts || (b.of && ctx.suppress.has(b.of))) continue;
+    const rnd = rng(hashStr(b.id));
+    K = lookFor(b, a, rnd);
+    const s = Math.hypot(b.cx, b.cz) < 800 ? 300 : 900;   // ~300 m chunks on campus, bigger ones out to the skyline
+    const key = `${s}:${Math.floor(b.cx / s)}:${Math.floor(b.cz / s)}`;
+    let bt = chunks.get(key);
+    if (!bt) chunks.set(key, (bt = newBatch()));
+    try {
+      const plan = build(bt, b, rnd);
+      if (plan && !(b.part && b.of)) stepRoof(b, plan);
+      if ((a === 'frat' || (a === 'house' && rnd() < 0.75)) && !b.part && b.area > 60) porch(bt, b, plan);
+    } catch (e) { ctx.report(`buildings ${b.id}`, e); }
+  }
+
+  // ------------------------------------------------------------- meshes
+  const mat = facadeMaterial(ctx);
+  const group = new THREE.Group();
+  let tris = 0;
+  for (const bt of chunks.values()) {
+    if (!bt.i.length) continue;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(bt.p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(bt.n, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(bt.c), 3, true));
+    g.setAttribute('aTrim', new THREE.BufferAttribute(new Uint8Array(bt.t), 3, true));
+    g.setAttribute('aGlass', new THREE.BufferAttribute(new Uint8Array(bt.g), 3, true));
+    g.setAttribute('aWin', new THREE.BufferAttribute(new Uint8Array(bt.w), 4, true));
+    g.setAttribute('aFac', new THREE.BufferAttribute(new Uint8Array(bt.f), 4, true));
+    g.setAttribute('aUV', new THREE.Float32BufferAttribute(bt.uv, 4));
+    g.setIndex(bt.nv > 65535 ? new THREE.Uint32BufferAttribute(bt.i, 1) : new THREE.Uint16BufferAttribute(bt.i, 1));
+    g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, mat);
+    m.matrixAutoUpdate = false;
+    group.add(m);
+    tris += bt.i.length / 3;
+  }
+  ctx.addLayer('buildings', group);
+  ctx.castShadow(group);
+  ctx.buildings = {
+    archetypeOf: (id) => arch.get(id) || null,
+    frontOf: (id) => fronts.get(id) || null,   // street-facing porch of a house / frat: {x, z, nx, nz, y, width}
+    stats: { chunks: group.children.length, tris, ms: Math.round(performance.now() - t0) },
+  };
+  return {};
+}
+
+// ------------------------------------------------------------- the facade material
+function facadeMaterial(ctx) {
+  return ctx.look.litMaterial({
+    vertexColors: true,
+    vertexPars: /* glsl */ `
+attribute vec3 aTrim; attribute vec3 aGlass; attribute vec4 aWin; attribute vec4 aFac; attribute vec4 aUV;
+varying vec3 vTrim; varying vec3 vGlass; varying vec4 vWin; varying vec4 vFac; varying vec4 vUV;`,
+    vertexMain: /* glsl */ `
+vColor = pow(vColor, vec3(2.2));
+vTrim = pow(aTrim, vec3(2.2));
+vGlass = pow(aGlass, vec3(2.2));
+vWin = vec4(aWin.x * 10.0, aWin.yzw);
+vFac = vec4(aFac.x * 10.0, aFac.y, floor(aFac.zw * 255.0 + 0.5));
+vUV = aUV;`,
+    fragmentPars: /* glsl */ `
+varying vec3 vTrim; varying vec3 vGlass; varying vec4 vWin; varying vec4 vFac; varying vec4 vUV;
+// per archetype: share of windows lit at night, base course height (m)
+const float LIT[15] = float[15](0.32, 0.38, 0.3, 0.55, 0.0, 0.36, 0.42, 0.42, 0.55, 0.5, 0.06, 0.36, 0.3, 0.0, 0.0);
+const float BASEH[15] = float[15](0.95, 0.6, 0.8, 0.8, 0.25, 0.35, 0.6, 0.55, 0.75, 0.45, 0.4, 0.7, 0.9, 0.3, 0.0);
+// 1 inside [a, b], antialiased over aa
+float inside(float x, float a, float b, float aa) { return clamp(min(x - a, b - x) / aa + 0.5, 0.0, 1.0); }
+// line of half width hw at distance d; fades out when thinner than a pixel
+float thin(float d, float hw, float aa) { return (1.0 - smoothstep(hw - aa, hw + aa, d)) * min(1.0, hw / aa); }`,
+    fragmentMain: /* glsl */ `
+float st = vFac.z, sf = vFac.w, seed = vFac.y;
+int si = int(st);
+float u = vUV.x, v = vUV.y, L = vUV.z, Hb = vUV.w;
+vec3 wallC = vColor;
+if (sf < 0.5) {
+  // ---------------- facade
+  float fh = max(vFac.x, 2.5);
+  float au = max(fwidth(u), 1e-4), av = max(fwidth(v), 1e-4);
+  float baseH = BASEH[si];
+  albedo = wallC * mix(0.84, 1.05, smoothstep(0.0, max(Hb, 8.0), v));
+  albedo *= 0.93 + 0.14 * vnoise(vec2(u * 0.55 + seed * 97.0, v * 0.4 + seed * 41.0));
+  vec3 wallA = albedo;
+  float bay = vWin.x;
+  float nb = max(1.0, floor(L / bay + 0.5));
+  float bw = max(L / nb, 0.05);   // gable ends have L = 0: no windows, no NaN
+  float bx = u / bw, bi = floor(bx);
+  float fx = (bx - bi - 0.5) * bw;
+  float fi = floor(v / fh);
+  float fy = v - fi * fh;
+  float ww = 0.5 * vWin.y * bw;
+  float sill = vWin.z * fh, head = vWin.w * fh;
+  float wallId = floor(L * 3.7) * 17.0 + floor(seed * 251.0);
+  bool curtain = (si == 5 && fract(seed * 5.31) > 0.3) || (si == 1 && L > 9.0 && hash2(vec2(floor(L * 4.7), seed * 255.0)) < 0.3);
+  float winM = 0.0;              // glass mask for night lights
+  // Window cells smaller than a few pixels fade to their average colour and glow: no shimmer on far facades.
+  float fine = smoothstep(1.6, 4.5, min(bw / au, fh / av));
+  vec3 avgC = wallA;
+  float avgW = 0.0;
+  vec2 cell = vec2(bi + wallId, fi + floor(seed * 113.0));
+  float officeK = (si == 1 || si == 5 || si == 6 || si == 11 || si == 2) ? 1.0 : 0.0;
+
+  if (si == 4) {
+    // parking deck: concrete rails and slab edges, dark open floors, columns at each bay
+    float open = inside(fy, fi < 0.5 ? 0.3 : 1.05, fh - 0.32, av) * inside(abs(fx), -1.0, 0.5 * bw - 0.28, au) * inside(v, 0.0, Hb, av) * step(2.0, L);
+    vec3 dark = vec3(0.028, 0.03, 0.034) + wallC * 0.05 * smoothstep(fh - 0.32, 1.05, fy);
+    albedo = mix(albedo, dark, open);
+    avgC = mix(wallA, vec3(0.03), 0.5 * step(2.0, L));
+    emissive += vec3(1.0, 0.78, 0.45) * 0.11 * mix(0.5, open * (0.6 + 0.4 * hash2(cell)), fine) * uNight * step(2.0, L);
+  } else if (curtain) {
+    // curtain wall: vertical mullions, a spandrel at each floor line, glass brightening with height
+    float zone = inside(v, baseH, Hb, av) * step(2.0, L);
+    float mull = thin(abs(abs(fx) - 0.5 * bw), 0.045, au);
+    float spand = inside(fy, -0.05, 0.6, av);
+    float trans = thin(abs(fy - 0.62), 0.025, av);
+    float h1 = hash2(vec2(floor(bx * 0.5) + wallId, fi + floor(seed * 113.0)));
+    vec3 g = vGlass * (0.8 + 0.12 * h1 + 0.35 * clamp(fy / fh, 0.0, 1.0)) + uHorizon * 0.06 * smoothstep(0.0, 90.0, v);
+    vec3 c = mix(g, g * 0.62 + vTrim * 0.04, spand);
+    c = mix(c, vTrim * 0.8, max(mull, trans));
+    albedo = mix(albedo, c, zone);
+    winM = zone * (1.0 - spand) * (1.0 - mull);
+    cell = vec2(floor(bx * 0.5) + wallId, fi + floor(seed * 113.0));
+    avgC = mix(wallA, vGlass * 0.9 + uHorizon * 0.06 * smoothstep(0.0, 90.0, v), zone);
+    avgW = zone * 0.8;
+  } else {
+    // punched / ribbon windows
+    float rowOk = step(fi * fh + head, Hb - 0.15) * step(baseH + 0.05, fi * fh + sill) * step(1.5, L) * step(0.01, vWin.y);
+    if ((si == 9 || si == 6 || si == 1) && fi < 0.5 && Hb > 3.4) {          // storefront / glazed ground floor
+      sill = 0.45; head = min(fh - 0.55, 3.2); ww = 0.5 * bw - 0.28;
+      rowOk = step(1.5, L);
+    }
+    if (si == 10 || si == 12) {                                         // clerestory band / tall church windows
+      fi = 0.0; fy = v;
+      sill = si == 10 ? Hb - 2.2 : 1.6; head = si == 10 ? Hb - 1.0 : Hb - 1.0;
+      rowOk = step(3.4, Hb) * step(1.5, L);
+      cell = vec2(bi + wallId, floor(seed * 113.0));
+    }
+    float paneW = (si == 7 || si == 8) ? 0.55 : si == 0 ? 0.62 : si == 12 ? 0.34 : 1.15;
+    float frameW = (si == 7 || si == 8) ? 0.08 : 0.05;
+    vec3 frameC = (si == 0 || si == 3 || si == 7 || si == 8 || si == 12) ? vTrim : vTrim * 0.32;
+    float win = inside(abs(fx), -1.0, ww, au) * inside(fy, sill, head, av) * rowOk;
+    float frame = inside(abs(fx), -1.0, ww + frameW, au) * inside(fy, sill - frameW, head + frameW, av) * rowOk - win;
+    float np = max(1.0, floor(2.0 * ww / paneW + 0.5));
+    float pw = 2.0 * ww / np;
+    float mull = thin(abs(fract((fx + ww) / pw + 0.5) - 0.5) * pw, 0.03, au);
+    float tk = (si == 7 || si == 8) ? 0.5 : (si == 0 || si == 12) ? 0.68 : -1.0;
+    float trans = tk > 0.0 ? thin(abs(fy - mix(sill, head, tk)), 0.03, av) : 0.0;
+    float wy = clamp((fy - sill) / max(head - sill, 0.05), 0.0, 1.0);
+    float hc = hash2(cell);
+    vec3 g = vGlass * (0.84 + 0.24 * hc) * (0.78 + 0.3 * wy) + uHorizon * 0.04 * smoothstep(0.0, 40.0, v);
+    if (si == 12) g *= vec3(0.8 + 0.5 * hash2(cell + 3.0), 0.75 + 0.4 * hash2(cell + 9.0), 1.0);
+    g *= 1.0 - 0.45 * smoothstep(0.84, 1.0, wy);                      // head shadow in the reveal
+    float blind = step(0.8, hc) * step(1.0 - wy, 0.15 + 0.45 * hash2b(cell));
+    g = mix(g, vec3(0.3, 0.28, 0.24), blind * 0.35);
+    vec3 c = mix(g, frameC, max(mull, trans));
+    if (si == 2) {                                                     // 60s-70s: concrete slab band over each window row
+      float spd = inside(fy, head + 0.02, fh + 0.12, av) * inside(v, baseH + 1.0, Hb, av) * step(1.5, L);
+      albedo = mix(albedo, vTrim * (0.94 + 0.1 * vnoise(vec2(u, v) * 0.8)), spd);
+    }
+    if (si == 0 || si == 3) {                                          // limestone lintels and sills
+      float lw = ww + 0.14;
+      float lint = inside(abs(fx), -1.0, lw, au) * inside(fy, head + frameW, head + frameW + 0.3, av) * rowOk;
+      float sl = inside(abs(fx), -1.0, lw - 0.04, au) * inside(fy, sill - frameW - 0.1, sill - frameW, av) * rowOk;
+      albedo = mix(albedo, vTrim, max(lint, sl));
+      if (si == 0) albedo = mix(albedo, vTrim, inside(v, fh - 0.12, fh + 0.22, av) * step(fh * 1.6, Hb) * step(1.5, L));
+    }
+    if (si == 7 || si == 8) {
+      // painted siding (light walls) and dark shutters on some houses
+      float sid = step(0.3, luma(wallC));
+      albedo *= 1.0 - sid * 0.1 * (1.0 - smoothstep(0.0, 0.3, fract(v / 0.2))) * min(1.0, 0.012 / av);
+      float shw = max(ww * 0.55, 0.3);
+      float sh = inside(abs(fx), ww + frameW + 0.02, ww + frameW + shw, au) * inside(fy, sill - frameW, head + frameW, av) * rowOk * step(0.45, fract(seed * 7.31));
+      albedo = mix(albedo, vec3(0.026, 0.04, 0.032), sh);
+    }
+    if (si == 9 && Hb > 4.2) albedo = mix(albedo, vTrim, inside(v, min(fh, 3.9) - 0.6, min(fh, 3.9) - 0.05, av) * step(1.5, L));   // sign band
+    if (si == 10) albedo *= 0.94 + 0.06 * smoothstep(0.2, 0.5, abs(fract(u / 0.3) - 0.5) * 2.0) * min(1.0, 0.015 / au);   // ribbed metal
+    albedo = mix(albedo, c, win);
+    albedo = mix(albedo, frameC, clamp(frame, 0.0, 1.0));
+    winM = win * (1.0 - mull) * (1.0 - blind * 0.6);
+    avgW = (2.0 * ww / bw) * clamp((head - sill) / fh, 0.0, 1.0) * rowOk;
+    avgC = mix(wallA, vGlass * 0.9, avgW);
+  }
+  albedo = mix(avgC, albedo, fine);
+  // base course, cornice / parapet band with its shadow line, ground contact
+  vec3 baseC = mix(vTrim, wallC, 0.4) * 0.68;
+  albedo = mix(albedo, baseC, 1.0 - inside(v, baseH, 1e6, av));
+  albedo = mix(albedo, vTrim * (0.96 + 0.07 * vnoise(vec2(u, v) * 0.7)), inside(v, Hb, 1e6, av));
+  albedo *= 1.0 - 0.3 * inside(v, Hb - 0.16, Hb, av);
+  shadeK *= mix(0.74, 1.0, smoothstep(-0.6, 2.4, v));
+  // night: a share of windows lit warm (offices partly cool), as emissive so it survives fog
+  float lit = step(hash2b(cell * 1.37 + 11.0), LIT[si]);
+  float hw = hash2(cell + 7.0);
+  vec3 wc = mix(mix(vec3(1.0, 0.52, 0.22), vec3(1.0, 0.76, 0.46), hw), vec3(0.8, 0.87, 1.0), step(0.76, hw) * officeK);
+  wc *= 0.78 + 0.32 * clamp(fy / fh, 0.0, 1.0);     // ceiling light: a little brighter toward the head
+  // far away: blocks of 4 bays x 2 floors lit together (still sparkles on the skyline), then a dim average
+  vec2 cc = floor(cell / vec2(4.0, 2.0));
+  float fineC = smoothstep(1.6, 4.5, min(4.0 * bw / au, 2.0 * fh / av));
+  float farLit = mix(LIT[si] * 0.3, step(hash2b(cc * 1.37 + 3.0), LIT[si]) * (0.35 + 0.45 * hash2(cc + 5.0)), fineC) * avgW;
+  emissive += wc * mix(farLit, lit * winM * (0.34 + 0.42 * hash2(cell + 23.0)), fine) * uNight;
+} else if (sf < 1.5) {
+  // ---------------- plain wall (parapet insides)
+  albedo = wallC * 0.9 * (0.93 + 0.14 * vnoise(vWorld.xz * 0.3 + vWorld.y * 0.2));
+} else if (sf < 2.5) {
+  // ---------------- trim: copings, soffits, columns, porticos
+  albedo = vTrim * (0.95 + 0.08 * vnoise(vWorld.xz * 0.5 + vWorld.y * 0.3));
+} else if (sf < 3.5) {
+  // ---------------- flat roof membrane / gravel
+  albedo = wallC * (0.86 + 0.2 * fbm3(vWorld.xz * 0.11 + seed * 61.0));
+  float sx = vWorld.x / 1.83;
+  albedo *= 1.0 - 0.07 * thin(abs(fract(sx + 0.5) - 0.5) * 1.83, 0.03, max(fwidth(vWorld.x), 1e-4));
+} else if (sf < 4.5) {
+  // ---------------- pitched roof: slate / shingle courses
+  float c = vWorld.y / 0.14;
+  float ac = max(fwidth(c), 1e-4);
+  float row = smoothstep(0.0, 0.3, fract(c));
+  albedo = wallC * (0.84 + 0.14 * mix(0.75, row, min(1.0, 0.3 / ac))) * (0.9 + 0.18 * vnoise(vWorld.xz * 0.9 + seed * 31.0));
+} else {
+  // ---------------- rooftop penthouse / box: louvre bands
+  float c = v / 0.22;
+  albedo = wallC * (0.9 + 0.1 * mix(0.5, smoothstep(0.0, 0.4, fract(c)), min(1.0, 0.3 / max(fwidth(c), 1e-4))));
+}
+`,
+  });
+}
+
+// ------------------------------------------------------------- helpers
+function connX(z) {
+  if (z <= CONN[0][0]) return CONN[0][1];
+  for (let i = 1; i < CONN.length; i++) {
+    if (z <= CONN[i][0]) { const [z0, x0] = CONN[i - 1], [z1, x1] = CONN[i]; return x0 + ((x1 - x0) * (z - z0)) / (z1 - z0); }
+  }
+  return CONN[CONN.length - 1][1];
+}
+function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function rng(seed) {
+  let a = seed | 0;
+  return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const pick = (a, r) => a[Math.floor(r() * a.length) % a.length];
+const hexBytes = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+// Seeded spread: value +-amt, a little warmer or cooler.
+function vary(h, r, amt) {
+  const c = hexBytes(h), k = 1 + (r() - 0.5) * 2 * amt, w = (r() - 0.5) * amt * 0.5;
+  return [c[0] * (k + w), c[1] * k, c[2] * (k - w)].map((x) => Math.max(0, Math.min(255, Math.round(x))));
+}
+// OSM colour tags (hex or CSS names) -> sRGB bytes, or null.
+function cssBytes(THREE, s) {
+  const c = new THREE.Color();
+  if (!/^#[0-9a-f]{3,6}$/i.test(s) && !THREE.Color.NAMES[s.toLowerCase()]) return null;
+  c.setStyle(s.toLowerCase());
+  return hexBytes('#' + c.getHexString());
+}
+function signedArea(r) {
+  let a = 0;
+  const n = r.length / 2;
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; a += r[i * 2] * r[j * 2 + 1] - r[j * 2] * r[i * 2 + 1]; }
+  return a * 0.5;
+}
+function inRing(x, z, r) {
+  let ins = false;
+  const n = r.length / 2;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = r[i * 2], zi = r[i * 2 + 1], xj = r[j * 2], zj = r[j * 2 + 1];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) ins = !ins;
+  }
+  return ins;
+}
+// Minimum-area rectangle over the ring's edge directions: centre, long axis (ax, az), half length, half width.
+function obb(r) {
+  const n = r.length / 2;
+  let best = null;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    let ux = r[j * 2] - r[i * 2], uz = r[j * 2 + 1] - r[i * 2 + 1];
+    const l = Math.hypot(ux, uz);
+    if (l < 0.5) continue;
+    ux /= l; uz /= l;
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (let k = 0; k < n; k++) {
+      const x = r[k * 2], z = r[k * 2 + 1], a = x * ux + z * uz, b = -x * uz + z * ux;
+      if (a < a0) a0 = a; if (a > a1) a1 = a; if (b < b0) b0 = b; if (b > b1) b1 = b;
+    }
+    const area = (a1 - a0) * (b1 - b0);
+    if (!best || area < best.area) best = { area, ux, uz, a0, a1, b0, b1 };
+  }
+  if (!best) return null;
+  const { ux, uz, a0, a1, b0, b1 } = best;
+  const ca = (a0 + a1) / 2, cb = (b0 + b1) / 2;
+  const o = { cx: ux * ca - uz * cb, cz: uz * ca + ux * cb, ax: ux, az: uz, hl: (a1 - a0) / 2, hw: (b1 - b0) / 2 };
+  if (o.hw > o.hl) Object.assign(o, { ax: -uz, az: ux, hl: o.hw, hw: o.hl });
+  return o;
+}
+// Miter offset of a ring: d > 0 moves into the solid (works for outer rings and holes alike), d < 0 outwards.
+function offsetRing(r, d) {
+  const n = r.length / 2, out = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const p = (i + n - 1) % n, q = (i + 1) % n, x = r[i * 2], z = r[i * 2 + 1];
+    let e0x = x - r[p * 2], e0z = z - r[p * 2 + 1], e1x = r[q * 2] - x, e1z = r[q * 2 + 1] - z;
+    const l0 = Math.hypot(e0x, e0z) || 1, l1 = Math.hypot(e1x, e1z) || 1;
+    e0x /= l0; e0z /= l0; e1x /= l1; e1z /= l1;
+    let mx = -e0z - e1z, mz = e0x + e1x;
+    const ml = Math.hypot(mx, mz);
+    if (ml < 1e-6) { mx = -e0z; mz = e0x; } else { mx /= ml; mz /= ml; }
+    const c = Math.max(mx * -e0z + mz * e0x, 0.34);
+    out[i * 2] = x + (mx * d) / c; out[i * 2 + 1] = z + (mz * d) / c;
+  }
+  return out;
+}
+// An offset ring is usable when every edge keeps its direction and the ring does not cross itself.
+function ringOk(a, b) {
+  const n = a.length / 2;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const ex = a[j * 2] - a[i * 2], ez = a[j * 2 + 1] - a[i * 2 + 1], fx = b[j * 2] - b[i * 2], fz = b[j * 2 + 1] - b[i * 2 + 1];
+    if (ex * fx + ez * fz <= 0.02) return false;
+  }
+  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
+    if (i === 0 && j === n - 1) continue;
+    if (segsCross(b, i, (i + 1) % n, j, (j + 1) % n)) return false;
+  }
+  return true;
+}
+function segsCross(r, i0, i1, j0, j1) {
+  const ax = r[i0 * 2], az = r[i0 * 2 + 1], bx = r[i1 * 2], bz = r[i1 * 2 + 1];
+  const cx = r[j0 * 2], cz = r[j0 * 2 + 1], dx = r[j1 * 2], dz = r[j1 * 2 + 1];
+  const d1 = (dx - cx) * (az - cz) - (dz - cz) * (ax - cx), d2 = (dx - cx) * (bz - cz) - (dz - cz) * (bx - cx);
+  const d3 = (bx - ax) * (cz - az) - (bz - az) * (cx - ax), d4 = (bx - ax) * (dz - az) - (bz - az) * (dx - ax);
+  return d1 * d2 < 0 && d3 * d4 < 0;
+}
+// Nearest point on a street (not footways or service lanes) within maxD of (x, z): [x, z] or null.
+function roadIndex(roads) {
+  const KEEP = new Set(['residential', 'tertiary', 'secondary', 'primary', 'unclassified', 'living_street', 'trunk', 'pedestrian', 'tertiary_link', 'secondary_link', 'primary_link']);
+  const C = 40, grid = new Map();
+  for (const r of roads) {
+    if (!KEEP.has(r.kind) || r.tunnel) continue;
+    const p = r.pts;
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const s = [p[i], p[i + 1], p[i + 2], p[i + 3]];
+      for (let x = Math.floor(Math.min(s[0], s[2]) / C); x <= Math.floor(Math.max(s[0], s[2]) / C); x++)
+        for (let z = Math.floor(Math.min(s[1], s[3]) / C); z <= Math.floor(Math.max(s[1], s[3]) / C); z++) {
+          const k = x * 100003 + z;
+          let a = grid.get(k);
+          if (!a) grid.set(k, (a = []));
+          a.push(s);
+        }
+    }
+  }
+  return (x, z, maxD) => {
+    let best = null, bd = maxD * maxD;
+    const R = Math.ceil(maxD / C);
+    const cx = Math.floor(x / C), cz = Math.floor(z / C);
+    for (let i = cx - R; i <= cx + R; i++) for (let j = cz - R; j <= cz + R; j++) {
+      for (const s of grid.get(i * 100003 + j) || []) {
+        const vx = s[2] - s[0], vz = s[3] - s[1], l2 = vx * vx + vz * vz;
+        const t = l2 > 0 ? clamp(((x - s[0]) * vx + (z - s[1]) * vz) / l2, 0, 1) : 0;
+        const qx = s[0] + vx * t, qz = s[1] + vz * t, d = (qx - x) ** 2 + (qz - z) ** 2;
+        if (d < bd) { bd = d; best = [qx, qz]; }
+      }
+    }
+    return best;
+  };
+}

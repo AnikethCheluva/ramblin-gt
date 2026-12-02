@@ -1,0 +1,146 @@
+// The campus map in the game palette, drawn from ctx.world as Path2D layers cut into 300 m tiles.
+//   art.raster      1 px/m canvas over the core, painted once: the minimap blits a rotated crop of it each frame
+//   art.draw(...)   full map: the raster while zoomed out (fast, crisp at 1 device px/m), vector tiles when zoomed in
+// Colours are opaque so features that sit in several tiles can be drawn twice without showing it.
+
+export const MAP_COL = {
+  bg: '#062440', lawn: '#1d4b3e', wood: '#1a4535', pitch: '#235a3c', track: '#5f3b37', water: '#2b6886', plaza: '#0f3354',
+  parking: '#0b2c4a', path: '#2e4f6d', road: '#617a90', major: '#7f97ab', motorway: '#8b7f55', bld: '#163c60', campusBld: '#2a5d8b',
+  greek: '#7b6e46', landmark: '#B3A369', campus: '#B3A369',
+};
+const AREA = { grass: 'lawn', playground: 'lawn', wood: 'wood', pitch: 'pitch', sports: 'pitch', stadium: 'pitch', track: 'track', water: 'water',
+  plaza: 'plaza', bridge: 'plaza', sand: 'plaza', dirt: 'plaza', parking: 'parking' };
+const FILLS = ['parking', 'plaza', 'lawn', 'wood', 'pitch', 'track', 'water'];
+const BLDS = ['bld', 'campusBld', 'greek', 'landmark'];
+const ROAD = { // kind -> [layer, width m]
+  motorway: ['motorway', 16], motorway_link: ['motorway', 7], trunk: ['major', 13], trunk_link: ['major', 7], primary: ['major', 12],
+  secondary: ['major', 11], tertiary: ['road', 9], tertiary_link: ['road', 6], unclassified: ['road', 7], residential: ['road', 7],
+  service: ['road', 4.5], pedestrian: ['path', 5], footway: ['path', 2.2], path: ['path', 1.8], cycleway: ['path', 2.2], steps: ['path', 2.2],
+};
+const STROKE_ORDER = ['path', 'road', 'major', 'motorway'];
+const TILE = 300;
+
+export function createMapArt(world, isLandmarkId, isGreek) {
+  const tiles = new Map();
+  const strokes = new Map();   // `${layer}|${width}` -> {layer, w}
+  function each(x0, z0, x1, z1, fn) {
+    for (let i = Math.floor(x0 / TILE); i <= Math.floor(x1 / TILE); i++) for (let j = Math.floor(z0 / TILE); j <= Math.floor(z1 / TILE); j++) {
+      const k = i * 4096 + j;
+      let t = tiles.get(k);
+      if (!t) tiles.set(k, (t = { x0: i * TILE, z0: j * TILE, p: new Map() }));
+      fn(t);
+    }
+  }
+  const pathOf = (t, key) => { let p = t.p.get(key); if (!p) t.p.set(key, (p = new Path2D())); return p; };
+  function bbox(r) {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (let i = 0; i < r.length; i += 2) { if (r[i] < x0) x0 = r[i]; if (r[i] > x1) x1 = r[i]; if (r[i + 1] < z0) z0 = r[i + 1]; if (r[i + 1] > z1) z1 = r[i + 1]; }
+    return [x0, z0, x1, z1];
+  }
+  function ring(p, r) { if (r.length < 6) return; p.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) p.lineTo(r[i], r[i + 1]); p.closePath(); }
+  function line(p, r) { p.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) p.lineTo(r[i], r[i + 1]); }
+  function addPoly(key, r, holes) {
+    const [x0, z0, x1, z1] = bbox(r);
+    each(x0, z0, x1, z1, (t) => { const p = pathOf(t, key); ring(p, r); if (holes) for (const h of holes) ring(p, h); });
+  }
+
+  for (const a of world.areas) { const k = AREA[a.kind]; if (k) addPoly(k, a.ring, a.holes); }
+  for (const r of world.roads) {
+    const d = ROAD[r.kind];
+    if (!d || r.tunnel || r.pts.length < 4) continue;
+    const key = `${d[0]}|${d[1]}`;
+    if (!strokes.has(key)) strokes.set(key, { layer: d[0], w: d[1], key });
+    const [x0, z0, x1, z1] = bbox(r.pts);
+    each(x0, z0, x1, z1, (t) => line(pathOf(t, key), r.pts));
+  }
+  for (const b of world.buildings) {
+    if (b.part && b.of) continue;
+    const k = isLandmarkId(b.id) ? 'landmark' : isGreek(b) ? 'greek' : b.campus ? 'campusBld' : 'bld';
+    addPoly(k, b.ring, b.holes);
+  }
+  const strokeList = [...strokes.values()].sort((a, b) => STROKE_ORDER.indexOf(a.layer) - STROKE_ORDER.indexOf(b.layer) || b.w - a.w);
+  const campus = new Path2D();
+  for (const r of world.campus || []) ring(campus, r);
+  const tileList = [...tiles.values()];
+
+  // Vector paint. k: device px per metre; (ox, oz): world point at the canvas origin; w, h: canvas size in px.
+  function vector(g, k, ox, oz, w, h) {
+    const vx0 = ox - TILE, vz0 = oz - TILE, vx1 = ox + w / k, vz1 = oz + h / k;
+    const vis = tileList.filter((t) => t.x0 >= vx0 && t.z0 >= vz0 && t.x0 <= vx1 && t.z0 <= vz1);
+    g.setTransform(k, 0, 0, k, -ox * k, -oz * k);
+    for (const key of FILLS) { g.fillStyle = MAP_COL[key]; for (const t of vis) { const p = t.p.get(key); if (p) g.fill(p); } }
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    for (const s of strokeList) {
+      g.strokeStyle = MAP_COL[s.layer]; g.lineWidth = Math.max(s.w, (s.layer === 'path' ? 0.9 : 1.3) / k);
+      for (const t of vis) { const p = t.p.get(s.key); if (p) g.stroke(p); }
+    }
+    for (const key of BLDS) { g.fillStyle = MAP_COL[key]; for (const t of vis) { const p = t.p.get(key); if (p) g.fill(p); } }
+    g.strokeStyle = MAP_COL.campus; g.lineWidth = Math.max(2.5, 1.6 / k); g.setLineDash([14, 9]);
+    g.stroke(campus);
+    g.setLineDash([]);
+  }
+
+  // The minimap raster: 1 px per metre over the detailed core.
+  const [cx0, cz0, cx1, cz1] = world.core;
+  const raster = document.createElement('canvas');
+  raster.width = Math.ceil(cx1 - cx0); raster.height = Math.ceil(cz1 - cz0);
+  const rg = raster.getContext('2d');
+  rg.fillStyle = MAP_COL.bg; rg.fillRect(0, 0, raster.width, raster.height);
+  vector(rg, 1, cx0, cz0, raster.width, raster.height);
+
+  return {
+    raster, x0: cx0, z0: cz0,
+    draw(g, k, ox, oz, w, h) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.fillStyle = MAP_COL.bg; g.fillRect(0, 0, w, h);
+      if (k <= 1.05) {
+        g.imageSmoothingEnabled = true;
+        g.setTransform(k, 0, 0, k, (cx0 - ox) * k, (cz0 - oz) * k);
+        g.drawImage(raster, 0, 0);
+      } else vector(g, k, ox, oz, w, h);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+    },
+  };
+}
+
+// Heading-up minimap: blit a rotated crop of the raster, then range ring, markers, north and the player arrow.
+export function drawMinimap(g, art, size, x, z, hdg, yaw, radius, markers, color) {
+  const c = size / 2, k = c / radius, cos = Math.cos(-hdg), sin = Math.sin(-hdg);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = MAP_COL.bg; g.fillRect(0, 0, size, size);
+  const px = x - art.x0, pz = z - art.z0, half = radius * 1.45;
+  g.setTransform(k * cos, k * sin, -k * sin, k * cos, c - k * (cos * px - sin * pz), c - k * (sin * px + cos * pz));
+  const sx = Math.max(0, px - half), sz = Math.max(0, pz - half);
+  const sw = Math.min(art.raster.width, px + half) - sx, sh = Math.min(art.raster.height, pz + half) - sz;
+  if (sw > 1 && sh > 1) g.drawImage(art.raster, sx, sz, sw, sh, sx, sz, sw, sh);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  // Range ring at half radius.
+  g.strokeStyle = 'rgba(179,163,105,.28)'; g.lineWidth = 1;
+  g.beginPath(); g.arc(c, c, c * 0.5, 0, Math.PI * 2); g.stroke();
+  // Markers: hexes for zones, diamonds otherwise; pinned to the rim when out of range.
+  const edge = c - 7 * (size / 176);
+  for (const m of markers.values()) {
+    const dx = (m.x - x) * k, dz = (m.z - z) * k;
+    let mx = cos * dx - sin * dz, mz = sin * dx + cos * dz;
+    const l = Math.max(Math.abs(mx), Math.abs(mz)), out = l > edge;
+    if (out) { mx *= edge / l; mz *= edge / l; }
+    const r = (m.kind === 'zone' ? 6 : 4.5) * (size / 176);
+    g.fillStyle = color(m.color);
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.5;
+    g.beginPath();
+    if (m.kind === 'zone' && !out) for (let i = 0; i < 6; i++) { const a = (i * Math.PI) / 3; g.lineTo(c + mx + Math.cos(a) * r, c + mz + Math.sin(a) * r); }
+    else { g.moveTo(c + mx, c + mz - r); g.lineTo(c + mx + r, c + mz); g.lineTo(c + mx, c + mz + r); g.lineTo(c + mx - r, c + mz); }
+    g.closePath(); g.fill(); g.stroke();
+  }
+  // North tick on the rim.
+  const nx = c - Math.sin(hdg) * (c - 11), ny = c - Math.cos(hdg) * (c - 11);
+  g.fillStyle = 'rgba(0,30,56,.85)'; g.beginPath(); g.arc(nx, ny, 8, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#ffffff'; g.font = `700 ${Math.round(10 * Math.max(1, size / 176))}px "RB Mono", ui-monospace, monospace`;
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('N', nx, ny + 0.5);
+  // Player arrow (character facing relative to the view).
+  const a = yaw - hdg, s = size / 176;
+  g.setTransform(Math.cos(a) * s, Math.sin(a) * s, -Math.sin(a) * s, Math.cos(a) * s, c, c);
+  g.beginPath(); g.moveTo(0, -9); g.lineTo(6.5, 7); g.lineTo(0, 3.5); g.lineTo(-6.5, 7); g.closePath();
+  g.fillStyle = '#EAAA00'; g.strokeStyle = '#001c36'; g.lineWidth = 1.5; g.fill(); g.stroke();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+}

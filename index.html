@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>RAMBLIN' — a walkable Georgia Tech (unofficial)</title>
+<meta name="description" content="An unofficial, walkable, 1:1 stylised Georgia Tech campus in the browser. Drive the Wreck, become Buzz, fight for Nav or Willage.">
+<meta name="theme-color" content="#003057">
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #001a33; overflow: hidden; overscroll-behavior: none; -webkit-user-select: none; user-select: none; touch-action: none; }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+  #ui { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+  #ui > * { pointer-events: auto; }
+  #vignette { position: fixed; inset: 0; pointer-events: none; z-index: 5; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 62%, rgba(0,10,25,.28) 100%); }
+  #credit { position: fixed; right: calc(8px + env(safe-area-inset-right)); bottom: calc(6px + env(safe-area-inset-bottom)); z-index: 30; font: 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; color: rgba(255,255,255,.7); text-shadow: 0 1px 2px #000; pointer-events: auto; }
+  #credit a { color: inherit; }
+  #boot { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background:
+    radial-gradient(circle at 50% 38%, #0a3d6b 0%, #003057 45%, #001a33 100%); color: #fff;
+    font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; transition: opacity .7s ease; }
+  #boot.done { opacity: 0; pointer-events: none; }
+  #boot .wrap { width: min(560px, 86vw); }
+  #boot .k { letter-spacing: .3em; font-size: 11px; color: #B3A369; }
+  #boot h1 { margin: 6px 0 2px; font: 700 clamp(44px, 11vw, 88px)/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .06em; color: #fff; }
+  #boot h1 span { color: #EAAA00; }
+  #boot .sub { opacity: .75; margin-bottom: 26px; }
+  #boot .track { height: 3px; background: rgba(179,163,105,.25); position: relative; overflow: hidden; }
+  #boot-bar { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, #B3A369, #EAAA00); transition: width .25s ease; }
+  #boot .row { display: flex; justify-content: space-between; margin-top: 8px; opacity: .8; }
+  #boot-err { margin-top: 14px; padding: 10px 12px; border: 1px solid #e04f39; color: #ffd9d2; background: rgba(224,79,57,.12); }
+  #boot-slow { margin-top: 10px; color: #B3A369; }
+  #boot .fine { margin-top: 28px; opacity: .5; font-size: 11px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "./node_modules/three/build/three.module.js",
+  "three/addons/": "./node_modules/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="c" tabindex="0"></canvas>
+<div id="vignette"></div>
+<div id="ui"></div>
+<div id="boot">
+  <div class="wrap">
+    <div class="k">33.7747° N · 84.3973° W · ATLANTA</div>
+    <h1>RAMBLIN<span>'</span></h1>
+    <div class="sub">a walkable Georgia Tech</div>
+    <div class="track"><div id="boot-bar"></div></div>
+    <div class="row"><span id="boot-msg">Starting</span><span>v0.1</span></div>
+    <div id="boot-slow" hidden>Still building. Phones take a little longer.</div>
+    <div id="boot-err" hidden></div>
+    <div class="fine">Unofficial fan project. Not affiliated with or endorsed by the Georgia Institute of Technology.</div>
+  </div>
+</div>
+<div id="credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

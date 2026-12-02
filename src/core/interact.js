@@ -1,0 +1,31 @@
+// One arbiter for "press E" interactions so prompts never fight.
+//   ctx.interact.add({ id, pos: Vector3 (live reference is fine), r: metres, label, when?: (ctx) => bool, use: (ctx) => void })
+//   ctx.interact.remove(id)
+export function createInteract(ctx) {
+  const items = new Map();
+  let current = null;
+  return {
+    add(it) { items.set(it.id, it); return it; },
+    remove(id) { items.delete(id); if (current && current.id === id) { current = null; ctx.ui.prompt(null); } },
+    get current() { return current; },
+    update() {
+      let best = null;
+      if (ctx.state === 'play') {
+        const p = ctx.avatar.pos;
+        let bd = Infinity;
+        for (const it of items.values()) {
+          if (it.when && !it.when(ctx)) continue;
+          const dx = it.pos.x - p.x, dz = it.pos.z - p.z, dy = (it.pos.y ?? p.y) - p.y;
+          const d2 = dx * dx + dz * dz + dy * dy * 0.25;
+          if (d2 < it.r * it.r && d2 < bd) { best = it; bd = d2; }
+        }
+      }
+      if (best !== current) {
+        current = best;
+        ctx.ui.prompt(best ? best.label : null);
+        ctx.input.showButton('interact', !!best);
+      }
+      if (best && ctx.input.pressed('interact')) best.use(ctx);
+    },
+  };
+}

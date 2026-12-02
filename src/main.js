@@ -1,0 +1,380 @@
+// RAMBLIN' boot, shared context, module registry, frame loop and debug handles. See AGENTS.md for the contracts.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { loadData } from './core/data.js';
+import { U, updateLook, litMaterial, unlitMaterial, depthMaterial, lin, linV, GT, sunPosition, GLSL_LOOK, GLSL_COMMON } from './core/look.js';
+import { createSky } from './core/sky.js';
+import { createShadow, SHADOW_LAYER } from './core/shadow.js';
+import { createCollide } from './core/collide.js';
+import { createInput } from './core/input.js';
+import { createAudio } from './core/audio.js';
+import { createUI } from './core/ui.js';
+import { createInteract } from './core/interact.js';
+import { proj, unproj } from './core/geo.js';
+import { LANDMARKS } from './landmarks/index.js';
+
+const params = new URLSearchParams(location.search);
+const $ = (id) => document.getElementById(id);
+
+// Modules load in this order. Each file exports `async init(ctx)` returning `{ update(dt) }` or nothing.
+const MODULES = [
+  ['ui', () => import('./modules/ui.js')],
+  ['ground', () => import('./modules/ground.js')],
+  ['buildings', () => import('./modules/buildings.js')],
+  ['landmarks', null],
+  ['trees', () => import('./modules/trees.js')],
+  ['player', () => import('./modules/player.js')],
+  ['wreck', () => import('./modules/wreck.js')],
+  ['buzz', () => import('./modules/buzz.js')],
+  ['dining_wars', () => import('./modules/dining_wars.js')],
+  ['traditions', () => import('./modules/traditions.js')],
+];
+
+const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
+const QUALITY = {
+  low: { name: 'low', dpr: IS_TOUCH ? 2 : 1, maxPixels: 1.0e6, shadowSize: 1024, shadowHalf: 120, shadowEvery: 3, detail: 0.45 },
+  medium: { name: 'medium', dpr: 2, maxPixels: IS_TOUCH ? 1.6e6 : 2.3e6, shadowSize: 2048, shadowHalf: 170, shadowEvery: 2, detail: 0.7 },
+  high: { name: 'high', dpr: 2, maxPixels: IS_TOUCH ? 2.0e6 : 3.7e6, shadowSize: IS_TOUCH ? 2048 : 4096, shadowHalf: 230, shadowEvery: 1, detail: 1.0 },
+};
+
+// Default spawn: Tech Green, looking east. yaw is a compass heading in radians (0 = north, +pi/2 = east).
+const SPAWN = { x: 0, z: 0, yaw: Math.PI / 2 };
+
+const boot = {
+  set(p, msg) {
+    const bar = $('boot-bar');
+    if (bar) bar.style.width = `${(p * 100).toFixed(1)}%`;
+    if (msg && $('boot-msg')) $('boot-msg').textContent = msg;
+  },
+  fail(e) {
+    console.error(e);
+    window.rb.fatal = String(e && e.message ? e.message : e);
+    const box = $('boot-err');
+    if (box) { box.hidden = false; box.textContent = `Could not start: ${window.rb.fatal}`; }
+  },
+  done() {
+    const b = $('boot');
+    if (!b) return;
+    b.classList.add('done');
+    setTimeout(() => b.remove(), 800);
+  },
+};
+
+window.rb = { ready: false, fatal: null };
+const slow = setTimeout(() => { const s = $('boot-slow'); if (s) s.hidden = false; }, 12000);
+
+main().catch((e) => boot.fail(e));
+
+async function main() {
+  const canvas = $('c');
+  const gl = canvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('snap'), alpha: false, stencil: false });
+  if (!gl) throw new Error('this needs WebGL 2. Try a recent Chrome, Edge, Firefox or Safari.');
+  const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: true });
+  renderer.setClearColor(0x0b1a2e, 1);
+  renderer.autoClear = true;
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;display:grid;place-items:center;background:#003057;color:#fff;font:16px ui-monospace,Menlo,monospace;z-index:99';
+    box.innerHTML = '<button style="padding:14px 22px;border:1px solid #B3A369;background:transparent;color:#fff;font:inherit">Graphics reset. Tap to reload on Low.</button>';
+    box.onclick = () => { localStorage.setItem('ramblin:quality', '"low"'); location.reload(); };
+    document.body.appendChild(box);
+  });
+
+  boot.set(0.02, 'Downloading campus');
+  const world = await loadData('./data/', (p) => boot.set(0.02 + p * 0.68));
+  boot.set(0.72, 'Building the world');
+
+  const scene = new THREE.Scene();
+  scene.matrixWorldAutoUpdate = true;
+  const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 15000);
+  camera.layers.enable(0);
+  const shadow = createShadow(renderer, scene);
+  const input = createInput(canvas);
+  const audio = createAudio();
+  const ui = createUI($('ui'));
+  const t = world.terrain;
+  const collide = createCollide({ x0: t.x0, z0: t.z0, x1: t.xMax, z1: t.zMax }, t.heightAt);
+
+  // --------------------------------------------------------------- the shared context (AGENTS.md)
+  const handlers = new Map();
+  const save = {
+    get(k, d) { try { const v = localStorage.getItem('ramblin:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem('ramblin:' + k, JSON.stringify(v)); } catch {} },
+  };
+  const qName = params.get('q') || save.get('quality', 'high');
+  const ctx = {
+    THREE, params, renderer, scene, camera, canvas, U,
+    look: { litMaterial, unlitMaterial, depthMaterial, lin, linV, GT, sunPosition, GLSL_LOOK, GLSL_COMMON },
+    utils: { mergeGeometries },
+    world, terrain: t, heightAt: t.heightAt, proj, unproj,
+    collide, input, audio, ui, save, isTouch: IS_TOUCH || input.state.touch,
+    quality: { ...(QUALITY[qName] || QUALITY.high), auto: save.get('autoQuality', true) },
+    clock: { hour: Number(params.get('hour')) || save.get('hour', 16.5), speed: 1 / 180, paused: false, prevHour: 0 },
+    state: 'loading',
+    frame: 0, time: 0, dt: 0,
+    errors: [],
+    suppress: new Set(),
+    named: new Set(),   // suppressed ids that keep their OSM name as a place (landmarks with meta.keepNames)
+    treeless: [],
+    activity: null,
+    landmarks: new Map(),
+    anchors: {},
+    markers: new Map(),
+    layers: new Map(),
+    cameraDrivers: {},
+    camOverride: null,
+    on(name, fn) { if (!handlers.has(name)) handlers.set(name, new Set()); handlers.get(name).add(fn); return () => handlers.get(name).delete(fn); },
+    emit(name, data) { for (const fn of handlers.get(name) || []) { try { fn(data); } catch (e) { report(`event ${name}`, e); } } },
+    castShadow: (obj, depthMat) => shadow.add(obj, depthMat),
+    uncastShadow: (obj) => shadow.remove(obj),
+    addLayer(name, obj) { obj.name = obj.name || name; ctx.layers.set(name, obj); scene.add(obj); return obj; },
+    setState(s) { const from = ctx.state; if (from === s) return; ctx.state = s; ctx.emit('state', { from, to: s }); },
+    setQuality(name, auto = ctx.quality.auto) {
+      Object.assign(ctx.quality, QUALITY[name] || QUALITY.high, { auto });
+      save.set('quality', ctx.quality.name); save.set('autoQuality', auto);
+      autoScale = 1; shadow.configure(ctx.quality); resize(); ctx.emit('quality', ctx.quality);
+    },
+  };
+  ctx.interact = createInteract(ctx);
+  function report(where, e) {
+    const msg = `[${where}] ${e && e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e}`;
+    ctx.errors.push(msg);
+    console.error(msg);
+  }
+  ctx.report = report;
+
+  // --------------------------------------------------------------- avatar (player.js owns walking and the rig)
+  const sp = (params.get('spawn') || '').split(',').map(Number);
+  const spawn = sp.length >= 2 && sp.every(Number.isFinite) ? { x: sp[0], z: sp[1], yaw: sp.length > 2 ? (sp[2] * Math.PI) / 180 : SPAWN.yaw } : SPAWN;
+  ctx.avatar = {
+    pos: new THREE.Vector3(spawn.x, 0, spawn.z),
+    vel: new THREE.Vector3(),
+    yaw: spawn.yaw, camYaw: spawn.yaw, camPitch: -0.15,
+    mode: 'walk', grounded: true, object: null,
+    cam: { dist: 4.6, height: 1.55, fov: 55, shoulder: 0.45, follow: false },
+    modes: new Map(),
+    look: save.get('look', null),
+    setMode(name) {
+      const A = ctx.avatar;
+      if (name === A.mode) return;
+      const next = A.modes.get(name);
+      if (!next) { console.warn('no avatar mode', name); return; }
+      const from = A.mode;
+      try { A.modes.get(from)?.exit?.(ctx, name); } catch (e) { report(`mode ${from} exit`, e); }
+      A.mode = name;
+      try { next.enter?.(ctx, from); } catch (e) { report(`mode ${name} enter`, e); }
+      ctx.emit('modeChange', { from, to: name });
+    },
+  };
+  // Fallback walking and camera so any module can be tested alone. player.js replaces both.
+  ctx.avatar.modes.set('walk', {
+    update(dt) {
+      const A = ctx.avatar, m = input.move, s = input.held('sprint') ? 6 : 1.6;
+      A.camYaw += input.look.dx * 0.003;
+      A.camPitch = THREE.MathUtils.clamp(A.camPitch - input.look.dy * 0.003, -1.2, 0.6);
+      const fx = Math.sin(A.camYaw), fz = -Math.cos(A.camYaw);
+      A.pos.x += (fx * m.y + -fz * m.x) * s * dt;
+      A.pos.z += (fz * m.y + fx * m.x) * s * dt;
+      if (m.x || m.y) A.yaw = A.camYaw;
+      collide.resolve(A.pos, 0.35, 1.8);
+      A.pos.y = collide.groundAt(A.pos.x, A.pos.z, A.pos.y + 0.6);
+    },
+  });
+  ctx.cameraDrivers.play = () => {
+    const A = ctx.avatar, d = A.cam.dist, p = A.camPitch;
+    camera.position.set(A.pos.x - Math.sin(A.camYaw) * Math.cos(p) * d, A.pos.y + A.cam.height - Math.sin(p) * d, A.pos.z + Math.cos(A.camYaw) * Math.cos(p) * d);
+    camera.lookAt(A.pos.x, A.pos.y + A.cam.height, A.pos.z);
+  };
+  ctx.cameraDrivers.pause = (dt) => ctx.cameraDrivers.play(dt);
+
+  // --------------------------------------------------------------- scene basics
+  const sky = createSky();
+  scene.add(sky);
+  shadow.configure(ctx.quality);
+
+  // --------------------------------------------------------------- modules
+  const only = params.get('only') ? new Set(params.get('only').split(',')) : null;
+  const lmOnly = params.get('lm') ? new Set(params.get('lm').split(',')) : null;
+  const enabled = (name) => !only || only.has(name) || (name === 'landmarks' && lmOnly);
+
+  // Landmark metas first: they decide which OSM buildings the procedural pass skips.
+  const lms = [];
+  if (enabled('landmarks')) {
+    for (const L of LANDMARKS) {
+      if (lmOnly && !lmOnly.has(L.key)) continue;
+      try {
+        const mod = await L.load();
+        lms.push({ key: L.key, mod });
+        for (const id of mod.meta?.osmIds || []) { ctx.suppress.add(id); if (mod.meta.keepNames) ctx.named.add(id); }
+      } catch (e) { report(`landmark ${L.key} import`, e); }
+    }
+  }
+  for (const b of world.buildings) if (b.of && ctx.suppress.has(b.of)) ctx.suppress.add(b.id);
+  for (const b of world.buildings) {
+    if (ctx.suppress.has(b.id) || (b.part && b.of)) continue;
+    const roofOnly = b.type === 'roof';
+    collide.addPolygon(b.ring, { holes: b.holes, top: b.top, bottom: roofOnly ? b.top - 0.8 : b.mh > 0.5 ? b.bottom : b.y0 - 3, id: b.id });
+  }
+
+  const updaters = [];
+  let step = 0;
+  for (const [name, load] of MODULES) {
+    step++;
+    boot.set(0.72 + (0.24 * step) / MODULES.length, name === 'landmarks' ? 'Raising the landmarks' : `Building ${name.replace('_', ' ')}`);
+    if (!enabled(name)) continue;
+    if (name === 'landmarks') {
+      for (const { key, mod } of lms) {
+        try {
+          const g = await mod.build(ctx);
+          if (g) { g.name = g.name || `landmark:${key}`; scene.add(g); }
+          ctx.landmarks.set(key, { meta: mod.meta, group: g || null, update: mod.update || null });
+          if (mod.update) updaters.push({ name: `landmark:${key}`, fn: mod.update });
+        } catch (e) { report(`landmark ${key}`, e); }
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      continue;
+    }
+    try {
+      const mod = await load();
+      const inst = await mod.init(ctx);
+      if (inst && inst.update) updaters.push({ name, fn: inst.update });
+    } catch (e) { report(`module ${name}`, e); }
+    await new Promise((r) => setTimeout(r, 0));
+  }
+
+  // --------------------------------------------------------------- resize and quality
+  let autoScale = 1, emaMs = 16, slowFor = 0, fastFor = 0;
+  function resize() {
+    const w = innerWidth, h = innerHeight;
+    const pr = Math.min(Math.min(devicePixelRatio || 1, ctx.quality.dpr), Math.sqrt(ctx.quality.maxPixels / (w * h))) * autoScale;
+    renderer.setPixelRatio(Math.max(0.5, pr));
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    ctx.emit('resize', { w, h });
+  }
+  addEventListener('resize', resize);
+  resize();
+  ctx.resize = resize;
+
+  // --------------------------------------------------------------- state and pointer lock
+  canvas.addEventListener('click', () => {
+    if (ctx.state === 'play') input.requestLock();
+    else if (ctx.state === 'pause' && !ctx.ui.hasMenus) ctx.setState('play');
+  });
+  document.addEventListener('pointerlockchange', () => {
+    if (!document.pointerLockElement && ctx.state === 'play' && !input.state.touch) ctx.setState('pause');
+  });
+  ctx.on('state', ({ to }) => {
+    input.showTouch(to === 'play');
+    input.state.enabled = to === 'play';
+    if (to !== 'play') input.exitLock();
+  });
+
+  // --------------------------------------------------------------- frame
+  const focus = new THREE.Vector3(), fwd = new THREE.Vector3();
+  const dead = new Set();
+  function frame(dt) {
+    ctx.dt = dt; ctx.time += dt; ctx.frame++;
+    input.update();
+    const c = ctx.clock;
+    c.prevHour = c.hour;
+    if (!c.paused && ctx.state !== 'pause') c.hour = (c.hour + dt * c.speed) % 24;
+    if (ctx.state === 'play') {
+      if (input.pressed('menu') && ctx.ui.hasMenus) ctx.setState('pause');
+      const m = ctx.avatar.modes.get(ctx.avatar.mode);
+      if (m && !dead.has('mode')) { try { m.update(dt, ctx); } catch (e) { report(`mode ${ctx.avatar.mode}`, e); dead.add('mode'); } }
+    }
+    for (const u of updaters) {
+      if (dead.has(u.name)) continue;
+      try { u.fn(dt, ctx); } catch (e) { report(`update ${u.name}`, e); dead.add(u.name); }
+    }
+    ctx.interact.update();
+    if (ctx.camOverride) {
+      camera.position.copy(ctx.camOverride.pos);
+      camera.lookAt(ctx.camOverride.look);
+    } else {
+      const drv = ctx.cameraDrivers[ctx.state] || ctx.cameraDrivers.play;
+      try { drv(dt, ctx); } catch (e) { if (!dead.has('cam')) { report('camera', e); dead.add('cam'); } }
+    }
+    camera.updateMatrixWorld();
+    sky.position.copy(camera.position);
+    updateLook(c.hour, camera, ctx.time);
+    if (ctx.state === 'play' || ctx.state === 'pause') focus.copy(ctx.avatar.pos);
+    else { camera.getWorldDirection(fwd); focus.copy(camera.position).addScaledVector(fwd, 120); focus.y = t.heightAt(focus.x, focus.z); }
+    shadow.update(focus);
+    renderer.render(scene, camera);
+    input.endFrame();
+  }
+
+  let last = performance.now();
+  function loop(now) {
+    requestAnimationFrame(loop);
+    const ms = now - last;
+    last = now;
+    frame(Math.min(0.1, ms / 1000));
+    // Auto quality: steer resolution from real frame times.
+    emaMs = emaMs * 0.95 + Math.min(ms, 100) * 0.05;
+    if (ctx.quality.auto && ctx.state === 'play') {
+      if (emaMs > 21) { slowFor += ms; fastFor = 0; } else if (emaMs < 14) { fastFor += ms; slowFor = 0; } else { slowFor = fastFor = 0; }
+      if (slowFor > 2000 && autoScale > 0.55) { autoScale *= 0.88; slowFor = 0; resize(); }
+      if (fastFor > 5000 && autoScale < 1) { autoScale = Math.min(1, autoScale * 1.08); fastFor = 0; resize(); }
+    }
+  }
+
+  // --------------------------------------------------------------- debug handles
+  Object.assign(window.rb, {
+    ctx, THREE,
+    tp(x, z, yawDeg) {
+      const A = ctx.avatar;
+      A.pos.set(x, collide.groundAt(x, z), z); A.vel.set(0, 0, 0);
+      if (yawDeg !== undefined) A.yaw = A.camYaw = (yawDeg * Math.PI) / 180;
+      ctx.emit('teleport', { x, z });
+      return [x, A.pos.y, z];
+    },
+    tpLatLon(lat, lon, yawDeg) { const [x, z] = proj(lat, lon); return window.rb.tp(x, z, yawDeg); },
+    cam(x, y, z, lx, ly, lz) { ctx.camOverride = x == null ? null : { pos: new THREE.Vector3(x, y, z), look: new THREE.Vector3(lx, ly, lz) }; },
+    hour(h) { ctx.clock.hour = h; },
+    play() { ctx.setState('play'); },
+    mode(m) { ctx.avatar.setMode(m); },
+    frames(n = 1) { for (let i = 0; i < n; i++) frame(1 / 60); return n; },
+    bench(n = 120) {
+      const px = new Uint8Array(4), glc = renderer.getContext();
+      frame(1 / 60); glc.readPixels(0, 0, 1, 1, glc.RGBA, glc.UNSIGNED_BYTE, px);
+      const t0 = performance.now();
+      for (let i = 0; i < n; i++) frame(1 / 60);
+      glc.readPixels(0, 0, 1, 1, glc.RGBA, glc.UNSIGNED_BYTE, px);
+      const ms = (performance.now() - t0) / n;
+      return { ms: +ms.toFixed(2), calls: renderer.info.render.calls, tris: renderer.info.render.triangles };
+    },
+    info() {
+      const i = renderer.info;
+      return {
+        state: ctx.state, mode: ctx.avatar.mode, hour: +ctx.clock.hour.toFixed(2),
+        pos: ctx.avatar.pos.toArray().map((v) => +v.toFixed(1)), calls: i.render.calls, tris: i.render.triangles,
+        geometries: i.memory.geometries, textures: i.memory.textures, casters: shadow.casters,
+        pixelRatio: +renderer.getPixelRatio().toFixed(2), glError: renderer.getContext().getError(), errors: ctx.errors.slice(-8),
+      };
+    },
+    layer(name, visible) { const o = ctx.layers.get(name); if (o) o.visible = visible; return !!o; },
+    layers() { return [...ctx.layers.keys()]; },
+    shadowCam: shadow.camera,
+    SHADOW_LAYER,
+  });
+
+  // --------------------------------------------------------------- go
+  const startPlay = params.has('play') || params.has('cam') || !ctx.cameraDrivers.title;
+  ctx.avatar.pos.y = collide.groundAt(ctx.avatar.pos.x, ctx.avatar.pos.z);
+  if (params.has('cam')) { const v = params.get('cam').split(',').map(Number); window.rb.cam(...v); }
+  ctx.setState(startPlay ? 'play' : 'title');
+  if (params.get('mode')) ctx.avatar.setMode(params.get('mode'));
+  boot.set(0.97, 'First frame');
+  frame(1 / 60);
+  boot.set(1, 'Ready');
+  clearTimeout(slow);
+  boot.done();
+  window.rb.ready = true;
+  ctx.emit('ready', {});
+  requestAnimationFrame(loop);
+}

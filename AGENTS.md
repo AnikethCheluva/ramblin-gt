@@ -1,0 +1,218 @@
+# RAMBLIN' — contracts for everyone who writes code here
+
+Read `DESIGN.md` first (the user's words, palette, mechanics). This file is how the code fits together.
+Plain ES modules + three.js r187 (import map: `three`, `three/addons/`). No build step in development.
+
+## Rules
+1. **Own your files only.** Each agent owns the files listed for it below. Never edit, revert or reformat anyone
+   else's file, and never edit `src/core/*`, `src/main.js`, `index.html`, `src/landmarks/index.js`, `tools/*`,
+   `DESIGN.md` or this file. If you need a change there, describe it (exact code) in your final report.
+2. **No commits, no git, no package installs, no accounts or logins, nothing downloaded gets executed, no
+   third-party models, textures, photos or fonts copied into the project** (the UI agent may add one OFL font).
+3. **Test what you build** with the headless snapshot tool (below), from where a person would stand. Look at your
+   own snapshots with the Read tool. A change you did not snapshot is not done.
+4. **Budgets** (spawn view, High preset): whole frame about 10 ms. Your part is listed in the ownership table.
+   Bench before and after (`--bench`). One shared material per kind of thing; merge static geometry; instance
+   repeats. Never allocate per frame in hot loops (reuse vectors).
+5. **Every world material is made with `ctx.look.litMaterial` / `unlitMaterial`** so light, shadow, fog and the
+   tone curve match. No MeshStandardMaterial / Lambert / Phong, no three.js lights, no `scene.fog`, no PBR, no
+   normal maps, no photo textures. Small procedural or canvas textures are fine.
+6. **Shade keeps hue**, everything fogs, night is deep navy with warm lights. Colours as sRGB hex in code,
+   converted with `ctx.look.lin(hex)` / `linV(hex)` (they return linear values).
+7. **No `sin()` hashes in fragment shaders.** Use `hash2(cell)` / `vnoise(p)` / `fbm3(p)` (texture based).
+8. The machine is small (8 cores, 16 GB, nearly full disk). Run one snapshot at a time, 960x540 unless you need
+   more, and delete scratch files you make. Put scratch files under your scratchpad, never in the project.
+9. Clearly unofficial: no Georgia Tech seal or official logos. GT colours and names are fine.
+10. Files in `assets/` load with page-relative URLs (`'./assets/fonts/x.woff2'`), never via `import.meta.url`:
+    the production build (`npm run build`, esbuild into `dist/`) moves every module.
+
+## Running and testing
+- A static server runs at `http://localhost:5173/` (no-cache). If it is down, start your own on another port:
+  `node tools/serve.mjs 5190` (pick 5180-5199) and stop it when done.
+- Snapshot / bench / boot check (its own headless Chrome each call, safe in parallel):
+  ```
+  node tools/snap.mjs "http://localhost:5173/?snap&play&only=ground,buildings&cam=X,Y,Z,LX,LY,LZ&hour=16.5" out.png --w 960 --h 540 [--bench] [--check] [--eval "<async js body>"] [--mobile]
+  ```
+  It waits for `rb.ready`, runs `--eval`, renders a few frames, prints `info` (draw calls, triangles, errors) and
+  console errors, writes the PNG. `--check` exits 1 on any console error.
+- URL parameters: `play` (skip the title), `snap` (preserve drawing buffer), `only=a,b` (load only these modules;
+  `landmarks` loads all landmarks), `lm=key1,key2` (only these landmarks), `spawn=x,z[,yawDeg]`,
+  `cam=x,y,z,lookX,lookY,lookZ` (fixed camera), `hour=0..24`, `q=low|medium|high`, `mode=walk|wreck|buzz`.
+- Debug handles on `window.rb`: `ctx`, `tp(x,z,yawDeg)`, `tpLatLon(lat,lon,yawDeg)`, `cam(x,y,z,lx,ly,lz)` /
+  `cam(null)`, `hour(h)`, `mode(name)`, `play()`, `frames(n)` (renders n frames synchronously),
+  `bench(n)` -> `{ms, calls, tris}`, `info()`, `layer(name, visible)`, `layers()`.
+- Module errors are isolated: a throwing module is logged to `ctx.errors` and skipped, the rest still runs.
+
+## Coordinates and conventions
+- Metres. Origin = centre of Tech Green (33.77466, -84.39733), ground there y = 0. +x east, +z south, y up.
+  `ctx.proj(lat, lon) -> [x, z]`, `ctx.unproj(x, z) -> [lat, lon]`.
+- `yaw` is a compass heading in radians: 0 = facing north (-z), pi/2 = east (+x). Facing vector =
+  `(sin(yaw), 0, -cos(yaw))`. Models are built facing -z (north) at rest; place them with `object.rotation.y = -yaw`.
+- Ground height: `ctx.heightAt(x, z)` (terrain only) or `ctx.collide.groundAt(x, z, y)` (terrain, roofs, decks).
+- The terrain grid is 5 m; `ctx.terrain.gridGeometry(i0, j0, i1, j1, step)` builds meshes that match
+  `heightAt` exactly (vertex (i, j) is at x = x0 + i*dx, z = z0 + j*dx). `ctx.terrain.ringStats(ring)` gives
+  min / median / max ground under a footprint.
+
+## World data (`ctx.world`, decoded from `data/world.json`; (c) OpenStreetMap contributors, ODbL)
+All rings are flat `Float32Array [x0, z0, x1, z1, ...]` in metres, not closed, outer rings with positive signed
+area `0.5 * sum(x_i z_{i+1} - x_{i+1} z_i)`, holes negative. Outward normal of an outer edge (dx, dz) is
+`normalize(dz, -dx)`.
+- `buildings[]`: `{ id ('w123' / 'r456', OSM way/relation), ring, holes, h (height above pad, m), mh (min height,
+  for parts), roofH, levels, type (OSM building tag), name, roof (roof:shape), roofColor, color, material, amenity,
+  part (is a building:part), campus (inside the GT campus polygon), outer (far skyline building), cx, cz, area,
+  y0 (lowest ground under the outline), pad (median ground), top (= pad + h), bottom (= pad + mh) }`.
+  Outlines that contain parts have `hasParts`; parts have `of` (their outline id). Draw the parts and skip such
+  outlines; collision uses the outline.
+- `roads[]`: `{ id, kind (OSM highway value), name, width, pts (polyline), surface, bridge, tunnel, layer, lanes,
+  oneway, footway }`. Tunnels are not drawn. Bridges span the I-75/85 Downtown Connector trench: the terrain under
+  them is the trench floor, so bridge decks must be built level between their ends (see ground).
+- `areas[]`: `{ id, kind, name, ring, holes, tag }`, kind one of: water, wood, pitch, track, stadium, grass,
+  playground, parking, bridge, plaza, sand, dirt, campus, sports, lu_residential, lu_commercial, lu_retail,
+  lu_industrial, lu_railway, lu_religious, lu_education, lu_institutional, lu_garages.
+- `trees` (Float32Array x, z pairs: mapped trees), `props[]` `{k: bench|lamp|fountain|bin|bikes|water|signal|
+  postbox|vending|bikeshare|flagpole, x, z}`, `pois[]` `{n (name), k ('amenity:fast_food' ...), x, z, src}`,
+  `barriers[]` `{kind: wall|fence|retaining_wall|hedge, pts}`, `campus` (rings of the GT campus outline),
+  `core` / `outer` bounds `[xmin, zmin, xmax, zmax]`.
+
+## The context object `ctx` (passed to every `init(ctx)` / `build(ctx)`)
+| Field | What |
+|---|---|
+| `THREE`, `scene`, `camera`, `renderer`, `canvas`, `params` | the basics (camera far = 15 km) |
+| `look` | `litMaterial`, `unlitMaterial`, `depthMaterial`, `lin`, `linV`, `GT` (brand hexes), `sunPosition`, `GLSL_LOOK`, `GLSL_COMMON` |
+| `U` | shared uniforms (`uTime`, `uSunDir`, `uNight` 0..1, `uWind`, `uCamPos`, ...) — read them, never replace them |
+| `utils.mergeGeometries` | BufferGeometryUtils.mergeGeometries |
+| `world`, `terrain`, `heightAt`, `proj`, `unproj` | data, above |
+| `collide` | collision, below |
+| `castShadow(obj, depthMat?)`, `uncastShadow(obj)` | register shadow casters (every mesh under obj) |
+| `addLayer(name, obj)` | add to scene under a toggleable name (`rb.layer(name, false)`) |
+| `input`, `audio`, `ui`, `interact` | below |
+| `avatar` | the player, below |
+| `cameraDrivers` | `{ title, play, pause, editor }`: functions `(dt, ctx)` that place `ctx.camera` for that state |
+| `state` / `setState(s)` | `'title' | 'play' | 'pause' | 'editor'`; emits `'state'` `{from, to}` |
+| `clock` | `{ hour (0..24), speed (game hours per real second, default 1/180), paused, prevHour }` |
+| `quality` / `setQuality(name, auto)` | `{ name, dpr, maxPixels, shadowSize, shadowHalf, shadowEvery, detail (0.45 / 0.7 / 1), auto }`; emits `'quality'` |
+| `isTouch` | touch-first device |
+| `save.get(key, default)`, `save.set(key, value)` | localStorage (JSON), namespaced |
+| `on(name, fn)` -> off fn, `emit(name, data)` | events: `ready`, `state`, `modeChange` `{from,to}`, `quality`, `resize`, `teleport`, plus your own (prefix them with your module name) |
+| `landmarks` | Map key -> `{ meta, group }` (built before trees, player and gameplay modules) |
+| `anchors` | named shared things, see "Anchors" |
+| `markers` | Map id -> `{ x, z, label, color, kind, range? }`: mission / zone markers the UI draws on the minimap and as waypoints. Add and delete your own. `range` (m, optional): beyond it the marker gets no screen waypoint (minimap and map only). |
+| `suppress` | Set of OSM ids replaced by landmarks; the procedural building pass and collision skip them |
+| `named` | Suppressed ids that keep their OSM name as a place: a landmark of many named buildings (frat row, apartments) sets `meta.keepNames: true` |
+| `treeless` | Array of flat rings (`Float32Array [x0, z0, ...]`, metres) where trees, grass tufts and street furniture must not grow: landmarks push their plazas and any structure outside the OSM footprints (trees load after landmarks) |
+| `report(where, err)` | log an error into `ctx.errors` |
+| `frame`, `time`, `dt` | counters |
+
+### Look (`src/core/look.js`)
+```js
+const mat = ctx.look.litMaterial({
+  vertexColors: true,                        // albedo = vColor (linear) by default
+  fragmentPars: 'uniform vec3 uTrim;',
+  fragmentMain: 'albedo = mix(vColor, uTrim, step(0.9, fract(vWorld.y / 3.6)));',   // set albedo, emissive, alpha, n, shadeK
+  uniforms: { uTrim: { value: ctx.look.linV('#D8CCAE') } },
+  vertexMain: '',      // edit `transformed`, `objectNormal`, `vColor` before the model/instance matrix
+  vertexWorld: '',     // edit `wp` (world-space vec4) after it, e.g. wind
+  side, transparent, depthWrite, polygonOffset: [factor, units],
+});
+```
+In `fragmentMain` you have `vWorld`, `n`, `vColor` (if vertex/instance colours), `albedo`, `emissive` (added after
+fog: windows, lamps, signs), `alpha`, `shadeK` (ambient occlusion multiplier), the noise helpers, `uNight`,
+`uTime`. Lighting is two-tone: lit = albedo x sun tint, shade = albedo x sky multiplier, so pick albedos as the
+real material colour in sunlight. Instanced meshes work as-is (instanceMatrix, instanceColor).
+For casters with custom vertex code or cut-outs, pass a `ctx.look.depthMaterial({...same vertex options,
+depthMain: 'if (...) discard;'})` as the second argument of `castShadow`.
+
+### Collision (`ctx.collide`)
+- `addPolygon(ring, {holes, top, bottom, id, walkable=true})`, `addBox(cx, cz, halfW, halfD, yaw, opts)`,
+  `addCircle(x, z, r, opts)`, `remove(id)`. Every non-suppressed OSM building is already added (id = OSM id).
+- `resolve(pos, radius, height)` pushes a body out of walls whose span overlaps `[pos.y, pos.y + height]`.
+- `groundAt(x, z, y, stepUp=0.5)`: highest walkable top at most `stepUp` above `y` (roofs and decks are walkable).
+- `segmentHit(ax, ay, az, bx, by, bz)` -> t in [0, 1] (1 = clear): camera pull-in and line of sight.
+- `shapesAt(x, z)`.
+
+### Avatar and modes (`ctx.avatar`)
+```
+pos (Vector3, feet), vel, yaw, camYaw, camPitch, mode ('walk' | 'wreck' | 'buzz'), grounded, object,
+cam: { dist, height, fov, shoulder, follow },   // what the current mode wants from the camera rig
+modes: Map name -> { enter(ctx, from), exit(ctx, to), update(dt, ctx), label },
+setMode(name), look (saved character look), buffs: Map name -> { speedMul, until } (player.js creates it)
+```
+- The frame loop calls `modes.get(avatar.mode).update(dt, ctx)` in `play`, before module updates. A mode moves
+  `pos`/`yaw`/`vel`, handles its own collision and sets `cam` targets; the rig in player.js eases toward them.
+- player.js owns `walk`, the camera rig (`cameraDrivers.play`), the character, `avatar.applyLook(look)`,
+  `avatar.wear(over | null)` (a temporary outfit over the saved look, not saved), `avatar.LOOK_OPTIONS`,
+  `avatar.buffs`, `ctx.characters.make(look)`.
+- wreck.js owns `wreck`; buzz.js owns `buzz`. Entering a mode hides the walking character (`avatar.object`) and
+  shows the mode's own model; leaving restores it.
+
+### Input (`ctx.input`)
+Actions: forward back left right sprint jump down interact (E) transform (B) fire (F / left click) ability (G /
+right click) ability2 (X) map (M) scan (Tab / T) menu (Esc) horn (H) reset (R) camera (V) slot1-3.
+`held(a)`, `pressed(a)` (one frame), `move {x: right, y: forward}` (keys or stick, length <= 1), `look {dx, dy}`
+(pixels this frame), `zoom`, `state.touch`, `setButtons([{action, label, hidden}])`, `showButton(action, on)`.
+Gameplay modules tell the UI which touch buttons they need through `ctx.emit('ui:buttons', {owner, buttons})`;
+the UI merges them.
+
+### UI (`ctx.ui`; core stub in src/core/ui.js, styled by src/modules/ui.js with the same signatures)
+`banner(title, sub, ms)`, `toast(text, ms)`, `prompt(text | null)`, `panel(id, html | null)` (small HUD panels:
+timers, scores), `choose(title, [{label, value}]) -> Promise(value | null)`, `hasMenus` (true once the UI module
+owns pause / settings). Keep text short; one font, white text, hierarchy by opacity.
+
+### Interact (`ctx.interact`)
+`add({ id, pos: Vector3 (live), r, label, when?(ctx), use(ctx) })`, `remove(id)`. One prompt at a time; the
+nearest wins; `E` (or the touch button) calls `use`.
+
+### Audio (`ctx.audio`)
+Synthesised only: `tone({type, f, f1, dur, gain, attack, at, dest})`, `noise({dur, gain, filter, f, f1, q,
+attack, at, dest})`, or `ac` / `out` for anything more elaborate. Unlocks on the first gesture; null before that.
+
+### Anchors (`ctx.anchors`)
+Shared named things. The owner sets them; readers must cope with them missing.
+- `techTowerT`: `{ object (the T letter Object3D, separate mesh), pos (world Vector3) }` — set by the tech_tower
+  landmark; the traditions module steals it.
+- `wreckHome`: `{ pos (Vector3), yaw }` — where the Wreck parks; set by the wreck_home landmark.
+- `nav`, `brittain`, `willage`: `{ pos (door, Vector3), name }` — set by the dining hall landmarks.
+- `tacoBell`: `{ pos }` — set by the taco_bell landmark.
+- `sidewaysGrave`: `{ pos }` — set by the tech_tower landmark.
+- `techTowerT` also carries `face` (compass heading in radians the letter faces).
+
+### Gameplay hand-offs
+- `ctx.activity`: `null` or `{ name, stop() }`. Only one mission, round or race runs at a time. Before starting one,
+  check it; if another is running, offer `ctx.ui.choose('Quit <name>?', ...)` and call its `stop()` on yes. Set it
+  when yours starts and set it back to `null` when yours ends or is stopped.
+- `ctx.wreck` (wreck.js): `{ object, pos, yaw, speed, occupied, park(pos, yaw) }`.
+- `ctx.buzz` (buzz.js): `{ active, carry(object3d), drop() -> object3d | null, carrying }`. `carry` reparents the
+  object under Buzz (it dangles below); `drop` hands it back, detached.
+  Also `state` ('off' | 'transform' | 'fly' | 'perch'), `swarm` (bool), `object` (the Buzz rig). Events:
+  'buzz:transform' {to}, 'buzz:sting' {pos, dir}, 'buzz:land' {pos}, 'buzz:swarm' {on}, 'buzz:carry' {object},
+  'buzz:drop' {object, auto} (`auto`: changing back or a forced mode exit put the load down and added it to the scene).
+- Any module may add its own avatar mode (for example traditions' `trike`) through `ctx.avatar.modes`.
+
+## Landmarks (`src/landmarks/<key>.js`, one agent per file)
+```js
+export const meta = { key, name, osmIds: ['w28951319'], anchor: [x, z], facts: ['Built 1888', ...] };
+export async function build(ctx) { /* return a THREE.Group (added to the scene for you) or null */ }
+export function update(dt, ctx) {}   // optional, keep it tiny
+```
+- `osmIds` are removed from the procedural building pass and from collision (parts whose outline is listed go
+  too). A road id (a footbridge the landmark builds itself) is also left out of the ground pass. Add your own colliders with `ctx.collide` (ids prefixed with your key).
+- Budget: about 20k triangles and at most 3 draw calls per landmark (merge into 1-3 meshes, share materials;
+  Bobby Dodd Stadium and frat row may use up to 60k and 6 calls). Model what reads at 20-60 m; paint smaller
+  detail in the shader. Offset coplanar faces a few centimetres instead of polygon-offset hacks.
+- `meta.facts` (2-4 short lines) feed the Tech Scan overlay; `meta.anchor` is where the title flyover circles.
+- Research notes and real photos: `research/<topic>.md` (photos listed there were viewed; re-view them).
+
+## Ownership and budgets
+| File(s) | Owner | Frame budget |
+|---|---|---|
+| `src/modules/ground.js` | ground | 1.5 ms, <= 30 calls |
+| `src/modules/buildings.js` | buildings | 2.5 ms, <= 45 calls |
+| `src/modules/trees.js` | trees, grass, street props | 2.5 ms, <= 20 calls |
+| `src/modules/player.js` | player, camera rig, characters | 0.4 ms |
+| `src/modules/wreck.js` | the Ramblin' Wreck | 0.3 ms, <= 3 calls |
+| `src/modules/buzz.js` | Buzz | 0.5 ms, <= 6 calls |
+| `src/modules/ui.js`, `src/ui/*`, `assets/fonts/*` | UI | DOM only; minimap blit <= 0.3 ms |
+| `src/modules/dining_wars.js`, `src/modules/npcs.js` | dining wars | 0.8 ms, <= 6 calls |
+| `src/modules/traditions.js` | traditions | 0.4 ms, <= 6 calls |
+| `src/landmarks/<key>.js` | that landmark's agent | about 20k tris, <= 3 calls |
+| everything else | lead | |
