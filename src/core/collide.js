@@ -101,8 +101,9 @@ export function createCollide(bounds, heightAt, cell = 16) {
   }
 
   // Push a vertical cylinder (pos.x, pos.z, radius, from pos.y to pos.y + height) out of shapes. Mutates pos.
-  // Returns the number of contacts (0 = free).
-  function resolve(pos, radius, height = 1.8) {
+  // Returns the number of contacts (0 = free). step: walkable tops at most this far above the feet do not block
+  // (the caller steps up onto them with groundAt), so stairs climb smoothly.
+  function resolve(pos, radius, height = 1.8, step = 0) {
     let hits = 0;
     for (let iter = 0; iter < 3; iter++) {
       const st = nextStamp();
@@ -111,7 +112,7 @@ export function createCollide(bounds, heightAt, cell = 16) {
       const pc = polyCells.get(cj(pos.z) * nx + ci(pos.x));
       if (pc) for (const pi of pc) {
         const p = polys[pi];
-        if (!p.alive || pos.y >= p.top - 0.05 || pos.y + height <= p.bottom || !inPoly(pos.x, pos.z, p)) continue;
+        if (!p.alive || pos.y >= p.top - 0.05 || pos.y + height <= p.bottom || (step && p.walkable && p.top <= pos.y + step) || !inPoly(pos.x, pos.z, p)) continue;
         let best = Infinity, bx = 0, bz = 0;
         for (const r of p.rings) {
           const n = r.length / 2;
@@ -133,7 +134,7 @@ export function createCollide(bounds, heightAt, cell = 16) {
         for (const si of sc) {
           if (si < seen.length) { if (seen[si] === st) continue; seen[si] = st; }
           const s = segs[si], p = polys[s.p];
-          if (!p.alive || pos.y >= p.top - 0.05 || pos.y + height <= p.bottom) continue;
+          if (!p.alive || pos.y >= p.top - 0.05 || pos.y + height <= p.bottom || (step && p.walkable && p.top <= pos.y + step)) continue;
           const q = closest(pos.x, pos.z, s.ax, s.az, s.bx, s.bz);
           const dx = pos.x - q[0], dz = pos.z - q[1], d2 = dx * dx + dz * dz;
           if (d2 >= radius * radius) continue;

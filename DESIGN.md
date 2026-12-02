@@ -117,7 +117,7 @@ Every phase checks against this file.
 22. Freshman Hill
 23. The Downtown Connector: "make the highway recede downwards more" (a deeper trench with retaining walls)
 
-Deployment plan (the user's words): "deployment 1 add all the buildigns and stuff i told you and then deployment after taht will be the insides". Deployment 1 is every building and change asked for so far, plus the hive theme. Deployment 2 is "the insides of the major buildings". Deployment 3: "also deploy 3 will be to make it multiplayer". The site is static on Vercel, so multiplayer needs a realtime service (choice open, decided before that work starts).
+Deployment plan (the user's words): "deployment 1 add all the buildigns and stuff i told you and then deployment after taht will be the insides". Deployment 1 is every building and change asked for so far, plus the hive theme. Deployment 2 is "the insides of the major buildings". Deployment 3: "also deploy 3 will be to make it multiplayer". The user's collaborator owns deployment 3 ("lets leave deployment 3 to him"); this build only keeps the code easy to extend for it. The site is static on Vercel, so multiplayer needs a realtime service.
 
 ## Signature mechanics
 1. **Drive the Ramblin' Wreck** (1930 Ford Model A, old gold and white) from its home. Klaxon horn.

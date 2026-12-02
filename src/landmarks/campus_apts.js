@@ -14,7 +14,7 @@ export const meta = {
   key: 'campus_apts',
   name: 'Campus apartments',
   keepNames: true,
-  anchor: [-745, -470],
+  anchor: [548, 510],
   osmIds: [
     'r4041025', 'w43891014', 'w43890921', 'w43890968', 'w43891100', 'w43890894', 'w43890922',
     'w42822497', 'w42822878', 'w42822023', 'w178717766', 'w178717765', 'w269845786', 'w42872564', 'w42872533', 'w42825900',
@@ -496,7 +496,7 @@ export async function build(ctx) {
   BLD.push({
     ...naa, id: 'r4041025', Y: 9.8,
     parts: [
-      P(533.6, 396.0, 581.0, 413.6, 25.1, 33.5, 'hip', { f0: 6.2, base: 6.2, belt: 6.2 }),
+      P(533.6, 396.0, 581.0, 413.6, 25.1, 30.0, 'hip', { f0: 6.2, base: 6.2, belt: 6.2 }),
       P(580.4, 398.8, 599.4, 414.0, 27.6, 27.6, 'flat', { f0: 6.2, base: 6.2, pp: 0.9, corn: 1.6, pri: 1 }),
       P(580.4, 414.0, 599.4, 496.3, 32.0, 37.0, 'hipf', { s: 1.0, belt: 3.25 }),
       P(559.1, 450.0, 583.0, 469.0, 25.9, 31.0, 'hip', { belt: 3.25 }),
@@ -511,8 +511,8 @@ export async function build(ctx) {
     fx(bd) {
       const Y = bd.Y, eW = Y + 25.1;
       cornerBay(bd, 536.9, 400.0, 3.2, Math.PI, 1.5 * Math.PI, 3, 16.1, eW - 0.3, 16.0);
-      tower(bd, 541.5, 400.6, 546.0, 405.1, eW - 1, Y + 32.6, { coll: false });
-      tower(bd, 562.0, 400.6, 566.5, 405.1, eW - 1, Y + 32.6, { coll: false });
+      tower(bd, 541.5, 400.6, 546.0, 405.1, eW - 1, Y + 31.5, { coll: false });
+      tower(bd, 562.0, 400.6, 566.5, 405.1, eW - 1, Y + 31.5, { coll: false });
       tower(bd, 575.5, 449.8, 584.5, 458.8, Y + 24.0, Y + 36.6, { sty: sty({ win: 2, pil: 1 }), corn: 1.1, pitch: 3.0 });
       bay(bd, 590.5, 398.9, 0, -1, 16.2, Y + 26.0, { w: 3.4, dp: 0.45, ms: 1.1 });
       colonnade(bd, 559.1, 459.8, 7.0, 0.5 * Math.PI, 1.5 * Math.PI, 7, Y, Y + 4.4, BUFF, { platform: true });
@@ -556,12 +556,15 @@ export async function build(ctx) {
     parts: [
       P(500.7, 529.6, 519.1, 617.5, 26.0, 31.0, 'hipf', { s: 0.95, belt: 3.25 }),
       P(518.5, 602.2, 569.8, 620.0, 26.0, 31.0, 'hipf', { s: 0.95, belt: 3.25 }),
-      P(501.4, 617.5, 515.7, 625.8, 28.9, 28.9, 'flat', { pp: 1.0, corn: 1.6, pri: 1 }),
+      P(501.4, 617.5, 515.7, 625.8, 20.0, 20.0, 'flat', { pp: 1.0, corn: 1.6, pri: 1 }),
+      // Brick tower behind the SW pavilion: steep N-S gable one floor over the eave (nb_naa_birdseye).
+      P(503.0, 604.0, 517.0, 617.5, 30.0, 37.0, 'gable', { ax: 'v', pri: 1 }),
     ],
     gables: [
       [500.9, 532.7, 500.9, 541.9, 'arch'], [501.5, 563.0, 501.5, 572.1, 'arch'], [500.75, 603.9, 500.7, 613.0, 'arch'],
       [518.6, 549.4, 518.6, 558.5, 'arch'], [518.3, 567.5, 518.3, 576.5, 'lou'],
       [527.2, 602.2, 536.0, 602.5, 'arch'], [540.8, 602.3, 550.0, 602.3, 'arch'], [540.8, 620.0, 550.0, 620.0, 'arch'], [569.5, 607.0, 569.6, 615.5, 'arch'],
+      [504.0, 617.5, 516.0, 617.5, 'arch', { pk: 37.0, bay: false }],
     ],
   });
   BLD.push({
@@ -569,8 +572,8 @@ export async function build(ctx) {
     sty: sty({ mt: 2, win: 7 }), rf: roofM(C('#A8A49C'), FLATR), flat: { E: 3.5, pp: 1.0 },
   });
   BLD.push({
-    ...naa, id: 'w43890894', Y: 7.5, corn: 1.0, belt: 3.0, sty: sty({ win: 2, bwin: 2, garden: 1, pil: 1 }), gbay: [4.0 + 2.95, 4.0 + 4 * 2.95],
-    parts: [P(498.8, 412.8, 518.1, 488.9, 19.75, 28.5, 'hip')],
+    ...naa, id: 'w43890894', Y: 7.5, corn: 1.0, belt: 3.0, sty: sty({ win: 2, bwin: 2, garden: 1, pil: 1 }), gbay: [4.0 + 2.95, 4.0 + 3 * 2.95],
+    parts: [P(498.8, 412.8, 518.1, 488.9, 16.8, 22.5, 'hip')],
     gables: [
       [503.5, 413.2, 511.5, 412.9, 'lou'], [499.9, 432.5, 499.9, 441.7, 'arch'], [499.9, 446.2, 499.9, 455.3, 'arch'],
       [500.5, 469.0, 500.5, 476.4, 'arch'], [517.6, 432.6, 517.6, 441.7, 'lou'], [517.3, 458.0, 517.3, 466.0, 'lou'],
@@ -578,9 +581,9 @@ export async function build(ctx) {
     zones: [[498.5, 462.9, 499.95, 465.9, { glass: true, frame: WHITE }], [498.5, 479.5, 499.95, 482.5, { glass: true, frame: WHITE }]],
     fx(bd) {
       const Y = bd.Y;
-      cornerBay(bd, 501.9, 415.9, 3.0, Math.PI, 1.5 * Math.PI, 3, Y + 0.6, Y + 19.75 - 0.3, Y + 4.0);
-      tower(bd, 506.5, 447.5, 511.5, 452.5, Y + 18.5, Y + 27.8);
-      boxP(508.6, 449.6, 509.4, 450.4, Y + 27.8, Y + 30.2, plain(C('#3A3D40'), 0.03));
+      cornerBay(bd, 501.9, 415.9, 3.0, Math.PI, 1.5 * Math.PI, 3, Y + 0.6, Y + 16.5, Y + 4.0);
+      tower(bd, 506.5, 447.5, 511.5, 452.5, Y + 15.6, Y + 24.0);
+      boxP(508.6, 449.6, 509.4, 450.4, Y + 24.0, Y + 26.4, plain(C('#3A3D40'), 0.03));
     },
   });
   BLD.push({
@@ -598,7 +601,7 @@ export async function build(ctx) {
   // ---------------------------------------------------------------- Eighth Street (slate-look hips, dark bands)
   const esa = {
     region: 'west', col: C('#A65A42'), trim: C('#D3C7B4'), rm: roofM(C('#6E6A63'), SLATE), fh: 3.1, f0: 3.3, base: null,
-    pitch: 2.4, corn: 0.8, sty: sty({ win: 2, band: 1, garden: 1, quoin: 1 }), gp: 1.6, Yd: 3.0, gbay: [0.4, 12.4],
+    pitch: 2.4, corn: 0.8, sty: sty({ win: 2, band: 1, garden: 1 }), gp: 1.6, Yd: 3.0, gbay: [0.4, 12.4],
     bayO: { flat: true, dp: 0.3, w: 3.2, ms: 1.05, frame: C('#D3C7B4'), panel: C('#D3C7B4'), spd: 0.9 },
   };
   const H8 = (o = {}) => ({ s: 1.15, ...o });
@@ -625,12 +628,12 @@ export async function build(ctx) {
     ],
   });
   // ---------------------------------------------------------------- Woodruff (1984): flat, ribbon windows, dark stairs
-  const wdf = { region: 'west', col: C('#A3533A'), trim: C('#B9B4A8'), fh: 3.1, f0: 3.6, base: 0.9, pitch: 4.4, corn: 1.0, sty: sty({ win: 3, fr: 1 }), rf: roofM(C('#8E8C88'), FLATR), flat: { E: 17.0, pp: 0.8 } };
+  const wdf = { region: 'west', col: C('#A3533A'), trim: C('#B9B4A8'), fh: 3.1, f0: 3.6, base: 0.9, pitch: 4.4, corn: 0.3, sty: sty({ win: 3, fr: 1 }), rf: roofM(C('#8E8C88'), FLATR), flat: { E: 17.0, pp: 0.8 } };
   const stairT = (bd, x0, z0, x1, z1) => {
-    const y1 = bd.Y + 19.6;
+    const y1 = bd.Y + 16.6;
     prism([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], bd.yb, y1, glassM(C('#3A332C'), 1.2, bd.fh, bd.Y + bd.f0, 0.7, 0, C('#3A332C'), 0.55));
-    boxP(x0 - 0.15, z0 - 0.15, x1 + 0.15, z1 + 0.15, y1, y1 + 0.5, plain(C('#A3533A'), 0.04), RF);
-    col.addBox((x0 + x1) / 2, (z0 + z1) / 2, Math.abs(x1 - x0) / 2, Math.abs(z1 - z0) / 2, 0, { top: y1 + 0.5, bottom: bd.yb, id: ID(bd.id) });
+    boxP(x0 - 0.15, z0 - 0.15, x1 + 0.15, z1 + 0.15, y1, bd.Y + 17.8, wspec(bd, { top: bd.Y + 17.8, corn: 0.3, base: null, belt: 0, sty: sty({ win: 0 }) }), RF);
+    col.addBox((x0 + x1) / 2, (z0 + z1) / 2, Math.abs(x1 - x0) / 2, Math.abs(z1 - z0) / 2, 0, { top: bd.Y + 17.8, bottom: bd.yb, id: ID(bd.id) });
   };
   BLD.push({ ...wdf, id: 'w178717766', fx(bd) { stairT(bd, -860.5, -514.2, -855.5, -509.8); stairT(bd, -832.2, -520.5, -827.6, -515.5); } });
   // Covered link along Curran St (w269845786, a 3.4 x 57 m strip, identity inferred from h_wdn_1): curved silver roof on
@@ -653,7 +656,7 @@ export async function build(ctx) {
   // ---------------------------------------------------------------- Nelson-Shell (gabled C, two banded cream porches)
   const CREAM_N = C('#E0D0BB');
   BLD.push({
-    id: 'w42872564', region: 'west', Yd: 3.0, col: C('#9E5440'), trim: CREAM_N, rm: roofM(C('#6A655E'), SLATE), fh: 3.1, f0: 3.3, base: null,
+    id: 'w42872564', region: 'west', Y: 15.4, col: C('#9E5440'), trim: CREAM_N, rm: roofM(C('#6A655E'), SLATE), fh: 3.1, f0: 3.3, base: null,
     pitch: 2.6, corn: 0.8, sty: sty({ win: 2, band: 1, garden: 1, quoin: 1 }), gp: 1.5, endOrn: 'plq', gbay: [0.4, 12.5],
     bayO: { dp: 0.6, w: 2.6, ms: 0, frame: CREAM_N, panel: CREAM_N, spd: 1.1 },
     parts: [
@@ -677,7 +680,7 @@ export async function build(ctx) {
   const STK = { bay: [3.3, 12.4], bayO: { flat: true, dp: 0.35, w: 3.4, ms: 1.1, frame: C('#E3D9C7'), panel: C('#E3D9C7'), spd: 0.9 } };
   const mz = { region: 'west', col: C('#A65640'), trim: C('#E3D9C7'), rm: roofM(C('#5A5C60'), SHINGLE), fh: 3.1, base: 0.9, corn: 0.8, gp: 1.5 };
   BLD.push({
-    ...mz, id: 'w42872533', Y: 17.2, f0: 3.3, base: 3.3, pitch: 2.6, sty: sty({ win: 2, band: 6, quoin: 1, garden: 1, bdark: 1 }), endOrn: 'ball',
+    ...mz, id: 'w42872533', Y: 19.6, f0: 3.3, base: 3.3, pitch: 2.6, sty: sty({ win: 2, band: 6, quoin: 1, garden: 1, bdark: 1 }), endOrn: 'ball',
     parts: [P(-787.8, -299.4, -769.4, -213.8, 13.4, 18.4, 'gable', { ax: 'v' }), P(-778.6, -299.4, -743.7, -283.2, 13.4, 18.4, 'gable', { ax: 'u' }), P(-778.6, -229.9, -731.4, -213.8, 13.4, 18.4, 'gable', { ax: 'u' })],
     gables: [[-787.0, -282.0, -787.0, -274.0, 'lou+ball', STK], [-787.0, -244.0, -787.0, -236.0, 'lou+ball', STK], [-765.0, -283.4, -757.0, -283.4, 'plq', STK], [-760.0, -230.0, -752.0, -230.0, 'plq', STK]],
     fx(bd) { tower(bd, -788.0, -260.5, -783.0, -253.5, bd.Y - 1, bd.Y + 23.4, { sty: sty({ win: 0, band: 7, quoin: 1 }), corn: 1.2 }); },
@@ -686,7 +689,6 @@ export async function build(ctx) {
     ...mz, id: 'w42825900', Y: 12.8, f0: 3.4, base: 3.4, pitch: 2.8, sty: sty({ win: 2, band: 6, quoin: 1, bdark: 1 }),
     parts: [P(-724.8, -335.9, -657.5, -318.7, 13.5, 19.0, 'gable', { ax: 'u' }), P(-725.8, -327.3, -710.2, -294.7, 13.5, 19.0, 'gable', { ax: 'v' }), P(-674.3, -327.3, -658.3, -293.9, 13.5, 19.0, 'gable', { ax: 'v' })],
     gables: [[-695.0, -335.2, -685.0, -335.2, 'ocu+ball', { pk: 19.0, bay: [0.2, 12.6], bayO: { ...STK.bayO, w: 4.6, dp: 0.6 } }], [-712.0, -318.8, -704.0, -318.8, 'plq'], [-680.0, -318.8, -672.0, -318.8, 'plq']],
-    zones: [[-695.5, -336.5, -684.5, -333.0, { col: C('#E3D9C7'), sty: sty({ mt: 3, win: 2, bwin: 1 }) }]],
   });
   // ---------------------------------------------------------------- Center Street (turrets, buff bands) and Crecine
   const BUFF_CS = C('#CDB592');
@@ -759,8 +761,8 @@ export async function build(ctx) {
   };
   BLD.push({
     ...th, id: 'w42727160', Y: -10.9, flat: { E: 22.4, pp: 0.8 },
-    zones: [[121.5, -787.0, 136.0, -774.0, { glass: true }], [229.5, -788.0, 241.0, -774.0, { glass: true }]],
-    fx(bd) { flyer(bd, 119.8, -789.0, 138.5, -772.0, bd.Y + 24.6); flyer(bd, 227.5, -790.0, 242.5, -772.0, bd.Y + 24.6); },
+    zones: [[121.5, -787.0, 126.0, -774.0, { glass: true }], [236.5, -788.0, 241.0, -774.0, { glass: true }]],
+    fx(bd) { flyer(bd, 120.7, -788.0, 126.8, -773.2, bd.Y + 23.6); flyer(bd, 235.7, -789.0, 241.8, -773.2, bd.Y + 23.6); },
   });
   BLD.push({ ...th, id: 'w42726928', Y: -12.3, flat: { E: 22.4, pp: 0.8 } });
   BLD.push({ ...th, id: 'w42726877', Y: -15.2, flat: { E: 19.35, pp: 0.8 } });
@@ -928,7 +930,7 @@ if (kind < 0.5) {
   float yl = y - f0 - fh * floor((y - f0) / fh);
   if (bd > 0.5 && P.y > vB.x && P.y < vW.z) {
     float m = 0.0;
-    if (bd < 1.5) { wc = mix(wc, tr * 0.97, inside(yl, 0.74, 0.86, ay)); m = inside(mod(P.y, 0.95), 0.0, 0.075, ay); }
+    if (bd < 1.5) m = inside(mod(P.y, 0.95), 0.0, 0.075, ay);
     else if (bd < 2.5) m = max(inside(yl, 0.74, 0.86, ay), inside(yl, fh - 0.5, fh - 0.38, ay));
     else if (bd < 3.5) m = max(inside(yl, 0.7, 0.82, ay), inside(yl, fh - 0.4, fh - 0.3, ay));
     else if (bd < 4.5) m = max(thin(gridD(u + P.y, 1.7), 0.1, aa), thin(gridD(u - P.y, 1.7), 0.1, aa));

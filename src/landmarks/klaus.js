@@ -37,7 +37,7 @@ const LOUVERS = [4.625, 6.0, 7.375, 8.75, 10.125, 11.5];   // one blade per curt
 const Z_PN = -259.55, Z_PS = -247.35, Z_NN = -258.8, Z_NS = -248.1, Z_AX = -253.45;
 // The grand stair: the lower flight runs between cheek walls (z Z_LN..Z_LS), the upper flight in the portal between
 // the grey tower and the mesh box (Z_UN..Z_US). The walls and both boxes end on the column line, x X_MOUTH.
-const Z_LN = -256.95, Z_LS = -249.95, Z_UN = -255.95, Z_US = -250.93, X_MOUTH = 140.15;
+const Z_LN = -257.65, Z_LS = -249.25, Z_UN = -256.6, Z_US = -250.3, X_MOUTH = 140.15;
 // The Binary Bridge (OSM way 42105298): Klaus atrium (east end) to the CCB (west end, lands at grade).
 const BR_E = [62.8, -267.9], BR_W = [-2.8, -268.7];
 
@@ -59,7 +59,7 @@ export async function build(ctx) {
   const col = {
     brick: C('#8E4F42'), glass: C('#6E8FA5'), white: C('#E6E6E2'), steel: C('#E8E8E4'), under: C('#CFD2D3'),
     cream: C('#E2DFD6'), band: C('#E4E6E6'), ledge: C('#D3CDBF'), roof: C('#BDBCB6'), panel: C('#8F9498'),
-    soffit: C('#A3A5A4'), tower: C('#8C9194'), bed: C('#6B5040'), stone: C('#9E9A90'), cap: C('#C2BFB6'),
+    soffit: C('#9A8F84'), tower: C('#8C9194'), bed: C('#6B5040'), stone: C('#9E9A90'), cap: C('#C2BFB6'),
     step: C('#CEC8BB'), riser: C('#8F8A80'), concrete: C('#C9C4B8'), plaza: C('#DDD3C4'), deck: C('#BCB8AE'),
     canopy: C('#D8D7D2'), binary: C('#9DBDB8'), guard: C('#A9ADB0'), louvred: C('#E3DFD3'), mech: C('#C4C5C2'),
     black: C('#1F2123'), silver: C('#B8BCBF'), lampGlass: C('#E9DFC4'), louver: C('#A9B0B5'), door: C('#3B3F42'),
@@ -207,10 +207,10 @@ export async function build(ctx) {
   // is the short top landing round the centre column). Upper flight in the portal: pink 2, white 4, light blue 2 (its
   // tread is a landing), black 6, brown 1. 36 risers carry the datums (plaza ~-6.6, courtyard -0.2): 0.18 m risers
   // on 0.37 m treads.
-  const RUNS = [['#8A3A82', 4], ['#4466C8', 4], ['#22A85A', 2], ['#F0D51E', 5], ['#F2752A', 5], ['#E53946', 1],
+  const RUNS = [['#8A3A82', 4], ['#4466C8', 4], ['#22A85A', 2], ['#F0D51E', 5], ['#F28A26', 5], ['#E53946', 1],
     ['#E3A3B6', 2], ['#E8E6E3', 4], ['#74AEE0', 2], ['#1C1B1D', 6], ['#6A4520', 1]];
   const paint = RUNS.flatMap(([h, n]) => Array(n).fill(C(h)));
-  const NR = paint.length, NL = 21, NM = 29, TD = 0.37, LAND = 1.95, LAND2 = 2.0, X_UP = 139.1;
+  const NR = paint.length, NL = 21, NM = 29, TD = 0.37, LAND = 1.95, LAND2 = 1.2, X_UP = 139.1;
   const xr = [];                                          // face of riser k; tread k runs west from it to riser k + 1
   xr[NL] = 140.3;
   for (let k = NL - 1; k >= 1; k--) xr[k] = xr[k + 1] + (k === 9 ? LAND : TD);
@@ -222,9 +222,9 @@ export async function build(ctx) {
   // line; the side columns are inside them (C2, 2021-26 photos).
   const TWR = [(X_FLOOR + X_MOUTH) / 2, (Z_PN + 0.02 + Z_UN) / 2, (X_MOUTH - X_FLOOR) / 2, (Z_UN - Z_PN - 0.02) / 2];
   G.box(TWR[0], TWR[1], 1, 0, TWR[2], TWR[3], yLow, Y_BAND + 0.01, col.tower, [PANEL, 0.9, 1.5], false);
-  { const g = H(X_MOUTH + 0.6, -257.95) + 0.05, x = X_MOUTH + 0.02;
-    G.poly([[x, g - 0.2, -258.45], [x, g - 0.2, -257.45], [x, g + 2.2, -257.45], [x, g + 2.2, -258.45]], [1, 0, 0], col.door, [PLAIN]); }
-  const GRD = [TWR[0], Z_PS - 1.8, TWR[2], 1.78, Y_COURT + 0.6];
+  { const g = H(X_MOUTH + 0.6, -258.8) + 0.05, x = X_MOUTH + 0.02;
+    G.poly([[x, g - 0.2, -259.3], [x, g - 0.2, -258.3], [x, g + 2.2, -258.3], [x, g + 2.2, -259.3]], [1, 0, 0], col.door, [PLAIN]); }
+  const GRD = [TWR[0], (Z_US + Z_PS) / 2, TWR[2], (Z_PS - Z_US) / 2, Y_COURT + 0.6];
   G.box(GRD[0], GRD[1], 1, 0, GRD[2], GRD[3], yLow, GRD[4], col.tower, [PANEL, 1.15, 0.5]);
   // South of the stair the brick base runs on to the cheek wall, under the mesh box (C2).
   G.poly([[X_MOUTH + 0.01, yLow, Z_LS + 0.35], [X_MOUTH + 0.01, yLow, Z_PS], [X_MOUTH + 0.01, Y_BRICK, Z_PS], [X_MOUTH + 0.01, Y_BRICK, Z_LS + 0.35]], [1, 0, 0], col.brick, [BRICK]);
@@ -232,7 +232,7 @@ export async function build(ctx) {
     G.poly([[x0, yLow, Z_PS], [X_MOUTH + 0.01, yLow, Z_PS], [X_MOUTH + 0.01, Y_BRICK, Z_PS], [x0, Y_BRICK, Z_PS]], [0, 0, 1], col.brick, [BRICK]); }
   // Round white columns: one on the landing, one on the brick base at each edge of the portal (C2, 2021 photos).
   const portalCols = [[Z_PN - 0.45, R_O - 0.1, Y_BRICK], [Z_AX, R_O, yLow], [Z_PS + 0.45, R_O - 0.1, Y_BRICK]].map(([z, R, y]) => [...A(R, thAt(z, R)), y]);
-  for (const [x, z, y] of portalCols) G.cyl(x, z, 0.46, y, Y_L1 + 0.02, 12, col.steel, [PLAIN]);
+  for (const [x, z, y] of portalCols) G.cyl(x, z, 0.39, y, Y_L1 + 0.02, 12, col.steel, [PLAIN]);
   const stair = [];                                       // walkable treads [x0, x1, z0, z1, top]
   const tread = (x0, x1, z0, z1, y, c, k) => { G.poly([[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], [0, 1, 0], c, k); stair.push([x0, x1, z0, z1, y]); };
   for (let k = 1; k <= NR; k++) {
@@ -423,7 +423,7 @@ export async function build(ctx) {
   // two parking-deck drives.
   const tW = (z) => thAt(z, R_W), gY = (R, t) => H(...A(R, t));
   // North of the stair a paved walk at plaza level leads along the cheek wall to the door in the tower (C2).
-  const Z_WALK = -258.7;
+  const Z_WALK = -259.45;
   drape(span(R_B + 0.02, R_W, 5), span(tW(Z_WALK), tW(Z_LN - 0.35), 2), polar, col.plaza, [PAVE, 1], 0.08);
   const beds = [[TH_N + 0.01, 57.5 * D2R], [66.5 * D2R, tW(Z_WALK)], [tW(Z_LS + 0.35), 114 * D2R]];
   for (const [a, b] of beds) {
@@ -504,7 +504,7 @@ export async function build(ctx) {
       c.addPolygon(flat([...arcPts(R_W - 0.4, ta, tb), ...arcPts(R_W, tb, ta)]), { top, bottom: low, id: 'klaus:garden' });
     }
   }
-  for (const [x, z] of portalCols) c.addCircle(x, z, 0.46, { top: Y_L1, bottom: low, id: 'klaus:col', walkable: false }, 10);
+  for (const [x, z] of portalCols) c.addCircle(x, z, 0.39, { top: Y_L1, bottom: low, id: 'klaus:col', walkable: false }, 10);
   for (const [x0, x1, z0, z1, y] of stair) c.addPolygon(flat([[x0, z0], [x1, z0], [x1, z1], [x0, z1]]), { top: y, bottom: low, id: 'klaus:stair' });
   for (const [x0, x1, z0, z1, y] of cheeks) c.addPolygon(flat([[x0, z0], [x1, z0], [x1, z1], [x0, z1]]), { top: y, bottom: low, id: 'klaus:stair', walkable: false });
   for (const [t0, t1, r0, r1, y1] of [[85.5, 96, 110.5, 119.5, 15.4], [103, 113.5, 110, 121, 14.6]])
