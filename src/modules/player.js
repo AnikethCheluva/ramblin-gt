@@ -531,7 +531,72 @@ bool chOn(float code, vec4 s0, float s4) {
       v.set(0, 0, 0); A.grounded = true;
     }
   }
-  const BUTTONS = [{ action: 'jump', label: 'JUMP' }];
+  // Rocket bike, based on the student-built bike's rear equipment rack and engine.
+  const bike = new THREE.Group();
+  const bikeMat = ctx.look.litMaterial({ vertexColors: true });
+  const parts = [];
+  function bikePart(geometry, color) {
+    if (geometry.index) geometry = geometry.toNonIndexed();
+    geometry.deleteAttribute('uv');
+    const colors = new Float32Array(geometry.attributes.position.count * 3);
+    const c = ctx.look.linV(color);
+    for (let i = 0; i < colors.length; i += 3) { colors[i] = c.x; colors[i + 1] = c.y; colors[i + 2] = c.z; }
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    parts.push(geometry);
+  }
+  function tube(a, b, radius, color) {
+    const start = new THREE.Vector3(...a), end = new THREE.Vector3(...b);
+    const geometry = new THREE.CylinderGeometry(radius, radius, start.distanceTo(end), 8);
+    geometry.rotateX(Math.PI / 2);
+    geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), end.clone().sub(start).normalize()));
+    geometry.translate(...start.add(end).multiplyScalar(0.5).toArray());
+    bikePart(geometry, color);
+  }
+  for (const z of [-0.75, 0.75]) {
+    bikePart(new THREE.TorusGeometry(0.36, 0.035, 8, 24).rotateY(Math.PI / 2).translate(0, 0.37, z), '#202329');
+    tube([0, 0.37, z], [0, 0.37, z + 0.001], 0.06, '#92989A');
+  }
+  for (const [a, b] of [
+    [[0, 0.37, 0.75], [0, 0.8, 0.25]], [[0, 0.8, 0.25], [0, 0.4, -0.1]],
+    [[0, 0.4, -0.1], [0, 0.37, 0.75]], [[0, 0.8, 0.25], [0, 0.85, -0.55]],
+    [[0, 0.85, -0.55], [0, 0.4, -0.1]], [[0, 0.85, -0.55], [0, 0.37, -0.75]],
+    [[0, 0.85, -0.55], [0, 1.05, -0.62]], [[-0.3, 1.05, -0.62], [0.3, 1.05, -0.62]],
+  ]) tube(a, b, 0.025, '#34383C');
+  bikePart(new THREE.BoxGeometry(0.25, 0.05, 0.24).translate(0, 0.87, 0.25), '#202329');
+  bikePart(new THREE.BoxGeometry(0.55, 0.28, 0.65).translate(0, 0.87, 0.82), '#D6D5CC');
+  bikePart(new THREE.CylinderGeometry(0.12, 0.15, 0.65, 12).rotateX(Math.PI / 2).translate(0, 1.09, 0.87), '#45494B');
+  const bikeMesh = new THREE.Mesh(ctx.utils.mergeGeometries(parts), bikeMat);
+  bike.add(bikeMesh); bike.visible = false; scene.add(bike); ctx.castShadow(bikeMesh);
+  const bikeRider = ctx.characters.make(A.look);
+  bike.add(bikeRider.object);
+  let bikeSpeed = 0;
+  A.modes.set('rocket-bike', {
+    label: 'Rocket Bike',
+    enter() {
+      bikeSpeed = 0; bike.visible = true; bikeRider.setLook(A.look);
+      bike.position.copy(A.pos); bike.rotation.y = -A.yaw;
+      Object.assign(A.cam, { dist: 4.5, height: 1.5, fov: 65, shoulder: 0, follow: true });
+      ctx.emit('ui:buttons', { owner: 'bike', buttons: [{ action: 'slot1', label: 'GET OFF' }, { action: 'sprint', label: 'BOOST' }] });
+      ctx.ui.toast('Rocket Bike: move to ride, Shift to boost, 1 to dismount', 4000);
+    },
+    exit() { bike.visible = false; bikeSpeed = 0; A.vel.set(0, 0, 0); ctx.emit('ui:buttons', { owner: 'bike', buttons: [] }); },
+    update(dt) {
+      if (input.pressed('slot1')) { A.setMode('walk'); return; }
+      const m = input.move, max = input.held('sprint') ? 18 : 10;
+      bikeSpeed += (m.y * max - bikeSpeed) * Math.min(1, dt * 2);
+      A.yaw = wrap(A.yaw + m.x * bikeSpeed * dt * 0.15);
+      const fx = Math.sin(A.yaw), fz = -Math.cos(A.yaw);
+      A.pos.x += fx * bikeSpeed * dt; A.pos.z += fz * bikeSpeed * dt;
+      if (col.resolve(A.pos, 0.45, 1.5)) bikeSpeed *= 0.4;
+      A.pos.y = col.groundAt(A.pos.x, A.pos.z, A.pos.y, 0.5);
+      A.vel.set(fx * bikeSpeed, 0, fz * bikeSpeed); A.grounded = true;
+      bike.position.copy(A.pos); bike.rotation.y = -A.yaw;
+      bikeRider.update(dt, Math.abs(bikeSpeed) > 0.15 ? 1 : 0, false);
+      bikeRider.landT = 0; bikeRider.landK = 1.45;
+      bikeRider.object.position.set(0, 0.9 - bikeRider.pelvisY, 0.15);
+    },
+  });
+  const BUTTONS = [{ action: 'jump', label: 'JUMP' }, { action: 'slot1', label: 'BIKE' }];
   A.modes.set('walk', {
     label: 'Walk',
     enter() {
@@ -539,7 +604,7 @@ bool chOn(float code, vec4 s0, float s4) {
       ctx.emit('ui:buttons', { owner: 'player', buttons: BUTTONS });
     },
     exit() { A.object.visible = false; ctx.emit('ui:buttons', { owner: 'player', buttons: [] }); },
-    update: walkUpdate,
+    update(dt) { if (input.pressed('slot1') && !ctx.activity) { A.setMode('rocket-bike'); return; } walkUpdate(dt); },
   });
   ctx.on('modeChange', ({ to }) => { A.object.visible = to === 'walk'; });
   if (A.mode === 'walk') ctx.emit('ui:buttons', { owner: 'player', buttons: BUTTONS });
