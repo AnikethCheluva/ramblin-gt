@@ -5,12 +5,22 @@
   "scripts": {
     "serve": "node tools/serve.mjs 5173",
     "snap": "node tools/snap.mjs",
-    "build": "node tools/build.mjs"
+    "build": "node tools/build.mjs",
+    "test": "node --test test/*.test.js",
+    "server": "node server/index.js",
+    "test:e2e": "node test/browser.e2e.mjs"
   },
   "dependencies": {
+    "@colyseus/core": "^0.18.30",
+    "@colyseus/sdk": "^0.18.10",
+    "@colyseus/ws-transport": "^0.18.5",
     "three": "0.187.0"
   },
   "devDependencies": {
-    "esbuild": "0.25.12"
+    "esbuild": "0.25.12",
+    "playwright": "^1.65.2"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
