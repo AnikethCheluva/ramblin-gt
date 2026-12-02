@@ -18,6 +18,7 @@ export const meta = {
   name: 'Square on Fifth (SQ5)',
   osmIds: ['w536884432', 'w1268388998'],   // the tower; the south steps (built here)
   anchor: [750, -371],
+  minor: true,   // an apartment tower: modelled, but not highlighted as a landmark
   facts: [
     '25 storeys, 628 student beds; opened August 2015',
     'Designed by The Preston Partnership, built by JE Dunn',

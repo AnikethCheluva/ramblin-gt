@@ -230,7 +230,7 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- places, map art
   const places = createPlaces(ctx);
-  const art = createMapArt(ctx.world, (id) => ctx.suppress.has(id), (b) => b.campus && !!greekLetters(b.name));
+  const art = createMapArt(ctx.world, (id) => ctx.suppress.has(id) && !ctx.minorIds?.has(id), (b) => b.campus && !!greekLetters(b.name));
   let lmReady = false;
   function ensureLandmarks() {
     if (lmReady) return;
@@ -514,7 +514,7 @@ export async function init(ctx) {
     const raw = [];
     for (const [key, L] of ctx.landmarks) {
       const m = L.meta || {}, a = m.anchor;
-      if (!a || (!a[0] && !a[1] && key !== 'tech_green')) continue;
+      if (m.minor || !a || (!a[0] && !a[1] && key !== 'tech_green')) continue;
       let top = null, r = 40;
       if (L.group) {
         _box.setFromObject(L.group);

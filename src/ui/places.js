@@ -142,9 +142,11 @@ export function createPlaces(ctx) {
         if (d) { d.facts = facts; d.lm = key; }
         continue;
       }
+      // meta.minor: modelled in detail but an ordinary building to the UI (no landmark banner, title orbit or highlight).
+      const kind = m.minor ? 'building' : 'landmark', important = !m.minor;
       const same = areaByName.get(name.toLowerCase());
-      if (same) { Object.assign(same, { kind: 'landmark', important: true, facts, lm: key, sub: (facts && facts[0]) || same.sub || 'Georgia Tech' }); continue; }
-      const o = { name, kind: 'landmark', important: true, facts, lm: key, sub: (facts && facts[0]) || 'Georgia Tech' };
+      if (same) { Object.assign(same, { kind, important, facts, lm: key, sub: (facts && facts[0]) || same.sub || 'Georgia Tech' }); continue; }
+      const o = { name, kind, important, facts, lm: key, sub: (facts && facts[0]) || 'Georgia Tech' };
       const polys = [];
       for (const id of m.osmIds || []) { const b = W.byId.get(id); if (b && !(b.part && b.of)) polys.push([b.ring, ...(b.holes || [])]); }
       let p = null;

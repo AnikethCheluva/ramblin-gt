@@ -206,6 +206,7 @@ async function main() {
 
   // Landmark metas first: they decide which OSM buildings the procedural pass skips.
   const lms = [];
+  ctx.minorIds = new Set();   // ids of landmarks with meta.minor: modelled, but drawn and named as ordinary buildings
   if (enabled('landmarks')) {
     // Import in parallel (keeps registry order and per-landmark error isolation); progress fills 0.72..0.76.
     const list = LANDMARKS.filter((L) => !lmOnly || lmOnly.has(L.key));
@@ -215,7 +216,7 @@ async function main() {
       (e) => { report(`landmark ${L.key} import`, e); return null; })));
     for (const g of got) if (g) {
       lms.push({ key: g.L.key, mod: g.mod });
-      for (const id of g.mod.meta?.osmIds || []) { ctx.suppress.add(id); if (g.mod.meta.keepNames) ctx.named.add(id); }
+      for (const id of g.mod.meta?.osmIds || []) { ctx.suppress.add(id); if (g.mod.meta.keepNames) ctx.named.add(id); if (g.mod.meta.minor) ctx.minorIds.add(id); }
     }
   }
   for (const b of world.buildings) if (b.of && ctx.suppress.has(b.of)) ctx.suppress.add(b.id);
