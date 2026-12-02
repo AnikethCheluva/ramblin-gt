@@ -61,6 +61,7 @@ const boot = {
 };
 
 window.rb = { ready: false, fatal: null };
+sessionStorage.removeItem('ramblin:retry');   // the script loaded: index.html may retry again after a later deploy
 const slow = setTimeout(() => { const s = $('boot-slow'); if (s) s.hidden = false; }, 12000);
 
 main().catch((e) => boot.fail(e));
