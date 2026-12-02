@@ -305,10 +305,10 @@ export async function build(ctx) {
       const [s, t] = alongS ? [c, m] : [m, c];
       const hw = alongS ? 0.9 : 2.25, hd = alongS ? 2.25 : 0.9;
       style(K.PLAIN, '#1A1B1D'); box(s - hw + 0.15, s + hw - 0.15, t - hd + 0.15, t + hd - 0.15, L2, L2 + 0.32, 'NESW');
-      style(K.PLAIN, hex); box(s - hw, s + hw, t - hd, t + hd, L2 + 0.3, L2 + 0.95);
-      const cw = alongS ? 0.78 : 1.15, cd = alongS ? 1.15 : 0.78;
-      style(K.PLAIN, '#56616C'); box(s - cw, s + cw, t - cd, t + cd, L2 + 0.95, L2 + 1.38, 'NESW');
-      style(K.PLAIN, hex); box(s - cw - 0.03, s + cw + 0.03, t - cd - 0.03, t + cd + 0.03, L2 + 1.38, L2 + 1.46);
+      style(K.PLAIN, hex); box(s - hw, s + hw, t - hd, t + hd, L2 + 0.3, L2 + 0.85);
+      const cw = alongS ? 0.78 : 1.05, cd = alongS ? 1.05 : 0.78;
+      style(K.PLAIN, '#3A434C'); box(s - cw, s + cw, t - cd, t + cd, L2 + 0.85, L2 + 1.32, 'NESW');
+      style(K.PLAIN, hex); box(s - cw, s + cw, t - cd, t + cd, L2 + 1.32, L2 + 1.40);
     }
   }
   row(TEN[0] + 1, TEN[1] - 0.5, -88.9, -83.8, true);            // north strip, along the tennis slab
@@ -410,6 +410,81 @@ export async function build(ctx) {
 
   ctx.treeless.push(W(RING));
 
+  // ------------------------------------------------------------------ the wooded bank (s01b, s03, s05)
+  // Large oaks and maples between Fowler's east sidewalk and the deck's west face, and a band along Bobby Dodd Way.
+  // Listed in ctx.anchors.landmarkTrees ([x, z, species 0 oak / 3 pine, scale] groups) for the trees module to plant;
+  // it needs the one-line trees.js change in the report to read them.
+  {
+    const ptsX = (pl, z) => { for (let i = 0; i + 3 < pl.length; i += 2) { const z0 = pl[i + 1], z1 = pl[i + 3]; if ((z - z0) * (z - z1) <= 0) return pl[i] + ((pl[i + 2] - pl[i]) * (z - z0)) / (z1 - z0); } return NaN; };
+    const walk = [304.6, -72.3, 322.7, -6, 339.9, 65.9];                 // Fowler east sidewalk (w560944335)
+    const face = [306.2, -113.2, 347.9, 28.1, 351.5, 40.5, 358.8, 65.4];   // deck west face
+    const hsh = (a, b) => { const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.floor(v); };
+    const tr = [];
+    const keepOut = (x, z) => {
+      const a = x - OX, b = z - OZ, s = a * EX + b * EZ, t = a * AX + b * AZ;
+      return (t > -17 && t < -8 && s < TEN[0] + 1) || (t > 56 && t < 66 && s < BBS[0] + 1);   // ramp, bank bridge
+    };
+    for (let z0 = -79; z0 <= 63; z0 += 6) {
+      const xw = ptsX(walk, z0) + 3.2, xd = ptsX(face, z0) - 2.0, gap = xd - xw;
+      if (!(gap > 3)) continue;
+      const rows = gap > 16 ? [0.12, 0.5, 0.88] : gap > 9 ? [0.22, 0.78] : [0.5];
+      for (const f of rows) {
+        const z = z0 + (hsh(z0, f) - 0.5) * 2.5 + (f === 0.5 && rows.length > 1 ? 3 : 0), x = xw + gap * (f + (hsh(f, z0) - 0.5) * 0.15);
+        if (keepOut(x, z)) continue;
+        tr.push(x, z, hsh(x, z) < 0.12 ? 3 : 0, 0.95 + 0.2 * hsh(z, x));
+      }
+    }
+    // Bobby Dodd Way: between the south face (358.8,65.4)->(393,54.1) and the BDW north sidewalk (z 76.5)
+    for (let x0 = 352; x0 <= 398; x0 += 7) {
+      const zf = 65.4 + ((54.1 - 65.4) * (x0 - 358.8)) / (393 - 358.8), z = (Math.min(zf, 65.4) + 74.5) / 2 + (hsh(x0, 7) - 0.5) * 2;
+      tr.push(x0 + (hsh(7, x0) - 0.5) * 2.5, z, 0, 0.95 + 0.2 * hsh(z, x0));
+    }
+    const prev = ctx.anchors.landmarkTrees;
+    ctx.anchors.landmarkTrees = prev ? Float32Array.from([...prev, ...tr]) : new Float32Array(tr);
+  }
+
+  // ------------------------------------------------------------------ Brittain verge: leaf litter on red clay (c03, s01b)
+  // Up to 8 m out from the two long east faces, kept 0.25 m clear of every road and path ribbon. Not treeless: the
+  // verge's street trees stand in the litter (c03).
+  {
+    const toL = (x, z) => { const a = x - OX, b = z - OZ; return [a * EX + b * EZ, a * AX + b * AZ]; };
+    const segs = [];
+    for (const r of ctx.world.roads) {
+      if (r.tunnel || r.id === 'w1279366457') continue;
+      const p = r.pts;
+      for (let i = 0; i + 3 < p.length; i += 2) if (Math.max(p[i], p[i + 2]) > 350 && Math.min(p[i + 1], p[i + 3]) < 90 && Math.max(p[i + 1], p[i + 3]) > -150) segs.push([p[i], p[i + 1], p[i + 2], p[i + 3], r.width / 2]);
+    }
+    const clear = (x, z) => {
+      let m = Infinity;
+      for (const [ax, az, bx, bz, hw] of segs) {
+        const dx = bx - ax, dz = bz - az, f = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        m = Math.min(m, Math.hypot(x - ax - dx * f, z - az - dz * f) - hw);
+      }
+      return m;
+    };
+    style(K.PLAIN, '#6E5440');
+    for (const [ax, az, bx, bz] of [[359.2, -127.9, 381.8, -55], [376.1, -9.5, 393, 54.1]]) {
+      const L = Math.hypot(bx - ax, bz - az), nx = (bz - az) / L, nz = -(bx - ax) / L, n = Math.ceil(L / 3);
+      const ws = [];
+      for (let k = 0; k <= n; k++) {
+        const x = ax + ((bx - ax) * k) / n, z = az + ((bz - az) * k) / n;
+        let w = 8;
+        while (w > 0 && [w, w * 0.5, 0.3].some((d) => clear(x + nx * d, z + nz * d) < 0.25)) w -= 0.25;
+        ws.push([x, z, w]);
+      }
+      for (let k = 0; k < n; k++) {
+        const [x0, z0, w0] = ws[k], [x1, z1, w1] = ws[k + 1];
+        if (w0 < 0.5 || w1 < 0.5) continue;
+        const v = [];
+        for (const [x, z, w] of [[x0, z0, w0], [x1, z1, w1]]) for (const f of [0, 0.5, 1]) {
+          const px = x + nx * w * f, pz = z + nz * w * f, [s, t] = toL(px, pz);
+          v.push(vx(s, ctx.heightAt(px, pz) + 0.05, t, 0, 1, 0, 0, 0));
+        }
+        for (let q = 0; q < 2; q++) { tri(v[q], v[q + 3], v[q + 4]); tri(v[q], v[q + 4], v[q + 1]); }
+      }
+    }
+  }
+
   // ------------------------------------------------------------------ meshes
   const group = new THREE.Group();
   group.name = 'landmark:peters_deck';
@@ -469,12 +544,12 @@ if (kind == 1) {
     albedo = vColor * (0.85 + 0.15 * vnoise(p * 0.3));
     vec2 g = abs(fract(p / 7.5) - 0.5) * 7.5;
     float spot = 1.0 - smoothstep(0.25, 0.7, length(g));
-    emissive += uCool * uNight * (0.04 + 0.6 * spot);
+    emissive += uCool * uNight * (0.01 + 0.5 * spot);
   } else {
     float H = max(vW.w, 0.5), f = clamp(v / H, 0.0, 1.0);
     albedo = vColor * mix(1.05, 0.45, f);
     float fx = lines(u, 7.6, 0.8, au) * smoothstep(H - 0.7, H - 0.1, v);
-    emissive += uCool * uNight * (0.07 + 0.14 * smoothstep(0.2, 1.0, f) + 0.45 * fx);
+    emissive += uCool * uNight * (0.012 + 0.03 * smoothstep(0.2, 1.0, f) + 0.35 * fx);
   }
 } else if (kind == 3) {
   // roof-parking concrete: pour joints, tyre and oil darkening
