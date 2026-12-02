@@ -231,7 +231,9 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- places, map art
   const places = createPlaces(ctx);
-  const art = createMapArt(ctx.world, (id) => ctx.suppress.has(id) && !ctx.minorIds?.has(id), (b) => b.campus && !!greekLetters(b.name));
+  const mkArt = () => createMapArt(ctx.world, (id) => ctx.suppress.has(id) && !ctx.minorIds?.has(id), (b) => b.campus && !!greekLetters(b.name), ctx.anchors.beltline?.lines || []);
+  let art = mkArt();
+  ctx.on('ready', () => { if (ctx.anchors.beltline?.lines) art = mkArt(); });   // landmarks build after this module
   let lmReady = false;
   function ensureLandmarks() {
     if (lmReady) return;

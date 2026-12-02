@@ -192,7 +192,7 @@ export async function init(ctx) {
       hpoly(bt, b.ring, b.holes, top, true, k.roofCol, FLAT, pad);
       hpoly(bt, b.ring, b.holes, y0, false, k.trim, TRIM, pad);
       const n = b.ring.length / 2;
-      if (n <= 12) for (let i = 0; i < n; i++) {
+      if (n <= 12 && top - pad < 12) for (let i = 0; i < n; i++) {
         let x = b.ring[i * 2], z = b.ring[i * 2 + 1];
         const dx = b.cx - x, dz = b.cz - z, d = Math.hypot(dx, dz) || 1;
         x += (dx / d) * 0.4; z += (dz / d) * 0.4;
@@ -607,10 +607,10 @@ if (sf < 0.5) {
   float hw = hash2(cell + 7.0);
   vec3 wc = mix(mix(vec3(1.0, 0.52, 0.22), vec3(1.0, 0.76, 0.46), hw), vec3(0.8, 0.87, 1.0), step(0.76, hw) * officeK);
   wc *= 0.78 + 0.32 * clamp(fy / fh, 0.0, 1.0);     // ceiling light: a little brighter toward the head
-  // far away: blocks of 4 bays x 2 floors lit together (still sparkles on the skyline), then a dim average
-  vec2 cc = floor(cell / vec2(4.0, 2.0));
-  float fineC = smoothstep(1.6, 4.5, min(4.0 * bw / au, 2.0 * fh / av));
-  float farLit = mix(LIT[si] * 0.3, step(hash2b(cc * 1.37 + 3.0), LIT[si]) * (0.35 + 0.45 * hash2(cc + 5.0)), fineC) * avgW;
+  // far away: pairs of bays lit together (still sparkles on the skyline), then a dim average
+  vec2 cc = floor(cell / vec2(2.0, 1.0));
+  float fineC = smoothstep(1.6, 4.5, min(2.0 * bw / au, fh / av));
+  float farLit = mix(LIT[si] * 0.3, step(hash2b(cc * 1.37 + 3.0), LIT[si]) * (0.45 + 0.3 * hash2(cc + 5.0)), fineC) * avgW;
   emissive += wc * mix(farLit, lit * winM * (0.34 + 0.42 * hash2(cell + 23.0)), fine) * uNight;
 } else if (sf < 1.5) {
   // ---------------- plain wall (parapet insides)

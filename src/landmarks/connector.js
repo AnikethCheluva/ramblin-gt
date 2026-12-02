@@ -610,6 +610,7 @@ export async function build(ctx) {
     vertexColors: true, side: THREE.DoubleSide, vertexPars: kPars + ' attribute vec2 aUV; varying vec2 vUV;', vertexMain: 'vK = aK; vUV = aUV;',
     fragmentPars: 'varying vec4 vK; varying vec2 vUV;', fragmentMain: FENCE_FRAG,
   });
+  fence.alphaToCoverage = true;
   const signs = ctx.look.litMaterial({
     vertexPars: 'attribute vec2 aUV; varying vec2 vUV;', vertexMain: 'vUV = aUV;',
     fragmentPars: 'varying vec2 vUV; uniform sampler2D uAtlas;',
@@ -693,7 +694,8 @@ const FENCE_FRAG = /* glsl */ `
     float post = 1.0 - step(0.05, abs(fract(u / 2.6 + 0.5) - 0.5) * 2.6);
     c = max(c, max(rail, post));
   }
-  if (c < hash2(floor(gl_FragCoord.xy))) discard;
+  alpha = clamp(c, 0.0, 1.0);
+  if (c < 0.02) discard;
 `;
 
 // Sign atlas: 4 x 4 cells of 512 x 400 px, green panels with a white border and white letters (no shields, no logos).

@@ -20,7 +20,7 @@ const ROAD = { // kind -> [layer, width m]
 const STROKE_ORDER = ['path', 'road', 'major', 'motorway'];
 const TILE = 300;
 
-export function createMapArt(world, isLandmarkId, isGreek) {
+export function createMapArt(world, isLandmarkId, isGreek, extraPaths = []) {
   const tiles = new Map();
   const strokes = new Map();   // `${layer}|${width}` -> {layer, w}
   function each(x0, z0, x1, z1, fn) {
@@ -52,6 +52,12 @@ export function createMapArt(world, isLandmarkId, isGreek) {
     if (!strokes.has(key)) strokes.set(key, { layer: d[0], w: d[1], key });
     const [x0, z0, x1, z1] = bbox(r.pts);
     each(x0, z0, x1, z1, (t) => line(pathOf(t, key), r.pts));
+  }
+  for (const pts of extraPaths) {   // landmark-drawn paths OSM lacks (the BeltLine)
+    const key = 'path|4.3';
+    if (!strokes.has(key)) strokes.set(key, { layer: 'path', w: 4.3, key });
+    const [x0, z0, x1, z1] = bbox(pts);
+    each(x0, z0, x1, z1, (t) => line(pathOf(t, key), pts));
   }
   for (const b of world.buildings) {
     if (b.part && b.of) continue;
