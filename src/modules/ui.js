@@ -38,6 +38,15 @@ const MARKUP = `
   <div class="rb-panels"></div>
   <div class="rb-mini rb-panel" title="Campus map (M)"><canvas></canvas><div class="rb-mini-cap"><span><span class="rb-k">M</span> <b>MAP</b></span><span class="rb-mini-r"></span></div></div>
   <div class="rb-prompt rb-panel"><span class="rb-key">E</span><span class="rb-prompt-t"></span></div>
+  <div class="rb-controls-overview rb-panel" aria-label="Controls overview">
+    <div><b>WASD</b><span>Move</span></div>
+    <div class="rb-controls-walk"><b>Shift</b><span>Sprint</span></div>
+    <div class="rb-controls-walk"><b>1</b><span>Rocket bike</span></div>
+    <div class="rb-controls-bike"><b>Shift</b><span>Boost</span></div>
+    <div class="rb-controls-bike"><b>1</b><span>Dismount</span></div>
+    <div><b>M</b><span>Map</span></div>
+    <div><b>Esc</b><span>Pause</span></div>
+  </div>
   <div class="rb-hint">CLICK TO LOOK AROUND</div>
 </div>
 <div class="rb-banner"><div class="rb-bn-k"></div><div class="rb-bn-row"><i></i><div class="rb-bn-t"></div><i></i></div><div class="rb-bn-s"></div></div>
@@ -142,6 +151,8 @@ export async function init(ctx) {
   root.className = 'rb-root';
   root.innerHTML = MARKUP;
   root.dataset.state = ctx.state;
+  root.dataset.mode = ctx.avatar.mode;
+  ctx.on('modeChange', ({ to }) => { root.dataset.mode = to; });
   host.appendChild(root);
   const $ = (s) => root.querySelector(s);
   const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; if (parent) parent.appendChild(e); return e; };
