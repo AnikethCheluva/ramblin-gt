@@ -284,8 +284,21 @@ export async function build(ctx) {
 
   // ---------------------------------------------------------------- the grand stair, terrace and corner plaza
   const V3 = (s, p, y) => { const [x, z] = F(s, p); return [x, y, z]; };
-  const yBot = H(...F(S0 + 9, 0));
-  const nStep = Math.max(4, Math.round((Y_T - yBot) / 0.16)), rise = (Y_T - yBot) / nStep, S1 = S0 + nStep * tread;
+  // Lift the flight until no tread is under the DEM anywhere across its width (sampled at the outer edge too),
+  // with the step count held fixed while lifting, then re-derived until it settles.
+  let yBot = H(...F(S0 + 9, 0)), nStep = 0;
+  for (let k = 0; k < 6; k++) {
+    const n = Math.max(4, Math.round((Y_T - yBot) / 0.16));
+    if (n === nStep) break;
+    nStep = n;
+    for (let i = 0; i < n; i++) {
+      const w = 9 + (3 * (i + 1)) / n;
+      let h = -99;
+      for (const s of [S0 + i * tread + 0.02, S0 + (i + 1) * tread - 0.02]) for (let p = -w; p <= w + 1e-6; p += w / 12) h = Math.max(h, H(...F(s, p)) + 0.03);
+      yBot = Math.max(yBot, Y_T - ((Y_T - h) * n) / (i + 1));
+    }
+  }
+  const rise = (Y_T - yBot) / nStep, S1 = S0 + nStep * tread;
   const hw = (s) => 9 + (3 * (s - S0)) / (S1 - S0);
   // terrace slab
   G.poly([V3(-8, -PW, Y_T), V3(S0, -PW, Y_T), V3(S0, PW, Y_T), V3(-8, PW, Y_T)], [0, 1, 0], col.conc, [PAVE, 2]);

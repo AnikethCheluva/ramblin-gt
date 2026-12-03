@@ -38,6 +38,12 @@ export async function build(ctx) {
   if (!osm) return null;
   const hAt = ctx.heightAt, C = (h) => ctx.look.lin(h), col = ctx.collide, id = (s) => 'brittain:' + s;
   const Y0 = hAt(537.3, TCZ), yLow = osm.y0 - 1.2, Y = (h) => Y0 + h;
+  let FAs = FA;   // the re-baked DEM rises up to 0.7 m over the floor under the south arcade: lift that side's floor clear
+  for (let z = TZ1; z <= ZS; z += 0.5) for (const x of [AXF, 544.8, WX]) FAs = Math.max(FAs, hAt(x, z) + 0.04 - Y0);
+  const FAo = (side) => (side < 0 ? FA : FAs);
+  // Arch colliders start at the springing; where the floor is lifted they start just under the crown instead, so a
+  // 1.75 m walker still passes (the crown stays 1.85 m clear even at the full 1 m lift).
+  const AB = (side) => Y(Math.max(AS, Math.min(AS + AR - 0.08, FAo(side) + 1.78)));
   const c = {
     brick: C('#9A4B36'), stone: C('#D5CAB2'), slate: C('#888D94'), lead: C('#55585B'), dark: C('#1E1E1E'),
     lamp: C('#EFE8D6'), ceil: C('#CDBFA6'), head: C('#CFC6B4'), pave: C('#C8C2B4'), tread: C('#C9C2B3'),
@@ -110,9 +116,9 @@ export async function build(ctx) {
     const za = side < 0 ? ZN : TZ1, zb = side < 0 ? TZ0 : ZS, ops = [];
     for (const w of lanes(side)) for (const s of [-0.8, 0.8]) ops.push({ c: w + s, hw: AHW, ys: Y(AS), rise: AR });
     arcOps.push([za, zb, ops]);
-    pierced(B, c, (s, y) => [AXF, y, s], [-1, 0, 0], [1, 0, 0], [0, 0, 1], za, zb, yLow, Y(FA), () => Y(AT), ops, [], c.brick, AK, AXB - AXF, null);
-    pierced(B, c, (s, y) => [AXB, y, s], [1, 0, 0], [-1, 0, 0], [0, 0, 1], za, zb, Y(FA), Y(FA), () => Y(AT), ops, [], c.brick, AK, 0, null);
-    B.face([[AXF, Y(FA), za], [WX, Y(FA), za], [WX, Y(FA), zb], [AXF, Y(FA), zb]], [0, 1, 0], c.tread, KS);   // floor
+    pierced(B, c, (s, y) => [AXF, y, s], [-1, 0, 0], [1, 0, 0], [0, 0, 1], za, zb, yLow, Y(FAo(side)), () => Y(AT), ops, [], c.brick, AK, AXB - AXF, null);
+    pierced(B, c, (s, y) => [AXB, y, s], [1, 0, 0], [-1, 0, 0], [0, 0, 1], za, zb, Y(FAo(side)), Y(FAo(side)), () => Y(AT), ops, [], c.brick, AK, 0, null);
+    B.face([[AXF, Y(FAo(side)), za], [WX, Y(FAo(side)), za], [WX, Y(FAo(side)), zb], [AXF, Y(FAo(side)), zb]], [0, 1, 0], c.tread, KS);   // floor
     const zi0 = side < 0 ? ZN + 0.45 : za, zi1 = side < 0 ? zb : ZS - 0.45;
     B.face([[AXB, Y(AC), zi0], [WX, Y(AC), zi0], [WX, Y(AC), zi1], [AXB, Y(AC), zi1]], [0, -1, 0], c.ceil, [PLAIN, 0.04, 0, 0.22]);
     B.face([[AXF, Y(AT), za], [WX, Y(AT), za], [WX, Y(AT), zb], [AXF, Y(AT), zb]], [0, 1, 0], c.lead, [PLAIN, 0.05, 0, 0]);
@@ -120,8 +126,12 @@ export async function build(ctx) {
     B.box(AXF - 0.1, AXB + 0.1, Y(AT - 0.2), Y(AT + 0.08), zc0, zc1, c.stone, KS, true, true);
     // a stone sill step along the front, so every arch can be walked into from the lawn (at most 0.43 m, then 0.3 m).
     // Its collider runs on under the floor to the pier line: the walker's 0.4 m step look-ahead must land on it.
-    B.box(543.2, AXF + 0.05, Y(-0.5), Y(0.3), zc0, zc1, c.tread, KS);
-    col.addBox((543.2 + AXB) / 2, (zc0 + zc1) / 2, (AXB - 543.2) / 2, (zc1 - zc0) / 2, 0, { top: Y(0.3), bottom: Y(-2), id: id('sill') });
+    B.box(543.2, AXF + 0.05, Y(-0.5), Y(FAo(side) - 0.3), zc0, zc1, c.tread, KS);
+    col.addBox((543.2 + AXB) / 2, (zc0 + zc1) / 2, (AXB - 543.2) / 2, (zc1 - zc0) / 2, 0, { top: Y(FAo(side) - 0.3), bottom: Y(-2), id: id('sill') });
+    if (FAo(side) > FA + 0.3) {   // the lifted floor gets a second, lower step in front of the sill
+      B.box(542.8, 543.2, Y(-0.5), Y(FAo(side) - 0.72), zc0, zc1, c.tread, KS);
+      col.addBox(543.0, (zc0 + zc1) / 2, 0.2, (zc1 - zc0) / 2, 0, { top: Y(FAo(side) - 0.72), bottom: Y(-2), id: id('sill') });
+    }
     // corbel heads on the five wide piers of each side (pale stone blocks under a small abacus)
     const edges = [za, ...ops.flatMap((o) => [o.c - o.hw, o.c + o.hw]), zb];
     for (let i = 0; i < edges.length; i += 2) {
@@ -134,10 +144,10 @@ export async function build(ctx) {
   }
   for (const [ze, sg] of [[ZN, -1], [ZS, 1]]) {   // open ends, where the walk comes through, and their steps
     const op = [{ c: 544.8, hw: AHW, ys: Y(AS), rise: AR }], KE = KW(8, 544.8);
-    pierced(B, c, (s, y) => [s, y, ze], [0, 0, sg], [0, 0, -sg], [1, 0, 0], AXF, WX, yLow, Y(FA), () => Y(AT), op, [], c.brick, KE, 0.45, null);
-    pierced(B, c, (s, y) => [s, y, ze - 0.45 * sg], [0, 0, -sg], [0, 0, sg], [1, 0, 0], AXB, WX, Y(FA), Y(FA), () => Y(AT), op, [], c.brick, KE, 0, null);
+    pierced(B, c, (s, y) => [s, y, ze], [0, 0, sg], [0, 0, -sg], [1, 0, 0], AXF, WX, yLow, Y(FAo(sg)), () => Y(AT), op, [], c.brick, KE, 0.45, null);
+    pierced(B, c, (s, y) => [s, y, ze - 0.45 * sg], [0, 0, -sg], [0, 0, sg], [1, 0, 0], AXB, WX, Y(FAo(sg)), Y(FAo(sg)), () => Y(AT), op, [], c.brick, KE, 0, null);
     B.box(AXF - 0.1, WX, Y(AT - 0.2), Y(AT + 0.08), Math.min(ze + 0.1 * sg, ze - 0.5 * sg), Math.max(ze + 0.1 * sg, ze - 0.5 * sg), c.stone, KS, true, true);
-    flight(B, col, c, 544.8, ze, 0, sg, 1.1, Y(FA), hAt(544.8, ze + 1.4 * sg) + 0.02, 1.2);
+    flight(B, col, c, 544.8, ze, 0, sg, 1.1, Y(FAo(sg)), hAt(544.8, ze + 1.4 * sg) + 0.02, 1.2);
   }
 
   // ---------------------------------------------------------------- tower
@@ -283,10 +293,10 @@ export async function build(ctx) {
   col.addPolygon(new Float32Array([WX, ZN, HX1, ZN, HX1, ZS, WX, ZS]), { top: Y(EV), bottom: yLow - 2, id: id('hall') });
   col.addBox((TX0 + TX1) / 2, TCZ, (TX1 - TX0) / 2 + 0.12, (TZ1 - TZ0) / 2 + 0.12, 0, { top: Y(TC + 0.3), bottom: yLow - 2, id: id('tower') });
   col.addPolygon(new Float32Array(wing.flat()), { top: Y(WR), bottom: yLow - 2, id: id('wing') });
-  for (const [za, zb, ops] of arcOps) {
+  for (const [k, [za, zb, ops]] of arcOps.entries()) {
     const zm = (za + zb) / 2, hz = (zb - za) / 2;
-    col.addBox((AXF + WX) / 2, zm, (WX - AXF) / 2, hz, 0, { top: Y(FA), bottom: yLow - 2, id: id('arcade_floor') });
-    col.addBox((AXF + AXB) / 2, zm, (AXB - AXF) / 2, hz, 0, { top: Y(AT), bottom: Y(AS), id: id('arcade') });
+    col.addBox((AXF + WX) / 2, zm, (WX - AXF) / 2, hz, 0, { top: Y(FAo(k ? 1 : -1)), bottom: yLow - 2, id: id('arcade_floor') });
+    col.addBox((AXF + AXB) / 2, zm, (AXB - AXF) / 2, hz, 0, { top: Y(AT), bottom: AB(k ? 1 : -1), id: id('arcade') });
     col.addBox((AXF + WX) / 2, zm, (WX - AXF) / 2, hz, 0, { top: Y(AT), bottom: Y(AC), id: id('arcade_roof') });
     const edges = [za, ...ops.flatMap((o) => [o.c - o.hw, o.c + o.hw]), zb];
     for (let i = 0; i < edges.length; i += 2) col.addBox((AXF + AXB) / 2, (edges[i] + edges[i + 1]) / 2, (AXB - AXF) / 2, (edges[i + 1] - edges[i]) / 2, 0, { top: Y(AT), bottom: yLow - 2, id: id('arcade') });
@@ -294,7 +304,7 @@ export async function build(ctx) {
   for (const [ze, sg] of [[ZN, -1], [ZS, 1]]) {
     const zz = ze - 0.225 * sg;
     for (const [x0, x1] of [[AXF, 544.8 - AHW], [544.8 + AHW, WX]]) col.addBox((x0 + x1) / 2, zz, (x1 - x0) / 2, 0.225, 0, { top: Y(AT), bottom: yLow - 2, id: id('arcade') });
-    col.addBox(544.8, zz, AHW, 0.225, 0, { top: Y(AT), bottom: Y(AS), id: id('arcade') });
+    col.addBox(544.8, zz, AHW, 0.225, 0, { top: Y(AT), bottom: AB(sg), id: id('arcade') });
   }
   const disc = [];
   for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; disc.push(FX + Math.cos(a) * (FR + 0.4), FZ + Math.sin(a) * (FR + 0.4)); }

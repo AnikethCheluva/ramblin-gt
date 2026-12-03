@@ -170,20 +170,24 @@ export async function init(ctx) {
   const lin = look.lin;
 
   // ================================================================ cover raster (2.5 m) and distance fields
-  const C = 2.5, N = 1920, X0 = -2400, Z0 = -2400;
+  // Over the terrain's rectangle (NX x NZ cells). JO keeps the per-cell hashes keyed to the old -2400 origin, so trees
+  // inside the old square stay where they were.
+  const C = 2.5, X0 = ctx.terrain.x0, Z0 = ctx.terrain.z0;
+  const NX = Math.ceil((ctx.terrain.xMax - X0) / C), NZ = Math.ceil((ctx.terrain.zMax - Z0) / C);
+  const IO = Math.round((X0 + 2400) / C), JO = Math.round((Z0 + 2400) / C);
   const K_LAWN = 2, K_WOOD = 3, K_PATH = 8, K_ROAD = 9, K_PAVED = 10, K_WATER = 11, K_BLDG = 12;
   const F_CAMPUS = 16, F_HOME = 32, F_URBAN = 64, F_OPEN = 128;   // F_OPEN: sports lawns and quads stay open
-  const cls = new Uint8Array(N * N);
+  const cls = new Uint8Array(NX * NZ);
   const cellOf = (x, z) => {
     const i = Math.floor((x - X0) / C), j = Math.floor((z - Z0) / C);
-    return i < 0 || j < 0 || i >= N || j >= N ? -1 : j * N + i;
+    return i < 0 || j < 0 || i >= NX || j >= NZ ? -1 : j * NX + i;
   };
   const setK = (v) => (k) => { if ((cls[k] & 15) < v) cls[k] = (cls[k] & 0xf0) | v; };
   const setF = (f) => (k) => { cls[k] |= f; };
   function fillPoly(rings, fn) {   // even-odd over all rings, cell centres inside
     let z0 = Infinity, z1 = -Infinity;
     for (const r of rings) for (let i = 1; i < r.length; i += 2) { if (r[i] < z0) z0 = r[i]; if (r[i] > z1) z1 = r[i]; }
-    const j0 = Math.max(0, Math.ceil((z0 - Z0) / C - 0.5)), j1 = Math.min(N - 1, Math.floor((z1 - Z0) / C - 0.5));
+    const j0 = Math.max(0, Math.ceil((z0 - Z0) / C - 0.5)), j1 = Math.min(NZ - 1, Math.floor((z1 - Z0) / C - 0.5));
     const xs = [];
     for (let j = j0; j <= j1; j++) {
       const z = Z0 + (j + 0.5) * C;
@@ -197,19 +201,19 @@ export async function init(ctx) {
       }
       xs.sort((a, b) => a - b);
       for (let q = 0; q + 1 < xs.length; q += 2) {
-        const i0 = Math.max(0, Math.ceil((xs[q] - X0) / C - 0.5)), i1 = Math.min(N - 1, Math.floor((xs[q + 1] - X0) / C - 0.5));
-        for (let i = i0; i <= i1; i++) fn(j * N + i);
+        const i0 = Math.max(0, Math.ceil((xs[q] - X0) / C - 0.5)), i1 = Math.min(NX - 1, Math.floor((xs[q + 1] - X0) / C - 0.5));
+        for (let i = i0; i <= i1; i++) fn(j * NX + i);
       }
     }
   }
   function fillSeg(ax, az, bx, bz, r, fn) {
-    const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - r - X0) / C)), i1 = Math.min(N - 1, Math.floor((Math.max(ax, bx) + r - X0) / C));
-    const j0 = Math.max(0, Math.floor((Math.min(az, bz) - r - Z0) / C)), j1 = Math.min(N - 1, Math.floor((Math.max(az, bz) + r - Z0) / C));
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - r - X0) / C)), i1 = Math.min(NX - 1, Math.floor((Math.max(ax, bx) + r - X0) / C));
+    const j0 = Math.max(0, Math.floor((Math.min(az, bz) - r - Z0) / C)), j1 = Math.min(NZ - 1, Math.floor((Math.max(az, bz) + r - Z0) / C));
     const vx = bx - ax, vz = bz - az, l2 = vx * vx + vz * vz || 1e-9;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const px = X0 + (i + 0.5) * C - ax, pz = Z0 + (j + 0.5) * C - az;
       const t = clamp((px * vx + pz * vz) / l2, 0, 1), dx = px - vx * t, dz = pz - vz * t;
-      if (dx * dx + dz * dz <= r * r) fn(j * N + i);
+      if (dx * dx + dz * dz <= r * r) fn(j * NX + i);
     }
   }
   const AREA_K = { wood: K_WOOD, grass: K_LAWN, water: K_WATER, plaza: K_PAVED, parking: K_PAVED, pitch: K_PAVED, track: K_PAVED, stadium: K_PAVED, bridge: K_PAVED, sand: K_PAVED, playground: K_PAVED, sports: K_PAVED, dirt: K_PAVED };
@@ -236,27 +240,27 @@ export async function init(ctx) {
 
   // Chamfer distance (units of 0.25 m, 255 = 63.75 m or more) to the nearest cell passing `test`.
   function distField(test) {
-    const d = new Uint8Array(N * N);
+    const d = new Uint8Array(NX * NZ);
     for (let k = 0; k < d.length; k++) d[k] = test(cls[k] & 15) ? 0 : 255;
-    for (let j = 0; j < N; j++) for (let i = 0, k = j * N; i < N; i++, k++) {
+    for (let j = 0; j < NZ; j++) for (let i = 0, k = j * NX; i < NX; i++, k++) {
       let v = d[k];
       if (!v) continue;
       if (i > 0 && d[k - 1] + 10 < v) v = d[k - 1] + 10;
       if (j > 0) {
-        if (d[k - N] + 10 < v) v = d[k - N] + 10;
-        if (i > 0 && d[k - N - 1] + 14 < v) v = d[k - N - 1] + 14;
-        if (i < N - 1 && d[k - N + 1] + 14 < v) v = d[k - N + 1] + 14;
+        if (d[k - NX] + 10 < v) v = d[k - NX] + 10;
+        if (i > 0 && d[k - NX - 1] + 14 < v) v = d[k - NX - 1] + 14;
+        if (i < NX - 1 && d[k - NX + 1] + 14 < v) v = d[k - NX + 1] + 14;
       }
       d[k] = v;
     }
-    for (let j = N - 1; j >= 0; j--) for (let i = N - 1, k = j * N + N - 1; i >= 0; i--, k--) {
+    for (let j = NZ - 1; j >= 0; j--) for (let i = NX - 1, k = j * NX + NX - 1; i >= 0; i--, k--) {
       let v = d[k];
       if (!v) continue;
-      if (i < N - 1 && d[k + 1] + 10 < v) v = d[k + 1] + 10;
-      if (j < N - 1) {
-        if (d[k + N] + 10 < v) v = d[k + N] + 10;
-        if (i < N - 1 && d[k + N + 1] + 14 < v) v = d[k + N + 1] + 14;
-        if (i > 0 && d[k + N - 1] + 14 < v) v = d[k + N - 1] + 14;
+      if (i < NX - 1 && d[k + 1] + 10 < v) v = d[k + 1] + 10;
+      if (j < NZ - 1) {
+        if (d[k + NX] + 10 < v) v = d[k + NX] + 10;
+        if (i < NX - 1 && d[k + NX + 1] + 14 < v) v = d[k + NX + 1] + 14;
+        if (i > 0 && d[k + NX - 1] + 14 < v) v = d[k + NX - 1] + 14;
       }
       d[k] = v;
     }
@@ -459,12 +463,12 @@ export async function init(ctx) {
     }
   }
   // Area scatter: one candidate per raster cell, probability by what the ground is.
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const k = j * N + i, c = cls[k], kk = c & 15;
+  for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
+    const k = j * NX + i, c = cls[k], kk = c & 15;
     if (kk >= K_PATH || hardD[k] < (kk === K_WOOD ? 6 : 8)) continue;
-    const r = hash(i, j, 33);
+    const hi = i + IO, hj = j + JO, r = hash(hi, hj, 33);
     if (r > 0.25) continue;   // no cell rule below exceeds this
-    const x = X0 + (i + hash(i, j, 31)) * C, z = Z0 + (j + hash(i, j, 32)) * C;
+    const x = X0 + (i + hash(hi, hj, 31)) * C, z = Z0 + (j + hash(hi, hj, 32)) * C;
     let p, mix;
     if (kk === K_WOOD) { p = 0.165 * (0.4 + 1.2 * noise(x / 30, z / 30)); mix = MIX.wood; }
     else if (kk === K_LAWN) {

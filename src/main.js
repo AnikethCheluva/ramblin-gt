@@ -26,6 +26,7 @@ const MODULES = [
   ['player', () => import('./modules/player.js')],
   ['multiplayer', () => import('./modules/multiplayer.js')],
   ['wreck', () => import('./modules/wreck.js')],
+  ['team_vehicles', () => import('./modules/team_vehicles.js')],
   ['buzz', () => import('./modules/buzz.js')],
   ['dining_wars', () => import('./modules/dining_wars.js')],
   ['traditions', () => import('./modules/traditions.js')],

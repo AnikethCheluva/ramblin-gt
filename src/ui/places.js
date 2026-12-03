@@ -20,7 +20,14 @@ const SORORITIES = new Set(['Alpha Chi Omega', 'Alpha Delta Chi', 'Alpha Delta P
 
 // Districts from the real streets, local metres [x0, z0, x1, z1].
 const TECH_SQUARE = [640, -400, 935, -50];   // Spring St to West Peachtree St, 4th St to 6th St
-const MIDTOWN = [650, -2400, 2400, 372];     // east of the Downtown Connector, north of North Avenue
+const MIDTOWN = [650, -2560, 2760, 372];     // east of the Downtown Connector, north of North Avenue, to Monroe Dr
+// East-side neighbourhoods along the BeltLine (approximate boxes; the smallest box under a point wins).
+const EAST_SIDE = [
+  ['Old Fourth Ward', [1400, 150, 3080, 2340]],      // Ponce de Leon Ave to Edgewood/DeKalb, Piedmont Ave to the BeltLine
+  ['Inman Park', [3080, 1530, 3680, 2470]],          // Freedom Pkwy to the rail line, east of the BeltLine and Krog St
+  ['Poncey-Highland', [3080, 150, 3680, 1530]],      // east of the BeltLine, Ponce de Leon Ave to Freedom Pkwy
+  ['Virginia-Highland', [2760, -2560, 3680, 150]],   // east of Monroe Dr, north of Ponce de Leon Ave
+];
 const IMPORTANT_AREAS = new Set(['grass', 'pitch', 'plaza', 'stadium', 'track', 'sports', 'wood']);
 const BTYPE = {
   dormitory: 'Residence hall', university: 'Academic building', college: 'Academic building', house: 'House', apartments: 'Apartments',
@@ -97,6 +104,7 @@ export function createPlaces(ctx) {
   const techSquare = boxPlace({ name: 'Tech Square', kind: 'district', important: true, sub: 'Midtown Atlanta', key: 'tech_square' }, TECH_SQUARE);
   const midtown = boxPlace({ name: 'Midtown', kind: 'district', important: true, sub: 'Atlanta, Georgia' }, MIDTOWN);
   list.push(techSquare, midtown);
+  for (const [name, box] of EAST_SIDE) list.push(boxPlace({ name, kind: 'district', important: true, sub: 'Atlanta, Georgia' }, box));
 
   // Named areas (lawns, fields, plazas...). On-campus green spaces and fields are important (banners).
   const areaByName = new Map();

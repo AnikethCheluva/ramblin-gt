@@ -89,7 +89,7 @@ Every phase checks against this file.
 - +x east, +z south, y up. KX = 111320 * cos(LAT0) metres per degree of longitude, KZ = 110574.
 - Campus (OSM relation 3341535): S 33.7685, W -84.4074, N 33.7835, E -84.3858 (about 2.0 x 1.7 km).
 - Core, everything detailed: S 33.7660, W -84.4100, N 33.7860, E -84.3830.
-- Outer, terrain plus large and tall buildings for the horizon (Midtown and Downtown skylines): 2.4 km each way
+- Outer, terrain plus large and tall buildings for the horizon (Midtown and Downtown skylines): 2.4 km each way (terrain reaches further east and north, to x 3680 and z −2560, for Piedmont Park and the BeltLine)
   from the origin.
 
 ## Landmarks (each gets its own builder file in `src/landmarks/`)
@@ -144,5 +144,5 @@ Vercel, static. Ask the user before every deploy.
 
 ## Credits
 - Map data (c) OpenStreetMap contributors, ODbL. The baked `data/world.json` is a derivative database under ODbL.
-- Elevation: AWS Terrain Tiles (Mapzen terrarium), from USGS 3DEP / NED (public domain).
+- Elevation: USGS 3DEP bare-earth DEM (1 m lidar, 2019), via The National Map 3DEPElevation ImageServer (public domain).
 - Fonts and sounds: OFL / CC0 or synthesised in code.

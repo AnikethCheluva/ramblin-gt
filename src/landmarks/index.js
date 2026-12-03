@@ -35,4 +35,11 @@ export const LANDMARKS = [
   { key: 'divine_nine', load: () => import('./divine_nine.js') },
   { key: 'new_towers', load: () => import('./new_towers.js') },
   { key: 'gt_signs', load: () => import('./gt_signs.js') },
+  { key: 'mercedes_benz', load: () => import('./mercedes_benz.js') },
+  { key: 'skyline', load: () => import('./skyline.js') },
+  { key: 'skyline_downtown', load: () => import('./skyline_downtown.js') },
+  { key: 'beltline', load: () => import('./beltline.js') },
+  { key: 'ponce_krog', load: () => import('./ponce_krog.js') },
+  { key: 'piedmont_park', load: () => import('./piedmont_park.js') },
+  { key: 'scc', load: () => import('./scc.js') },
 ];

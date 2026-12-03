@@ -1,4 +1,5 @@
-"""Bake-time fetch: OpenStreetMap (Overpass) and terrain tiles. Cached in data/raw/; the game never calls these.
+"""Bake-time fetch: OpenStreetMap (Overpass) and the USGS 3DEP elevation raster. Cached in data/raw/; the game never
+calls these.
 
 python3 tools/fetch.py [osm] [terrain]
 """
@@ -11,8 +12,12 @@ UA = {"User-Agent": "ramblin-bake/0.1 (campus model bake script)"}
 LAT0, LON0 = 33.77466, -84.39733
 CORE = (33.7660, -84.4100, 33.7860, -84.3830)          # S, W, N, E
 _KX = 111320 * math.cos(math.radians(LAT0))
-_D = 2400.0
-OUTER = (LAT0 - _D / 110574, LON0 - _D / _KX, LAT0 + _D / 110574, LON0 + _D / _KX)
+# Outer OSM bbox = the terrain grid below (x -2400..3680, z -2560..2640), so the east and north have streets too.
+OUTER = (LAT0 - 2640 / 110574, LON0 - 2400 / _KX, LAT0 + 2560 / 110574, LON0 + 3680 / _KX)
+# Terrain grid (metres, +x east, +z south), same extent as OUTER: wider than ±2.4 km to the east and north so Piedmont Park, the BeltLine
+# Eastside Trail, Ponce City Market and the Krog Street tunnel stand on real ground (research/beltline.md, +150 m).
+# nx - 1 and nz - 1 stay multiples of 4 (ground.js draws the outer mesh at a 4-vertex stride).
+GRID = dict(x0=-2400.0, z0=-2560.0, dx=5.0, nx=1217, nz=1041)
 
 ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
@@ -57,6 +62,8 @@ Q_OUTER = """[out:json][timeout:300][maxsize:1073741824];
   way["landuse"~"forest|grass|recreation_ground|cemetery|meadow"]({b});
   way["leisure"~"park|golf_course|pitch|stadium"]({b}); relation["leisure"~"park|stadium"]({b});
   way["natural"~"wood|water|scrub"]({b}); relation["natural"~"wood|water"]({b});
+  way["landuse"~"^(commercial|retail|industrial|railway|construction)$"]({b});
+  way["building"]["name"]({b});
 );
 out body;
 >;
@@ -92,35 +99,33 @@ def overpass(query, out):
     sys.exit("overpass failed: " + out)
 
 
-def tile_xy(lat, lon, z):
-    n = 2 ** z
-    x = (lon + 180) / 360 * n
-    y = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n
-    return x, y
-
-
-def terrain(z=15):
-    d = os.path.join(RAW, "tiles")
-    os.makedirs(d, exist_ok=True)
-    S, W, N, E = OUTER
-    x0, y0 = tile_xy(N, W, z)
-    x1, y1 = tile_xy(S, E, z)
-    n = 0
-    for x in range(int(x0), int(x1) + 1):
-        for y in range(int(y0), int(y1) + 1):
-            p = os.path.join(d, "%d_%d_%d.png" % (z, x, y))
-            if os.path.exists(p):
-                continue
-            url = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/%d/%d/%d.png" % (z, x, y)
-            req = urllib.request.Request(url, headers=UA)
-            with urllib.request.urlopen(req, timeout=60) as r:
-                body = r.read()
-            if body[:8] != b"\x89PNG\r\n\x1a\n":
-                sys.exit("not a png: " + url)
-            with open(p, "wb") as f:
-                f.write(body)
-            n += 1
-    print("terrain tiles fetched", n, "x", int(x0), int(x1), "y", int(y0), int(y1), flush=True)
+def terrain():
+    """USGS 3DEP bare-earth DEM (1 m lidar over Atlanta, flown 2019-03-03) over GRID + 20 m, about 2.5 m pixels,
+    from the 3DEPElevation ImageServer (research/elevation_audit.md). The server keeps pixels square in degrees and
+    widens the bbox to fit, so the extent it really used is saved beside the TIFF and the bake reads that."""
+    out = os.path.join(RAW, "dem3dep.tif")
+    if os.path.exists(out):
+        print("cached", out)
+        return
+    KZ, g, m = 110574.0, GRID, 20.0
+    W, E = LON0 + (g["x0"] - m) / _KX, LON0 + (g["x0"] + (g["nx"] - 1) * g["dx"] + m) / _KX
+    N, S = LAT0 - (g["z0"] - m) / KZ, LAT0 - (g["z0"] + (g["nz"] - 1) * g["dx"] + m) / KZ
+    d = 2.5 / KZ                                              # degrees per pixel (2.5 m N-S, 2.09 m E-W)
+    q = dict(bbox="%.9f,%.9f,%.9f,%.9f" % (W, S, E, N), bboxSR=4326, imageSR=4326,
+             size="%d,%d" % (math.ceil((E - W) / d), math.ceil((N - S) / d)), format="tiff", pixelType="F32",
+             noData=-9999, interpolation="RSP_BilinearInterpolation", compression="None", f="json")
+    url = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?"
+    with urllib.request.urlopen(urllib.request.Request(url + urllib.parse.urlencode(q), headers=UA), timeout=300) as r:
+        j = json.loads(r.read())
+    with urllib.request.urlopen(urllib.request.Request(j["href"], headers=UA), timeout=300) as r:
+        body = r.read()
+    if body[:4] != b"II*\x00":
+        sys.exit("3dep: not a tiff")
+    with open(out, "wb") as f:
+        f.write(body)
+    with open(os.path.join(RAW, "dem3dep.json"), "w") as f:
+        json.dump(j["extent"], f)
+    print("3dep dem", len(body) // 1024, "KB", j["width"], "x", j["height"], flush=True)
 
 
 if __name__ == "__main__":

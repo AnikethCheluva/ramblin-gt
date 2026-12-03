@@ -45,6 +45,7 @@ const MARKUP = `
     <button type="button" data-transport="buzz">Buzz</button>
     <button type="button" data-transport="wreck">Wreck</button>
     <button type="button" data-transport="trike">Trike</button>
+    <div class="rb-tv"></div>
   </div>
   <div class="rb-hint">CLICK TO LOOK AROUND</div>
 </div>
@@ -230,7 +231,9 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- places, map art
   const places = createPlaces(ctx);
-  const art = createMapArt(ctx.world, (id) => ctx.suppress.has(id) && !ctx.minorIds?.has(id), (b) => b.campus && !!greekLetters(b.name));
+  const mkArt = () => createMapArt(ctx.world, (id) => ctx.suppress.has(id) && !ctx.minorIds?.has(id), (b) => b.campus && !!greekLetters(b.name), ctx.anchors.beltline?.lines || []);
+  let art = mkArt();
+  ctx.on('ready', () => { if (ctx.anchors.beltline?.lines) art = mkArt(); });   // landmarks build after this module
   let lmReady = false;
   function ensureLandmarks() {
     if (lmReady) return;
@@ -353,15 +356,20 @@ export async function init(ctx) {
   }
 
   $('.rb-transport').addEventListener('click', (e) => {
+    const tp = $('.rb-transport');
+    if (e.target.closest('.rb-transport > .rb-k')) { tp.classList.toggle('open'); return; }   // touch: header chip opens the list
     const button = e.target.closest('[data-transport]');
     if (!button || ctx.state !== 'play') return;
+    tp.classList.remove('open');
     const target = button.dataset.transport, current = ctx.avatar.mode;
     if (target === current) return;
     if (ctx.activity) { ctx.ui.toast('Finish your activity before changing transport.'); return; }
-    if (current !== 'walk' && current !== 'rocket-bike') {
+    if (target.startsWith('veh:')) { ctx.teamVehicles?.pick(target.slice(4)); return; }   // SCC garage: summon and drive
+    if (current !== 'walk' && current !== 'rocket-bike' && !current.startsWith('veh:')) {
       ctx.ui.toast(current === 'buzz' ? 'Press B to land and return to walking.' : 'Leave your current vehicle first.');
       return;
     }
+    if (target === 'walk' && current.startsWith('veh:') && ctx.teamVehicles?.getOut) { ctx.teamVehicles.getOut(); return; }   // pull over first
     if (target === 'walk') { ctx.avatar.setMode('walk'); return; }
     if (current !== 'walk') { ctx.ui.toast('Switch to walking first.'); return; }
     if (target === 'wreck' || target === 'trike') {
@@ -955,7 +963,7 @@ export async function init(ctx) {
   const zoomAt = (cx, cy, f) => {
     const wx = fm.vx + (cx - fm.W / 2) / fm.s, wz = fm.vz + (cy - fm.H / 2) / fm.s;
     fm.s = clamp(fm.s * f, 0.12, 9);
-    fm.vx = clamp(wx - (cx - fm.W / 2) / fm.s, -2400, 2400); fm.vz = clamp(wz - (cy - fm.H / 2) / fm.s, -2400, 2400);
+    fm.vx = clamp(wx - (cx - fm.W / 2) / fm.s, ctx.terrain.x0, ctx.terrain.xMax); fm.vz = clamp(wz - (cy - fm.H / 2) / fm.s, ctx.terrain.z0, ctx.terrain.zMax);
     fm.dirty = true;
   };
   fm.c.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0016)); }, { passive: false });
@@ -978,7 +986,7 @@ export async function init(ctx) {
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     p.x = e.clientX; p.y = e.clientY;
     if (fm.down && Math.hypot(e.clientX - fm.down.x, e.clientY - fm.down.y) > 6) fm.down.moved = true;
-    fm.vx = clamp(fm.vx - dx / fm.s, -2400, 2400); fm.vz = clamp(fm.vz - dy / fm.s, -2400, 2400); fm.dirty = true;
+    fm.vx = clamp(fm.vx - dx / fm.s, ctx.terrain.x0, ctx.terrain.xMax); fm.vz = clamp(fm.vz - dy / fm.s, ctx.terrain.z0, ctx.terrain.zMax); fm.dirty = true;
   });
   const fmUp = (e) => {
     fm.ptrs.delete(e.pointerId);
@@ -1168,7 +1176,7 @@ export async function init(ctx) {
     const now = performance.now(), bnOn = now < (bn.until || 0);
     if (now - wpAvoidAt > 500) {
       wpAvoidAt = now;
-      wpAvoid = [...document.querySelectorAll('.rb-mini, .rb-tbtn')].map((e) => e.getBoundingClientRect()).filter((b) => b.width && b.height);
+      wpAvoid = [...document.querySelectorAll('.rb-mini, .rb-tbtn, .rb-readout, .rb-transport')].map((e) => e.getBoundingClientRect()).filter((b) => b.width && b.height);
     }
     for (const s of wp.slots) {
       const m = s.m;
@@ -1194,7 +1202,9 @@ export async function init(ctx) {
       s.r.classList.toggle('edge', edge);
       const right = x > vw - 200;
       const inBn = bnOn && y > bn.box.top - 12 && y < bn.box.bottom + 12 && (right ? x - 160 : x) < bn.box.right && (right ? x : x + 160) > bn.box.left;
-      const mute = scan.on || inBn || (edge && placed.some(([px, py]) => Math.abs(px - x) < 120 && Math.abs(py - y) < 16));
+      const lx0 = right ? x - 160 : x, lx1 = right ? x : x + 160;   // label over a HUD panel: hide the label, keep the cell
+      const inHud = wpAvoid.some((b) => y > b.top - 12 && y < b.bottom + 12 && lx0 < b.right && lx1 > b.left);
+      const mute = scan.on || inBn || inHud || (edge && placed.some(([px, py]) => Math.abs(px - x) < 120 && Math.abs(py - y) < 16));
       if (edge && !mute) placed.push([x, y]);
       s.r.classList.toggle('mute', mute);
       if (right !== s.right) { s.right = right; s.r.classList.toggle('right', right); }

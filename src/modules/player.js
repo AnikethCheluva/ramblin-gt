@@ -574,8 +574,8 @@ bool chOn(float code, vec4 s0, float s4) {
     fragmentPars: 'uniform vec3 uFlame;',
     fragmentMain: 'albedo = uFlame; emissive = uFlame * 1.2;',
   });
-  const outerFlame = new THREE.Mesh(new THREE.ConeGeometry(0.22, 2.2, 12).rotateX(Math.PI / 2).translate(0, 0, 1.1), flameMaterial('#FF6A12'));
-  const innerFlame = new THREE.Mesh(new THREE.ConeGeometry(0.12, 1.35, 12).rotateX(Math.PI / 2).translate(0, 0, 0.675), flameMaterial('#FFF1A1'));
+  const outerFlame = new THREE.Mesh(new THREE.ConeGeometry(0.14, 1.3, 12).rotateX(Math.PI / 2).translate(0, 0, 0.65), flameMaterial('#FF6A12'));
+  const innerFlame = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.8, 12).rotateX(Math.PI / 2).translate(0, 0, 0.4), flameMaterial('#FFF1A1'));
   exhaust.add(outerFlame, innerFlame);
   exhaust.position.set(0, 1.09, 1.2);
   exhaust.visible = false;
