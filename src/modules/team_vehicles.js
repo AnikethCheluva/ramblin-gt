@@ -1,6 +1,6 @@
 // The Student Competition Center team vehicles (research/scc_vehicles.md): seven student-built cars parked in a row in
 // front of the SCC on 14th Street. Walk up and press E to collect one into your garage; collected cars appear in the
-// transport panel, can be summoned anywhere from it and are driven as avatar modes 'veh:<key>'.
+// UI hotbar (ui.js renders it from ctx.teamVehicles on 'teamVehicles:collect'), can be summoned anywhere from it and are driven as avatar modes 'veh:<key>'.
 //
 // Draw calls: ONE mesh for all seven (plus its shadow pass). Every vertex carries its vehicle index; the vertex shader
 // places it with that vehicle's matrix from a uniform array and spins / steers its wheels and rocks its body. Team names
@@ -839,21 +839,14 @@ export async function init(ctx) {
   }
   const door = () => au.noise({ dur: 0.08, gain: 0.08, filter: 'lowpass', f: 700, q: 0.7, attack: 0.003 });
 
-  // ---- garage: collect, transport panel, summon
+  // ---- garage: collect, summon (the hotbar lives in ui.js)
   const save = () => ctx.save.set('teamVehicles', { got: [...got] });
-  const panelEl = document.querySelector('.rb-tv');
-  function refreshPanel() {
-    if (!panelEl) return;
-    let html = `<div class="rb-k" style="padding:6px 6px 2px;grid-column:1/-1">Garage ${got.size}/${NV}</div>`;
-    for (const d of DEFS) if (got.has(d.key)) html += `<button type="button" data-transport="veh:${d.key}" aria-pressed="${A.mode === `veh:${d.key}`}">${d.short}</button>`;
-    panelEl.innerHTML = html;
-  }
   function collect(S) {
     const d = S.d;
     if (got.has(d.key)) return;
-    got.add(d.key); save(); refreshPanel();
+    got.add(d.key); save();
     ctx.ui.banner(d.team, `${d.name}${d.num ? ` #${d.num}` : ''} · in your garage (${got.size}/${NV})`, 2600);
-    ctx.ui.toast(got.size === NV ? 'Every SCC vehicle collected!' : 'Summon it any time from the transport panel', 2600);
+    ctx.ui.toast(got.size === NV ? 'Every SCC vehicle collected!' : 'Summon it any time from the hotbar', 2600);
     au.tone({ type: 'triangle', f: 660, f1: 990, dur: 0.25, gain: 0.05, attack: 0.01 });
     ctx.interact.remove(`tv:${d.key}`); addPrompt(S);    // refresh the prompt's label
     ctx.emit('teamVehicles:collect', { key: d.key, count: got.size });
@@ -934,7 +927,6 @@ export async function init(ctx) {
         door(); engineStart(S);
         tipT = 0;
         if (!told.has(d.key)) { told.add(d.key); ctx.save.set('teamVehicles:told', [...told]); tipT = 10; ctx.ui.banner(`${d.team}`, d.sub, 1800); }
-        refreshPanel();
       },
       exit() {
         S.occupied = false; S.wantExit = false; S.exitFrame = ctx.frame; S.settle = 1.5;
@@ -945,7 +937,6 @@ export async function init(ctx) {
         ctx.ui.panel('tv', null);
         engineStop(); door();
         drv = null;
-        refreshPanel();
       },
       update(dt) {
         if (input.pressed('reset')) { park(S, S.bay[0], S.bay[1], S.bay[2]); ctx.ui.toast('Back at the Student Competition Center'); }
@@ -974,7 +965,6 @@ export async function init(ctx) {
   ctx.interact.add({ id: 'tv:stop', pos: drvPos, r: 4, label: '', when: () => !!drv && !standing() && ctx.frame !== drv.enterFrame, use: getOut });
   ctx.on('teleport', () => { if (drv) { park(drv, A.pos.x, A.pos.z, A.yaw, A.pos.y); drvPos.copy(drv.pos); } });
   if (!ctx.markers.has('scc')) ctx.markers.set('scc', { x: SCC.x, z: SCC.z, label: 'Student Competition Center', color: '#B3A369', kind: 'pin', range: 600 });
-  refreshPanel();
 
   ctx.teamVehicles = {
     list: DEFS, got, pick, collect: (key) => { const S = VS.find((s) => s.d.key === key); if (S) collect(S); },

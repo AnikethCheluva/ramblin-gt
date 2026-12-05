@@ -4,6 +4,7 @@
 const u = (svg) => `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 const X = "xmlns='http://www.w3.org/2000/svg'";
 const HONEY = "<defs><linearGradient id='g' x1='0' y1='0' x2='.6' y2='1'><stop offset='0' stop-color='#FFE27D'/><stop offset='.55' stop-color='#EAAA00'/><stop offset='1' stop-color='#A97400'/></linearGradient></defs>";
+const SLOT = (fill, stroke, w) => u(`<svg ${X} viewBox='0 0 56 56'><path d='M9 1.5H47L54.5 9V47L47 54.5H9L1.5 47V9Z' fill='${fill}' stroke='${stroke}' stroke-width='${w}'/></svg>`);
 const BTN = (fill, stroke) => u(`<svg ${X} viewBox='0 0 66 76'>${HONEY}<path d='M33 1.5L64.5 19.5V56.5L33 74.5L1.5 56.5V19.5Z' fill='${fill}' stroke='${stroke}' stroke-width='2'/></svg>`);
 
 export default String.raw`
@@ -154,24 +155,36 @@ export default String.raw`
 .rb-mini-cap b { color: #fff; font-weight: 600; }
 
 /* prompt: the key is a honey cell */
-.rb-prompt { position: absolute; left: 50%; bottom: calc(17% + var(--sab)); transform: translateX(-50%); display: none; align-items: center; gap: 12px; padding: 7px 18px 7px 9px; white-space: nowrap; font-size: 14px; font-weight: 600; letter-spacing: .04em; }
+.rb-prompt { position: absolute; left: 50%; bottom: calc(max(17%, 112px) + var(--sab)); transform: translateX(-50%); display: none; align-items: center; gap: 12px; padding: 7px 18px 7px 9px; white-space: nowrap; font-size: 14px; font-weight: 600; letter-spacing: .04em; }
 .rb-prompt::before { display: none; }
 .rb-prompt.show { display: flex; }
 .rb-key { display: inline-grid; place-items: center; width: 30px; height: 34.6px; font-size: 14px; font-weight: 800; color: #001c36; clip-path: var(--rb-hexclip); background: var(--rb-honey); }
 
-.rb-transport { position: absolute; right: calc(var(--rb-pad) + var(--sar)); bottom: calc(28px + var(--sab)); padding: 8px; display: flex; flex-direction: column; gap: 2px; pointer-events: auto; min-width: 125px; }
-.rb-transport .rb-k { padding: 2px 6px 4px; }
-.rb-transport button { padding: 4px 8px; font-size: 11px; color: var(--rb-t2); }
-.rb-transport button:hover, .rb-transport button:focus-visible { background: rgba(179,163,105,.25); color: #fff; }
-.rb-transport button[aria-pressed="true"] { color: #fff; background: rgba(179,163,105,.3); }
-.rb-transport button[aria-pressed="true"]::before { content: '◆ '; color: var(--rb-buzz); }
-.rb-tv { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; max-height: 40vh; overflow-y: auto; }
-.rb-touchui .rb-transport { bottom: calc(175px + var(--sab)); overflow-y: auto; }
-.rb-touchui .rb-transport:not(.open) > :not(.rb-k) { display: none; }
-.rb-touchui .rb-transport > .rb-k { cursor: pointer; padding: 10px 8px; }
-.rb-touchui .rb-transport > .rb-k::after { content: ' ▴'; color: var(--rb-buzz); }
-.rb-touchui .rb-transport.open > .rb-k::after { content: ' ▾'; }
-.rb-touchui .rb-transport.open { top: calc(200px + var(--sat)); bottom: calc(175px + var(--sab)); }
+/* transport hotbar: bevelled navy cells with a Tech Gold edge, bottom centre; the active cell lifts, gets a honey edge and a
+   honey pip. Numbers are the 1-9, 0 keys (hidden on touch). The name label shows on hover and briefly after a change. */
+.rb-hotbar { position: absolute; left: 50%; bottom: calc(10px + var(--sab)); transform: translateX(-50%); max-width: calc(100vw - 420px - var(--sal) - var(--sar));
+  display: flex; flex-direction: column; align-items: center; }
+.rb-hb-row { position: relative; display: flex; align-items: flex-end; gap: 5px; max-width: 100%; padding: 7px 4px 9px; overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
+.rb-hb-row::-webkit-scrollbar { display: none; }
+.rb-slot { position: relative; flex: none; display: grid; place-items: center; width: 52px; height: 52px; transition: transform .12s;
+  background: ${SLOT('rgba(0,26,51,.84)', 'rgba(179,163,105,.62)', 1.6)} 0 0 / 100% 100% no-repeat; }
+.rb-slot svg { width: 38px; height: 38px; filter: drop-shadow(0 1px 1px rgba(0,10,20,.7)); }
+.rb-slot i { position: absolute; left: 9px; top: 6px; font-size: 10px; font-weight: 700; font-style: normal; line-height: 1; color: var(--rb-t3); }
+.rb-slot:hover, .rb-slot:focus-visible { background-image: ${SLOT('rgba(0,48,87,.9)', '#B3A369', 2)}; }
+.rb-slot:active { background-image: ${SLOT('rgba(133,116,55,.6)', '#B3A369', 2)}; }
+.rb-slot[aria-pressed="true"] { transform: translateY(-4px); background-image: ${SLOT('rgba(0,58,104,.94)', '#EAAA00', 3)}; }
+.rb-slot[aria-pressed="true"] i { color: var(--rb-buzz); }
+.rb-slot[aria-pressed="true"]::after { content: ''; position: absolute; left: 50%; bottom: -10px; width: 9px; height: 10.4px; margin-left: -4.5px; clip-path: var(--rb-hexclip); background: var(--rb-honey); }
+.rb-hb-gar { flex: none; align-self: center; display: flex; flex-direction: column; align-items: center; margin-left: 4px; padding: 4px 8px; line-height: 1.2;
+  background: rgba(0,26,50,.84); border: 1px solid var(--rb-rule); }
+.rb-hb-gar .rb-k { font-size: 9px; letter-spacing: .16em; }
+.rb-hb-gar b { font-size: 13px; }
+.rb-hb-name { padding: 2px 10px; font-size: 11px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; white-space: nowrap;
+  background: rgba(0,26,50,.84); border-bottom: 1px solid var(--rb-gold); opacity: 0; transition: opacity .25s; }
+.rb-hb-name.on { opacity: 1; }
+.rb-touchui .rb-slot i { display: none; }
+/* touch tablets: between the minimap (bottom left) and the button comb (bottom right) */
+.rb-touchui .rb-hotbar { left: calc(196px + var(--sal)); right: calc(270px + var(--sar)); max-width: none; transform: none; }
 
 .rb-hint { position: absolute; left: 50%; top: 56%; transform: translateX(-50%); display: none; padding: 7px 14px; font-size: 11px; letter-spacing: .24em; color: var(--rb-t2);
   border: 1px solid var(--rb-rule); background: rgba(0,30,56,.62); }
@@ -231,7 +244,7 @@ export default String.raw`
 .rb-bn-s { display: inline-block; padding: 3px 22px 5px; font-size: 12px; color: var(--rb-t2); letter-spacing: .06em; background: var(--rb-plate); clip-path: polygon(0 0, 100% 0, 95% 100%, 5% 100%); }
 .rb-bn-s:empty { display: none; }
 
-.rb-toasts { position: absolute; left: calc(12px + var(--sal)); right: calc(12px + var(--sar)); bottom: calc(17% + 64px + var(--sab)); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+.rb-toasts { position: absolute; left: calc(12px + var(--sal)); right: calc(12px + var(--sar)); bottom: calc(max(17%, 112px) + 64px + var(--sab)); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
 .rb-toast { padding: 7px 14px 7px 30px; font-size: 12.5px; max-width: min(520px, 100%); }
 .rb-toast::before { left: 11px; top: 50%; width: 10px; height: 11.5px; margin-top: -5.75px; clip-path: var(--rb-hexclip); background: var(--rb-honey); }
 
@@ -456,7 +469,7 @@ body:has(.rb-root[data-sheet]) #credit { display: none; }
   .rb-mini::after { width: 144px; height: 144.8px; }
   .rb-mini-cap { top: 148px; left: 6px; right: 6px; font-size: 12px; letter-spacing: .08em; }
   .rb-touchui .rb-mini-cap { display: none; }
-  .rb-touchui .rb-panels { top: calc(124px + var(--sat)); left: calc(var(--rb-pad) + var(--sal)); right: auto; align-items: flex-start; max-width: calc(100vw - 138px - var(--sal)); }
+  .rb-touchui .rb-panels { top: calc(214px + var(--sat)); left: calc(var(--rb-pad) + var(--sal)); right: auto; align-items: flex-start; max-width: calc(100vw - 138px - var(--sal)); }
   .rb-hp { font-size: 12px; }
   .rb-ms { width: auto; }
   .rb-ms-time { font-size: 19px; }
@@ -482,6 +495,16 @@ body:has(.rb-root[data-sheet]) #credit { display: none; }
   .rb-bn-row i { max-width: 46px; }
   .rb-touchui .rb-prompt { bottom: calc(232px + var(--sab)); font-size: 13px; }
   .rb-touchui .rb-toasts { bottom: calc(280px + var(--sab)); }
+  .rb-hotbar { max-width: calc(100vw - 300px - var(--sal) - var(--sar)); }
+  .rb-slot { width: 44px; height: 44px; }
+  .rb-slot svg { width: 33px; height: 33px; }
+  .rb-hb-name, .rb-hb-gar .rb-k, .rb-hb-gar b { font-size: 12px; }
+  .rb-hb-gar .rb-k { letter-spacing: .08em; }
+  /* touch: the stick owns the lower left and the button comb grows up the lower right (to ~340 px in Buzz), so the bar
+     moves to the top, under the readout and left of the minimap; its name label hangs below it */
+  .rb-touchui .rb-hotbar { top: calc(128px + var(--sat)); bottom: auto; left: calc(6px + var(--sal)); right: calc(126px + var(--sar)); max-width: none; transform: none;
+    flex-direction: column-reverse; align-items: flex-start; }
+  .rb-touchui .rb-hb-row { padding: 2px 4px 11px; }
   .rb-toast { font-size: 13px; }
   .rb-wp .l { font-size: 12px; }
 
@@ -536,10 +559,10 @@ body:has(.rb-root[data-sheet]) #credit { display: none; }
   .rb-touchui .rb-mini::after { width: 104px; height: 104.6px; }
   .rb-touchui .rb-panels { top: calc(140px + var(--sat)); max-width: 300px; }
   .rb-touchui .rb-prompt { bottom: calc(150px + var(--sab)); }
-  .rb-touchui .rb-transport { bottom: calc(160px + var(--sab)); }
-  .rb-touchui .rb-transport.open { top: calc(10px + var(--sat)); bottom: calc(10px + var(--sab)); right: calc(160px + var(--sar)); }
+  .rb-touchui .rb-hotbar { top: calc(4px + var(--sat)); left: calc(256px + var(--sal)); right: calc(168px + var(--sar)); align-items: center; }
   .rb-touchui .rb-toasts { bottom: calc(196px + var(--sab)); left: calc(262px + var(--sal)); right: calc(170px + var(--sar)); }
   .rb-banner { top: 15%; }
+  .rb-touchui .rb-banner { top: calc(84px + var(--sat)); }   /* below the hotbar and its name label */
   .rb-legal { left: auto; right: calc(6vw + var(--sar)); width: min(330px, 40vw); bottom: calc(10px + var(--sab)); text-align: right; }
 }
 
