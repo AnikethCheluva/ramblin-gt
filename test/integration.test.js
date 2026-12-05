@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { Client } from '@colyseus/sdk';
 import { requireFreePorts } from './ports.js';
+import { PROTOCOL_VERSION, DAY } from '../server/room.js';
 
 const port = 28671;
 const address = 'http://127.0.0.1:' + port;
@@ -36,12 +37,12 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   const client = new Client(address);
   const session = await (await fetch(address + '/session')).json();
   assert.ok(session.roomId);
-  const first = await client.joinById(session.roomId, { version: 2 });
+  const first = await client.joinById(session.roomId, { version: PROTOCOL_VERSION });
   first.onMessage('snapshot', () => {});
   first.onMessage('poses', () => {});
   first.onMessage('joined', () => {});
   first.onMessage('left', () => {});
-  const second = await client.joinById(session.roomId, { version: 2 });
+  const second = await client.joinById(session.roomId, { version: PROTOCOL_VERSION });
   second.onMessage('snapshot', () => {});
   second.onMessage('joined', () => {});
   second.onMessage('left', () => {});
@@ -81,27 +82,33 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   await delay(80);
   const snapshot = await waitForMessage(second, 'snapshot', () => second.send('snapshot'));
   assert.deepEqual(snapshot, [{ id: first.sessionId, ...pose, look }]);
+  const time = await waitForMessage(second, 'time', () => second.send('snapshot'));
+  assert.equal(time.rate, DAY.rate);
+  assert.ok(time.hour >= DAY.start && time.hour < DAY.start + 0.01, 'a fresh server starts at the default hour');
+  const vehiclePose = { ...pose, seq: 2, mode: 'veh:solar' };
+  const vehicle = await waitForMessage(second, 'poses', () => first.send('pose', vehiclePose));
+  assert.equal(vehicle[0][6], 'veh:solar');
   first.onMessage('chat', () => {});
   const chat = await waitForMessage(second, 'chat', () => first.send('chat', ' Hello campus '));
   assert.deepEqual(chat, { id: first.sessionId, text: 'Hello campus' });
   await delay(1010);
   const longChat = await waitForMessage(second, 'chat', () => first.send('chat', 'x'.repeat(300)));
   assert.equal(longChat.text.length, 240);
-  await assert.rejects(client.create('campus', { version: 2 }));
+  await assert.rejects(client.create('campus', { version: PROTOCOL_VERSION }));
   await assert.rejects(client.joinById(session.roomId, { version: 99 }));
   for (let index = 0; index < 38; index++) {
-    const guest = await client.joinById(session.roomId, { version: 2 });
+    const guest = await client.joinById(session.roomId, { version: PROTOCOL_VERSION });
     guest.onMessage('snapshot', () => {});
     guest.onMessage('poses', () => {});
     guest.onMessage('joined', () => {});
     guest.onMessage('left', () => {});
     guests.push(guest);
   }
-  await assert.rejects(client.joinById(session.roomId, { version: 2 }));
+  await assert.rejects(client.joinById(session.roomId, { version: PROTOCOL_VERSION }));
   await guests.pop().leave();
   let replacement;
   for (let attempt = 0; attempt < 20 && !replacement; attempt++) {
-    try { replacement = await client.joinById(session.roomId, { version: 2 }); }
+    try { replacement = await client.joinById(session.roomId, { version: PROTOCOL_VERSION }); }
     catch { await delay(50); }
   }
   assert.ok(replacement, 'a departing player should free a place');

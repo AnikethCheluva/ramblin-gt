@@ -1003,6 +1003,13 @@ export async function init(ctx) {
     object: car, pos: S.pos,
     get yaw() { return S.yaw; }, get speed() { return S.vf; }, get occupied() { return S.occupied; },
     park(p, yaw) { park(p, yaw ?? S.yaw); },
+    // Other players' Wrecks (multiplayer): the same geometry with its own parked-pose uniforms, so it never follows this car.
+    makeVisual() {
+      const m = car.material.clone();
+      m.uniforms = { ...car.material.uniforms, uBody: { value: new THREE.Matrix3() }, uBodyOff: { value: new THREE.Vector3() },
+        uWheel: { value: new THREE.Vector4() }, uWheelY: { value: new THREE.Vector4() }, uFlag: { value: new THREE.Vector4() }, uLights: { value: 0 }, uBrake: { value: 0 } };
+      return new THREE.Mesh(car.geometry, m);
+    },
   };
   readHome();
   park(home.p, home.yaw);

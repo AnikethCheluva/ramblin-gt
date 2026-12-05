@@ -979,6 +979,20 @@ export async function init(ctx) {
   ctx.teamVehicles = {
     list: DEFS, got, pick, collect: (key) => { const S = VS.find((s) => s.d.key === key); if (S) collect(S); },
     state: (key) => VS.find((s) => s.d.key === key), tris,
+    // One car for other players (multiplayer): its slice of the shared index buffer, placed by its Object3D (uM = identity).
+    makeVisual(key) {
+      const i = DEFS.findIndex((d) => d.key === key);
+      if (i < 0) return null;
+      const g = new THREE.BufferGeometry(), m = mesh.material.clone();
+      for (const [name, attr] of Object.entries(geo.attributes)) g.setAttribute(name, attr);
+      g.setIndex(geo.index);
+      g.setDrawRange(tris.slice(0, i).reduce((a, b) => a + b, 0) * 3, tris[i] * 3);
+      m.uniforms = { ...mesh.material.uniforms, uM: { value: DEFS.map(() => new THREE.Matrix4()) }, uA: { value: DEFS.map(() => new THREE.Vector4()) },
+        uS: { value: DEFS.map(() => new THREE.Vector4()) }, uDrv: { value: -1 }, uLights: { value: 0 }, uBrake: { value: 0 } };
+      const o = new THREE.Mesh(g, m);
+      o.userData.tagY = DEFS[i].top + 0.4;   // the shared bounding box spans all seven cars
+      return o;
+    },
     getOut: () => { if (drv && !drv.wantExit) getOut(); },   // pull over (at speed) or step out
   };
 

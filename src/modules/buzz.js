@@ -1090,6 +1090,16 @@ export async function init(ctx) {
     get state() { return xf.on ? 'transform' : F.state; },
     get swarm() { return SW.on; },
     object: rig,
+    // Other players' Buzz (multiplayer): body and wings in a flying rest pose, own uniforms, the same geometry.
+    makeVisual() {
+      const bm = bodyMat.clone(), wm = wingMat.clone(), g = new THREE.Group();
+      bm.uniforms = { ...bodyMat.uniforms, uHead: v4(), uAnt: v4(), uArm: v4(), uLeg: v4(), uAbd: v4(), uFx: v4() };
+      wm.uniforms = { ...wingMat.uniforms, uWing: { value: new THREE.Vector4(0.38, 0.62, 0, 0.85) }, uWing2: { value: new THREE.Vector4(1, WTILT, 0, 0) } };
+      const b = new THREE.Mesh(body.geometry, bm), w = new THREE.Mesh(wings.geometry, wm);
+      b.position.y = CY; w.position.set(0, HINGE[1], HINGE[2]); w.renderOrder = 1;
+      g.add(b, w);
+      return g;
+    },
     get debug() {
       let sw = 0;
       for (let i = 0; i < N_SWARM; i++) if (SW.s[i] > 0) sw++;
