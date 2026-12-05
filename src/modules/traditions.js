@@ -1106,6 +1106,14 @@ export async function init(ctx) {
 
   ctx.traditions = {
     whistle: blow, startCakeRace, startMini500, stealT, collect,
+    // Other players' trikes (multiplayer): own uniforms, the same geometry; userData.seat = [pelvis height, z] for the rider.
+    makeTrike() {
+      const m = trikeMesh.material.clone();
+      m.uniforms = { ...trikeMesh.material.uniforms, uTk: { value: new THREE.Vector4() } };
+      const o = new THREE.Mesh(trikeMesh.geometry, m);
+      o.userData.seat = [SEAT + 0.03, -0.08];
+      return o;
+    },
     burdell: { spots: SPOTS, found: () => S.burdell.length },
     state: () => ({
       cake: { on: cake.on, count: cake.count, t: cake.t, next: cake.next, gates: CAKE.gates.length, len: CAKE.len, ideal: IDEAL, runners: cake.runners.map((r) => +r.s.toFixed(1)) },
