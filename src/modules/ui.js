@@ -22,6 +22,28 @@ const ACTIONS = [
 const KEYNAME = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: 'Left', ArrowRight: 'Right', ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl', Escape: 'Esc' };
 const BASE_BUTTONS = [{ action: 'jump', label: 'JUMP' }, { action: 'interact', label: 'USE' }, { action: 'scan', label: 'SCAN' }, { action: 'map', label: 'MAP' }, { action: 'menu', label: 'II' }];
 
+// Hotbar icons: 32x32 side views, flat fills. Team vehicles take their livery (body, accent) from VEH below.
+const SV = (body) => `<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const WHEEL = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#0b0f14" stroke="#9AA3AD" stroke-width="1.3"/>`;
+const ICON = {
+  walk: SV('<circle cx="17" cy="6" r="3.2" fill="#F9F6E5"/><path d="M16.5 11L15 19.5M15 19.5L11 27.5M15 19.5L19.5 23.5L21 28M16.3 12.5L11.5 16.5M16.3 12.5L21.5 16" stroke="#F9F6E5" stroke-width="3"/>'),
+  'rocket-bike': SV(`<path d="M0.5 13L7.5 16.5L0.5 20L2.5 16.5Z" fill="#EAAA00"/>${WHEEL(8, 22, 5)}${WHEEL(24.5, 22, 5)}<path d="M8 22L13 14H22L24.5 22M13 14L16 22H8M22 14L21 9.5H25" stroke="#B3A369" stroke-width="2.2"/><path d="M11 13H16" stroke="#F9F6E5" stroke-width="2.4"/>`),
+  buzz: SV('<ellipse cx="12" cy="9.5" rx="5" ry="3.6" fill="#F9F6E5" fill-opacity=".85" transform="rotate(-25 12 9.5)"/><ellipse cx="18" cy="9" rx="4.2" ry="3" fill="#F9F6E5" fill-opacity=".6" transform="rotate(20 18 9)"/><path d="M2.5 19.5L6.5 18.5V20.5Z" fill="#EAAA00"/><ellipse cx="14.5" cy="19.5" rx="9" ry="6.3" fill="#EAAA00"/><path d="M12 13.8V25.2M17 13.6V25.4" stroke="#001A33" stroke-width="2.4"/><circle cx="25.5" cy="17.5" r="3.8" fill="#001A33"/><circle cx="26.6" cy="16.6" r="1.1" fill="#F9F6E5"/>'),
+  wreck: SV(`<path d="M2 23V17.5L6 16.5L8.5 9.5H19.5L21.5 16H27.5L30 18V23Z" fill="#B3A369" stroke="#F9F6E5" stroke-width="1.2"/><path d="M10 11H13.8V16H8.5ZM15.6 11H18.8L20.3 16H15.6Z" fill="#F9F6E5"/>${WHEEL(8.5, 23.5, 4.2)}${WHEEL(24, 23.5, 4.2)}`),
+  trike: SV(`${WHEEL(23, 21, 6.5)}${WHEEL(7, 25, 3.5)}<path d="M7 25L12.5 18L23 21M12.5 18L20.5 8.5M17.5 8.5H23" stroke="#EAAA00" stroke-width="2.3"/><path d="M9.5 15.5H15" stroke="#F9F6E5" stroke-width="2.6"/>`),
+};
+const VEH_SHAPE = {
+  coupe: (a, b) => `<path d="M2 22V18L6 17L11 12H20L25 17L29.5 18.5V22Z" fill="${a}" stroke="${b}" stroke-width="1.4"/><path d="M12 13.5H15.5V17H8.5ZM17 13.5H19.5L23 17H17Z" fill="#9DB2C0"/>${WHEEL(8, 22.5, 3.8)}${WHEEL(24, 22.5, 3.8)}`,
+  flat: (a, b) => `<path d="M1.5 21.5C2.5 15 8 13.5 16 13.5S29.5 15 30.5 21.5V23H1.5Z" fill="${a}" stroke="${b}" stroke-width="1.4"/><path d="M5 18H27M9.5 14.5V21M16 13.5V21M22.5 14.5V21" stroke="#3A5A8C" stroke-width="1.3"/><path d="M12.5 13.8C13.5 10.5 18.5 10.5 19.5 13.8Z" fill="${b}"/>${WHEEL(7, 23.5, 3)}${WHEEL(25, 23.5, 3)}`,
+  formula: (a, b) => `<path d="M1 8.5H9.5V11.5H1Z" fill="${b}"/><path d="M5 11.5V18" stroke="${b}" stroke-width="2"/><path d="M2 22.5V19L10.5 17.5L14 13.5H20.5L22.5 17.5L31 19.5V22.5Z" fill="${a}" stroke="${b}" stroke-width="1.4"/><path d="M11 17.5H22.5L24 20.5H9.5Z" fill="${b}"/><circle cx="17.5" cy="13" r="2.3" fill="#F9F6E5"/>${WHEEL(7.5, 22, 5)}${WHEEL(26, 22.5, 4.4)}`,
+  buggy: (a, b) => `<path d="M8 18L11 9H21L25 18M14 9L16 18" stroke="${b}" stroke-width="2"/><path d="M3 18.5H29V21H3Z" fill="${a}"/>${WHEEL(7.5, 22.5, 5)}${WHEEL(24.5, 22.5, 5)}`,
+  suv: (a, b) => `<path d="M2 22.5V17L6.5 15.5L10.5 10.5H22L27 15.5L30 17V22.5Z" fill="${a}" stroke="#F9F6E5" stroke-opacity=".7" stroke-width="1.2"/><path d="M11.5 12H16V15.5H8.5ZM17.5 12H21.5L25 15.5H17.5Z" fill="#111418"/><path d="M3 19H29" stroke="${b}" stroke-width="2"/>${WHEEL(8, 23, 4)}${WHEEL(24, 23, 4)}`,
+  kart: (a, b) => `<path d="M3 22.5H29L26.5 18.5H5.5Z" fill="${a}" stroke="${b}" stroke-width="1.6"/><path d="M12.5 18.5V11.5H17.5M21 18.5L24 12.5" stroke="${b}" stroke-width="2.2"/><rect x="21.5" y="8" width="6" height="3.5" fill="#F9F6E5"/>${WHEEL(7, 23.5, 3.6)}${WHEEL(25, 23.5, 3.6)}`,
+};
+const VEH = { wreckracing: ['coupe', '#14284B', '#B3A369'], solar: ['flat', '#F4F4F0', '#14284B'], hytech: ['formula', '#0E0E10', '#C9A85C'],
+  gtm: ['formula', '#1A1A1C', '#C8A24A'], baja: ['buggy', '#8E8068', '#C8582A'], ecocar: ['suv', '#8E9396', '#3BB3AC'], kart: ['kart', '#141414', '#B3A369'] };
+const BASE_SLOTS = [['walk', 'Walk'], ['rocket-bike', 'Rocket bike'], ['buzz', 'Buzz'], ['wreck', 'Ramblin\' Wreck'], ['trike', 'Trike']];
+
 const MARKUP = `
 <div class="rb-ar"><div class="rb-sweep"></div></div>
 <div class="rb-hud">
@@ -38,15 +60,7 @@ const MARKUP = `
   <div class="rb-panels"></div>
   <div class="rb-mini rb-panel" title="Campus map (M)"><canvas></canvas><div class="rb-mini-cap"><span><span class="rb-k">M</span> <b>MAP</b></span><span class="rb-mini-r"></span></div></div>
   <div class="rb-prompt rb-panel"><span class="rb-key">E</span><span class="rb-prompt-t"></span></div>
-  <div class="rb-transport rb-panel" role="group" aria-label="Transport modes">
-    <div class="rb-k">Transport</div>
-    <button type="button" data-transport="walk">Walk</button>
-    <button type="button" data-transport="rocket-bike">Rocket bike</button>
-    <button type="button" data-transport="buzz">Buzz</button>
-    <button type="button" data-transport="wreck">Wreck</button>
-    <button type="button" data-transport="trike">Trike</button>
-    <div class="rb-tv"></div>
-  </div>
+  <div class="rb-hotbar" role="toolbar" aria-label="Transport"><div class="rb-hb-name" aria-hidden="true"></div><div class="rb-hb-row"></div></div>
   <div class="rb-hint">CLICK TO LOOK AROUND</div>
 </div>
 <div class="rb-banner"><div class="rb-bn-k"></div><div class="rb-bn-row"><i></i><div class="rb-bn-t"></div><i></i></div><div class="rb-bn-s"></div></div>
@@ -178,14 +192,6 @@ export async function init(ctx) {
   root.innerHTML = MARKUP;
   root.dataset.state = ctx.state;
   root.dataset.mode = ctx.avatar.mode;
-  function updateTransport(mode) {
-    root.dataset.mode = mode;
-    root.querySelectorAll('[data-transport]').forEach((button) => {
-      button.setAttribute('aria-pressed', String(button.dataset.transport === mode));
-    });
-  }
-  ctx.on('modeChange', ({ to }) => updateTransport(to));
-  updateTransport(ctx.avatar.mode);
   host.appendChild(root);
   const $ = (s) => root.querySelector(s);
   const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; if (parent) parent.appendChild(e); return e; };
@@ -355,13 +361,56 @@ export async function init(ctx) {
     sheetFrom = null;
   }
 
-  $('.rb-transport').addEventListener('click', (e) => {
-    const tp = $('.rb-transport');
-    if (e.target.closest('.rb-transport > .rb-k')) { tp.classList.toggle('open'); return; }   // touch: header chip opens the list
-    const button = e.target.closest('[data-transport]');
-    if (!button || ctx.state !== 'play') return;
-    tp.classList.remove('open');
-    const target = button.dataset.transport, current = ctx.avatar.mode;
+  // ---------------------------------------------------------------- transport hotbar (bottom centre; 1-9, 0 pick a slot)
+  const hbRow = $('.rb-hb-row'), hbName = $('.rb-hb-name');
+  const slotsEl = () => hbRow.querySelectorAll('[data-transport]');
+  let nameT = 0;
+  function showName(b, ms) {   // the name label above the bar: on hover / focus, and for a moment after a change
+    clearTimeout(nameT);
+    if (!b) { hbName.classList.remove('on'); return; }
+    setText(hbName, b.dataset.name);
+    hbName.classList.add('on');
+    if (ms) nameT = setTimeout(() => hbName.classList.remove('on'), ms);
+  }
+  function renderHotbar() {
+    const tv = ctx.teamVehicles, list = BASE_SLOTS.map(([m, n]) => [m, n, ICON[m]]);
+    if (tv) for (const d of tv.list) if (tv.got.has(d.key)) { const [k, a, b] = VEH[d.key] || ['coupe', '#B3A369', '#F9F6E5']; list.push([`veh:${d.key}`, `${d.team} ${d.short}`, SV(VEH_SHAPE[k](a, b))]); }
+    hbRow.innerHTML = list.map(([m, n, icon], i) => `<button type="button" class="rb-slot" data-transport="${m}" data-name="${n}" aria-label="${n}${i < 10 ? `, key ${(i + 1) % 10}` : ''}" aria-pressed="false">${i < 10 ? `<i>${(i + 1) % 10}</i>` : ''}${icon}</button>`).join('')
+      + (tv ? `<span class="rb-hb-gar" title="Collect team cars at the Student Competition Center"><span class="rb-k">Garage</span><b>${tv.got.size}/${tv.list.length}</b></span>` : '');
+    updateHotbar(ctx.avatar.mode, false);
+  }
+  function updateHotbar(mode, announce = true) {
+    root.dataset.mode = mode;
+    let on = null;
+    slotsEl().forEach((b) => { const p = b.dataset.transport === mode; b.setAttribute('aria-pressed', String(p)); if (p) on = b; });
+    if (on && hbRow.scrollWidth > hbRow.clientWidth) hbRow.scrollLeft = Math.max(0, Math.min(hbRow.scrollLeft, on.offsetLeft - 8), on.offsetLeft + on.offsetWidth + 8 - hbRow.clientWidth);   // keep it in view
+    if (announce && ctx.state === 'play') showName(on, 2200);
+  }
+  renderHotbar();
+  ctx.on('ready', renderHotbar);   // team_vehicles loads after this module
+  ctx.on('teamVehicles:collect', renderHotbar);
+  ctx.on('modeChange', ({ to }) => updateHotbar(to));
+  hbRow.addEventListener('click', (e) => { const b = e.target.closest('[data-transport]'); if (!b) return; if (e.detail) b.blur(); selectTransport(b.dataset.transport); });   // blur: Space must jump, not re-press
+  hbRow.addEventListener('pointerover', (e) => { const b = e.target.closest('[data-transport]'); if (b) showName(b); });
+  hbRow.addEventListener('focusin', (e) => { const b = e.target.closest('[data-transport]'); if (b) showName(b); });
+  const nameOff = () => showName(hbRow.querySelector('[aria-pressed="true"]'), 700);
+  hbRow.addEventListener('pointerleave', nameOff);
+  hbRow.addEventListener('focusout', nameOff);
+  // Digits pick slots in play. Capture on window and stop the event there: the core input maps 1-3 to slot1-3 and
+  // player.js toggles the bike on slot1, which would double the switch (slot1 stays on the touch BIKE / GET OFF buttons).
+  addEventListener('keydown', (e) => {
+    const m = /^Digit(\d)$/.exec(e.code);
+    if (!m || ctx.state !== 'play' || modal || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
+    e.stopPropagation();
+    if (e.repeat) return;
+    const b = slotsEl()[(+m[1] + 9) % 10];
+    if (b) selectTransport(b.dataset.transport);
+  }, true);
+
+  function selectTransport(target) {
+    if (ctx.state !== 'play') return;
+    const current = ctx.avatar.mode;
     if (target === current) return;
     if (ctx.activity) { ctx.ui.toast('Finish your activity before changing transport.'); return; }
     if (target.startsWith('veh:')) { ctx.teamVehicles?.pick(target.slice(4)); return; }   // SCC garage: summon and drive
@@ -379,7 +428,7 @@ export async function init(ctx) {
       return;
     }
     if (ctx.avatar.modes.has(target)) ctx.avatar.setMode(target);
-  });
+  }
 
   root.addEventListener('click', (e) => {
     const b = e.target.closest('[data-act]');
@@ -752,7 +801,7 @@ export async function init(ctx) {
     };
     const rows = ACTIONS.filter(([a]) => codes(a).length).map(([a, label]) => `<tr><td>${label}</td><td>${keys(a)}</td></tr>`).join('');
     const kb = `
-      <section><div class="rb-k">Keyboard and mouse</div><table class="rb-keys"><tr><td>Look</td><td><span class="rb-cap">Mouse</span></td></tr>${rows}</table>
+      <section><div class="rb-k">Keyboard and mouse</div><table class="rb-keys"><tr><td>Look</td><td><span class="rb-cap">Mouse</span></td></tr>${rows}<tr><td>Transport hotbar</td><td><span class="rb-cap">1</span> to <span class="rb-cap">0</span></td></tr></table>
         <div class="rb-note">Click the view to capture the mouse. Esc releases it and pauses.</div></section>`;
     const tc = `
       <section><div class="rb-k">Touch</div><table class="rb-keys">
@@ -1176,7 +1225,7 @@ export async function init(ctx) {
     const now = performance.now(), bnOn = now < (bn.until || 0);
     if (now - wpAvoidAt > 500) {
       wpAvoidAt = now;
-      wpAvoid = [...document.querySelectorAll('.rb-mini, .rb-tbtn, .rb-readout, .rb-transport')].map((e) => e.getBoundingClientRect()).filter((b) => b.width && b.height);
+      wpAvoid = [...document.querySelectorAll('.rb-mini, .rb-tbtn, .rb-readout, .rb-hotbar')].map((e) => e.getBoundingClientRect()).filter((b) => b.width && b.height);
     }
     for (const s of wp.slots) {
       const m = s.m;

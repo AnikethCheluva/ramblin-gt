@@ -34,7 +34,10 @@ export async function init(ctx) {
   const pinned = ctx.params.has('snap') || ctx.params.has('hour');
   let serverTime = null;   // { hour, rate, t (performance.now() when received) }
   const timeStyle = document.createElement('style');   // the hour and speed settings follow the server while online
-  timeStyle.textContent = '.rb-mp-time [data-set="hour"], .rb-mp-time [data-set="speed"] { opacity: .4; pointer-events: none; }';
+  timeStyle.textContent = '.rb-mp-time [data-set="hour"], .rb-mp-time [data-set="speed"] { opacity: .4; pointer-events: none; }' +
+    // Chat sits under the readout (on touch phones also under the hotbar there).
+    '.rb-mp { position: fixed; left: calc(var(--rb-pad, 14px) + var(--sal, 0px)); top: calc(196px + var(--sat, 0px)); z-index: 20; width: min(300px, 80vw); color: #fff; font: 12px var(--rb-font); pointer-events: auto; }' +
+    '.rb-touchui .rb-mp { left: calc(10px + var(--sal, 0px)); top: calc(212px + var(--sat, 0px)); }';
   document.head.appendChild(timeStyle);
   const setServerTime = (time) => {
     serverTime = time;
@@ -96,7 +99,7 @@ export async function init(ctx) {
   const panel = document.createElement('section');
   panel.setAttribute('aria-label', 'Campus chat');
   panel.hidden = true;
-  panel.style.cssText = 'position:fixed;right:12px;top:60px;z-index:20;width:min(300px,80vw);color:white;font:12px var(--rb-font);pointer-events:auto';
+  panel.className = 'rb-mp';
   panel.innerHTML = '<button class="rb-btn" type="button" data-toggle>Campus chat</button> <span data-status role="status">Offline</span> <span data-online></span><div class="rb-panel" data-chat hidden style="padding:10px"><label style="display:block;margin-bottom:6px">Your name <input data-name maxlength="20" aria-label="Your name" style="max-width:150px;background:#001a33;color:#fff;border:1px solid #b3a369;padding:5px"></label><div data-messages role="log" aria-live="polite" style="height:120px;overflow:auto"></div><form><label>Message <input maxlength="240" aria-label="Message" style="max-width:145px;background:#001a33;color:#fff;border:1px solid #b3a369;padding:7px"></label> <button class="rb-btn" type="submit">Send</button></form></div>';
   (document.querySelector('.rb-root') || document.body).appendChild(panel);
   const status = panel.querySelector('[data-status]');
