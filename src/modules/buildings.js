@@ -12,15 +12,15 @@ const FACADE = 0, PLAIN = 1, TRIM = 2, FLAT = 3, PITCH = 4, BOX = 5;   // surfac
 // Colours are sRGB hex. win: [bay m, window width (fraction of bay), sill, head (fractions of floor)].
 // fh: floor height m. par: parapet m (0 = none). pitch: roof pitch in degrees when pitched.
 const LOOK = {
-  historic: { wall: ['#9A4B36', '#8F4431', '#A0533B', '#93472F', '#9E4E37'], trim: ['#D8CCAE', '#D2C6A6'], glass: ['#36434D'], roof: ['#86857F', '#7A7974'], pitched: ['#4B5157', '#475058', '#555A5E'], win: [3.0, 0.42, 0.24, 0.8], fh: 4.2, par: 0.9, pitch: 28 },
-  modern: { wall: ['#9A4B36', '#A0573F', '#8C4532', '#B49A7A', '#BEA486'], trim: ['#B9B4A8', '#8E9499', '#C8C4BA'], glass: ['#3E4F5C', '#41556A', '#3A4A56'], roof: ['#A9A8A2', '#C4C3BD', '#9A9993'], win: [3.4, 0.6, 0.2, 0.86], fh: 4.0, par: 1.0 },
-  concrete: { wall: ['#8C4A36', '#9A5A43', '#8A4A38', '#AE9070', '#A8A397'], trim: ['#B9B4A8', '#C3BEB2', '#ADA89C'], glass: ['#37444E', '#3E4F5C'], roof: ['#8F8E88', '#85847E'], win: [2.3, 0.72, 0.34, 0.82], fh: 3.8, par: 1.0 },
-  dorm: { wall: ['#9A4B36', '#A55A42', '#8F4431', '#B49A7A', '#9E5039'], trim: ['#D8CCAE', '#C9C3B5'], glass: ['#3E4F5C', '#36434D'], roof: ['#8F8E88'], pitched: ['#4B5157', '#55524D'], win: [3.0, 0.4, 0.32, 0.8], fh: 3.1, par: 0.9, pitch: 26 },
+  historic: { wall: ['#A8583F', '#A0533B', '#B0603F', '#9E5039', '#B5654A'], trim: ['#D8CCAE', '#D2C6A6'], glass: ['#36434D'], roof: ['#86857F', '#7A7974'], pitched: ['#4B5157', '#475058', '#555A5E'], win: [3.0, 0.42, 0.24, 0.8], fh: 4.2, par: 0.9, pitch: 28 },
+  modern: { wall: ['#A5533C', '#A85A41', '#9A4B36', '#A0573F', '#93472F'], trim: ['#B9B4A8', '#8E9499', '#C8C4BA'], glass: ['#3E4F5C', '#41556A', '#3A4A56'], roof: ['#A9A8A2', '#C4C3BD', '#9A9993'], win: [3.4, 0.6, 0.2, 0.86], fh: 4.0, par: 1.0 },
+  concrete: { wall: ['#9A5040', '#A0533B', '#8C4A36', '#A85A41', '#B9B4A8'], trim: ['#B9B4A8', '#C3BEB2', '#ADA89C'], glass: ['#37444E', '#3E4F5C'], roof: ['#8F8E88', '#85847E'], win: [2.3, 0.72, 0.34, 0.82], fh: 3.8, par: 1.0 },
+  dorm: { wall: ['#A5533C', '#A55A42', '#9A4B36', '#A85A41', '#9E5039'], trim: ['#D8CCAE', '#C9C3B5'], glass: ['#3E4F5C', '#36434D'], roof: ['#8F8E88'], pitched: ['#4B5157', '#55524D'], win: [3.0, 0.4, 0.32, 0.8], fh: 3.1, par: 0.9, pitch: 26 },
   deck: { wall: ['#B9B4A8', '#C2BDB1', '#ADA89C'], trim: ['#A9A398', '#B3AEA2'], glass: ['#202326'], roof: ['#7D7B76', '#86847E'], win: [8.5, 1, 0, 1], fh: 3.2, par: 1.05 },
   tower: { wall: ['#C9C2B4', '#BEB6A6', '#A9A49A'], trim: ['#B5BEC4', '#9AA4AA', '#C4CACD'], glass: ['#6E8899', '#7E95A5', '#8CA3B2', '#9DB2C0', '#788C99', '#647D8E', '#5A7181', '#4F6575'], roof: ['#8F8E88', '#9A9993'], win: [1.5, 0.6, 0.25, 0.85], fh: 3.9, par: 1.4 },
-  techsq: { wall: ['#9A4B36', '#B49A7A', '#7A3F30', '#8A8680', '#A0573F'], trim: ['#D8CCAE', '#6E7378', '#B9B4A8'], glass: ['#3E4F5C', '#3A4A58', '#41525F'], roof: ['#8F8E88'], win: [3.2, 0.62, 0.18, 0.9], fh: 4.0, par: 1.0 },
+  techsq: { wall: ['#A5533C', '#B49A7A', '#7A3F30', '#8A8680', '#A0573F'], trim: ['#D8CCAE', '#6E7378', '#B9B4A8'], glass: ['#3E4F5C', '#3A4A58', '#41525F'], roof: ['#8F8E88'], win: [3.2, 0.62, 0.18, 0.9], fh: 4.0, par: 1.0 },
   house: { wall: ['#EDEBE4', '#E8DDBF', '#B8BCBC', '#E9DC9C', '#A9B7BF', '#A8B19A', '#F2EFE6', '#9A4B36', '#8A4632', '#D9D2C3'], trim: ['#F4F2EC', '#EFEDE6'], glass: ['#3A4752'], roof: ['#8F8E88'], pitched: ['#4B5157', '#55524D', '#3F4246', '#5E4E44', '#6A6560', '#4E4A47'], win: [3.4, 0.32, 0.3, 0.8], fh: 3.0, par: 0, pitch: 32 },
-  frat: { wall: ['#9A4B36', '#9A4B36', '#8F4431', '#A0533B', '#EFEDE6', '#E6DCC2', '#93472F'], trim: ['#F4F2EC'], glass: ['#36434D'], roof: ['#8F8E88'], pitched: ['#4B5157', '#3F4246', '#55524D'], win: [3.0, 0.36, 0.28, 0.8], fh: 3.4, par: 0, pitch: 30 },
+  frat: { wall: ['#A5533C', '#A5533C', '#9A4B36', '#A85A41', '#EFEDE6', '#E6DCC2', '#9E5039'], trim: ['#F4F2EC'], glass: ['#36434D'], roof: ['#8F8E88'], pitched: ['#4B5157', '#3F4246', '#55524D'], win: [3.0, 0.36, 0.28, 0.8], fh: 3.4, par: 0, pitch: 30 },
   commercial: { wall: ['#9A4B36', '#8E5A43', '#D9CDB4', '#CFC3A8', '#BDB6A6', '#B49A7A', '#A8A397'], trim: ['#C8C2B4', '#5D6266', '#E2DBC9'], glass: ['#3E4F5C'], roof: ['#8F8E88', '#9A9993'], win: [3.6, 0.5, 0.3, 0.8], fh: 3.8, par: 0.8 },
   industrial: { wall: ['#A7AAA6', '#B8B2A2', '#8F959A', '#C4BBA5', '#9C9F98'], trim: ['#7E837F', '#8F8E88'], glass: ['#4A5660'], roof: ['#9A9994', '#8F8E88'], win: [2.6, 0.42, 0, 1], fh: 4.5, par: 0.4 },
   office: { wall: ['#C9C2B4', '#BEB6A6', '#D4CCBC', '#9A4B36', '#B49A7A', '#A9A49A'], trim: ['#B9B4A8', '#5D6266', '#D8CCAE'], glass: ['#3E4F5C', '#465A6A'], roof: ['#8F8E88'], win: [3.0, 0.5, 0.3, 0.82], fh: 3.6, par: 1.0 },
@@ -132,11 +132,12 @@ export async function init(ctx) {
     if (b.h >= 40 && !b.campus) return 'tower';
     if (b.campus) {
       if (t === 'dormitory' || t === 'residential' || t === 'apartments' || am === 'student_accommodation' || /residence|apartments|living center|houses$/i.test(nm)) return 'dorm';
+      if (HISTORIC_RE.test(nm)) return 'historic';
       if (east) return b.h >= 40 ? 'tower' : 'techsq';
-      if (Math.hypot(b.cx - 245, b.cz - 243) < 175 || HISTORIC_RE.test(nm)) return 'historic';
+      if (Math.hypot(b.cx - 245, b.cz - 243) < 175) return 'historic';
       if (b.h >= 40) return 'tower';
       const r = (hashStr(b.id) % 1000) / 1000;
-      return b.area > 2500 ? (r < 0.6 ? 'modern' : 'concrete') : r < 0.45 ? 'modern' : r < 0.85 ? 'concrete' : 'historic';
+      return b.area > 2500 ? (r < 0.6 ? 'modern' : 'concrete') : r < 0.5 ? 'modern' : 'concrete';
     }
     if (east && b.cx < connX(b.cz) + 430 && b.cz > -480 && b.cz < -40 && b.h < 40) return 'techsq';
     if (east && b.h > 30) return 'tower';
@@ -172,7 +173,7 @@ export async function init(ctx) {
     const pitched = roof !== 'flat';
     let roofCol = b.roofColor && cssBytes(THREE, b.roofColor);
     if (!roofCol) roofCol = vary(pick(pitched ? L.pitched || LOOK.house.pitched : L.roof, rnd), rnd, 0.06);
-    const win = L.win;
+    const win = b.win || L.win;
     return {
       a, wall, trim, glass, roofCol, roof, fh, pitch: L.pitch || 30,
       par: a === 'house' || a === 'shed' || a === 'canopy' || b.area < 120 ? 0 : L.par,
@@ -598,7 +599,7 @@ if (sf < 0.5) {
   albedo = mix(avgC, albedo, fine);
   // base course, cornice / parapet band with its shadow line, ground contact
   vec3 baseC = mix(vTrim, wallC, 0.4) * 0.68;
-  albedo = mix(albedo, baseC, 1.0 - inside(v, baseH, 1e6, av));
+  albedo = mix(albedo, v < 0.0 ? wallA * 0.9 : baseC, 1.0 - inside(v, baseH, 1e6, av));   // below the pad: brick lower storeys, not a plinth
   albedo = mix(albedo, vTrim * (0.96 + 0.07 * vnoise(vec2(u, v) * 0.7)), inside(v, Hb, 1e6, av));
   albedo *= 1.0 - 0.3 * inside(v, Hb - 0.16, Hb, av);
   shadeK *= mix(0.74, 1.0, smoothstep(-0.6, 2.4, v));

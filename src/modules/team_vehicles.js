@@ -661,7 +661,8 @@ export async function init(ctx) {
     const d = S.d, fx = Math.sin(S.yaw), fz = -Math.cos(S.yaw), y = S.y + 0.1, hz = d.wb / 2, gw = S.gw;
     for (let i = 0; i < 4; i++) {
       const lx = i % 2 ? d.hx : -d.hx, lf = i < 2 ? hz : -hz;
-      gw[i] = collide.groundAt(S.x - fz * lx + fx * lf, S.z + fx * lx + fz * lf, y, 0.45);
+      const wx = S.x - fz * lx + fx * lf, wz = S.z + fx * lx + fz * lf, g = collide.groundAt(wx, wz, y, 0.45);
+      gw[i] = g === ctx.heightAt(wx, wz) ? g + 0.05 : g;   // road ribbons sit 5 cm above the terrain (ground.js lift)
     }
     const p = Math.atan2(gw[0] + gw[1] - gw[2] - gw[3], 2 * d.wb), r = Math.atan2(gw[1] + gw[3] - gw[0] - gw[2], 4 * d.hx);
     if (!dt) { S.pitch = p; S.roll = r; } else if (!S.air) { const k = 1 - Math.exp(-18 * dt); S.pitch += (p - S.pitch) * k; S.roll += (r - S.roll) * k; }
@@ -694,7 +695,8 @@ export async function init(ctx) {
       const gy = collide.groundAt(cx + mx * CR, cz + mz * CR, S.y + 0.1, 0.45);
       tmp.set(cx, Math.max(S.y, gy) + 0.3, cz);
       let hit = collide.resolve(tmp, CR, Math.max(0.8, S.d.top - 0.3));
-      if (ctx.trees && ctx.trees.pushOut(tmp, CR)) hit = true;
+      const obs = ctx.wreck?.pushOut ? ctx.wreck : ctx.trees;   // the Wreck's list adds lamps, benches, bins, racks
+      if (obs && obs.pushOut(tmp, CR)) hit = true;
       if (!hit) continue;
       const dx = tmp.x - cx, dz = tmp.z - cz;
       S.x += dx; S.z += dz; px += dx; pz += dz;

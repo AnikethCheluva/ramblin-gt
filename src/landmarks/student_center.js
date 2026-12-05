@@ -638,6 +638,57 @@ export async function build(ctx) {
   };
   for (const [x, z] of [[-108, 67], [-94, 67], [-80, 67], [-66, 67], [-62.5, 88], [-113.2, 45], [-113.2, 58]]) lantern(x, z);
 
+  // ------------------------------------------------ Pathway of Progress (opened 8 March 2025, artist Merica May Jensen)
+  // A cable-net ribbon of 2,946 mirrored hexagon tiles over the stepped walk north of the Student Center (OSM
+  // w1453188192..w1453215663, the walk from central to east campus off Tech Walkway): it rises from a silver cloud granite
+  // table beside a spiral UHPC bench and climbs about 260 ft west to tree height. arts.gatech.edu, news.gatech.edu
+  // 2025-02-06, metropolismag. Mast colour is not confirmed from a photo (charcoal assumed).
+  const ppGround = (x, z) => (H(x, z) * 2 + H(x + 2, z) + H(x - 2, z) + H(x, z + 2) + H(x, z - 2)) / 6;
+  const ppCurve = new THREE.CatmullRomCurve3([[-106, 0.9, -28.8], [-113, 3.6, -23.8], [-125, 5.2, -15.6], [-142, 6.6, -6.7], [-158, 8.0, 1.6], [-167, 8.6, 6.2]].map((p) => new THREE.Vector3(...p)));
+  const ppN = 120, ppM = 6, ppPts = ppCurve.getSpacedPoints(ppN), ppLen = ppCurve.getLength();
+  const walkD = (x, z) => ((x + 101.6) * 31.2 + (z + 27.5) * 60.5) / 68.07;   // signed distance from the walk centreline (+ south)
+  const ppPos = [], ppUv = [], ppIdx = [], ppEdge = [];
+  for (let i = 0; i <= ppN; i++) {
+    const t = i / ppN, p = ppPts[i], a = ppPts[Math.max(0, i - 1)], b = ppPts[Math.min(ppN, i + 1)];
+    let tx = b.x - a.x, tz = b.z - a.z; const tl = Math.hypot(tx, tz); tx /= tl; tz /= tl;
+    const w = 1.0 + 4.6 * Math.min(1, t / 0.35) + 1.2 * Math.max(0, t - 0.35), bank = 0.45 * Math.sin(t * Math.PI * 2.4) * Math.min(1, t * 5);
+    const lx = -tz * Math.cos(bank), ly = Math.sin(bank), lz = tx * Math.cos(bank), y = ppGround(p.x, p.z) + p.y;
+    for (let j = 0; j <= ppM; j++) {
+      const v = (j / ppM - 0.5) * w, sag = -0.35 * (1 - (2 * j / ppM - 1) ** 2) * Math.min(1, t * 4);
+      ppPos.push(p.x + lx * v, y + ly * v + sag, p.z + lz * v); ppUv.push(t * ppLen, v);
+      if (i < ppN && j < ppM) { const q = i * (ppM + 1) + j; ppIdx.push(q, q + ppM + 1, q + 1, q + 1, q + ppM + 1, q + ppM + 2); }
+    }
+    ppEdge.push([p.x - lx * w / 2, y - ly * w / 2, p.z - lz * w / 2, tz, -tx], [p.x + lx * w / 2, y + ly * w / 2, p.z + lz * w / 2, -tz, tx]);
+    if (p.y < 2.2) col.addCircle(p.x, p.z, w / 2, { top: y + 0.15, bottom: y - 3, id: ID + 'pp', walkable: false }, 8);
+  }
+  // charcoal masts outside each edge (kept 1.8 m off the walk) with a stay cable to the net edge
+  k.S(K.STEEL, '#2E3134');
+  for (const i of [36, 54, 72, 90, 108, 120]) for (const s of [0, 1]) {
+    if (i === 120 && s === 1) continue;
+    const [ex, ey, ez, ox, oz] = ppEdge[i * 2 + s];
+    let mx = ex + ox * 1.2, mz = ez + oz * 1.2;
+    const d = walkD(mx, mz);
+    if (Math.abs(d) < 1.8) { const push = (Math.sign(d) || 1) * 1.8 - d; mx += 31.2 / 68.07 * push; mz += 60.5 / 68.07 * push; }
+    const g = H(mx, mz), top = Math.max(ey + 1.6, g + 3);
+    k.prism(circle(mx, mz, 0.11, 8), g - 0.3, top);
+    k.beam([mx, top - 0.1, mz], [ex, ey, ez], 0.03);
+    col.addCircle(mx, mz, 0.12, { top, bottom: g - 1, id: ID + 'ppMast', walkable: false }, 6);
+  }
+  // silver cloud granite table the ribbon rises from, and the spiral bench (ultra-high-performance concrete)
+  { const g = H(-106, -28.8); k.S(K.PLAIN, '#B9BAB6'); k.rbox(-106, -28.8, 1.3, 0.55, 0.47, g - 0.3, g + 0.85); col.addBox(-106, -28.8, 1.3, 0.55, 0.47, { top: g + 0.85, bottom: g - 1, id: ID + 'ppTable' }); }
+  {
+    const cx = -108.5, cz = -33.0, path = [];
+    for (let a = 0; a <= Math.PI * 2.6; a += 0.22) { const r = 0.9 + 1.7 * a / (Math.PI * 2.6); path.push([cx + r * Math.cos(a), cz + r * Math.sin(a)]); }
+    k.S(K.PLAIN, '#CFCAC0');
+    for (let i = 0; i + 1 < path.length; i++) {
+      const [ax, az] = path[i], [bx, bz] = path[i + 1], g = Math.min(H(ax, az), H(bx, bz));
+      k.beam([ax, g + 0.2, az], [bx, g + 0.2, bz], 0.5, 0.5);
+      col.addCircle(ax, az, 0.25, { top: g + 0.45, bottom: g - 1, id: ID + 'ppBench' }, 6);
+    }
+    for (const [x, z] of [path[0], path[path.length - 1]]) k.prism(circle(x, z, 0.25, 8), H(x, z) - 0.05, H(x, z) + 0.45);
+    treeless(circle(cx, cz, 3.4, 12));
+  }
+
   // ------------------------------------------------ collision
   const e = pt(EE);
   col.addPolygon(F([WN[0], WN[1], e(43.9), e(43.9, -2.5), e(59.9, -2.5), e(59.9), WN[2], WN[3], WN[4]]), { top: W2, bottom: yb, id: ID + 'wenn1', walkable: false });
@@ -671,5 +722,51 @@ export async function build(ctx) {
   group.name = 'student_center';
   group.add(k.mesh(mat));
   ctx.castShadow(group);
+
+  // Pathway of Progress net: 0.36 m hexagon tiles (about 2,900 over the ribbon), see-through between them. Most are
+  // polished silver mirrors, some gold-coated titanium, some textured; each is clamped at its own small tilt.
+  const ppGeo = new THREE.BufferGeometry();
+  ppGeo.setAttribute('position', new THREE.Float32BufferAttribute(ppPos, 3));
+  ppGeo.setAttribute('aUv', new THREE.Float32BufferAttribute(ppUv, 2));
+  ppGeo.setIndex(ppIdx);
+  ppGeo.computeVertexNormals();
+  const HEX = /* glsl */ `
+varying vec2 vUv;
+// x: tile coverage (antialiased), yz: cell id
+vec3 hexTile(vec2 uv) {
+  vec2 p = uv / 0.36, s = vec2(1.0, 1.7320508);
+  vec2 a = mod(p, s) - 0.5 * s, b = mod(p - 0.5 * s, s) - 0.5 * s;
+  vec2 g = dot(a, a) < dot(b, b) ? a : b;
+  float d = max(dot(abs(g), vec2(0.5, 0.8660254)), abs(g.x));
+  float aa = max(fwidth(d), 1e-4);
+  float far = smoothstep(0.12, 0.3, length(fwidth(p)));
+  return vec3(mix(clamp((0.43 - d) / aa + 0.5, 0.0, 1.0), 0.8, far), p - g);
+}`;
+  const ppOpts = { vertexPars: 'attribute vec2 aUv; varying vec2 vUv;', vertexMain: 'vUv = aUv;', side: THREE.DoubleSide };
+  const ppMat = look.litMaterial({
+    ...ppOpts,
+    fragmentPars: HEX + 'uniform vec3 uGold, uSilver, uGround;',
+    fragmentMain: /* glsl */ `
+vec3 ht = hexTile(vUv);
+alpha = ht.x;
+if (alpha < 0.02) discard;
+vec2 cell = floor(ht.yz * 2.0 + 0.5);
+float h = hash2(cell + 11.0);
+vec3 tn = normalize(n + 0.28 * (vec3(hash2b(cell), hash2(cell + 57.0), hash2b(cell + 23.0)) - 0.5));
+vec3 V = normalize(vWorld - uCamPos), r = reflect(V, tn);
+vec3 sky = mix(uHorizon, mix(uSkyMid, uSkyTop, smoothstep(0.3, 0.9, r.y)), smoothstep(0.0, 0.3, r.y));
+vec3 env = r.y >= 0.0 ? mix(horizonColor(r), sky, smoothstep(0.0, 0.25, r.y)) : mix(horizonColor(r), uGround, smoothstep(0.0, 0.2, -r.y));
+vec3 tint = h < 0.15 ? uGold : vec3(1.0);
+float rough = step(0.8, h);
+albedo = mix(vec3(0.05), uSilver, rough);
+float sh = sunShadow(vWorld, tn);
+emissive = env * tint * mix(0.85, 0.22, rough) + uSunColor * tint * pow(max(dot(r, uSunDir), 0.0), 120.0) * 2.5 * (1.0 - rough) * sh * (1.0 - uNight);`,
+    uniforms: { uGold: { value: look.linV('#E2C27A') }, uSilver: { value: look.linV('#B9BCBF') }, uGround: { value: look.linV('#7C8068') } },
+  });
+  ppMat.alphaToCoverage = true;
+  const ppMesh = new THREE.Mesh(ppGeo, ppMat);
+  ppMesh.name = 'student_center:pathway_of_progress';
+  group.add(ppMesh);
+  ctx.castShadow(ppMesh, look.depthMaterial({ ...ppOpts, fragmentPars: HEX, depthMain: 'if (hexTile(vUv).x < 0.5) discard;' }));
   return group;
 }

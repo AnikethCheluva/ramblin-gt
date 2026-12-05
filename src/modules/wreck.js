@@ -8,7 +8,7 @@
 // No logos: the doors say TECH in plain block letters, the spare cover carries a blank shield, the pennants are plain.
 //
 //   ctx.wreck = { object, pos (live Vector3, ground under the axle midpoint), yaw, speed (m/s, signed), occupied,
-//                 park(pos, yaw) }
+//                 park(pos, yaw), pushOut(p, r) -> hit (trunks and street furniture, for the other vehicles) }
 //   avatar mode 'wreck' (label 'Wreck'); event 'wreck:horn' { x, z } whenever the klaxon sounds.
 import * as THREE from 'three';
 
@@ -19,7 +19,7 @@ const ACC = 6, ACC_REV = 3.4, BRAKE = 10.5, GRIP = 8, G = 14;      // m/s²
 // ponytail: three circles, not an oriented box, so a corner can graze a wall by ~10 cm; sweep an OBB if that shows.
 const CIRCLES = [0.95, -0.15, -1.25], CR = 0.83;
 const BOX_HW = 0.86, BOX_NOSE = 1.77, BOX_TAIL = 2.03;              // body outline from the axle midpoint (m)
-const TRUNK = 0.3, TCELL = 16;                                      // tree trunk radius, obstacle grid cell (m)
+const TRUNK = 0.3, TCELL = 16, RIB = 0.05;                          // trunk radius, obstacle grid cell, road ribbon lift (m)
 // Solid street furniture from ctx.trees.props: [kind, radius, half spacing of two circles along its length (0: one)].
 const FURNITURE = [['lamp', 0.2, 0], ['banner', 0.2, 0], ['bin', 0.3, 0], ['bench', 0.3, 0.55], ['bikes', 0.35, 0.6]];
 const GEARS = [3.11, 1.77, 1.0], GEAR_NAME = ['1st', '2nd', '3rd'];
@@ -576,6 +576,26 @@ export async function init(ctx) {
     for (let i = 0; i < ON; i++) idx[fill[cell(i)]++] = i;
     return { nx, nz, x0: t.x0, z0: t.z0, start, idx };
   })() : null;
+  // The same trunks and furniture for every other vehicle (team cars, rocket bike, trike): moves p (a Vector3, feet)
+  // off any post within r and returns true on a hit. ctx.trees.pushOut only knows trunks.
+  function pushOut(p, r) {
+    if (!OG) return false;
+    const R = r + 0.35;
+    let hit = false;
+    const gx0 = Math.max(0, Math.floor((p.x - R - OG.x0) / TCELL)), gx1 = Math.min(OG.nx - 1, Math.floor((p.x + R - OG.x0) / TCELL));
+    const gz0 = Math.max(0, Math.floor((p.z - R - OG.z0) / TCELL)), gz1 = Math.min(OG.nz - 1, Math.floor((p.z + R - OG.z0) / TCELL));
+    for (let gz = gz0; gz <= gz1; gz++) for (let gx = gx0; gx <= gx1; gx++) {
+      const c = gx + gz * OG.nx;
+      for (let k = OG.start[c]; k < OG.start[c + 1]; k++) {
+        const i = OG.idx[k] * 4, rr = r + O[i + 3], dx = p.x - O[i], dz = p.z - O[i + 1], d2 = dx * dx + dz * dz;
+        if (d2 >= rr * rr || p.y > O[i + 2] + 2.5 || p.y + 1.5 < O[i + 2]) continue;
+        const d = Math.sqrt(d2);
+        if (d < 1e-4) p.x += rr; else { p.x += (dx / d) * (rr - d); p.z += (dz / d) * (rr - d); }
+        hit = true;
+      }
+    }
+    return hit;
+  }
   // A trunk or post is small next to the car, so it is tested against the body's real outline (the parked collider's
   // box) rather than the wall circles, whose gaps and corners would let a pole 0.3 m into a fender, and pushes the car
   // straight off it; a hit off the axis swings the car like a wall does.
@@ -620,7 +640,8 @@ export async function init(ctx) {
     const fx = Math.sin(S.yaw), fz = -Math.cos(S.yaw), y = S.y + 0.1;
     for (let i = 0; i < 4; i++) {
       const lx = i % 2 ? HX : -HX, lf = i < 2 ? HZ : -HZ;
-      gw[i] = collide.groundAt(S.x - fz * lx + fx * lf, S.z + fx * lx + fz * lf, y, 0.45);
+      const wx = S.x - fz * lx + fx * lf, wz = S.z + fx * lx + fz * lf, g = collide.groundAt(wx, wz, y, 0.45);
+      gw[i] = g === ctx.heightAt(wx, wz) ? g + RIB : g;   // road ribbons sit RIB above the terrain (ground.js lift)
     }
     const p = Math.atan2(gw[0] + gw[1] - gw[2] - gw[3], 2 * WB), r = Math.atan2(gw[1] + gw[3] - gw[0] - gw[2], 2 * TRACK);
     if (!dt) { S.pitch = p; S.roll = r; } else if (!S.air) { const k = 1 - Math.exp(-18 * dt); S.pitch += (p - S.pitch) * k; S.roll += (r - S.roll) * k; }
@@ -1003,6 +1024,7 @@ export async function init(ctx) {
     object: car, pos: S.pos,
     get yaw() { return S.yaw; }, get speed() { return S.vf; }, get occupied() { return S.occupied; },
     park(p, yaw) { park(p, yaw ?? S.yaw); },
+    pushOut,
   };
   readHome();
   park(home.p, home.yaw);
