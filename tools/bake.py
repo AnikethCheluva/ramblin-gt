@@ -5,6 +5,7 @@
 
 python3 tools/bake.py            everything
 python3 tools/bake.py terrain    terrain only: rewrites terrain.bin.gz and world.json's "terrain"/"h0", keeps the rest
+python3 tools/bake.py world      world.json only: keeps terrain.bin.gz as it is
 """
 import gzip, json, math, os, re, sys
 from array import array
@@ -19,7 +20,7 @@ from fetch import CORE, GRID, LAT0, LON0, OUTER  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, "data", "raw")
-OUT = os.path.join(ROOT, "data")
+OUT = os.environ.get("BAKE_OUT") or os.path.join(ROOT, "data")
 KX = 111320 * math.cos(math.radians(LAT0))
 KZ = 110574.0
 CAMPUS_REL = 3341535
@@ -345,9 +346,26 @@ print("buildings", len(buildings), "outer", sum(1 for b in buildings if b.get("o
 WIDTH = {
     "motorway": 11.0, "trunk": 10.0, "primary": 12.0, "secondary": 10.5, "tertiary": 9.0, "residential": 7.0,
     "unclassified": 6.5, "service": 4.5, "living_street": 5.5, "pedestrian": 6.0, "footway": 2.4, "path": 2.0,
-    "cycleway": 2.4, "steps": 2.6, "track": 3.0, "motorway_link": 6.0, "trunk_link": 6.0, "primary_link": 6.0,
+    "cycleway": 3.0, "steps": 2.6, "track": 3.0, "motorway_link": 6.0, "trunk_link": 6.0, "primary_link": 6.0,
     "secondary_link": 6.0, "tertiary_link": 5.5, "bridleway": 2.0, "platform": 3.0, "busway": 7.0, "road": 6.0,
 }
+# Measured widths of GT's main walks (research/culc_green.md; Atlantic Drive is a converted street, SCUP award page).
+WIDTH_ID = {9245986: 7, 303454533: 7, 1072133831: 7, 41679635: 7, 41604183: 7, 369133027: 7, 43735098: 7,
+            178721866: 6.5, 179980954: 7, 233974186: 6, 1453230957: 6, 1453230958: 6,
+            233974187: 6, 233974191: 6, 233974193: 6, 233974195: 6, 43674693: 6}
+VEHICLE = {"motorway", "trunk", "primary", "secondary", "tertiary", "residential", "unclassified", "service", "living_street",
+           "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link", "busway", "road"}
+WIDE = {"motorway", "motorway_link", "trunk", "trunk_link"}
+LANE_W = 3.1     # urban travel lane (10-11 ft)
+BIKE_W, PARK_W = 1.5, 2.2   # added per side: bike lane (its line sits this far in from the kerb), parallel parking lane
+BIKE = ("lane", "track")   # painted or kerb-protected bike lanes inside the kerbs (separately mapped ones are their own ways)
+TURN = {"left", "right", "slight_left", "slight_right", "sharp_left", "sharp_right", "merge_to_left", "merge_to_right", "reverse"}
+
+
+def turn_only(v):
+    return sum(1 for e in (v or "").split("|") if e and set(e.split(";")) <= TURN)
+
+
 roads, areas = [], []
 for key, e in ways.items():
     if isinstance(key, tuple):
@@ -373,14 +391,41 @@ for key, e in ways.items():
                     a["hl"] = holes
                 if t.get("name"):
                     a["n"] = t["name"]
+                if t.get("surface"):
+                    a["tg"] = t["surface"]
                 areas.append(a)
         continue
-    w = num(t.get("width"))
-    if not w and num(t.get("lanes")) and hw not in ("footway", "path", "cycleway", "steps"):
-        w = num(t["lanes"]) * 3.3 + 1.0
-    w = w or WIDTH.get(hw, 4.0)
+    if t.get("oneway") == "-1":
+        c = c[::-1]
     ls = LineString(c).simplify(0.3)
-    rd = {"id": "w%d" % key, "k": hw, "w": dm(w), "p": [v for xy in ls.coords for v in (dm(xy[0]), dm(xy[1]))]}
+    rd = {"id": "w%d" % key, "k": hw, "p": [v for xy in ls.coords for v in (dm(xy[0]), dm(xy[1]))]}
+    # Width: a measured width, the width tag, lanes x LANE_W (+ painted bike lanes and parallel parking), or the default.
+    rd["_wt"] = WIDTH_ID.get(key) or num(t.get("width"))
+    if hw == "cycleway" and t.get("foot") == "designated" and campus_union is not None and campus_union.contains(Point(c[len(c) // 2])):
+        rd["_wt"] = rd["_wt"] or 4.5     # GT's main walks are mapped as shared foot/bike ways
+    if hw in VEHICLE:
+        ln, ow = num(t.get("lanes")), t.get("oneway") in ("yes", "-1")
+        if ln and ls.length > 120 and hw not in WIDE:       # lanes counts the turn bay at the end; the block is only as wide as its through lanes
+            ln -= sum(turn_only(t.get(k)) for k in ("turn:lanes", "turn:lanes:forward", "turn:lanes:backward"))
+        rd["_ln"] = int(ln) if ln and ln > 0 else None
+        cw = lambda sd: t.get("cycleway:" + sd) or t.get("cycleway:both") or (t.get("cycleway") == "lane" and (sd == "right" or not ow) and "lane")
+        pk = lambda sd: next((t[k] for k in ("parking:" + sd, "parking:both", "parking:lane:" + sd, "parking:lane:both") if t.get(k)), "")
+        bl = (cw("left") in BIKE) + 2 * (cw("right") in BIKE)
+        pp = (pk("left") in ("parallel", "yes", "lane")) + 2 * (pk("right") in ("parallel", "yes", "lane"))
+        if hw in WIDE:                   # the Connector and its ramps keep their widths (trench.js carves by them)
+            bl = pp = 0
+        if bl:
+            rd["bl"] = bl
+        if pp:
+            rd["pk"] = pp
+        if not any(k.startswith("cycleway") for k in t) and hw in ("primary", "secondary", "tertiary"):
+            rd["_cw"] = 1                # bike lanes unknown: continue the neighbours'
+        if num(t.get("lanes:backward")) and not ow and rd["_ln"]:
+            rd["lb"] = min(int(num(t["lanes:backward"])), rd["_ln"] - 1)
+    if t.get("footway") == "crossing":
+        cm = t.get("crossing:markings") or ("no" if t.get("crossing") == "unmarked" else None)
+        if cm:
+            rd["cm"] = cm
     for src, dst in (("name", "n"), ("surface", "s"), ("footway", "fw")):
         if t.get(src):
             rd[dst] = t[src]
@@ -392,9 +437,51 @@ for key, e in ways.items():
         rd["ly"] = int(num(t["layer"])) * (-1 if str(t["layer"]).startswith("-") else 1)
     if num(t.get("lanes")):
         rd["ln"] = int(num(t["lanes"]))
-    if t.get("oneway") == "yes":
+    if t.get("oneway") in ("yes", "-1"):
         rd["ow"] = 1
     roads.append(rd)
+
+# A way with no lanes tag takes the lane count of a same-named way it continues (the narrowest such neighbour), and one
+# with no cycleway tags the bike lanes both its same-named neighbours have, so a street does not jump in width where
+# OSM splits it. Then every width is set.
+ends = {}
+for rd in roads:
+    if "_ln" in rd and rd.get("n"):
+        for k in ((rd["p"][0], rd["p"][1]), (rd["p"][-2], rd["p"][-1])):
+            ends.setdefault(k, []).append(rd)
+for _ in range(6):
+    got = []
+    for rd in roads:
+        if "_ln" not in rd or rd["_ln"] or rd["_wt"] or not rd.get("n") or rd["k"] in WIDE:
+            continue
+        nb = [o["_ln"] for k in ((rd["p"][0], rd["p"][1]), (rd["p"][-2], rd["p"][-1])) for o in ends.get(k, [])
+              if o is not rd and o.get("n") == rd["n"] and o["_ln"]]
+        if nb:
+            got.append((rd, min(nb)))
+    for rd, ln in got:
+        rd["_ln"] = ln
+for _ in range(6):
+    got = []
+    for rd in (r for r in roads if r.get("_cw") == 1 and r.get("n")):
+        nb = [o for k in ((rd["p"][0], rd["p"][1]), (rd["p"][-2], rd["p"][-1])) for o in ends.get(k, [])
+              if o is not rd and o.get("n") == rd["n"] and o.get("_cw") != 1]
+        if nb:
+            bl = 3
+            for o in nb:
+                bl &= o.get("bl", 0)
+            got.append((rd, bl))
+    for rd, bl in got:
+        rd["_cw"] = 2
+        if bl and not rd.get("ow"):
+            rd["bl"] = bl
+for rd in roads:
+    ln, wt, hw = rd.pop("_ln", None), rd.pop("_wt"), rd["k"]
+    rd.pop("_cw", None)
+    x = BIKE_W * bin(rd.get("bl", 0)).count("1") + PARK_W * bin(rd.get("pk", 0)).count("1")
+    if ln:
+        rd["ln"] = ln
+    w = wt or (ln * (3.3 if hw in WIDE else LANE_W) + 1.0 + x if ln else WIDTH.get(hw, 4.0) + x)
+    rd["w"] = dm(w)
 print("roads", len(roads))
 
 # ------------------------------------------------------------------ areas
@@ -528,5 +615,9 @@ world = {
     "buildings": buildings, "roads": roads, "areas": areas, "trees": trees, "pois": pois, "props": props,
     "barriers": barriers, "campus": campus_rings,
 }
-bake_terrain()
+if sys.argv[1:] == ["world"]:
+    import shutil
+    shutil.copyfile(os.path.join(OUT, "terrain.bin.gz"), os.path.join(OUT, "terrain.bin.gz.tmp"))
+else:
+    bake_terrain()
 write(world)

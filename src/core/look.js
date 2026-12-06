@@ -301,9 +301,9 @@ const K = [
   { e: -3, top: '#1a3160', mid: '#43588a', hor: '#7a7593', horSun: '#d0744c', sun: '#ff7a3d', tint: [0.3, 0.24, 0.26], shade: [0.18, 0.19, 0.3], bounce: [0.03, 0.02, 0.02], fog: [0.00028, 0.00008, 1 / 38, 0.92], night: 0.8, exp: 1.15 },
   { e: 0, top: '#33558f', mid: '#7f8bb0', hor: '#cfa79a', horSun: '#f29a58', sun: '#ff9446', tint: [0.95, 0.55, 0.3], shade: [0.34, 0.34, 0.48], bounce: [0.1, 0.05, 0.02], fog: [0.00028, 0.0001, 1 / 40, 0.92], night: 0.35, exp: 1.05 },
   { e: 5, top: '#4776b6', mid: '#8fb0d6', hor: '#dcd0c0', horSun: '#f7c27c', sun: '#ffbf72', tint: [1.18, 0.82, 0.52], shade: [0.4, 0.43, 0.58], bounce: [0.12, 0.07, 0.03], fog: [0.00026, 0.0001, 1 / 40, 0.9], night: 0, exp: 1 },
-  { e: 12, top: '#4f86c8', mid: '#8dbae2', hor: '#d7dde0', horSun: '#f0dcb0', sun: '#ffe0ad', tint: [1.2, 1.0, 0.8], shade: [0.42, 0.48, 0.62], bounce: [0.11, 0.075, 0.04], fog: [0.00023, 0.00009, 1 / 36, 0.88], night: 0, exp: 1 },
-  { e: 25, top: '#4a8ad6', mid: '#8cc0ea', hor: '#cfe0ea', horSun: '#e9e8dd', sun: '#fff2dc', tint: [1.18, 1.12, 1.02], shade: [0.44, 0.5, 0.64], bounce: [0.1, 0.07, 0.04], fog: [0.00022, 0.00008, 1 / 35, 0.88], night: 0, exp: 1 },
-  { e: 50, top: '#3e82d4', mid: '#86bceb', hor: '#cde1ec', horSun: '#e3ebee', sun: '#fff6e8', tint: [1.15, 1.12, 1.06], shade: [0.46, 0.52, 0.64], bounce: [0.1, 0.07, 0.04], fog: [0.0002, 0.00008, 1 / 35, 0.88], night: 0, exp: 1 },
+  { e: 12, top: '#4f86c8', mid: '#8dbae2', hor: '#d7dde0', horSun: '#f0dcb0', sun: '#ffe0ad', tint: [1.2, 1.0, 0.8], shade: [0.42, 0.48, 0.62], bounce: [0.11, 0.075, 0.04], fog: [0.00016, 0.00009, 1 / 36, 0.88], night: 0, exp: 1 },
+  { e: 25, top: '#4a8ad6', mid: '#8cc0ea', hor: '#cfe0ea', horSun: '#e9e8dd', sun: '#fff2dc', tint: [1.18, 1.12, 1.02], shade: [0.44, 0.5, 0.64], bounce: [0.1, 0.07, 0.04], fog: [0.00014, 0.00008, 1 / 35, 0.88], night: 0, exp: 1 },
+  { e: 50, top: '#3e82d4', mid: '#86bceb', hor: '#cde1ec', horSun: '#e3ebee', sun: '#fff6e8', tint: [1.15, 1.12, 1.06], shade: [0.46, 0.52, 0.64], bounce: [0.1, 0.07, 0.04], fog: [0.00014, 0.00008, 1 / 35, 0.88], night: 0, exp: 1 },
 ].map((k) => ({
   ...k, top: linV(k.top), mid: linV(k.mid), hor: linV(k.hor), horSun: linV(k.horSun), sun: linV(k.sun),
   tint: new THREE.Vector3(...k.tint), shade: new THREE.Vector3(...k.shade), bounce: new THREE.Vector3(...k.bounce),

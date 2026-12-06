@@ -42,4 +42,5 @@ export const LANDMARKS = [
   { key: 'ponce_krog', load: () => import('./ponce_krog.js') },
   { key: 'piedmont_park', load: () => import('./piedmont_park.js') },
   { key: 'scc', load: () => import('./scc.js') },
+  { key: 'kendeda', load: () => import('./kendeda.js') },
 ];

@@ -32,13 +32,15 @@ export function createNpcs(ctx) {
   const col = ctx.collide, camera = ctx.camera, A = ctx.avatar, TR = ctx.terrain;
   const surface = (x, z) => (ctx.ground && ctx.ground.surfaceAt ? ctx.ground.surfaceAt(x, z) : ctx.heightAt(x, z));
   const recs = [];
+  const traffic = createTraffic(ctx);
   const api = {
     list: recs, enabled: !!ctx.characters, max: 60, avoidTops: null,
-    update, take, place, drive, stagger, dress, release, inView, stats, hide: hideAll,
+    update, take, place, drive, stagger, dress, release, inView, stats, hide: hideAll, traffic,
   };
   if (!api.enabled) {   // no characters (player.js off): an empty crowd that never hands anyone over
     const no = () => null;
-    return Object.assign(api, { update: no, take: no, place: no, drive: () => 0, stagger: no, dress: no, release: no, inView: () => false, stats: () => ({}), hide: no });
+    const roll = (dt) => traffic.update(dt, A.pos.x, A.pos.z, ctx.state === 'play');
+    return Object.assign(api, { update: roll, take: no, place: no, drive: () => 0, stagger: no, dress: no, release: no, inView: () => false, stats: () => ({}), hide: no });
   }
 
   // ---------------------------------------------------------------- the walkway graph
@@ -128,6 +130,7 @@ export function createNpcs(ctx) {
     const k = r * 1.5;
     return Math.abs(vx * cb.rx + vy * cb.ry + vz * cb.rz) <= a * cb.th + k && Math.abs(vx * cb.ux + vy * cb.uy + vz * cb.uz) <= a * cb.tv + k;
   }
+  traffic.inView = inView;
 
   // ---------------------------------------------------------------- records and characters
   const group = new THREE.Group();
@@ -413,7 +416,7 @@ export function createNpcs(ctx) {
       // where the player is and how much room to give
       const mode = A.mode, flying = mode === 'buzz' && A.pos.y > ctx.heightAt(px, pz) + 2.5;
       near.on = play && !flying; near.x = px; near.z = pz; near.vx = A.vel.x; near.vz = A.vel.z;
-      near.car = mode === 'wreck';
+      near.car = mode === 'wreck' || mode.startsWith('veh:') || mode === 'rocket-bike' || mode === 'trike';
       near.clear = near.car ? 2.3 : 1.25; near.ahead = near.car ? 4 + Math.hypot(A.vel.x, A.vel.z) * 0.6 : 4.2; near.r = near.car ? 1.9 : 0.62;
       let active = 0;
       for (const r of recs) {
@@ -472,6 +475,7 @@ export function createNpcs(ctx) {
       o.rotation.set(0, -r.yaw, r.tilt);
       if (live) r.char.update(dt, r.gait, r.air, r.vy);
     }
+    traffic.update(dt, px, pz, live);
   }
   function stats() {
     let walk = 0, loit = 0, owned = 0, visible = 0, top = 0;
@@ -482,4 +486,260 @@ export function createNpcs(ctx) {
     return { walk, loiter: loit, owned, visible, target: tgt, records: recs.length, topSlot: top, nodes: NN, edges: NE };
   }
   return api;
+}
+
+// ---------------------------------------------------------------- street traffic
+// Cars on the campus streets around the player (about 18 at rush hour, a few at night). Each follows the OSM street
+// graph in its own lane on the right (one-way streets respected), slows for turns, keeps its distance to the car or
+// Stinger bus ahead (buses are stingers.js's, read from ctx.stingers) and stops for the player and the parked Wreck.
+// One instanced draw call; lamps glow at night.
+// ponytail: no signals and no traffic colliders (cars yield to the player instead); add both if traffic gets busier.
+const DRIVE = { trunk: 15, primary: 14, secondary: 13, tertiary: 11, unclassified: 10, residential: 9, trunk_link: 11, primary_link: 11, secondary_link: 10, tertiary_link: 9 };
+const BIG_TUNNEL = /^(trunk|primary|secondary)/;
+const MAXC = 24, T_IN = 55, T_OUT = 210, T_GONE = 260, TCELL2 = 32;
+const TBUSY = [0, 0.25, 5, 0.12, 7, 0.6, 8.5, 1, 16, 1, 18.5, 1, 21, 0.55, 24, 0.25];
+const CAR_COL = ['#E8E8E4', '#1E1F22', '#6B6E72', '#A9ACAF', '#2C4A6E', '#8E1E1E', '#D9D6CF', '#3A3D40', '#E8E8E4', '#6B6E72'];
+
+function createTraffic(ctx) {
+  const col = ctx.collide, A = ctx.avatar, TR = ctx.terrain, core = ctx.world.core;
+  // ---- directed street graph: OSM vertices are nodes, segments edges (a -> b in way order; one-way: only that way)
+  const key = new Map(), nxA = [], nzA = [], ea = [], eb = [], ow = [], hw = [], ln = [], vm = [], br = [];
+  const inCore = (x, z) => !core || (x > core[0] && x < core[2] && z > core[1] && z < core[3]);
+  for (const r of ctx.world.roads) {
+    const v = DRIVE[r.kind];
+    if (!v || (r.tunnel && !BIG_TUNNEL.test(r.kind))) continue;
+    const p = r.pts;
+    let prev = -1;
+    for (let i = 0; i < p.length; i += 2) {
+      const k = (Math.round(p[i] * 10) + 60000) * 120000 + Math.round(p[i + 1] * 10) + 60000;
+      let n = key.get(k);
+      if (n === undefined) { n = nxA.length; key.set(k, n); nxA.push(p[i]); nzA.push(p[i + 1]); }
+      if (prev >= 0 && prev !== n && inCore(p[i], p[i + 1])) {
+        ea.push(prev); eb.push(n); ow.push(r.oneway ? 1 : 0); hw.push(r.width / 2); ln.push(r.lanes || 0); vm.push(v); br.push(r.bridge ? 1 : 0);
+      }
+      prev = n;
+    }
+  }
+  const NN = nxA.length, NE = ea.length, NX = Float32Array.from(nxA), NZ = Float32Array.from(nzA), EA = Int32Array.from(ea), EB = Int32Array.from(eb);
+  const EL = new Float32Array(NE);
+  for (let e = 0; e < NE; e++) EL[e] = Math.max(0.05, Math.hypot(NX[EB[e]] - NX[EA[e]], NZ[EB[e]] - NZ[EA[e]]));
+  const AS = new Int32Array(NN + 1), AE = new Int32Array(NE * 2);
+  for (let e = 0; e < NE; e++) { AS[EA[e] + 1]++; AS[EB[e] + 1]++; }
+  for (let i = 0; i < NN; i++) AS[i + 1] += AS[i];
+  { const f = AS.slice(0, NN); for (let e = 0; e < NE; e++) { AE[f[EA[e]]++] = e; AE[f[EB[e]]++] = e; } }
+  // edge grid (CSR, by midpoint) for spawning
+  const GX0 = TR.x0, GZ0 = TR.z0, GW = Math.ceil((TR.xMax - TR.x0) / TCELL2) + 1, GH = Math.ceil((TR.zMax - TR.z0) / TCELL2) + 1;
+  const cellOf = (x, z) => { const i = Math.floor((x - GX0) / TCELL2), j = Math.floor((z - GZ0) / TCELL2); return i < 0 || j < 0 || i >= GW || j >= GH ? -1 : j * GW + i; };
+  const CS = new Int32Array(GW * GH + 1), CE = new Int32Array(NE);
+  const mid = (e) => cellOf((NX[EA[e]] + NX[EB[e]]) / 2, (NZ[EA[e]] + NZ[EB[e]]) / 2);
+  for (let e = 0; e < NE; e++) { const c = mid(e); if (c >= 0) CS[c + 1]++; }
+  for (let c = 0; c < GW * GH; c++) CS[c + 1] += CS[c];
+  { const f = CS.slice(0, GW * GH); for (let e = 0; e < NE; e++) { const c = mid(e); if (c >= 0) CE[f[c]++] = e; } }
+
+  // ---- models: built facing -z, unit = metres. aK = (takes the instance colour, glows at night)
+  function model(parts) {
+    const gs = [];
+    for (const [x0, x1, y0, y1, z0, z1, hex, tint, glow, top] of parts) {
+      const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2).toNonIndexed();
+      g.deleteAttribute('uv');
+      if (top) {   // [front z, rear z, x scale] of the top face: raked windscreen and rear window, tumblehome
+        const P = g.attributes.position;
+        for (let i = 0; i < P.count; i++) if (P.getY(i) > y1 - 1e-4) P.setXYZ(i, P.getX(i) * top[2], y1, P.getZ(i) < (z0 + z1) / 2 ? top[0] : top[1]);
+        g.computeVertexNormals();
+      }
+      const n = g.attributes.position.count, c = ctx.look.linV(hex), cc = new Float32Array(n * 3), kk = new Float32Array(n * 2);
+      for (let i = 0; i < n; i++) { cc[i * 3] = c.x; cc[i * 3 + 1] = c.y; cc[i * 3 + 2] = c.z; kk[i * 2] = tint; kk[i * 2 + 1] = glow; }
+      g.setAttribute('color', new THREE.BufferAttribute(cc, 3)); g.setAttribute('aK', new THREE.BufferAttribute(kk, 2));
+      gs.push(g);
+    }
+    return ctx.utils.mergeGeometries(gs);
+  }
+  const CAR_LIN = CAR_COL.map((h) => ctx.look.linV(h));
+  const GL = '#2A3138', TY = '#1C1C1E', LAMP = '#F4F0E0', TAIL = '#B0201A';
+  const wheels = (xs, zs, r, w) => { const o = []; for (const z of zs) for (const s of [-1, 1]) o.push([s * xs - w / 2, s * xs + w / 2, 0, r * 2, z - r, z + r, TY, 0, 0]); return o; };
+  const carGeo = model([   // a mid-size sedan, 4.5 x 1.76 x 1.45 m
+    [-0.88, 0.88, 0.3, 0.95, -2.25, 2.25, '#FFFFFF', 1, 0],
+    [-0.8, 0.8, 0.95, 1.4, -1.35, 1.6, GL, 0, 0, [-0.45, 1.0, 0.88]],
+    [-0.7, 0.7, 1.4, 1.45, -0.42, 0.97, '#FFFFFF', 1, 0],
+    [-0.75, -0.45, 0.66, 0.8, -2.27, -2.2, LAMP, 0, 1], [0.45, 0.75, 0.66, 0.8, -2.27, -2.2, LAMP, 0, 1],
+    [-0.8, -0.5, 0.72, 0.84, 2.2, 2.27, TAIL, 0, 1], [0.5, 0.8, 0.72, 0.84, 2.2, 2.27, TAIL, 0, 1],
+    ...wheels(0.78, [-1.4, 1.4], 0.32, 0.24),
+  ]);
+  const mat = ctx.look.litMaterial({
+    vertexColors: true,
+    vertexPars: 'attribute vec2 aK; varying float vGlow;',
+    vertexMain: `
+#ifdef USE_INSTANCING_COLOR
+  vColor = color.rgb * mix(vec3(1.0), instanceColor, aK.x);
+#endif
+  vGlow = aK.y;`,
+    fragmentPars: 'varying float vGlow;',
+    fragmentMain: 'emissive = vColor * vGlow * uNight * 1.6;',
+  });
+  const cars = new THREE.InstancedMesh(carGeo, mat, MAXC);
+  cars.count = 0; cars.frustumCulled = false; cars.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  cars.setColorAt(0, new THREE.Color(1, 1, 1));
+  const group = new THREE.Group();
+  group.add(cars);
+  ctx.addLayer('traffic', group);
+  ctx.castShadow(cars);
+
+  // ---- vehicles
+  const list = [];
+  for (let i = 0; i < MAXC; i++) list.push({ on: false, e: 0, dir: 1, t: 0, v: 0, k: 0, nx: -1, ndir: 1, turn: 1, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, half: 2.25 });
+  // Stinger buses near the player (stingers.js poses; x, z mid-length, dx dz heading), refreshed each update
+  const near = [];
+  const busesNear = (px, pz) => {
+    near.length = 0;
+    const S = ctx.stingers;
+    if (S) for (const b of S.buses) if (b.on && !b.hid && (b.x - px) ** 2 + (b.z - pz) ** 2 < T_GONE * T_GONE) near.push(b);
+  };
+  const from = (c) => (c.dir > 0 ? EA[c.e] : EB[c.e]), to = (c) => (c.dir > 0 ? EB[c.e] : EA[c.e]);
+  // Lane centre right of the centre line: two-way streets split their lanes per side, one-way streets use them all.
+  function laneOff(c) {
+    const e = c.e, h = hw[e];
+    if (ow[e]) { const n = ln[e] || Math.max(1, Math.round((2 * h) / 3.3)), w = (2 * h) / n; return -h + w * (Math.min(c.k, n - 1) + 0.5); }
+    const n = Math.max(1, Math.floor((ln[e] || 2) / 2)), w = h / n;
+    return w * (n - 1 - Math.min(c.k, n - 1) + 0.5);   // k 0: the kerb lane
+  }
+  function chooseNext(c) {
+    const n = to(c), L = EL[c.e], dx = (NX[n] - NX[from(c)]) / L, dz = (NZ[n] - NZ[from(c)]) / L;
+    let pick = -1, pdir = 1, pc = 1, sum = 0;
+    for (let k = AS[n]; k < AS[n + 1]; k++) {
+      const e = AE[k];
+      if (e === c.e || (ow[e] && EA[e] !== n)) continue;
+      const m = EA[e] === n ? EB[e] : EA[e], cs = ((NX[m] - NX[n]) * dx + (NZ[m] - NZ[n]) * dz) / EL[e];
+      if (cs < -0.3) continue;                                     // no hairpins
+      const w = 0.1 + (1 + cs) * (1 + cs) + Math.random() * 0.3;
+      sum += w;
+      if (Math.random() * sum < w) { pick = e; pdir = EA[e] === n ? 1 : -1; pc = cs; }
+    }
+    if (pick < 0 && !ow[c.e]) { pick = c.e; pdir = -c.dir; pc = -1; }   // dead end: turn around
+    c.nx = pick; c.ndir = pdir; c.turn = pc;
+  }
+  function target(c, out) {
+    const a = from(c), b = to(c), L = EL[c.e], ux = (NX[b] - NX[a]) / L, uz = (NZ[b] - NZ[a]) / L, off = laneOff(c), t = Math.min(c.t, L);
+    out.x = NX[a] + ux * t - uz * off; out.z = NZ[a] + uz * t + ux * off; out.h = Math.atan2(ux, -uz);
+  }
+  const tp = { x: 0, z: 0, h: 0 };
+  function spawn(c, px, pz, anywhere) {
+    for (let tries = 0; tries < 10; tries++) {
+      const a = Math.random() * TAU, rr = T_IN + Math.random() * (T_OUT - T_IN), cell = cellOf(px + Math.sin(a) * rr, pz - Math.cos(a) * rr);
+      if (cell < 0 || CS[cell + 1] === CS[cell]) continue;
+      const e = CE[CS[cell] + Math.floor(Math.random() * (CS[cell + 1] - CS[cell]))];
+      c.e = e; c.dir = ow[e] || Math.random() < 0.5 ? 1 : -1; c.t = Math.random() * EL[e]; c.k = Math.floor(Math.random() * 2);
+      target(c, tp);
+      if (!anywhere && rr < 140 && npcsInView(tp.x, ctx.heightAt(tp.x, tp.z) + 1, tp.z, c.half)) continue;
+      let close = false;
+      for (const o of list) if (o.on && (o.x - tp.x) ** 2 + (o.z - tp.z) ** 2 < 144) close = true;
+      for (const b of near) if ((b.x - tp.x) ** 2 + (b.z - tp.z) ** 2 < 225) close = true;
+      if (close) continue;
+      const g0 = ctx.heightAt(tp.x, tp.z);
+      c.y = col.groundAt(tp.x, tp.z, g0 + (br[e] ? 40 : 0.5), 0.6);
+      if (col.shapesAt(tp.x, tp.z).some((p) => p.bottom < c.y + 1.5 && p.top > c.y + 0.4)) continue;
+      c.x = tp.x; c.z = tp.z; c.yaw = tp.h; c.pitch = 0; c.v = vm[e] * 0.8; c.on = true;
+      c.col = Math.floor(Math.random() * CAR_COL.length);
+      chooseNext(c);
+      return true;
+    }
+    return false;
+  }
+  // the view test is the crowd's (last frame's camera); set by createNpcs
+  let npcsInView = () => false;
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ'), one = new THREE.Vector3(1, 1, 1), pv = new THREE.Vector3(), cl = new THREE.Color();
+  const busyT = (h) => { for (let i = 2; i < TBUSY.length; i += 2) if (h <= TBUSY[i]) return TBUSY[i - 1] + ((TBUSY[i + 1] - TBUSY[i - 1]) * (h - TBUSY[i - 2])) / (TBUSY[i] - TBUSY[i - 2]); return TBUSY[1]; };
+  let fill = true, spawnT = 0;
+  ctx.on('teleport', () => { fill = true; for (const c of list) c.on = false; });
+  ctx.on('state', ({ to: s }) => { if (s === 'play' || s === 'title') { fill = true; for (const c of list) c.on = false; } });
+
+  // Something within `gap` ahead in this lane: target speed brings the car to a stop `keep` short of it.
+  function yieldTo(c, fx, fz, ox, oz, gap, keep, tgt) {
+    const dx = ox - c.x, dz = oz - c.z, al = dx * fx + dz * fz;
+    return al > 0 && al < gap && Math.abs(dx * fz - dz * fx) < 1.9 ? Math.min(tgt, Math.max(0, (al - keep) * 0.9)) : tgt;
+  }
+  // A Stinger body (inflated by the car's half width) on the look-ahead, ahead or crossing: stop short of it.
+  // Returns -1 if the car already overlaps a bus.
+  function busYield(c, fx, fz, tgt) {
+    const TY = near.length && ctx.stingers.TYPES;
+    for (const b of near) {
+      const ox = c.x - b.x, oz = c.z - b.z;
+      if (ox * ox + oz * oz > 1600) continue;
+      const ty = TY[b.R.type], hl = ty.len / 2 + 1.1, hw2 = ty.hw + 1.1, gap = c.half + 8 + c.v * 1.2;
+      for (let d = 0; d <= gap; d = d ? d + 2 : c.half) {
+        const qx = ox + fx * d, qz = oz + fz * d, lat = qx * -b.dz + qz * b.dx, lon = qx * b.dx + qz * b.dz;
+        if (Math.abs(lat) < hw2 && Math.abs(lon) < hl) {
+          if (!d) return -1;
+          tgt = Math.min(tgt, Math.max(0, (d - c.half - 1) * 0.9));
+          break;
+        }
+      }
+    }
+    return tgt;
+  }
+  function update(dt, px, pz, live) {
+    if (!NE) return;
+    if (live && dt > 0) {
+      const q0 = ctx.quality || {}, scale = (q0.detail >= 0.9 ? 1 : q0.detail >= 0.6 ? 0.75 : 0.5) * (ctx.isTouch ? 0.75 : 1);
+      const want = Math.round(18 * scale * busyT(((ctx.clock.hour % 24) + 24) % 24));
+      let nc = 0;
+      for (const c of list) if (c.on) { if ((c.x - px) ** 2 + (c.z - pz) ** 2 > T_GONE * T_GONE) c.on = false; else nc++; }
+      busesNear(px, pz);
+      spawnT -= dt;
+      if (fill || spawnT <= 0) {   // one car try per tick; after a jump, fill up at once
+        spawnT = 0.25;
+        for (const c of list) {
+          if (c.on || nc >= want) continue;
+          if (spawn(c, px, pz, fill)) nc++;
+          if (!fill) break;
+        }
+        fill = false;
+      }
+      const wk = ctx.wreck, wOn = wk && !wk.occupied, play = ctx.state === 'play';
+      for (const c of list) {
+        if (!c.on) continue;
+        const L = EL[c.e], fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw), rem = L - c.t;
+        let tgt = vm[c.e];
+        if (rem < 18 && c.turn < 0.9) tgt = Math.min(tgt, 3.5 + Math.max(0, c.turn) * 5 + rem * 0.5);   // slow into a turn
+        // yield: the player (any mode), the parked Wreck, the vehicle ahead in this direction
+        if (play) tgt = yieldTo(c, fx, fz, A.pos.x, A.pos.z, c.half + 9, c.half + 2.5, tgt);
+        if (wOn) tgt = yieldTo(c, fx, fz, wk.pos.x, wk.pos.z, c.half + 9, c.half + 3, tgt);
+        for (const o of list) if (o !== c && o.on && Math.sin(o.yaw) * fx - Math.cos(o.yaw) * fz > 0.5) tgt = yieldTo(c, fx, fz, o.x, o.z, c.half + o.half + 4 + c.v * 1.2, c.half + o.half + 1.8, tgt);
+        tgt = busYield(c, fx, fz, tgt);
+        if (tgt < 0) { c.on = false; continue; }   // a Stinger ran into it (buses keep the wall-clock timetable)
+        c.v += clamp(tgt - c.v, -9 * dt, 2.5 * dt);
+        c.t += c.v * dt;
+        for (let g = 0; g < 3 && c.t >= EL[c.e]; g++) {
+          if (c.nx < 0) { c.on = false; break; }
+          c.t -= EL[c.e]; c.e = c.nx; c.dir = c.ndir;
+          chooseNext(c);
+        }
+        if (!c.on) continue;
+        // follow the lane point: the lag rounds the corners at junctions and eases lane changes
+        target(c, tp);
+        const k = 1 - Math.exp(-5 * dt), ox = c.x, oz = c.z;
+        c.x += (tp.x - c.x) * k; c.z += (tp.z - c.z) * k;
+        const mx = c.x - ox, mz = c.z - oz;
+        if (mx * mx + mz * mz > 1e-6) c.yaw += wrap(Math.atan2(mx, -mz) - c.yaw) * Math.min(1, dt * 10);
+        const y0 = c.y + 0.3, hf = c.half * 0.65, sx = Math.sin(c.yaw) * hf, sz = -Math.cos(c.yaw) * hf;
+        const g = col.groundAt(c.x, c.z, y0, 0.6), gF = col.groundAt(c.x + sx, c.z + sz, y0, 0.6), gB = col.groundAt(c.x - sx, c.z - sz, y0, 0.6);
+        c.y = g; c.pitch = Math.atan2(gF - gB, 2 * hf);
+      }
+    }
+    let ic = 0;
+    for (const c of list) {
+      if (!c.on) continue;
+      eul.set(c.pitch, -c.yaw, 0); q.setFromEuler(eul);
+      pv.set(c.x, c.y + (c.y === ctx.heightAt(c.x, c.z) ? 0.05 : 0), c.z);   // on the road ribbon, not in it
+      m4.compose(pv, q, one);
+      cars.setMatrixAt(ic, m4); const v = CAR_LIN[c.col]; cars.setColorAt(ic++, cl.setRGB(v.x, v.y, v.z));
+    }
+    cars.count = ic;
+    cars.instanceMatrix.needsUpdate = true;
+    if (cars.instanceColor) cars.instanceColor.needsUpdate = true;
+  }
+  return {
+    update, list,
+    set inView(f) { npcsInView = f; },
+    stats: () => ({ cars: list.filter((c) => c.on).length, edges: NE }),
+  };
 }

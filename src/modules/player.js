@@ -582,12 +582,13 @@ bool chOn(float code, vec4 s0, float s4) {
   bike.add(exhaust);
   const bikeRider = ctx.characters.make(A.look);
   bike.add(bikeRider.object);
-  let bikeSpeed = 0;
+  let bikeSpeed = 0, bikeVy = 0;
+  bike.rotation.order = 'YXZ';   // pitch about the bike's own axle line
   A.modes.set('rocket-bike', {
     label: 'Rocket Bike',
     enter() {
-      bikeSpeed = 0; bike.visible = true; exhaust.visible = false; bikeRider.setLook(A.look);
-      bike.position.copy(A.pos); bike.rotation.y = -A.yaw;
+      bikeSpeed = 0; bikeVy = 0; A.grounded = true; bike.visible = true; exhaust.visible = false; bikeRider.setLook(A.look);
+      bike.position.copy(A.pos); bike.rotation.set(0, -A.yaw, 0);
       Object.assign(A.cam, { dist: 4.5, height: 1.5, fov: 65, shoulder: 0, follow: true });
       ctx.emit('ui:buttons', { owner: 'bike', buttons: [{ action: 'slot1', label: 'GET OFF' }, { action: 'sprint', label: 'BOOST' }] });
       ctx.ui.toast('Rocket Bike: move to ride, Shift to boost, 1 to dismount', 4000);
@@ -603,10 +604,20 @@ bool chOn(float code, vec4 s0, float s4) {
       A.yaw = wrap(A.yaw + m.x * bikeSpeed * dt * 0.15 / (1 + Math.abs(bikeSpeed) * 0.08));
       const fx = Math.sin(A.yaw), fz = -Math.cos(A.yaw);
       A.pos.x += fx * bikeSpeed * dt; A.pos.z += fz * bikeSpeed * dt;
-      if (col.resolve(A.pos, 0.45, 1.5)) bikeSpeed *= 0.4;
-      A.pos.y = col.groundAt(A.pos.x, A.pos.z, A.pos.y, 0.5);
-      A.vel.set(fx * bikeSpeed, 0, fz * bikeSpeed); A.grounded = true;
+      // step 0.5: deck and plaza lips are ridden up (groundAt below), not walls; trunks and street furniture block
+      if (col.resolve(A.pos, 0.45, 1.5, 0.5)) bikeSpeed *= 0.4;
+      const obs = ctx.wreck?.pushOut ? ctx.wreck : ctx.trees;
+      if (obs?.pushOut(A.pos, 0.45)) bikeSpeed *= 0.4;
+      // gravity off ledges; stays glued to the ground over small dips while it is rolling on it
+      const g = col.groundAt(A.pos.x, A.pos.z, A.pos.y, 0.5);
+      bikeVy -= 14 * dt; A.pos.y += bikeVy * dt;
+      if (A.pos.y <= g || (A.grounded && A.pos.y - g < 0.3)) { A.pos.y = g; bikeVy = 0; A.grounded = true; } else A.grounded = false;
+      A.vel.set(fx * bikeSpeed, bikeVy, fz * bikeSpeed);
       bike.position.copy(A.pos); bike.rotation.y = -A.yaw;
+      if (A.grounded) {   // pitch with the slope under the wheels (0.75 m ahead and behind)
+        const y0 = A.pos.y + 0.5, hF = col.groundAt(A.pos.x + fx * 0.75, A.pos.z + fz * 0.75, y0, 0.5), hB = col.groundAt(A.pos.x - fx * 0.75, A.pos.z - fz * 0.75, y0, 0.5);
+        bike.rotation.x += (Math.atan2(hF - hB, 1.5) - bike.rotation.x) * Math.min(1, dt * 12);
+      }
       bikeRider.update(dt, Math.abs(bikeSpeed) > 0.15 ? 1 : 0, false);
       bikeRider.landT = 0; bikeRider.landK = 1.45;
       bikeRider.object.position.set(0, 0.9 - bikeRider.pelvisY, 0.15);

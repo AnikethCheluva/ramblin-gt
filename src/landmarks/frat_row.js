@@ -42,18 +42,18 @@ const PROC = [
   ['w42706808', 'ΑΔΠ', null, 1], ['w42725969', 'ΑΓΔ', null, 1], ['w951519945', 'ΑΦ', null, 1], ['w42726110', 'ΑΞΔ', null, 1],
   ['w42725968', 'ΖΤΑ', 180, 1], ['w42725972', 'ΑΣΦ', 180],
 ];
-// Parked cars: road segment (x0, z0) -> (x1, z1), road width, [distance along, side (+1 right of travel)].
+// Parked cars: road segment (x0, z0) -> (x1, z1), [distance along, side (+1 right of travel)]. Each spot snaps to the
+// nearest baked road and parks at its kerb (width / 2 - 1.15) only on a side with a mapped parking lane.
 const CARS = [
-  [495, -101, 494, -131, 9, [[6, -1], [14, 1], [23, -1]]],
-  [494, -131, 487, -198, 9, [[12, 1], [30, -1], [46, 1]]],
-  [495, 73, 496, -37, 7.6, [[30, -1], [46, 1]]],
-  [341, -140, 341, -201, 7.6, [[20, -1], [38, 1]]],
-  [343, -319, 348, -757, 7, [[6, 1], [16, 1]]],
-  [313, -10, 294, -81, 7, [[18, -1], [40, -1]]],
-  [206, -254, 280, -252, 7.6, [[20, 1], [42, 1], [60, 1]]],
-  [391, -45, 391, -14, 7, [[10, 1], [22, 1]]],
-  [486, -386, 344, -389, 7, [[90, -1], [120, 1]]],
+  [495, -101, 494, -131, [[6, -1], [14, 1], [23, -1]]],
+  [494, -131, 487, -198, [[12, 1], [30, -1], [46, 1]]],
+  [495, 73, 496, -37, [[30, -1], [46, 1]]],
+  [341, -140, 341, -201, [[20, -1], [38, 1]]],
+  [313, -10, 294, -81, [[18, -1], [40, -1]]],
+  [391, -45, 391, -14, [[10, 1], [22, 1]]],
 ];
+// Baked parking:* bits (1 left, 2 right of the way's direction) until src/core/data.js passes road.park through.
+const PK = { w245700194: 3, w310449474: 3, w9243347: 3, w179233468: 2, w240798123: 2 };
 const CAR_COL = ['#8E1F24', '#2F3F5C', '#C9C8C3', '#1F2124', '#6B6E72', '#E3E1DB', '#3E5B3A', '#7B6A55', '#1D3557', '#A8A9AD'];
 const COUCH_COL = ['#7A2E2A', '#4C5A6B', '#5E4B3A', '#3F5A45', '#8A7A5C'];
 // BCM lot at 740 Techwood (OSM way 42706818, landuse=construction; the old BCM building was demolished September 2025).
@@ -1140,10 +1140,26 @@ export async function build(ctx) {
   // ================================================================ street dressing
   run('cars', () => {
     let ci = 0;
-    for (const [x0, z0, x1, z1, wd, spots] of CARS) {
-      const l = Math.hypot(x1 - x0, z1 - z0), fx = (x1 - x0) / l, fz = (z1 - z0) / l, off = wd / 2 - 1.15;
-      for (const [t, side] of spots) {
-        const x = x0 + fx * t - fz * side * off, z = z0 + fz * t + fx * side * off;
+    const streets = ctx.world.roads.filter((r) => !r.tunnel && /^(residential|tertiary|secondary|primary|unclassified)$/.test(r.kind));
+    const kerb = (px, pz) => {   // nearest street segment: [road, foot x, z, unit dir x, z]
+      let best = null, bd = Infinity;
+      for (const r of streets) for (let p = r.pts, i = 0; i + 3 < p.length; i += 2) {
+        const ax = p[i], az = p[i + 1], dx = p[i + 2] - ax, dz = p[i + 3] - az, L = Math.hypot(dx, dz) || 1;
+        const u = clamp(((px - ax) * dx + (pz - az) * dz) / (L * L), 0, 1), d = Math.hypot(px - ax - u * dx, pz - az - u * dz);
+        if (d < bd) { bd = d; best = [r, ax + u * dx, az + u * dz, dx / L, dz / L]; }
+      }
+      return bd < 4 ? best : null;
+    };
+    for (const [x0, z0, x1, z1, spots] of CARS) {
+      const l = Math.hypot(x1 - x0, z1 - z0), fx0 = (x1 - x0) / l, fz0 = (z1 - z0) / l;
+      for (const [t, s0] of spots) {
+        const k = kerb(x0 + fx0 * t, z0 + fz0 * t);
+        if (!k) continue;
+        const [r, cx, cz, fx, fz] = k, pk = (r.park ?? PK[r.id]) || 0;
+        let side = Math.sign(fx * fx0 + fz * fz0) * s0;   // the table's side in the road's own direction
+        if (!(pk & (side > 0 ? 2 : 1))) side = -side;     // parking only on the other side: park there
+        if (!(pk & (side > 0 ? 2 : 1))) continue;          // no parking lane on this road: no car
+        const off = r.width / 2 - 1.15, x = cx - fz * side * off, z = cz + fx * side * off;
         const hx = side > 0 ? fx : -fx, hz = side > 0 ? fz : -fz, Fc = frame(x, z, -hz, hx, hAt(x, z), 0);
         const cc = C(CAR_COL[ci++ % CAR_COL.length]), gl = C('#2A3138'), tyre = C('#1C1C1E');
         box(Fc, -2.25, 2.25, 0.32, 0.95, -0.88, 0.88, cc, KP(0.03));
@@ -1347,10 +1363,7 @@ export async function build(ctx) {
       return new Float32Array(Ls.flatMap((l, i) => meet(Ls[(i + n - 1) % n][0], Ls[(i + n - 1) % n][1], l[0], l[1])));
     };
     ctx.treeless.push(grow(M, 2), grow(T, 2), ...paveR.map(ring));
-    // young street oaks in the Techwood curb strip (x 488.5-491.8), too close to the facade for the trees module's
-    // wall clearance; [x, z, species 0 oak, scale] groups for ctx.anchors.landmarkTrees
-    const st = [490.2, -24, 0, 0.6, 490.2, -13.5, 0, 0.55, 490.2, 0.5, 0, 0.6], prevT = ctx.anchors.landmarkTrees;
-    ctx.anchors.landmarkTrees = prevT ? Float32Array.from([...prevT, ...st]) : new Float32Array(st);
+    // No Techwood street oaks: the baked carriageway (parking both sides) reaches x 489.3, leaving a 2 m walk to the facade.
   });
 
   // ================================================================ meshes

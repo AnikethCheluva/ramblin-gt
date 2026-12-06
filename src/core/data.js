@@ -21,6 +21,29 @@ const FIX = {
   w1300601308: { h: 96 },                             // now: Modera Parkside
   w239746831: { n: '' },                              // now: Hooters (209 Peachtree) closed June 2025
   w1427404724: { n: '' },                             // now: Reverence closed; ENZO not open yet
+  // accuracy round 1 (audits bld-west / bld-east / materials; Wikipedia, GT News, Wikimedia Commons photos).
+  // win: [bay m, window width, sill, head] overrides the archetype's window rhythm.
+  w42825797: { arch: 'historic' },                    // Couch Building: 1935 brick school
+  w42872682: { arch: 'concrete', color: '#9A4B36' },  // MARC: long low brick front, ribbon windows
+  w42872689: { color: '#9A4B36' },                    // MRDC: brick cylinders like its sibling MARC
+  w42872589: { color: '#9A4B36' },                    // Montag: brick like its 1972 twin Freeman
+  w560915363: { h: 27, lv: 6, color: '#9A4B36' },     // Krone EBB: seven storeys on the slope, brick and glass
+  w42796728: { h: 24, lv: 5, color: '#9A4B36', n: 'Molecular Science and Engineering Building (Robinson)' },
+  w42796835: { color: '#9A4B36' },                    // Marcus Nanotechnology: brick and glass
+  w42822497: { color: '#9A4B36' },                    // Eighth Street Apartments East: same brick as West / South
+  w178658173: { h: 16.5, lv: 4 },                     // Armstrong Hall: four floors, like Hefner
+  w42872564: { color: '#9A4B36' },                    // Nelson-Shell: brick like Maulding
+  w42825900: { color: '#9A4B36' },                    // Zbar Hall: brick like the Olympic-era halls
+  w977377065: { h: 12.5, lv: 2, arch: 'modern', color: '#8E6650' },   // Kendeda: 2 storeys, recycled brick + treated wood, glass
+  r302115: { arch: 'office', color: '#E6E4DE', win: [1.5, 0.96, 0.38, 0.93] },   // Skiles: glass ribbons between white spandrels
+  w42792956: { arch: 'historic', color: '#8A4E3C' },  // Biltmore (1924): brown-red brick, limestone trim
+  w886034004: { arch: 'historic', color: '#8A4E3C' },
+  w88636657: { arch: 'concrete', color: '#B0623F', win: [6.0, 0.1, 0.35, 0.8] },   // Boggs: nearly blank brick, slot windows
+  r3178624_1: { h: 26, lv: 6, arch: 'concrete', color: '#A9583B', win: [5.0, 0.18, 0.3, 0.8] },   // Howey H block
+  r3178624: { h: 9, lv: 2, arch: 'concrete', color: '#A9583B', win: [5.0, 0.0, 0, 0] },            // Howey lecture-hall wing
+  w179223077: { arch: 'office', color: '#E4DED0', h: 28, lv: 7 },   // Mason: cream precast, punched windows
+  w42831079: { arch: 'modern' },                      // Montgomery Knight: 1960s, not Hill-era
+  r3178625: { arch: 'modern' },                       // Weber SST III: 2010s brick and glass
 };
 // now: construction dirt where buildings are finished (1072 West Peachtree; Peterson Hall and Stella, built as landmarks)
 const DROP_AREAS = new Set(['w1429394320', 'w1451249433', 'w1209228407']);
@@ -165,7 +188,7 @@ export async function loadData(base, onProgress) {
     const h = f.h ?? b.h * 0.1, mh = f.mh ?? (b.mh || 0) * 0.1;
     return {
       id: b.id, ring, holes: b.hl ? b.hl.map(m) : null, h, mh, roofH: (b.rh || 0) * 0.1, levels: f.lv ?? (b.lv || 0),
-      type: b.t, name: f.n ?? (b.n || ''), roof: b.rs || '', roofColor: b.rc || '', color: f.color || b.bc || '', arch: f.arch || '', material: b.bm || '',
+      type: b.t, name: f.n ?? (b.n || ''), roof: b.rs || '', roofColor: b.rc || '', color: f.color || b.bc || '', arch: f.arch || '', win: f.win || null, material: b.bm || '',
       amenity: b.am || '', part: !!b.part, hasParts: !!b.hp, of: b.of || '', campus: !!b.cp, outer: !!b.o, cx, cz, area,
       y0: st.min, pad: st.median, top: st.median + h, bottom: st.median + mh,
     };
