@@ -4,11 +4,15 @@
 // - Where a bus is is a pure function of the wall clock (Date.now) and its route slot, so every player sees the same
 //   bus at the same place. The game clock (ctx.clock.hour) only decides how many buses each route runs.
 // - Each route's tracker path (street centrelines) is resampled every ~2 m and moved into the right-hand kerb lane of
-//   the nearest OSM street; heights come from ctx.ground.visibleAt. Buses dwell at each stop with the doors open.
+//   the nearest OSM street (between its bike and parking lanes); heights come from ctx.ground.visibleAt. Buses pull to
+//   the kerb at each stop (into the bike or parking lane where there is one) and dwell with the doors open.
+// - A bus never drives into the player or the Wreck: it slows and waits behind them, then catches up (+4 m/s at most).
+//   That hold is a local pose offset along the lane (slot.lag); the timetable itself never changes.
 // - Two bodies, one draw call: ENC E-Z Rider II hybrids (Gold, Clough, Green) and StarTrans Senator II diesels (Red,
 //   Blue, Northside, Emory). Each instance collapses the body it is not. Livery white / Tech Gold / navy, plain block
 //   letters "STINGER" on the sides, route name and colour on an amber destination sign. No logos.
-// - Draw calls: buses 1 (+1 shadow), stop poles 1. Solid to the walker (pushed aside) and to the Wreck (stopped).
+// - Draw calls: buses 1 (+1 shadow), stop poles 1. Solid to the walker (pushed aside) and to the Wreck (stopped) when
+//   they run into a bus.
 // - Ride: at a stop press E by the front door. E while riding gets off at the next stop (at once if standing).
 //
 //   ctx.stingers = { routes, stops, buses (live poses), ride: { slot, want }, ms (update cost) }
@@ -16,6 +20,7 @@
 import * as THREE from 'three';
 
 const STEP = 2, DWELL = 14, LAYOVER = 40, DRAW_FAR = 1500;
+const WRECK_C = [0.95, -0.15, -1.25];   // wreck.js collision circles (centre offsets along its axis, radius 0.83)
 const RB = [[7, 7.25, 1], [7.25, 7.5, 2], [7.5, 17, 3], [17, 20, 2], [20, 22, 1]];
 // key (in DATA), HUD name, destination sign, tracker colour, body (0 hybrid, 1 diesel), weekday [from h, to h, buses]
 const ROUTES = [
@@ -66,7 +71,7 @@ export async function init(ctx) {
   // The street that runs along (tx, tz) at (x, z): out = [lane centre right of its centreline, half width, nearest
   // centreline point x, z]. False if there is none within 9 m.
   function laneOf(x, z, tx, tz, out) {
-    let best = 9 + 6, br = null;
+    let best = 9 + 6, br = null, fw = true;
     const ci = Math.floor(x / RC), cj = Math.floor(z / RC);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
       const list = roadGrid.get((ci + a) * 100000 + cj + b);
@@ -77,13 +82,18 @@ export async function init(ctx) {
         const t = clamp(((x - ax) * dx + (z - az) * dz) / L2, 0, 1), d = Math.hypot(ax + dx * t - x, az + dz * t - z);
         if (d > 9 || (r.oneway && dx * tx + dz * tz < 0)) continue;   // never against a one-way street
         const sc = d + 6 * (1 - Math.abs(dx * tx + dz * tz) / Math.sqrt(L2));
-        if (sc < best) { best = sc; br = r; out[2] = ax + dx * t; out[3] = az + dz * t; }
+        if (sc < best) { best = sc; br = r; out[2] = ax + dx * t; out[3] = az + dz * t; fw = dx * tx + dz * tz >= 0; }
       }
     }
     if (!br) return false;
-    const h = br.width / 2;
-    const n = br.lanes || Math.max(br.oneway ? 1 : 2, Math.round((2 * h) / 3.4));
-    out[0] = h - h / n;   // centre of the kerb lane (lanes of equal width)
+    // Travel lanes sit between the bike (1.5 m) and parking (2.2 m) lanes, bits 1 left / 2 right of the way, as ground.js
+    // paints them (and npcs.js drives them); the bus takes the kerb-side travel lane, and on lanes too narrow for it keeps
+    // its body 0.15 m clear of the painted centre line (over the bike or parking lane) so oncoming traffic can pass.
+    const h = br.width / 2, pk = br.park || 0, bk = br.bike || 0;
+    const e0 = -h + (bk & 1 ? 1.5 : 0) + (pk & 1 ? 2.2 : 0), e1 = h - (bk & 2 ? 1.5 : 0) - (pk & 2 ? 2.2 : 0), W = e1 - e0;
+    const n = br.oneway ? br.lanes || Math.max(1, Math.round(W / 3.4)) : Math.max(2, br.lanes || 2 * Math.round(W / 7)), w = W / n;
+    out[0] = fw ? e1 - w / 2 : -e0 - w / 2;   // centre of the kerb travel lane, right of travel
+    if (!br.oneway) { const uc = br.lanesBack ? e0 + w * Math.min(br.lanesBack, n - 1) : (e0 + e1) / 2; out[0] = Math.max(out[0], (fw ? uc : -uc) + 1.45); }
     out[1] = h;
     return true;
   }
@@ -238,6 +248,29 @@ export async function init(ctx) {
       stops.push({ name, x, z, k: kl, s: kl * lst, i });
       legT.push(secs);
     });
+    // At each stop the bus pulls over until its right side is 0.15 m off the kerb (across a bike or parking lane), less
+    // where the body pulling in, at the stop or pulling out would leave the asphalt or meet a collider (parked cars, walls).
+    const hwB = TYPES[def.type].hw, lenB = TYPES[def.type].len;
+    const clear = (k, y, tx, tz, p) => {
+      for (let d0 = -24; d0 <= 24; d0 += 3) {
+        const kk = (k + Math.round(d0 / lst) + NL) % NL, x = LX[kk], z = LZ[kk], pp = p * (1 - smooth(6, 30, Math.abs(d0)));
+        for (let d = -lenB / 2 - 0.5; d <= lenB / 2 + 0.6; d += 1.2) for (const q of [-hwB + 0.17, hwB - 0.17, hwB]) {
+        const wx = x + tx * d - tz * (pp + q), wz = z + tz * d + tx * (pp + q);
+        if (q < hwB && onRoad(wx, wz, 0, tmp)[2] > 0.1) return false;   // wheels on the asphalt
+        for (const c of collide.shapesAt(wx, wz)) if (c.bottom < y + 3.2 && c.top > y + 0.25 && !/^(wreck|stingers)/.test(c.id || '')) return false;
+        }
+      }
+      return true;
+    };
+    for (const st of stops) {
+      const k = st.k, a = (k + NL - 2) % NL, b = (k + 2) % NL, l = Math.hypot(LX[b] - LX[a], LZ[b] - LZ[a]) || 1, tx = (LX[b] - LX[a]) / l, tz = (LZ[b] - LZ[a]) / l;
+      st.pull = 0;
+      if (LH[k] || !laneOf(LX[k], LZ[k], tx, tz, tmp)) continue;
+      let p = clamp(tmp[1] - hwB - 0.15 - ((LX[k] - tmp[2]) * -tz + (LZ[k] - tmp[3]) * tx), 0, 3.5);
+      while (p > 0.2 && !clear(k, LY[k], tx, tz, p)) p -= 0.25;
+      st.pull = p > 0.2 ? p : 0;
+      st.dy = st.pull ? surf(LX[k] - tz * st.pull, LZ[k] + tx * st.pull) - surf(LX[k], LZ[k]) : 0;   // kerb-side camber
+    }
     const m = stops.length, start = new Float64Array(m + 1), dw = new Float32Array(m), dist = new Float32Array(m), du = new Float32Array(m);
     const UT = U[NL];
     for (let j = 0; j < m; j++) {
@@ -251,14 +284,14 @@ export async function init(ctx) {
     // legs that leave the map (Emory beyond Piedmont Rd): riders get off at the stop before
     const legOff = stops.map((st, j) => { for (let k = st.k, n = 0; n < NL && k !== stops[(j + 1) % m].k; k = (k + 1) % NL, n++) if (LH[k]) return true; return false; });
     const maxN = Math.max(...def.svc.map((v) => v[2]));
-    routes.push({ ...def, ri, L: NL * lst, N: NL, st: lst, LX, LZ, LY, KERB, HID: LH, U, UT, stops, legT, dw, dist, du, legOff, start, P: start[m], m, maxN, ph: ri * 97.3 });
+    routes.push({ ...def, ri, L: NL * lst, N: NL, st: lst, LX, LZ, LY, KERB, HID: LH, U, UT, stops, legT, dw, dist, du, legOff, start, P: start[m], m, maxN, ph: ri * 97.3, VC });
   });
 
   // ---------------------------------------------------------------- the buses: one slot per peak bus of each route
   const slots = [];
   for (const R of routes) for (let k = 0; k < R.maxN; k++) {
     slots.push({ R, k, ph: R.ph + (k * R.P) / R.maxN, on: false, hid: false, x: 0, y: 0, z: 0, dx: 0, dz: -1, pitch: 0, v: 0,
-      door: 0, dwell: false, j: 0, eta: 0, near: Infinity });
+      door: 0, dwell: false, j: 0, eta: 0, near: Infinity, s0: 0, v0: 0, sd: 0, lag: 0, vd: 0, s0p: NaN });
   }
   const lp = { x: 0, y: 0, z: 0, h: 0 }, lq = { x: 0, y: 0, z: 0, h: 0 };
   function laneAt(R, s, o) {
@@ -267,6 +300,21 @@ export async function init(ctx) {
     const i = f | 0, j = (i + 1) % R.N, u = f - i;
     o.x = R.LX[i] + (R.LX[j] - R.LX[i]) * u; o.z = R.LZ[i] + (R.LZ[j] - R.LZ[i]) * u; o.y = R.LY[i] + (R.LY[j] - R.LY[i]) * u;
     o.h = R.HID[i] | R.HID[j];
+  }
+  // Kerb pull (m, right of the lane) at lane position s on leg j: full within 6 m of a stop, eased out over 24 m.
+  let pullDy = 0;   // height change with the pull (set by pullAt)
+  function pullAt(R, j, s) {
+    let p = 0;
+    pullDy = 0;
+    for (let q = 0; q < 2; q++) {
+      const st = R.stops[(j + q) % R.m];
+      if (!st.pull) continue;
+      let d = s - st.s;
+      d -= Math.round(d / R.L) * R.L;
+      const f = 1 - smooth(6, 30, Math.abs(d));
+      if (st.pull * f > p) { p = st.pull * f; pullDy = st.dy * f; }
+    }
+    return p;
   }
   // Pose of a slot at wall-clock time t (seconds).
   function pose(b, t) {
@@ -295,10 +343,25 @@ export async function init(ctx) {
       s = (lo + (u - R.U[lo]) / g) * R.st; b.v = (v * R.st) / g; b.dwell = false; b.door = 0;
     }
     b.j = j; b.eta = R.start[j + 1] - loc;
+    b.s0 = s; b.v0 = b.v;
+    if (b.lag > 0) {   // held back behind the player (see update): a local offset, the timetable is untouched
+      s -= b.lag; b.v = b.vd;
+      const f = 1 - smooth(0.1, 0.6, b.lag);
+      b.door *= f; if (f < 0.5) b.dwell = false;
+    }
+    b.sd = s;
     laneAt(R, s - ty.fAx, lp); laneAt(R, s - ty.rAx, lq);
     let dx = lp.x - lq.x, dz = lp.z - lq.z;
-    const l = Math.hypot(dx, dz) || 1;
+    let l = Math.hypot(dx, dz) || 1;
     dx /= l; dz /= l;
+    const pf = pullAt(R, j, s - ty.fAx);   // over to the kerb at stops
+    lp.y += pullDy;
+    const pr = pullAt(R, j, s - ty.rAx);
+    lq.y += pullDy;
+    if (pf + pr > 0) {
+      lp.x -= dz * pf; lp.z += dx * pf; lq.x -= dz * pr; lq.z += dx * pr;
+      dx = lp.x - lq.x; dz = lp.z - lq.z; l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+    }
     b.dx = dx; b.dz = dz;
     b.x = lq.x + dx * ty.rAx; b.z = lq.z + dz * ty.rAx;
     b.y = lq.y + ((lp.y - lq.y) * ty.rAx) / (ty.rAx - ty.fAx);
@@ -571,15 +634,31 @@ export async function init(ctx) {
   const arr = buses.instanceMatrix.array, ab = aBus.array, cam = ctx.camera.position;
   const wp = new THREE.Vector3();
   let markT = 0;
-  // push a body (x, z, radius) out of a bus footprint; returns true and moves `p` when it overlaps
-  function pushOut(b, p, rad) {
+  // push a body (x, z, radius) out of a bus footprint; returns true and moves `p` when it overlaps by more than `tol`
+  // (a grazing Wreck slides along the bus instead of being stopped dead every frame)
+  function pushOut(b, p, rad, tol = 0) {
     const ty = TYPES[b.R.type], ox = p.x - b.x, oz = p.z - b.z;
     const lz = -(ox * b.dx + oz * b.dz), lx = ox * -b.dz + oz * b.dx;   // local +z = backward, +x = right
-    const px = ty.hw + rad - Math.abs(lx), pz = ty.len / 2 + rad - Math.abs(lz);
-    if (px <= 0 || pz <= 0) return false;
+    let px = ty.hw + rad - Math.abs(lx), pz = ty.len / 2 + rad - Math.abs(lz);
+    if (px <= tol || pz <= tol) return false;
+    px += tol ? 0.02 : 0; pz += tol ? 0.02 : 0;
     if (px < pz) { const s = Math.sign(lx) * px; p.x += -b.dz * s; p.z += b.dx * s; }
     else { const s = -Math.sign(lz) * pz; p.x += b.dx * s; p.z += b.dz * s; }
     return true;
+  }
+  // Clear distance (m) from the bus's nose to a body (centre p, half width rl, half length rlong, heading yaw) on its
+  // path within 40 m ahead, Infinity if none; 0 if the body is already alongside in the way. Oncoming bodies only count
+  // when they are head-on (narrow streets pass with centimetres to spare).
+  const lr = { x: 0, y: 0, z: 0, h: 0 }, lr2 = { x: 0, y: 0, z: 0, h: 0 };
+  function blockGap(b, p, rl, rlong, yaw) {
+    const R = b.R, ty = TYPES[R.type], ox = p.x - b.x, oz = p.z - b.z, d = ox * b.dx + oz * b.dz;
+    if (d < -ty.len / 2 || d > 40 + ty.len / 2 + rlong || ox * ox + oz * oz > 2500) return Infinity;
+    laneAt(R, b.sd + d, lr); laneAt(R, b.sd + d + 1, lr2);   // the lane (plus kerb pull) where the bus will be
+    const tx = lr2.x - lr.x, tz = lr2.z - lr.z, l = Math.hypot(tx, tz) || 1;
+    const side = ((p.x - lr.x) * -tz + (p.z - lr.z) * tx) / l - pullAt(R, b.j, b.sd + d);
+    const onc = Math.sin(yaw) * b.dx - Math.cos(yaw) * b.dz < -0.5;
+    if (Math.abs(side) > ty.hw + rl + (onc ? -0.1 : 0.15)) return Infinity;
+    return Math.max(0, d - ty.len / 2 - rlong);
   }
   const api = ctx.stingers = { routes, stops, buses: slots, ride, ms: 0, pose, TYPES };   // ms: update cost (moving average); pose(slot, t) for tests
 
@@ -590,8 +669,30 @@ export async function init(ctx) {
       for (const b of slots) {
         const want = activeN(b.R, h), i = Math.ceil((b.k * want) / b.R.maxN);   // running buses spread over the peak slots
         b.on = b === ride.slot || (i < want && Math.floor((i * b.R.maxN) / want) === b.k);
-        if (!b.on) continue;
+        if (!b.on) { b.lag = 0; b.s0p = NaN; continue; }
         pose(b, t);
+        // yield: slow and wait behind the player's body or vehicle and the Wreck (parked or driven), then catch up
+        let ds = b.s0 - b.s0p;
+        ds -= Math.round(ds / b.R.L) * b.R.L;
+        b.s0p = b.s0;
+        let gap = Infinity;
+        if (!b.hid && Math.hypot(b.x - A.pos.x, b.z - A.pos.z) < 300) {
+          const W = ctx.wreck;
+          if (W && W.pos && Math.abs(W.pos.y - b.y) < 3) gap = blockGap(b, W.pos, 0.86, 2.0, W.yaw);
+          if (A.mode !== 'stinger' && A.mode !== 'wreck' && A.pos.y < b.y + 3.4 && A.pos.y > b.y - 1.5) {
+            const veh = A.mode !== 'walk' && A.mode !== 'buzz';
+            gap = Math.min(gap, blockGap(b, A.pos, veh ? 0.9 : 0.35, veh ? 2.2 : 0.4, A.yaw));
+          }
+        }
+        if (!(Math.abs(ds) < 60) || (gap === Infinity && b.lag < 0.05)) { b.lag = 0; b.vd = b.v0; }   // new or jumped; free
+        else {
+          const R = b.R, i = Math.floor((((b.sd / R.st) % R.N) + R.N) % R.N);
+          let want = b.lag > 0.05 ? Math.min(b.v0 + Math.min(4, 0.5 * b.lag), Math.max(b.v0, R.VC[i])) : b.v0;
+          if (gap < Infinity) want = Math.min(want, Math.sqrt(Math.max(0, 5 * (gap - 2.5))));   // stop 2.5 m short at 2.5 m/s2
+          b.vd = want < b.vd ? want : Math.min(want, b.vd + 1.5 * Math.min(dt, 0.1));
+          b.lag = Math.max(0, b.lag + ds - b.vd * Math.min(dt, 0.1));
+          if (b.lag > 0) pose(b, t);
+        }
         if (b.hid) continue;
         const dc = Math.hypot(b.x - cam.x, b.z - cam.z);
         if (dc < DRAW_FAR) {
@@ -613,9 +714,16 @@ export async function init(ctx) {
           if (pushOut(b, A.pos, 0.36)) collide.resolve(A.pos, 0.36, 1.7);
         }
         const W = ctx.wreck;
-        if (W && W.pos && Math.hypot(b.x - W.pos.x, b.z - W.pos.z) < 16) {
-          wp.copy(W.pos);
-          if (pushOut(b, wp, 1.6)) W.park(wp, W.yaw);
+        if (W && W.pos && Math.hypot(b.x - W.pos.x, b.z - W.pos.z) < 16 && Math.abs(W.pos.y - b.y) < 3) {
+          // the Wreck's body as wreck.js collides it: three 0.83 m circles along its axis
+          const fx = Math.sin(W.yaw), fz = -Math.cos(W.yaw);
+          let mx = 0, mz = 0;
+          for (const o of WRECK_C) {
+            wp.set(W.pos.x + fx * o, 0, W.pos.z + fz * o);
+            const x0 = wp.x, z0 = wp.z;
+            if (pushOut(b, wp, 0.83, 0.06) && (wp.x - x0) ** 2 + (wp.z - z0) ** 2 > mx * mx + mz * mz) { mx = wp.x - x0; mz = wp.z - z0; }
+          }
+          if (mx || mz) { wp.set(W.pos.x + mx, W.pos.y, W.pos.z + mz); W.park(wp, W.yaw); }
         }
         if (b.dwell && b.door > 0.55 && b !== ride.slot && !b.R.legOff[b.j]) {
           sideSpot(b, wp, 0.6);
