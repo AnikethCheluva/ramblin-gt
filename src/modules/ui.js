@@ -641,7 +641,7 @@ export async function init(ctx) {
   }
 
   // ---------------------------------------------------------------- character editor (cameraDrivers.editor)
-  const ed = { t: 1, orbit: 0, s: new THREE.Vector3(), l: new THREE.Vector3(), drag: -1, dx: 0 };
+  const ed = { t: 1, orbit: 0, s: new THREE.Vector3(), l: new THREE.Vector3(), drag: null, dx: 0 };
   ctx.cameraDrivers.editor = (dt) => {
     const A = ctx.avatar;
     ed.t = Math.min(1, ed.t + dt / 0.9);
@@ -665,7 +665,7 @@ export async function init(ctx) {
   const edLayer = $('.rb-editor');
   edLayer.addEventListener('pointerdown', (e) => { if (e.target.closest('.rb-ed')) return; ed.drag = e.pointerId; ed.dx = e.clientX; edLayer.setPointerCapture(e.pointerId); });
   edLayer.addEventListener('pointermove', (e) => { if (e.pointerId !== ed.drag) return; ed.orbit = clamp(ed.orbit + (e.clientX - ed.dx) * 0.01, -Math.PI, Math.PI); ed.dx = e.clientX; });
-  const endDrag = (e) => { if (e.pointerId === ed.drag) ed.drag = -1; };
+  const endDrag = (e) => { if (e.pointerId === ed.drag) ed.drag = null; };
   edLayer.addEventListener('pointerup', endDrag); edLayer.addEventListener('pointercancel', endDrag);
 
   let edCats = [], edLook = null;
@@ -1225,7 +1225,7 @@ export async function init(ctx) {
     const now = performance.now(), bnOn = now < (bn.until || 0);
     if (now - wpAvoidAt > 500) {
       wpAvoidAt = now;
-      wpAvoid = [...document.querySelectorAll('.rb-mini, .rb-tbtn, .rb-readout, .rb-hotbar')].map((e) => e.getBoundingClientRect()).filter((b) => b.width && b.height);
+      wpAvoid = [...document.querySelectorAll('.rb-mini, .rb-tbtn, .rb-readout, .rb-hotbar, .rb-mp')].map((e) => e.getBoundingClientRect()).filter((b) => b.width && b.height);
     }
     for (const s of wp.slots) {
       const m = s.m;

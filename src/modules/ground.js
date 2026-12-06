@@ -526,12 +526,19 @@ export async function init(ctx) {
       let h = hull(pts), tmin = Infinity, tmax = -Infinity;
       for (const q of h) { const t = (q[0] - X) * dx + (q[1] - Z) * dz; tmin = Math.min(tmin, t); tmax = Math.max(tmax, t); }
       const A = rimWalk(X + dx * tmin, Z + dz * tmin, -dx, -dz), B = rimWalk(X + dx * tmax, Z + dz * tmax, dx, dz);
-      // Stretch the lid out to the rims so the road meets the ground level.
-      h = hull(h.flatMap((q) => { const t = (q[0] - X) * dx + (q[1] - Z) * dz, s = t < (tmin + tmax) / 2 ? -A.d : B.d; return [q, [q[0] + dx * s, q[1] + dz * s]]; }));
-      const ta = tmin - A.d, tb = tmax + B.d, gr = (B.h - A.h) / (tb - ta);
+      const ta = tmin - A.d, tb = tmax + B.d, gr = (B.h - A.h) / (tb - ta), h0 = A.h - gr * ta;
+      // Stretch the lid out to the rims so the road meets the ground level. The rims were found on the crossing
+      // road's centreline; where the ground off it is still lower than the deck, keep going (up to 15 m more) until
+      // it is within 0.3 m, so no end of the lid stands up as a lip (the west end of the 5th Street Bridge).
+      h = hull(h.flatMap((q) => {
+        const t = (q[0] - X) * dx + (q[1] - Z) * dz, w = t < (tmin + tmax) / 2 ? -1 : 1;
+        let s = w < 0 ? -A.d : B.d;
+        for (let k = 0; k < 6 && H(q[0] + dx * s, q[1] + dz * s) < h0 + gr * (t + s) - 0.3; k++) s += w * 2.5;
+        return [q, [q[0] + dx * s, q[1] + dz * s]];
+      }));
       const w0 = crossers[0].r.width / 2;
       addDeck({
-        id: g[0].id, kind: 'lid', ring: h.flat(), cx: X, cz: Z, dx, dz, h0: A.h - gr * ta, g: gr, t0: ta, t1: tb,
+        id: g[0].id, kind: 'lid', ring: h.flat(), cx: X, cz: Z, dx, dz, h0, g: gr, t0: ta, t1: tb,
         src: new Set(crossers.map((c) => c.r.id)), lawn: { t0: tmin + 7, t1: tmax - 7, s0: w0 + 4.5, s1: w0 + 14 },
       });
       for (const t of g) drawTunnel.add(t.id);
@@ -705,7 +712,12 @@ export async function init(ctx) {
     g.fillStyle = style('yard'); g.fillRect(x0 - 10, z0 - 10, x1 - x0 + 20, z1 - z0 + 20);
     for (const r of W.campus) if (vis(r)) fillAreas(r, null, 'lawn');
     let urb = false;
-    const urban = () => { urb = true; for (const [r, k] of URBAN) if (vis(r)) fillAreas(r, null, k); };
+    // Campus parcels wholly inside the Midtown ring (the Academy of Medicine's lawn) stay lawn over the paving.
+    const urban = () => {
+      urb = true;
+      for (const [r, k] of URBAN) if (vis(r)) fillAreas(r, null, k);
+      for (const r of W.campus) if (bbox(r)[0] > URBAN[0][0][0] && vis(r)) fillAreas(r, null, 'lawn');
+    };
     for (const { a, key, o } of areas) {
       if (!urb && o >= 2) urban();
       if (!vis(a.ring)) continue;
@@ -1191,6 +1203,21 @@ export async function init(ctx) {
   const DB = { pos: [], col: [], road: [], misc: [], idx: [], n: 0 };
   const cTop = linCol('#BDB7AA'), cPlaza = linCol('#C3BDAF'), cSide = linCol('#B3AEA2'), cUnder = linCol('#8E8A82'), cLawn = linCol('#6B9A45'), cYard = linCol(COVER.yard[0]);
   const plain = T_PLAIN, quad = (a, b, c, d) => DB.idx.push(a, b, c, c, b, d, a, c, b, c, d, b);
+  // Vehicle roads near a deck: where one crosses a parapet line at the deck's height (a ramp leaving the side of a
+  // flyover, a lot drive at a footbridge end), that piece of parapet is left open.
+  const joins = W.roads.filter((r) => !r.tunnel && RANK[r.kind] !== undefined && decks.some((d) => {
+    const b = bbox(r.pts);
+    return b[0] < d.bb[2] + 10 && b[2] > d.bb[0] - 10 && b[1] < d.bb[3] + 10 && b[3] > d.bb[1] - 10;
+  }));
+  const roadThrough = (x, z, y) => joins.some((r) => {
+    if (!r.bridge && Math.abs(H(x, z) - y) > 1.2) return false;
+    for (let p = r.pts, i = 0; i + 3 < p.length; i += 2) {
+      const ax = p[i], az = p[i + 1], dx = p[i + 2] - ax, dz = p[i + 3] - az, l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+      if (Math.hypot(x - ax - dx * t, z - az - dz * t) < r.width / 2 + 0.3) return true;
+    }
+    return false;
+  });
   for (const d of decks) {
     const r = d.ring, n = r.length / 2, h = (x, z) => deckH(d, x, z);
     const contour = [];
@@ -1213,22 +1240,23 @@ export async function init(ctx) {
       const ox = (ax + bx) / 2 - nx * 0.6, oz = (az + bz) / 2 - nz * 0.6;
       const para = Math.abs(ex * d.dx + ez * d.dz) > 0.64 &&
         !decks.some((e) => e !== d && inRing(ox, oz, e.ring) && Math.abs(deckH(e, ox, oz) - deckH(d, ox, oz)) < 0.6);
-      const hA = h(ax, az), hB = h(bx, bz), up = para ? 1.0 : 0.01;
       const s = DB.n;
-      vert(DB, ax, hA + up, az, 0, 0, 0, plain, 1, 0, cSide); vert(DB, bx, hB + up, bz, 0, 0, 0, plain, 1, 0, cSide);
-      vert(DB, ax, hA - DECK_T, az, 0, 0, 0, plain, 1, 0, cSide); vert(DB, bx, hB - DECK_T, bz, 0, 0, 0, plain, 1, 0, cSide);
+      vert(DB, ax, h(ax, az) + 0.01, az, 0, 0, 0, plain, 1, 0, cSide); vert(DB, bx, h(bx, bz) + 0.01, bz, 0, 0, 0, plain, 1, 0, cSide);
+      vert(DB, ax, h(ax, az) - DECK_T, az, 0, 0, 0, plain, 1, 0, cSide); vert(DB, bx, h(bx, bz) - DECK_T, bz, 0, 0, 0, plain, 1, 0, cSide);
       quad(s, s + 2, s + 1, s + 3);
       if (!para) continue;
-      const ix = nx * 0.32, iz = nz * 0.32, p = DB.n;
-      vert(DB, ax, hA + up, az, 0, 0, 0, plain, 1, 0, cSide); vert(DB, bx, hB + up, bz, 0, 0, 0, plain, 1, 0, cSide);
-      vert(DB, ax + ix, hA + up, az + iz, 0, 0, 0, plain, 1, 0, cSide); vert(DB, bx + ix, hB + up, bz + iz, 0, 0, 0, plain, 1, 0, cSide);
-      vert(DB, ax + ix, hA, az + iz, 0, 0, 0, plain, 1, 0, cSide); vert(DB, bx + ix, hB, bz + iz, 0, 0, 0, plain, 1, 0, cSide);
-      quad(p, p + 2, p + 1, p + 3); quad(p + 2, p + 4, p + 3, p + 5);
-      // parapet collision, in short pieces so the top follows the slope
-      const pieces = Math.ceil(L / 8);
+      // parapet in pieces of <= 4 m (the collision top follows the slope); pieces a road passes through stay open
+      const pieces = Math.ceil(L / 4);
       for (let k = 0; k < pieces; k++) {
         const t0 = k / pieces, t1 = (k + 1) / pieces, x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1;
-        const hh = Math.max(h(x0, z0), h(x1, z1));
+        const h0 = h(x0, z0), h1 = h(x1, z1), hh = Math.max(h0, h1);
+        if (roadThrough(x0, z0, hh) || roadThrough((x0 + x1) / 2, (z0 + z1) / 2, hh) || roadThrough(x1, z1, hh)) continue;
+        const ix = nx * 0.32, iz = nz * 0.32, p = DB.n;
+        vert(DB, x0, h0 + 1, z0, 0, 0, 0, plain, 1, 0, cSide); vert(DB, x1, h1 + 1, z1, 0, 0, 0, plain, 1, 0, cSide);
+        vert(DB, x0 + ix, h0 + 1, z0 + iz, 0, 0, 0, plain, 1, 0, cSide); vert(DB, x1 + ix, h1 + 1, z1 + iz, 0, 0, 0, plain, 1, 0, cSide);
+        vert(DB, x0 + ix, h0, z0 + iz, 0, 0, 0, plain, 1, 0, cSide); vert(DB, x1 + ix, h1, z1 + iz, 0, 0, 0, plain, 1, 0, cSide);
+        vert(DB, x0, h0 + 0.01, z0, 0, 0, 0, plain, 1, 0, cSide); vert(DB, x1, h1 + 0.01, z1, 0, 0, 0, plain, 1, 0, cSide);
+        quad(p, p + 2, p + 1, p + 3); quad(p + 2, p + 4, p + 3, p + 5); quad(p, p + 6, p + 1, p + 7);
         ctx.collide.addPolygon(new Float32Array([x0, z0, x1, z1, x1 + nx * 0.35, z1 + nz * 0.35, x0 + nx * 0.35, z0 + nz * 0.35]), { top: hh + 1.0, bottom: hh - DECK_T - 0.5, id: `ground:parapet:${d.id}` });
       }
     }

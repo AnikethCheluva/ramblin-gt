@@ -43,4 +43,5 @@ export const LANDMARKS = [
   { key: 'piedmont_park', load: () => import('./piedmont_park.js') },
   { key: 'scc', load: () => import('./scc.js') },
   { key: 'kendeda', load: () => import('./kendeda.js') },
+  { key: 'sculptures', load: () => import('./sculptures.js') },
 ];

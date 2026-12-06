@@ -4,11 +4,15 @@
 // - Where a bus is is a pure function of the wall clock (Date.now) and its route slot, so every player sees the same
 //   bus at the same place. The game clock (ctx.clock.hour) only decides how many buses each route runs.
 // - Each route's tracker path (street centrelines) is resampled every ~2 m and moved into the right-hand kerb lane of
-//   the nearest OSM street; heights come from ctx.ground.visibleAt. Buses dwell at each stop with the doors open.
+//   the nearest OSM street (between its bike and parking lanes); heights come from ctx.ground.visibleAt. Buses pull to
+//   the kerb at each stop (into the bike or parking lane where there is one) and dwell with the doors open.
+// - A bus never drives into the player or the Wreck: it slows and waits behind them, then catches up (+4 m/s at most).
+//   That hold is a local pose offset along the lane (slot.lag); the timetable itself never changes.
 // - Two bodies, one draw call: ENC E-Z Rider II hybrids (Gold, Clough, Green) and StarTrans Senator II diesels (Red,
 //   Blue, Northside, Emory). Each instance collapses the body it is not. Livery white / Tech Gold / navy, plain block
 //   letters "STINGER" on the sides, route name and colour on an amber destination sign. No logos.
-// - Draw calls: buses 1 (+1 shadow), stop poles 1. Solid to the walker (pushed aside) and to the Wreck (stopped).
+// - Draw calls: buses 1 (+1 shadow), stop poles 1. Solid to the walker (pushed aside) and to the Wreck (stopped) when
+//   they run into a bus.
 // - Ride: at a stop press E by the front door. E while riding gets off at the next stop (at once if standing).
 //
 //   ctx.stingers = { routes, stops, buses (live poses), ride: { slot, want }, ms (update cost) }
@@ -16,6 +20,7 @@
 import * as THREE from 'three';
 
 const STEP = 2, DWELL = 14, LAYOVER = 40, DRAW_FAR = 1500;
+const WRECK_C = [0.95, -0.15, -1.25];   // wreck.js collision circles (centre offsets along its axis, radius 0.83)
 const RB = [[7, 7.25, 1], [7.25, 7.5, 2], [7.5, 17, 3], [17, 20, 2], [20, 22, 1]];
 // key (in DATA), HUD name, destination sign, tracker colour, body (0 hybrid, 1 diesel), weekday [from h, to h, buses]
 const ROUTES = [
@@ -28,10 +33,10 @@ const ROUTES = [
   { key: 'Emory', name: 'Emory Route', sign: 'EMORY', col: '#E35BE3', type: 1, svc: [[7.25, 19.25, 1]] },
 ];
 // Bodies, facing -z, origin on the ground mid-length. fAx / rAx: axle z; doors: door centre z (right side, +x);
-// let: "STINGER" box on the sides [z0, z1, y0, y1].
+// letL / letR: "STINGER" box on the left / right side [z0, z1, y0, y1], clear of the doors, about the photos' size.
 const TYPES = [
-  { len: 10.83, hw: 1.295, fAx: -3.05, rAx: 2.55, doors: [-4.65, 1.2], let: [-2.4, 3.9, 1.02, 2.12] },   // ENC E-Z Rider II 35 ft
-  { len: 11.5, hw: 1.22, fAx: -4.8, rAx: 2.35, doors: [-3.8], let: [-2.6, 3.8, 1.3, 2.5] },             // StarTrans Senator II HD
+  { len: 10.83, hw: 1.295, fAx: -3.05, rAx: 2.55, doors: [-4.65, 1.2], letL: [-0.6, 3.9, 1.05, 2.15], letR: [-4.0, 0.45, 1.05, 2.15] },   // ENC E-Z Rider II 35 ft
+  { len: 11.5, hw: 1.22, fAx: -4.8, rAx: 2.35, doors: [-3.8], letL: [-1.9, 2.5, 1.45, 2.5], letR: [-1.9, 2.5, 1.45, 2.5] },              // StarTrans Senator II HD
 ];
 const PAINT = 0, GLASS = 1, SIGN = 2, HEAD = 3, TAIL = 4, DOOR = 5, PLATE = 6;
 const WHITE = '#F2F2EE', GOLD = '#B3A369', NAVY = '#003057', GL = '#151A1F', BLACK = '#18191B', TYRE = '#1C1C1E', RIM = '#A9ADB1', DARK = '#0B0D0F';
@@ -50,17 +55,23 @@ export async function init(ctx) {
   for (const r of ctx.world.roads) {
     if (!DRIVE.test(r.kind) || r.tunnel) continue;
     const p = r.pts;
-    for (let i = 0; i + 3 < p.length; i += 2) {
-      const k0 = Math.floor((p[i] + p[i + 2]) / 2 / RC), k1 = Math.floor((p[i + 1] + p[i + 3]) / 2 / RC), key = k0 * 100000 + k1;
-      let a = roadGrid.get(key);
-      if (!a) roadGrid.set(key, (a = []));
-      a.push(r, i);
+    for (let i = 0; i + 3 < p.length; i += 2) {   // every cell the segment crosses (OSM segments run up to ~1 km)
+      const n = Math.ceil(Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) / (RC / 2));
+      let last = NaN;
+      for (let q = 0; q <= n; q++) {
+        const key = Math.floor((p[i] + ((p[i + 2] - p[i]) * q) / n) / RC) * 100000 + Math.floor((p[i + 1] + ((p[i + 3] - p[i + 1]) * q) / n) / RC);
+        if (key === last) continue;
+        last = key;
+        let a = roadGrid.get(key);
+        if (!a) roadGrid.set(key, (a = []));
+        if (a[a.length - 1] !== i || a[a.length - 2] !== r) a.push(r, i);
+      }
     }
   }
   // The street that runs along (tx, tz) at (x, z): out = [lane centre right of its centreline, half width, nearest
   // centreline point x, z]. False if there is none within 9 m.
   function laneOf(x, z, tx, tz, out) {
-    let best = 9 + 6, br = null;
+    let best = 9 + 6, br = null, fw = true;
     const ci = Math.floor(x / RC), cj = Math.floor(z / RC);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
       const list = roadGrid.get((ci + a) * 100000 + cj + b);
@@ -69,17 +80,44 @@ export async function init(ctx) {
         const r = list[n], i = list[n + 1], p = r.pts;
         const ax = p[i], az = p[i + 1], dx = p[i + 2] - ax, dz = p[i + 3] - az, L2 = dx * dx + dz * dz || 1;
         const t = clamp(((x - ax) * dx + (z - az) * dz) / L2, 0, 1), d = Math.hypot(ax + dx * t - x, az + dz * t - z);
-        if (d > 9) continue;
+        if (d > 9 || (r.oneway && dx * tx + dz * tz < 0)) continue;   // never against a one-way street
         const sc = d + 6 * (1 - Math.abs(dx * tx + dz * tz) / Math.sqrt(L2));
-        if (sc < best) { best = sc; br = r; out[2] = ax + dx * t; out[3] = az + dz * t; }
+        if (sc < best) { best = sc; br = r; out[2] = ax + dx * t; out[3] = az + dz * t; fw = dx * tx + dz * tz >= 0; }
       }
     }
     if (!br) return false;
-    const h = br.width / 2;
-    const n = br.lanes || Math.max(br.oneway ? 1 : 2, Math.round((2 * h) / 3.4));
-    out[0] = h - h / n;   // centre of the kerb lane (lanes of equal width)
+    // Travel lanes sit between the bike (1.5 m) and parking (2.2 m) lanes, bits 1 left / 2 right of the way, as ground.js
+    // paints them (and npcs.js drives them); the bus takes the kerb-side travel lane, and on lanes too narrow for it keeps
+    // its body 0.15 m clear of the painted centre line (over the bike or parking lane) so oncoming traffic can pass.
+    const h = br.width / 2, pk = br.park || 0, bk = br.bike || 0;
+    const e0 = -h + (bk & 1 ? 1.5 : 0) + (pk & 1 ? 2.2 : 0), e1 = h - (bk & 2 ? 1.5 : 0) - (pk & 2 ? 2.2 : 0), W = e1 - e0;
+    const n = br.oneway ? br.lanes || Math.max(1, Math.round(W / 3.4)) : Math.max(2, br.lanes || 2 * Math.round(W / 7)), w = W / n;
+    out[0] = fw ? e1 - w / 2 : -e0 - w / 2;   // centre of the kerb travel lane, right of travel
+    if (!br.oneway) { const uc = br.lanesBack ? e0 + w * Math.min(br.lanesBack, n - 1) : (e0 + e1) / 2; out[0] = Math.max(out[0], (fw ? uc : -uc) + 1.45); }
     out[1] = h;
     return true;
+  }
+
+  // Keep (x, z) on the asphalt: if it is beyond `margin` inside the edge of the nearest street (within 12 m of it),
+  // move it towards that street's centreline. Returns [x, z, distance from the nearest street edge (< 12)] in `o`.
+  function onRoad(x, z, margin, o) {
+    let best = 12, bx = 0, bz = 0, bd = 0, bh = 0;
+    const ci = Math.floor(x / RC), cj = Math.floor(z / RC);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const list = roadGrid.get((ci + a) * 100000 + cj + b);
+      if (!list) continue;
+      for (let n = 0; n < list.length; n += 2) {
+        const r = list[n], i = list[n + 1], p = r.pts;
+        const ax = p[i], az = p[i + 1], dx = p[i + 2] - ax, dz = p[i + 3] - az, L2 = dx * dx + dz * dz || 1;
+        const t = clamp(((x - ax) * dx + (z - az) * dz) / L2, 0, 1), px = ax + dx * t, pz = az + dz * t, d = Math.hypot(px - x, pz - z);
+        const e = d - r.width / 2;
+        if (e < best) { best = e; bx = px; bz = pz; bd = d; bh = r.width / 2; }
+      }
+    }
+    o[0] = x; o[1] = z; o[2] = best;
+    const lim = Math.max(0, bh - margin);
+    if (best < 12 && bd > lim) { const f = lim / bd; o[0] = bx + (x - bx) * f; o[1] = bz + (z - bz) * f; }
+    return o;
   }
 
   // ---------------------------------------------------------------- routes: lane samples, stops, timetable
@@ -116,16 +154,80 @@ export async function init(ctx) {
     for (let pass = 0; pass < 2; pass++) for (let k = 0; k < N; k++) {
       if (Number.isNaN(OFF[k])) { if (pass) { OFF[k] = lo; HW[k] = lh; } } else { lo = OFF[k]; lh = HW[k]; }
     }
-    const LX = new Float32Array(N), LZ = new Float32Array(N), LY = new Float32Array(N), KERB = new Float32Array(N);
+    const RX = new Float64Array(N), RZ = new Float64Array(N), KR = new Float32Array(N);
     for (let k = 0; k < N; k++) {
       let so = 0, sh = 0, sx = 0, sz = 0;
       for (let d = -5; d <= 5; d++) { const q = (k + d + N) % N; so += OFF[q]; sh += HW[q]; if (d * d <= 9) { sx += SX[q]; sz += SZ[q]; } }
       so /= 11; sh /= 11; sx /= 7; sz /= 7;
       if (HID[k]) { sx = CX[k]; sz = CZ[k]; }
-      LX[k] = sx - TZ[k] * so; LZ[k] = sz + TX[k] * so;
-      LY[k] = surf(LX[k], LZ[k]);
-      KERB[k] = Math.max(1.4, sh - so);
+      RX[k] = sx - TZ[k] * so; RZ[k] = sz + TX[k] * so;
+      KR[k] = Math.max(1.4, sh - so);
     }
+    // Clean the lane: drop samples that step backwards (inside corners, where the kerb offset is wider than the turn
+    // radius), round the corners (passes of 1-2-1, ~4 m) and resample every STEP metres. O = source sample.
+    const qx = [], qz = [], qo = [];
+    for (let k = 0; k < N; k++) {
+      const c = qx.length;
+      if (c && !HID[k] && (RX[k] - qx[c - 1]) * TX[k] + (RZ[k] - qz[c - 1]) * TZ[k] < 0.5) continue;
+      qx.push(RX[k]); qz.push(RZ[k]); qo.push(k);
+    }
+    const Q = qx.length;
+    // then keep the body on the asphalt (1.4 m inside the edge), ease that, and clamp again
+    const pull = () => { for (let k = 0; k < Q; k++) if (!HID[qo[k]]) { onRoad(qx[k], qz[k], 1.4, tmp); qx[k] = tmp[0]; qz[k] = tmp[1]; } };
+    for (let pass = 0; pass < 8; pass++) {
+      if (pass === 6) pull();
+      let px = qx[Q - 1], pz = qz[Q - 1];
+      const fx = qx[0], fz = qz[0];
+      for (let k = 0; k < Q; k++) {
+        const nx = k + 1 < Q ? qx[k + 1] : fx, nz = k + 1 < Q ? qz[k + 1] : fz, cx = qx[k], cz = qz[k];
+        if (!HID[qo[k]]) { qx[k] = (px + 2 * cx + nx) / 4; qz[k] = (pz + 2 * cz + nz) / 4; }
+        px = cx; pz = cz;
+      }
+    }
+    pull();
+    const qc = new Float64Array(Q + 1);
+    for (let k = 0; k < Q; k++) { const j2 = (k + 1) % Q; qc[k + 1] = qc[k] + Math.hypot(qx[j2] - qx[k], qz[j2] - qz[k]); }
+    const NL = Math.max(8, Math.round(qc[Q] / STEP)), lst = qc[Q] / NL;
+    const LX = new Float32Array(NL), LZ = new Float32Array(NL), LY = new Float32Array(NL), KERB = new Float32Array(NL), LH = new Uint8Array(NL), O = new Int32Array(NL);
+    for (let k = 0, sg = 0; k < NL; k++) {
+      const sv = k * lst;
+      while (qc[sg + 1] < sv) sg++;
+      const j2 = (sg + 1) % Q, sl = qc[sg + 1] - qc[sg], u = sl > 0 ? (sv - qc[sg]) / sl : 0;
+      LX[k] = qx[sg] + (qx[j2] - qx[sg]) * u; LZ[k] = qz[sg] + (qz[j2] - qz[sg]) * u;
+      O[k] = qo[sg]; KERB[k] = KR[qo[sg]]; LH[k] = HID[qo[sg]] | HID[qo[j2]];
+    }
+    // Heights: the visible ground (decks included), except a deck far above the road just behind (passing under a
+    // bridge, e.g. Tech Pkwy under Northside Dr): there the terrain. Start where no deck is; ease deck-end steps.
+    let k0 = 0;
+    while (k0 < NL - 1 && Math.abs(surf(LX[k0], LZ[k0]) - ctx.heightAt(LX[k0], LZ[k0])) > 0.05) k0++;
+    for (let i = 0, prev = surf(LX[k0], LZ[k0]); i < NL; i++) {
+      const k = (k0 + i) % NL;
+      let y = surf(LX[k], LZ[k]);
+      if (y - prev > 3) y = ctx.heightAt(LX[k], LZ[k]);
+      LY[k] = prev = y;
+    }
+    for (let pass = 0; pass < 3; pass++) {
+      let py = LY[NL - 1];
+      const f0 = LY[0];
+      for (let k = 0; k < NL; k++) { const c = LY[k], ny = k + 1 < NL ? LY[k + 1] : f0; LY[k] = Math.max(c - 0.06, (py + 2 * c + ny) / 4); py = c; }
+    }
+    // Speed cap from the curve (~1.6 m/s2 sideways, 3..14 m/s; brake 1.2, pull away 1.0 m/s2). Travel within a leg is
+    // planned in U, a distance stretched by 14 / cap, so the bus slows for turns and the leg still takes its time.
+    const VC = new Float32Array(NL);
+    for (let k = 0; k < NL; k++) {
+      const a = (k + NL - 3) % NL, b = (k + 3) % NL;
+      const h1 = Math.atan2(LX[k] - LX[a], LZ[k] - LZ[a]), h2 = Math.atan2(LX[b] - LX[k], LZ[b] - LZ[k]);
+      let da = Math.abs(h2 - h1);
+      if (da > Math.PI) da = 2 * Math.PI - da;
+      VC[k] = LH[k] ? 14 : clamp(Math.sqrt((1.6 * 3 * lst) / Math.max(da, 1e-3)), 3, 14);
+    }
+    for (let pass = 0; pass < 2; pass++) for (let i = 0; i < NL; i++) {
+      const k = i, kp = (k + NL - 1) % NL, kb = NL - 1 - i, kn = (kb + 1) % NL;
+      VC[k] = Math.min(VC[k], Math.sqrt(VC[kp] * VC[kp] + 2.0 * lst));
+      VC[kb] = Math.min(VC[kb], Math.sqrt(VC[kn] * VC[kn] + 2.4 * lst));
+    }
+    const U = new Float64Array(NL + 1);
+    for (let k = 0; k < NL; k++) U[k + 1] = U[k] + (lst * 14) / VC[k];
     // stops: the first close pass of the path after the previous stop; stops off the terrain fold into the leg
     const stops = [], legT = [];
     let from = 0;
@@ -133,32 +235,63 @@ export async function init(ctx) {
       let k = -1;
       if (!offMap(x, z)) {
         let bd = 30;
-        for (let q = from; q < N; q++) {
-          const d = Math.hypot(CX[q] - x, CZ[q] - z);
-          if (d < bd) { bd = d; k = q; } else if (k >= 0 && d > bd + 15) break;
+        // the first stop may sit just before the path's start (Northside's Exhibition Hall): look back 80 m too
+        for (let q = i ? from : -40; q < N; q++) {
+          const qq = (q + N) % N, d = Math.hypot(CX[qq] - x, CZ[qq] - z);
+          if (d < bd) { bd = d; k = qq; } else if (k >= 0 && d > bd + 15) break;
         }
       }
       if (k < 0) { from += 100; if (stops.length) legT[legT.length - 1] += secs + DWELL; return; }
-      stops.push({ name, x, z, k, s: k * st, i });
+      from = k > N - 50 ? 0 : k + 1;
+      let kl = 0;
+      while (kl < NL - 1 && O[kl] < k) kl++;   // the lane sample made from path sample k
+      stops.push({ name, x, z, k: kl, s: kl * lst, i });
       legT.push(secs);
-      from = k + 1;
     });
-    const m = stops.length, start = new Float64Array(m + 1), dw = new Float32Array(m), dist = new Float32Array(m);
+    // At each stop the bus pulls over until its right side is 0.15 m off the kerb (across a bike or parking lane), less
+    // where the body pulling in, at the stop or pulling out would leave the asphalt or meet a collider (parked cars, walls).
+    const hwB = TYPES[def.type].hw, lenB = TYPES[def.type].len;
+    const clear = (k, y, tx, tz, p) => {
+      for (let d0 = -24; d0 <= 24; d0 += 3) {
+        const kk = (k + Math.round(d0 / lst) + NL) % NL, x = LX[kk], z = LZ[kk], pp = p * (1 - smooth(6, 30, Math.abs(d0)));
+        for (let d = -lenB / 2 - 0.5; d <= lenB / 2 + 0.6; d += 1.2) for (const q of [-hwB + 0.17, hwB - 0.17, hwB]) {
+        const wx = x + tx * d - tz * (pp + q), wz = z + tz * d + tx * (pp + q);
+        if (q < hwB && onRoad(wx, wz, 0, tmp)[2] > 0.1) return false;   // wheels on the asphalt
+        for (const c of collide.shapesAt(wx, wz)) if (c.bottom < y + 3.2 && c.top > y + 0.25 && !/^(wreck|stingers)/.test(c.id || '')) return false;
+        }
+      }
+      return true;
+    };
+    for (const st of stops) {
+      const k = st.k, a = (k + NL - 2) % NL, b = (k + 2) % NL, l = Math.hypot(LX[b] - LX[a], LZ[b] - LZ[a]) || 1, tx = (LX[b] - LX[a]) / l, tz = (LZ[b] - LZ[a]) / l;
+      st.pull = 0;
+      if (LH[k] || !laneOf(LX[k], LZ[k], tx, tz, tmp)) continue;
+      let p = clamp(tmp[1] - hwB - 0.15 - ((LX[k] - tmp[2]) * -tz + (LZ[k] - tmp[3]) * tx), 0, 3.5);
+      while (p > 0.2 && !clear(k, LY[k], tx, tz, p)) p -= 0.25;
+      st.pull = p > 0.2 ? p : 0;
+      st.dy = st.pull ? surf(LX[k] - tz * st.pull, LZ[k] + tx * st.pull) - surf(LX[k], LZ[k]) : 0;   // kerb-side camber
+    }
+    const m = stops.length, start = new Float64Array(m + 1), dw = new Float32Array(m), dist = new Float32Array(m), du = new Float32Array(m);
+    const UT = U[NL];
     for (let j = 0; j < m; j++) {
       dw[j] = DWELL + (j === 0 ? LAYOVER : 0);
-      dist[j] = (((stops[(j + 1) % m].s - stops[j].s) % L) + L) % L;
-      legT[j] = Math.max(legT[j], dist[j] / 13 + 4);   // never faster than ~47 km/h
+      const k1 = stops[(j + 1) % m].k, k2 = stops[j].k;
+      dist[j] = (((k1 - k2) % NL) + NL) % NL * lst;
+      du[j] = (((U[k1] - U[k2]) % UT) + UT) % UT;
+      legT[j] = Math.max(legT[j], du[j] / 12 + 4);   // U-speed <= 12 m/s, so never faster than ~43 km/h
       start[j + 1] = start[j] + dw[j] + legT[j];
     }
+    // legs that leave the map (Emory beyond Piedmont Rd): riders get off at the stop before
+    const legOff = stops.map((st, j) => { for (let k = st.k, n = 0; n < NL && k !== stops[(j + 1) % m].k; k = (k + 1) % NL, n++) if (LH[k]) return true; return false; });
     const maxN = Math.max(...def.svc.map((v) => v[2]));
-    routes.push({ ...def, ri, L, N, st, LX, LZ, LY, KERB, HID, stops, legT, dw, dist, start, P: start[m], m, maxN, ph: ri * 97.3 });
+    routes.push({ ...def, ri, L: NL * lst, N: NL, st: lst, LX, LZ, LY, KERB, HID: LH, U, UT, stops, legT, dw, dist, du, legOff, start, P: start[m], m, maxN, ph: ri * 97.3, VC });
   });
 
   // ---------------------------------------------------------------- the buses: one slot per peak bus of each route
   const slots = [];
   for (const R of routes) for (let k = 0; k < R.maxN; k++) {
     slots.push({ R, k, ph: R.ph + (k * R.P) / R.maxN, on: false, hid: false, x: 0, y: 0, z: 0, dx: 0, dz: -1, pitch: 0, v: 0,
-      door: 0, dwell: false, j: 0, eta: 0, near: Infinity });
+      door: 0, dwell: false, j: 0, eta: 0, near: Infinity, s0: 0, v0: 0, sd: 0, lag: 0, vd: 0, s0p: NaN });
   }
   const lp = { x: 0, y: 0, z: 0, h: 0 }, lq = { x: 0, y: 0, z: 0, h: 0 };
   function laneAt(R, s, o) {
@@ -167,6 +300,21 @@ export async function init(ctx) {
     const i = f | 0, j = (i + 1) % R.N, u = f - i;
     o.x = R.LX[i] + (R.LX[j] - R.LX[i]) * u; o.z = R.LZ[i] + (R.LZ[j] - R.LZ[i]) * u; o.y = R.LY[i] + (R.LY[j] - R.LY[i]) * u;
     o.h = R.HID[i] | R.HID[j];
+  }
+  // Kerb pull (m, right of the lane) at lane position s on leg j: full within 6 m of a stop, eased out over 24 m.
+  let pullDy = 0;   // height change with the pull (set by pullAt)
+  function pullAt(R, j, s) {
+    let p = 0;
+    pullDy = 0;
+    for (let q = 0; q < 2; q++) {
+      const st = R.stops[(j + q) % R.m];
+      if (!st.pull) continue;
+      let d = s - st.s;
+      d -= Math.round(d / R.L) * R.L;
+      const f = 1 - smooth(6, 30, Math.abs(d));
+      if (st.pull * f > p) { p = st.pull * f; pullDy = st.dy * f; }
+    }
+    return p;
   }
   // Pose of a slot at wall-clock time t (seconds).
   function pose(b, t) {
@@ -181,18 +329,39 @@ export async function init(ctx) {
       s = R.stops[j].s; b.v = 0; b.dwell = true;
       b.door = smooth(0.6, 1.8, tau) * (1 - smooth(D - 2.6, D - 1.2, tau));
     } else {
-      const TT = R.legT[j], d = R.dist[j], td = tau - D, tr = Math.min(7, TT / 3), vm = d / (TT - tr);
-      let x;
-      if (td < tr) { x = (0.5 * vm * td * td) / tr; b.v = (vm * td) / tr; }
-      else if (td > TT - tr) { const q = TT - td; x = d - (0.5 * vm * q * q) / tr; b.v = (vm * q) / tr; }
-      else { x = vm * (td - tr / 2); b.v = vm; }
-      s = R.stops[j].s + x; b.dwell = false; b.door = 0;
+      // pull away, run, brake, in U (see the speed cap); then back to metres along the lane
+      const TT = R.legT[j], d = R.du[j], td = tau - D, tr = Math.min(7, TT / 3), vm = d / (TT - tr);
+      let x, v;
+      if (td < tr) { x = (0.5 * vm * td * td) / tr; v = (vm * td) / tr; }
+      else if (td > TT - tr) { const q = TT - td; x = d - (0.5 * vm * q * q) / tr; v = (vm * q) / tr; }
+      else { x = vm * (td - tr / 2); v = vm; }
+      let u = R.U[R.stops[j].k] + x;
+      if (u >= R.UT) u -= R.UT;
+      let lo = 0, hi = R.N;
+      while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (R.U[mid] <= u) lo = mid; else hi = mid; }
+      const g = R.U[lo + 1] - R.U[lo];
+      s = (lo + (u - R.U[lo]) / g) * R.st; b.v = (v * R.st) / g; b.dwell = false; b.door = 0;
     }
     b.j = j; b.eta = R.start[j + 1] - loc;
+    b.s0 = s; b.v0 = b.v;
+    if (b.lag > 0) {   // held back behind the player (see update): a local offset, the timetable is untouched
+      s -= b.lag; b.v = b.vd;
+      const f = 1 - smooth(0.1, 0.6, b.lag);
+      b.door *= f; if (f < 0.5) b.dwell = false;
+    }
+    b.sd = s;
     laneAt(R, s - ty.fAx, lp); laneAt(R, s - ty.rAx, lq);
     let dx = lp.x - lq.x, dz = lp.z - lq.z;
-    const l = Math.hypot(dx, dz) || 1;
+    let l = Math.hypot(dx, dz) || 1;
     dx /= l; dz /= l;
+    const pf = pullAt(R, j, s - ty.fAx);   // over to the kerb at stops
+    lp.y += pullDy;
+    const pr = pullAt(R, j, s - ty.rAx);
+    lq.y += pullDy;
+    if (pf + pr > 0) {
+      lp.x -= dz * pf; lp.z += dx * pf; lq.x -= dz * pr; lq.z += dx * pr;
+      dx = lp.x - lq.x; dz = lp.z - lq.z; l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+    }
     b.dx = dx; b.dz = dz;
     b.x = lq.x + dx * ty.rAx; b.z = lq.z + dz * ty.rAx;
     b.y = lq.y + ((lp.y - lq.y) * ty.rAx) / (ty.rAx - ty.fAx);
@@ -247,8 +416,8 @@ export async function init(ctx) {
   function door(ty, zc, w, y0, y1, type) {
     const x = ty.hw;
     return [box(x - 0.02, x + 0.006, y0, y1, zc - w, zc + w, DARK, PAINT, type),
-      box(x + 0.006, x + 0.03, y0 + 0.02, y1 - 0.02, zc - w, zc, GL, DOOR, type, -1),
-      box(x + 0.006, x + 0.03, y0 + 0.02, y1 - 0.02, zc, zc + w, GL, DOOR, type, 1)];
+      box(x + 0.006, x + 0.03, y0 + 0.02, y1 - 0.02, zc - w, zc, GL, DOOR, type, zc - w),   // last arg: hinge z
+      box(x + 0.006, x + 0.03, y0 + 0.02, y1 - 0.02, zc, zc + w, GL, DOOR, type, zc + w)];
   }
   function hybrid() {
     const ty = TYPES[0], hw = ty.hw, f = -ty.len / 2, r = ty.len / 2, t = 0;
@@ -259,8 +428,8 @@ export async function init(ctx) {
       box(-hw + 0.01, hw - 0.01, 1.28, 2.98, f + 0.03, r, WHITE, PAINT, t),
       box(hw - 0.02, hw + 0.01, 1.36, 2.34, -4.05, 0.5, GL, GLASS, t), box(hw - 0.02, hw + 0.01, 1.36, 2.34, 1.9, 5.05, GL, GLASS, t),
       box(-hw - 0.01, -hw + 0.02, 1.36, 2.34, -5.2, 5.05, GL, GLASS, t),
-      box(-1.2, 1.2, 0.95, 2.6, f - 0.02, f + 0.04, GL, GLASS, t),                          // windscreen
-      box(-0.9, 0.9, 2.64, 2.9, f - 0.03, f + 0.04, BLACK, SIGN, t),                       // destination sign
+      box(-1.14, 1.14, 1.3, 2.56, f - 0.02, f + 0.04, GL, GLASS, t),                        // windscreen (gold band below)
+      box(-1.1, 1.1, 2.62, 2.92, f - 0.03, f + 0.04, BLACK, SIGN, t),                      // destination sign
       box(-hw, hw, 0.28, 0.62, f - 0.13, f + 0.05, BLACK, PAINT, t),                       // bumper
       box(-0.8, 0.8, 0.55, 0.62, f - 0.45, f - 0.12, '#2A2D30', PAINT, t), box(-0.8, 0.8, 0.98, 1.04, f - 0.42, f - 0.36, '#2A2D30', PAINT, t),
       ...both(0.8, 1.15, 0.7, 0.85, f - 0.03, f + 0.02, '#F4F0E0', HEAD, t),
@@ -306,7 +475,7 @@ export async function init(ctx) {
     vertexPars: `attribute vec3 aP; attribute vec4 aBus; varying vec3 vL; varying vec3 vK; varying vec2 vUv2;`,
     vertexMain: `
       vL = position; vK = vec3(aP.x, aBus.x, aBus.z); vUv2 = uv;
-      if (aP.z != 0.0) { transformed.z += aP.z * aBus.y * 0.48; transformed.x += sign(position.x) * aBus.y * 0.07; }
+      if (aP.z != 0.0) { transformed.z = aP.z + (position.z - aP.z) * (1.0 - 0.82 * aBus.y); transformed.x += aBus.y * 0.06; }   // leaves fold to their hinges
       if (abs(aP.y - aBus.x) > 0.5) transformed = vec3(0.0);`,
   };
   const mat = ctx.look.litMaterial({
@@ -315,10 +484,10 @@ export async function init(ctx) {
     uniforms: {
       uAtlas: { value: atlas },
       uRC: { value: routes.map((R) => lin(R.col)) },
-      uLet: { value: TYPES.map((t) => new THREE.Vector4(...t.let)) },
+      uLet: { value: TYPES.flatMap((t) => [new THREE.Vector4(...t.letL), new THREE.Vector4(...t.letR)]) },
       uHW: { value: new THREE.Vector2(TYPES[0].hw, TYPES[1].hw) },
     },
-    fragmentPars: `uniform sampler2D uAtlas; uniform vec3 uRC[${routes.length}]; uniform vec4 uLet[2]; uniform vec2 uHW;
+    fragmentPars: `uniform sampler2D uAtlas; uniform vec3 uRC[${routes.length}]; uniform vec4 uLet[4]; uniform vec2 uHW;
       varying vec3 vL; varying vec3 vK; varying vec2 vUv2;`,
     fragmentMain: `
       int kind = int(vK.x + 0.5), ty = int(vK.y + 0.5);
@@ -326,7 +495,7 @@ export async function init(ctx) {
       if (kind == ${GLASS} || kind == ${DOOR}) {
         if (kind == ${DOOR} && (vUv2.x < 0.08 || vUv2.x > 0.92 || vUv2.y < 0.03 || vUv2.y > 0.97 || abs(vUv2.y - 0.5) < 0.02)) albedo = vec3(0.004);
         else if (ty == 1 && abs(vL.x) > 1.1 && fract((vL.z + 3.1) / 1.05) < 0.1) albedo = vec3(0.86, 0.86, 0.84);
-        else { emissive = vec3(0.95, 0.85, 0.7) * 0.01 * night; }
+        else emissive = vec3(0.9, 0.9, 0.85) * (abs(vL.x) > uHW[ty] - 0.05 ? 0.11 : 0.04) * night;   // lit cabin at night
       } else if (kind == ${SIGN}) {
         float u = vUv2.x;
         vec3 rc = uRC[int(vK.z + 0.5)];
@@ -343,7 +512,7 @@ export async function init(ctx) {
         albedo = mix(albedo, vec3(0.92), a);
       }
       // STINGER in plain block letters along both sides
-      vec4 lt = uLet[ty];
+      vec4 lt = uLet[ty * 2 + (vL.x > 0.0 ? 1 : 0)];
       if (abs(vL.x) > uHW[ty] - 0.035 && vL.z > lt.x && vL.z < lt.y && vL.y > lt.z && vL.y < lt.w && kind != ${DOOR}) {
         float u = vL.x > 0.0 ? (lt.y - vL.z) / (lt.y - lt.x) : (vL.z - lt.x) / (lt.y - lt.x);
         float a = texture2D(uAtlas, vec2(u, 1.0 - (1.0 - clamp((vL.y - lt.z) / (lt.w - lt.z), 0.04, 0.96)) / 8.0)).a;
@@ -366,7 +535,12 @@ export async function init(ctx) {
       let tx = R.LX[b] - R.LX[a], tz = R.LZ[b] - R.LZ[a];
       const l = Math.hypot(tx, tz) || 1;
       tx /= l; tz /= l;
-      const off = R.KERB[k] + 0.7, x = R.LX[k] - tz * off, z = R.LZ[k] + tx * off;
+      // 0.7 m beyond the right edge of the bus's street (from its centreline), else beyond the kerb lane
+      let x, z;
+      if (laneOf(R.LX[k], R.LZ[k], tx, tz, tmp)) { x = tmp[2] - tz * (tmp[1] + 0.7); z = tmp[3] + tx * (tmp[1] + 0.7); }
+      else { x = R.LX[k] - tz * (R.KERB[k] + 0.7); z = R.LZ[k] + tx * (R.KERB[k] + 0.7); }
+      // at a corner the spot can land in the cross street: slide along the kerb, up to 12 m, until it is clear
+      for (const d of [0, -3, 3, -6, 6, -9, 9, -12, 12]) if (onRoad(x + tx * d, z + tz * d, 0, tmp)[2] > 0.4) { x += tx * d; z += tz * d; break; }
       stops.push(u = { name: s.name, sx: s.x, sz: s.z, x, z, tx, tz, routes: [] });
     }
     if (!u.routes.includes(R.name)) u.routes.push(R.name);
@@ -440,7 +614,10 @@ export async function init(ctx) {
       A.pos.set(b.x, b.y + 0.4, b.z);
       A.yaw = Math.atan2(b.dx, -b.dz);
       A.vel.set(b.dx * b.v, 0, b.dz * b.v);
-      if (ride.want && b.dwell && b.door > 0.7) { A.setMode('walk'); return; }
+      if ((ride.want || b.R.legOff[b.j]) && b.dwell && b.door > 0.7) {
+        if (!ride.want) ctx.ui.toast('Last stop on the map', 2200);
+        A.setMode('walk'); return;
+      }
       if (b.dwell !== ride.wasDwell) { ride.wasDwell = b.dwell; hudT = 0; }
       if ((hudT -= 1) <= 0) { hudT = 15; hud(b); }
     },
@@ -457,17 +634,33 @@ export async function init(ctx) {
   const arr = buses.instanceMatrix.array, ab = aBus.array, cam = ctx.camera.position;
   const wp = new THREE.Vector3();
   let markT = 0;
-  // push a body (x, z, radius) out of a bus footprint; returns true and moves `p` when it overlaps
-  function pushOut(b, p, rad) {
+  // push a body (x, z, radius) out of a bus footprint; returns true and moves `p` when it overlaps by more than `tol`
+  // (a grazing Wreck slides along the bus instead of being stopped dead every frame)
+  function pushOut(b, p, rad, tol = 0) {
     const ty = TYPES[b.R.type], ox = p.x - b.x, oz = p.z - b.z;
     const lz = -(ox * b.dx + oz * b.dz), lx = ox * -b.dz + oz * b.dx;   // local +z = backward, +x = right
-    const px = ty.hw + rad - Math.abs(lx), pz = ty.len / 2 + rad - Math.abs(lz);
-    if (px <= 0 || pz <= 0) return false;
+    let px = ty.hw + rad - Math.abs(lx), pz = ty.len / 2 + rad - Math.abs(lz);
+    if (px <= tol || pz <= tol) return false;
+    px += tol ? 0.02 : 0; pz += tol ? 0.02 : 0;
     if (px < pz) { const s = Math.sign(lx) * px; p.x += -b.dz * s; p.z += b.dx * s; }
     else { const s = -Math.sign(lz) * pz; p.x += b.dx * s; p.z += b.dz * s; }
     return true;
   }
-  const api = ctx.stingers = { routes, stops, buses: slots, ride, ms: 0 };   // ms: update cost (moving average)
+  // Clear distance (m) from the bus's nose to a body (centre p, half width rl, half length rlong, heading yaw) on its
+  // path within 40 m ahead, Infinity if none; 0 if the body is already alongside in the way. Oncoming bodies only count
+  // when they are head-on (narrow streets pass with centimetres to spare).
+  const lr = { x: 0, y: 0, z: 0, h: 0 }, lr2 = { x: 0, y: 0, z: 0, h: 0 };
+  function blockGap(b, p, rl, rlong, yaw) {
+    const R = b.R, ty = TYPES[R.type], ox = p.x - b.x, oz = p.z - b.z, d = ox * b.dx + oz * b.dz;
+    if (d < -ty.len / 2 || d > 40 + ty.len / 2 + rlong || ox * ox + oz * oz > 2500) return Infinity;
+    laneAt(R, b.sd + d, lr); laneAt(R, b.sd + d + 1, lr2);   // the lane (plus kerb pull) where the bus will be
+    const tx = lr2.x - lr.x, tz = lr2.z - lr.z, l = Math.hypot(tx, tz) || 1;
+    const side = ((p.x - lr.x) * -tz + (p.z - lr.z) * tx) / l - pullAt(R, b.j, b.sd + d);
+    const onc = Math.sin(yaw) * b.dx - Math.cos(yaw) * b.dz < -0.5;
+    if (Math.abs(side) > ty.hw + rl + (onc ? -0.1 : 0.15)) return Infinity;
+    return Math.max(0, d - ty.len / 2 - rlong);
+  }
+  const api = ctx.stingers = { routes, stops, buses: slots, ride, ms: 0, pose, TYPES };   // ms: update cost (moving average); pose(slot, t) for tests
 
   return {
     update(dt) {
@@ -476,8 +669,30 @@ export async function init(ctx) {
       for (const b of slots) {
         const want = activeN(b.R, h), i = Math.ceil((b.k * want) / b.R.maxN);   // running buses spread over the peak slots
         b.on = b === ride.slot || (i < want && Math.floor((i * b.R.maxN) / want) === b.k);
-        if (!b.on) continue;
+        if (!b.on) { b.lag = 0; b.s0p = NaN; continue; }
         pose(b, t);
+        // yield: slow and wait behind the player's body or vehicle and the Wreck (parked or driven), then catch up
+        let ds = b.s0 - b.s0p;
+        ds -= Math.round(ds / b.R.L) * b.R.L;
+        b.s0p = b.s0;
+        let gap = Infinity;
+        if (!b.hid && Math.hypot(b.x - A.pos.x, b.z - A.pos.z) < 300) {
+          const W = ctx.wreck;
+          if (W && W.pos && Math.abs(W.pos.y - b.y) < 3) gap = blockGap(b, W.pos, 0.86, 2.0, W.yaw);
+          if (A.mode !== 'stinger' && A.mode !== 'wreck' && A.pos.y < b.y + 3.4 && A.pos.y > b.y - 1.5) {
+            const veh = A.mode !== 'walk' && A.mode !== 'buzz';
+            gap = Math.min(gap, blockGap(b, A.pos, veh ? 0.9 : 0.35, veh ? 2.2 : 0.4, A.yaw));
+          }
+        }
+        if (!(Math.abs(ds) < 60) || (gap === Infinity && b.lag < 0.05)) { b.lag = 0; b.vd = b.v0; }   // new or jumped; free
+        else {
+          const R = b.R, i = Math.floor((((b.sd / R.st) % R.N) + R.N) % R.N);
+          let want = b.lag > 0.05 ? Math.min(b.v0 + Math.min(4, 0.5 * b.lag), Math.max(b.v0, R.VC[i])) : b.v0;
+          if (gap < Infinity) want = Math.min(want, Math.sqrt(Math.max(0, 5 * (gap - 2.5))));   // stop 2.5 m short at 2.5 m/s2
+          b.vd = want < b.vd ? want : Math.min(want, b.vd + 1.5 * Math.min(dt, 0.1));
+          b.lag = Math.max(0, b.lag + ds - b.vd * Math.min(dt, 0.1));
+          if (b.lag > 0) pose(b, t);
+        }
         if (b.hid) continue;
         const dc = Math.hypot(b.x - cam.x, b.z - cam.z);
         if (dc < DRAW_FAR) {
@@ -499,11 +714,18 @@ export async function init(ctx) {
           if (pushOut(b, A.pos, 0.36)) collide.resolve(A.pos, 0.36, 1.7);
         }
         const W = ctx.wreck;
-        if (W && W.pos && Math.hypot(b.x - W.pos.x, b.z - W.pos.z) < 16) {
-          wp.copy(W.pos);
-          if (pushOut(b, wp, 1.6)) W.park(wp, W.yaw);
+        if (W && W.pos && Math.hypot(b.x - W.pos.x, b.z - W.pos.z) < 16 && Math.abs(W.pos.y - b.y) < 3) {
+          // the Wreck's body as wreck.js collides it: three 0.83 m circles along its axis
+          const fx = Math.sin(W.yaw), fz = -Math.cos(W.yaw);
+          let mx = 0, mz = 0;
+          for (const o of WRECK_C) {
+            wp.set(W.pos.x + fx * o, 0, W.pos.z + fz * o);
+            const x0 = wp.x, z0 = wp.z;
+            if (pushOut(b, wp, 0.83, 0.06) && (wp.x - x0) ** 2 + (wp.z - z0) ** 2 > mx * mx + mz * mz) { mx = wp.x - x0; mz = wp.z - z0; }
+          }
+          if (mx || mz) { wp.set(W.pos.x + mx, W.pos.y, W.pos.z + mz); W.park(wp, W.yaw); }
         }
-        if (b.dwell && b.door > 0.55 && b !== ride.slot) {
+        if (b.dwell && b.door > 0.55 && b !== ride.slot && !b.R.legOff[b.j]) {
           sideSpot(b, wp, 0.6);
           const d = Math.hypot(wp.x - A.pos.x, wp.z - A.pos.z);
           if (d < bd) { bd = d; best = b; board.pos.copy(wp); }
@@ -536,7 +758,8 @@ export async function init(ctx) {
 }
 
 // Tracker data (research/stinger_routes.json, from bus.gatech.edu): stops [name, x, z, seconds to the next stop] and the
-// driven path (street centrelines, simplified to 0.8 m), game metres. Emory's path is clipped at the terrain edge.
+// driven path (street centrelines, simplified to 0.8 m), game metres. Emory's path is clipped at the terrain edge;
+// Northside's GPS corner-cut from Tech Pkwy up Regents Dr to Ferst (-497, 93 .. -459, 46) follows the OSM centreline.
 const DATA = {
   "Gold": { stops: [["Weber Loop",29,167,48],["Student Center",-171,136,78],["Exhibition Hall",-482,-29,87],["Ferst Dr & Hemphill Ave",-323,-419,66],["Cherry Emerson",0,-389,41],["Klaus Building EB",171,-269,73],["5th Street Bridge EB",491,-240,63],["Technology Square EB",701,-237,73],["College of Business",886,-233,50],["Academy of Medicine",934,-429,166],["MARTA Midtown Station",1011,-681,67],["Publix at the Plaza",801,-665,216],["Technology Square WB",699,-250,50],["5th Street Bridge WB",520,-252,48],["Russ Chandler Stadium",304,-258,37],["Klaus Building WB",162,-312,53],["Nanotechnology",-70,-405,30],["Kendeda Building",-206,-409,43],["Couch Park",-433,-365,58],["CRC & Stamps Health",-492,-49,72],["Ferst Drive & Student Center",-208,139,61]],
     path: [30.5,167,29.6,154.8,25.9,150.4,20.4,148.2,13,149.3,9.3,154.8,7.4,161.4,7.4,167,9.3,173.6,12,176.9,19.4,181.3,26.8,182.4,24.1,189.1,12,203.5,-15.7,183.6,-28.7,175.8,-41.6,169.2,-59.2,163.6,-90.7,155.9,-99,155.9,-306.3,116.1,-346.1,109.5,-356.3,102.8,-395.1,92.9,-419.2,81.8,-436.8,68.6,-459,46.4,-470.1,26.5,-481.2,-1.1,-483,-19.9,-483.9,-81.8,-481.2,-124.9,-475.6,-184.7,-474.7,-215.6,-468.2,-301.9,-464.5,-317.3,-457.1,-333.9,-448.8,-347.2,-432.1,-364.9,-367.4,-415.8,-348.8,-423.5,-333.1,-425.7,-294.3,-425.7,-285.9,-424.6,-231.3,-412.4,-225.8,-410.2,-176.7,-401.4,-43.5,-399.2,-30.5,-398.1,31.5,-398.1,43.5,-397,53.7,-395.9,65.7,-392.5,96.2,-380.4,120.3,-362.7,137.9,-341.7,146.2,-328.4,147.1,-325.1,149,-324,174.9,-273.1,188.8,-259.8,205.4,-254.3,245.2,-254.3,322,-251,342.4,-246.6,430.3,-244.4,490.4,-244.4,574.6,-242.2,606.1,-245.5,771.7,-242.2,840.2,-238.8,886.5,-238.8,892,-237.7,927.2,-238.8,926.3,-320.7,930,-485.4,930,-540.7,928.1,-603.7,920.7,-641.3,916.1,-655.7,908.7,-671.2,890.2,-718.7,881.8,-756.3,936.4,-753,959.6,-754.1,1010.5,-753,1030.8,-754.1,1091,-754.1,1122.4,-756.3,1137.2,-759.6,1148.3,-764.1,1167.8,-715.4,1174.2,-692.2,1175.2,-676.7,1119.6,-677.8,1073.4,-675.6,986.4,-675.6,967,-676.7,961.4,-675.6,936.4,-675.6,923.5,-674.5,889.2,-667.9,770.8,-654.6,791.2,-516.4,792.1,-448.9,790.2,-241.1,562.6,-246.6,503.4,-248.8,483.9,-251,441.4,-252.1,341.4,-253.2,335,-248.8,322,-251,303.5,-252.1,245.2,-254.3,205.4,-254.3,188.8,-259.8,178.6,-269.8,149,-324,147.1,-325.1,146.2,-328.4,137.9,-341.7,120.3,-362.7,96.2,-380.4,65.7,-392.5,53.7,-395.9,43.5,-397,31.5,-398.1,-30.5,-398.1,-43.5,-399.2,-176.7,-401.4,-198,-403.6,-231.3,-412.4,-285.9,-424.6,-294.3,-425.7,-333.1,-425.7,-348.8,-423.5,-367.4,-415.8,-432.1,-364.9,-448.8,-347.2,-457.1,-333.9,-464.5,-317.3,-468.2,-301.9,-486.7,-34.3,-485.8,-21,-486.7,0,-483.9,12.2,-475.6,32.1,-470.1,42,-449.7,69.7,-436.8,80.7,-418.2,92.9,-382.2,106.2,-372.9,106.2,-358.1,110.6,-346.1,109.5,-306.3,116.1,-188.8,138.2,-169.3,143.7,-119.4,151.5,-99,155.9,-90.7,155.9,-59.2,163.6,-22.2,181.3,-10.2,189.1,11.1,206.8,25,190.2,29.6,180.2,30.5,167] },
@@ -549,7 +772,7 @@ const DATA = {
   "Green": { stops: [["Baker Building",-176,-629,41],["Kendeda Building",-206,-409,53],["Center St. Apartments & Hemphill Ave",-471,-558,27],["Georgia Tech Police Department",-592,-712,59],["Hemphill Ave & Curran St",-799,-1105,127],["GT Competition Center (575 14th Street)",-739,-1295,133],["14th St & State St",-136,-1268,30],["GTRI Conference Center",161,-1285,120],["McCamish & 10th St.",437,-769,46],["Graduate Living Center",103,-760,60]],
     path: [-171.2,-629.2,-170.3,-612.6,-171.2,-550.7,-174.9,-471,-174.9,-399.2,-207.3,-405.8,-274.8,-422.4,-294.3,-425.7,-333.1,-425.7,-348.8,-423.5,-367.4,-415.8,-439.5,-503.1,-478.4,-552.9,-565.4,-669,-596.8,-707.7,-625.5,-746.4,-652.4,-788.4,-656.1,-798.3,-681,-845.9,-692.1,-872.4,-811.5,-1112.4,-814.3,-1121.2,-810.6,-1124.5,-808.7,-1134.5,-807.8,-1279.3,-731,-1279.3,-731.9,-1295.9,-722.7,-1297,-719.9,-1300.4,-719,-1353.4,-721.8,-1362.3,-729.2,-1366.7,-731.9,-1366.7,-731,-1279.3,-695.8,-1278.2,-568.1,-1279.3,-440.5,-1278.2,-421.9,-1277.1,11.1,-1276,79.6,-1283.8,233.2,-1304.8,249.8,-1303.7,260,-1305.9,378.5,-1315.8,498.8,-1315.8,496.9,-1292.6,496,-1143.3,493.2,-1062.6,493.2,-969.7,494.1,-944.3,496.9,-922.2,497.8,-873.5,497.8,-761.9,437.7,-761.9,399.7,-759.6,364.6,-759.6,276.7,-756.3,243.4,-757.4,102.7,-756.3,85.1,-757.4,-167.5,-758.5,-171.2,-629.2] },
   "Northside Dr. - Atlantic Station": { stops: [["Exhibition Hall",-482,-29,109],["Center St. Apartments & Hemphill Ave",-471,-558,31],["Georgia Tech Police Department",-592,-712,75],["MARTA Stop 10th St. @ Northside Dr.",-907,-770,191],["16th & Village St.",-512,-1553,111],["MARTA Stop (17th & State)",-183,-1849,45],["MARTA Stop (17th & Village)",-492,-1680,36],["MARTA Stop (17th & Bishop)",-687,-1810,234],["MARTA Stop Northside Dr. @ 10th St.",-951,-795,170]],
-    path: [-484.9,-49.8,-483.9,-84,-475.6,-185.8,-474.7,-215.6,-469.1,-296.3,-464.5,-317.3,-457.1,-333.9,-448.8,-347.2,-441.4,-356,-409,-383.7,-367.4,-415.8,-451.6,-518.6,-565.4,-669,-613.5,-729.8,-628.3,-749.7,-633.8,-760.7,-932.7,-763,-932.7,-894.5,-930.9,-1016.2,-931.8,-1114.6,-930,-1199.7,-930.9,-1279.3,-929,-1346.8,-937.4,-1416.5,-930.9,-1422,-924.4,-1425.3,-882.8,-1425.3,-874.4,-1428.6,-845.7,-1429.7,-776.3,-1428.6,-753.2,-1430.8,-739.3,-1435.3,-726.4,-1441.9,-692.1,-1462.9,-554.3,-1552.5,-545.9,-1555.8,-533.9,-1558,-355.3,-1558,-326.6,-1559.1,-317.4,-1561.3,-303.5,-1566.8,-263.7,-1587.8,-249.8,-1593.4,-139.7,-1655.3,-129.5,-1658.6,-131.4,-1666.4,-133.2,-1692.9,-133.2,-1750.4,-130.5,-1824.5,-131.4,-1842.2,-147.1,-1843.3,-198.9,-1843.3,-234.1,-1840,-264.6,-1833.3,-303.5,-1818.9,-323.9,-1809,-347.9,-1794.6,-362.7,-1783.6,-395.1,-1750.4,-400.7,-1746,-404.4,-1740.4,-412.7,-1732.7,-438.6,-1699.5,-462.7,-1680.7,-471.9,-1676.3,-489.5,-1673,-511.7,-1666.4,-524.7,-1664.1,-549.6,-1664.1,-571.9,-1668.6,-606.1,-1684,-619,-1694,-636.6,-1710.6,-657.9,-1742.6,-670.9,-1767,-684.7,-1789.1,-691.2,-1803.5,-706.9,-1828.9,-732.9,-1861,-746.7,-1873.1,-763.4,-1886.4,-781.9,-1893,-810.6,-1898.6,-828.2,-1898.6,-835.6,-1897.4,-868.9,-1886.4,-887.4,-1877.5,-920.7,-1865.4,-940.1,-1859.9,-943.8,-1859.9,-987.3,-1842.2,-990.1,-1815.6,-990.1,-1764.8,-988.2,-1728.3,-970.7,-1621,-958.6,-1522.6,-957.7,-1522.6,-944.8,-1383.3,-942,-1269.4,-942.9,-1175.4,-942,-1136.7,-942.9,-939.9,-944.8,-925.5,-943.8,-911.1,-944.8,-821.6,-948.5,-795,-945.7,-761.9,-946.6,-527.4,-938.3,-508.6,-933.7,-460,-929,-430.1,-919.8,-390.3,-904,-346.1,-885.5,-308.5,-866.1,-275.3,-855,-259.8,-817.1,-214.5,-712.5,-109.5,-620.9,-14.4,-605.2,3.3,-594.1,13.3,-558.9,49.8,-533.9,69.7,-496.9,92.9,-487.6,74.1,-482.1,66.3,-459,46.4,-469.1,29.9,-477.5,10,-480.2,-1.1,-483.9,-6.6,-487.6,-25.4,-484.9,-49.8] },
+    path: [-484.9,-49.8,-483.9,-84,-475.6,-185.8,-474.7,-215.6,-469.1,-296.3,-464.5,-317.3,-457.1,-333.9,-448.8,-347.2,-441.4,-356,-409,-383.7,-367.4,-415.8,-451.6,-518.6,-565.4,-669,-613.5,-729.8,-628.3,-749.7,-633.8,-760.7,-932.7,-763,-932.7,-894.5,-930.9,-1016.2,-931.8,-1114.6,-930,-1199.7,-930.9,-1279.3,-929,-1346.8,-937.4,-1416.5,-930.9,-1422,-924.4,-1425.3,-882.8,-1425.3,-874.4,-1428.6,-845.7,-1429.7,-776.3,-1428.6,-753.2,-1430.8,-739.3,-1435.3,-726.4,-1441.9,-692.1,-1462.9,-554.3,-1552.5,-545.9,-1555.8,-533.9,-1558,-355.3,-1558,-326.6,-1559.1,-317.4,-1561.3,-303.5,-1566.8,-263.7,-1587.8,-249.8,-1593.4,-139.7,-1655.3,-129.5,-1658.6,-131.4,-1666.4,-133.2,-1692.9,-133.2,-1750.4,-130.5,-1824.5,-131.4,-1842.2,-147.1,-1843.3,-198.9,-1843.3,-234.1,-1840,-264.6,-1833.3,-303.5,-1818.9,-323.9,-1809,-347.9,-1794.6,-362.7,-1783.6,-395.1,-1750.4,-400.7,-1746,-404.4,-1740.4,-412.7,-1732.7,-438.6,-1699.5,-462.7,-1680.7,-471.9,-1676.3,-489.5,-1673,-511.7,-1666.4,-524.7,-1664.1,-549.6,-1664.1,-571.9,-1668.6,-606.1,-1684,-619,-1694,-636.6,-1710.6,-657.9,-1742.6,-670.9,-1767,-684.7,-1789.1,-691.2,-1803.5,-706.9,-1828.9,-732.9,-1861,-746.7,-1873.1,-763.4,-1886.4,-781.9,-1893,-810.6,-1898.6,-828.2,-1898.6,-835.6,-1897.4,-868.9,-1886.4,-887.4,-1877.5,-920.7,-1865.4,-940.1,-1859.9,-943.8,-1859.9,-987.3,-1842.2,-990.1,-1815.6,-990.1,-1764.8,-988.2,-1728.3,-970.7,-1621,-958.6,-1522.6,-957.7,-1522.6,-944.8,-1383.3,-942,-1269.4,-942.9,-1175.4,-942,-1136.7,-942.9,-939.9,-944.8,-925.5,-943.8,-911.1,-944.8,-821.6,-948.5,-795,-945.7,-761.9,-946.6,-527.4,-938.3,-508.6,-933.7,-460,-929,-430.1,-919.8,-390.3,-904,-346.1,-885.5,-308.5,-866.1,-275.3,-855,-259.8,-817.1,-214.5,-712.5,-109.5,-620.9,-14.4,-605.2,3.3,-594.1,13.3,-558.9,49.8,-533.9,69.7,-506,89,-501,76,-486,44,-483,36,-481,22,-477.5,10,-480.2,-1.1,-483.9,-6.6,-487.6,-25.4,-484.9,-49.8] },
   "Emory": { stops: [["Cherry Emerson",0,-389,52],["Klaus Building EB",171,-269,301],["10th St & MARTA EB",1010,-742,278],["Piedmont Road EB",2133,-1859,560],["Clifton Road at Wesley EB",5899,-3182,258],["HSRB Emory",7412,-2151,225],["Woodruff Circle Transit Hub",7002,-2019,318],["Clifton Road at Wesley WB",5906,-3197,566],["Piedmont Road WB",2144,-1904,349],["10th St & MARTA WB",1011,-759,261],["Baker Building on State St.",-176,-629,81]],
     path: [0,-398.1,31.5,-398.1,53.7,-395.9,81.4,-387,96.2,-380.4,112,-369.3,124.9,-358.3,137.9,-341.7,147.1,-325.1,149,-324,175.8,-273.1,183.2,-264.3,188.8,-259.8,205.4,-254.3,245.2,-254.3,322,-251,342.4,-246.6,341.4,-253.2,342.4,-416.9,347,-758.5,360.9,-759.6,399.7,-759.6,439.5,-761.9,511.7,-761.9,529.3,-760.7,668.1,-759.6,738.4,-757.4,767.1,-755.2,769.9,-756.3,863.3,-756.3,880.9,-757.4,1004.9,-754.1,1009.5,-753,1065,-754.1,1109.5,-755.2,1129.8,-758.5,1158.5,-767.4,1180.7,-776.2,1199.2,-779.5,1306.6,-782.9,1371.3,-782.9,1498.1,-787.3,1560.1,-787.3,1578.6,-853.6,1591.6,-890.1,1609.1,-917.8,1648,-964.2,1676.7,-1004,1694.3,-1036.1,1701.7,-1050.5,1731.3,-1124.5,1746.1,-1171,1755.3,-1193.1,1768.3,-1247.3,1772.9,-1280.4,1778.5,-1292.6,1779.4,-1315.8,1778.5,-1320.3,1774.8,-1324.7,1774.8,-1392.1,1777.6,-1423.1,1785,-1440.8,1814.6,-1478.4,1854.4,-1523.7,1952.4,-1625.4,1982,-1657.5,2004.3,-1684,2014.4,-1697.3,2032.9,-1726.1,2075.5,-1786.9,2156,-1906.3,2181.9,-1940.6,2266.1,-2043.4,2273.5,-2056.7,2305,-2095.4,2439.2,-2256.8,2460.4,-2284.5,2490.1,-2318.7,2544.6,-2387.3,2559.5,-2403.9,2575.2,-2424.9,2613.1,-2470.2,2632.6,-2496.8,2671.4,-2559.8,3612.5,-2528.8,3663.4,-2504.5,3675.4,-2500.1,3663.4,-2504.5,3612.5,-2528.8,2671.4,-2559.8,2632.6,-2496.8,2613.1,-2470.2,2575.2,-2424.9,2559.5,-2403.9,2544.6,-2387.3,2490.1,-2318.7,2460.4,-2284.5,2439.2,-2256.8,2273.5,-2056.7,2266.1,-2043.4,2172.7,-1928.4,2149.5,-1907.4,2138.4,-1889.7,2140.3,-1883.1,2075.5,-1786.9,2032.9,-1726.1,2014.4,-1697.3,2004.3,-1684,1982,-1657.5,1952.4,-1625.4,1854.4,-1523.7,1814.6,-1478.4,1785,-1440.8,1777.6,-1423.1,1775.7,-1407.6,1774.8,-1324.7,1767.4,-1314.7,1763.7,-1313.6,1763.7,-1312.5,1759,-1312.5,1754.4,-1309.2,1715.6,-1309.2,1701.7,-1307,1652.6,-1308.1,1464.8,-1308.1,1452.8,-1310.3,1402.8,-1310.3,1401.9,-1203,1395.4,-1065.9,1388.9,-960.9,1371.3,-782.9,1306.6,-782.9,1199.2,-779.5,1180.7,-776.2,1158.5,-767.4,1129.8,-758.5,1109.5,-755.2,1065,-754.1,1010.5,-755.2,1004.9,-754.1,975.3,-754.1,880.9,-757.4,863.3,-756.3,769.9,-756.3,767.1,-755.2,738.4,-757.4,668.1,-759.6,529.3,-760.7,511.7,-761.9,439.5,-761.9,399.7,-759.6,360.9,-759.6,335.9,-757.4,44.4,-757.4,25,-758.5,-26.8,-758.5,-42.6,-757.4,-44.4,-758.5,-167.5,-758.5,-172.1,-612.6,-171.2,-546.2,-174.9,-500.9,-176.7,-401.4,0,-398.1] },
 };

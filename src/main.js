@@ -389,4 +389,25 @@ async function main() {
   window.rb.ready = true;
   ctx.emit('ready', {});
   requestAnimationFrame(loop);
+  if (params.has('dbg')) {   // ?dbg: on-screen input and error readout for phones, where there is no console
+    const d = document.body.appendChild(document.createElement('pre'));
+    d.style.cssText = 'position:fixed;left:0;bottom:0;z-index:99;margin:0;padding:4px;max-width:100vw;white-space:pre-wrap;font:10px monospace;color:#0f0;background:rgba(0,0,0,.6);pointer-events:none';
+    let f0 = ctx.frame;
+    const ev = [];
+    for (const t of ['pointerdown', 'pointerup', 'pointercancel', 'touchstart', 'touchend', 'touchcancel', 'click']) {
+      addEventListener(t, (e) => { const g = e.target; ev.push(`${t}:${e.pointerType || ''}:${g.tagName}.${String(g.className).split(' ')[0]}@${Math.round(e.clientX ?? e.touches?.[0]?.clientX ?? -1)}`); if (ev.length > 6) ev.shift(); }, true);
+    }
+    addEventListener('error', (e) => ctx.errors.push('onerror ' + e.message));
+    let pm = 0, mx = 0, dz = 0; const z0 = ctx.avatar.pos.clone();
+    let lpm = '', lpd = '';
+    addEventListener('pointermove', (e) => { pm++; lpm = `${e.pointerId}/${e.pointerType}/${Math.round(e.clientX)},${Math.round(e.clientY)}/${e.target.tagName}`; }, true);
+    addEventListener('pointerdown', (e) => { lpd = `${e.pointerId}/${e.pointerType}/${e.isPrimary}/${e.target === canvas}`; }, true);
+    setInterval(() => { mx = Math.max(mx, Math.abs(input.move.y)); dz = Math.max(dz, ctx.avatar.pos.distanceTo(z0)); }, 50);
+    setInterval(() => {
+      const s = input.state, p = ctx.avatar.pos;
+      d.textContent = `${ctx.state} ${ctx.avatar.mode} fps ${(ctx.frame - f0) * 2} touch ${s.touch} on ${s.enabled} lock ${s.locked}\n` +
+        `move ${input.move.x.toFixed(2)} ${input.move.y.toFixed(2)} pos ${p.x.toFixed(1)} ${p.z.toFixed(1)}\npd ${lpd} lastpm ${lpm}\npm ${pm} maxMove ${mx.toFixed(2)} moved ${dz.toFixed(1)}\n${ev.join(" ")}\n${ctx.errors.slice(-3).join('\n')}`;
+      f0 = ctx.frame;
+    }, 500);
+  }
 }

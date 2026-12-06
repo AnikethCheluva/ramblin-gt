@@ -75,14 +75,15 @@ export function createInput(canvas) {
   root.append(stickEl, btnBox);
   document.body.appendChild(root);
 
-  const stick = { id: -1, ox: 0, oy: 0, x: 0, y: 0, sprint: false };
+  // id null = no stick finger. iOS Safari hands out negative pointerIds, so -1 / >= 0 cannot mean 'none'.
+  const stick = { id: null, ox: 0, oy: 0, x: 0, y: 0, sprint: false };
   const looks = new Map();
   let pinch = 0;
   canvas.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'touch' || !state.enabled) return;
     state.touch = true; root.style.display = '';
     canvas.setPointerCapture(e.pointerId);
-    if (stick.id < 0 && e.clientX < innerWidth * 0.45) {
+    if (stick.id === null && e.clientX < innerWidth * 0.45) {
       Object.assign(stick, { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: 0, y: 0, sprint: false });
       stickEl.style.display = ''; stickEl.style.left = e.clientX + 'px'; stickEl.style.top = e.clientY + 'px';
     } else looks.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -111,7 +112,7 @@ export function createInput(canvas) {
     p.x = e.clientX; p.y = e.clientY;
   });
   const end = (e) => {
-    if (e.pointerId === stick.id) { stick.id = -1; stick.x = stick.y = 0; stick.sprint = false; stickEl.style.display = 'none'; knob.style.transform = ''; }
+    if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; stick.sprint = false; stickEl.style.display = 'none'; knob.style.transform = ''; }
     looks.delete(e.pointerId);
   };
   canvas.addEventListener('pointerup', end);
@@ -143,7 +144,7 @@ export function createInput(canvas) {
     queued.clear();
     let x = (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0);
     let y = (held.has('forward') ? 1 : 0) - (held.has('back') ? 1 : 0);
-    if (stick.id >= 0) { x = stick.x; y = stick.y; }
+    if (stick.id !== null) { x = stick.x; y = stick.y; }
     const l = Math.hypot(x, y);
     if (l > 1) { x /= l; y /= l; }
     move.x = state.enabled ? x : 0; move.y = state.enabled ? y : 0;

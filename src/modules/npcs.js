@@ -489,33 +489,34 @@ export function createNpcs(ctx) {
 }
 
 // ---------------------------------------------------------------- street traffic
-// Cars on the campus streets around the player (about 18 at rush hour, a few at night) and GT Stinger buses (white
-// with Tech Gold, no logos) on Ferst, State and Atlantic. Each follows the OSM street graph in its own lane on the
-// right (one-way streets respected), slows for turns, keeps its distance to the car ahead and stops for the player
-// and the parked Wreck. Two instanced draw calls (cars, buses); lamps glow at night.
+// Cars on the campus streets around the player (about 18 at rush hour, a few at night). Each follows the OSM street
+// graph in its own lane on the right (one-way streets respected), slows for turns, keeps its distance to the car or
+// Stinger bus ahead (buses are stingers.js's, read from ctx.stingers) and stops for the player and the parked Wreck.
+// One instanced draw call; lamps glow at night.
 // ponytail: no signals and no traffic colliders (cars yield to the player instead); add both if traffic gets busier.
 const DRIVE = { trunk: 15, primary: 14, secondary: 13, tertiary: 11, unclassified: 10, residential: 9, trunk_link: 11, primary_link: 11, secondary_link: 10, tertiary_link: 9 };
-const BIG_TUNNEL = /^(trunk|primary|secondary)/, ROUTE = /^(Ferst Drive|State Street|Atlantic Drive)/;
-const MAXC = 24, MAXB = 2, T_IN = 55, T_OUT = 210, T_GONE = 260, TCELL2 = 32;
+const BIG_TUNNEL = /^(trunk|primary|secondary)/;
+const MAXC = 24, T_IN = 55, T_OUT = 210, T_GONE = 260, TCELL2 = 32;
 const TBUSY = [0, 0.25, 5, 0.12, 7, 0.6, 8.5, 1, 16, 1, 18.5, 1, 21, 0.55, 24, 0.25];
 const CAR_COL = ['#E8E8E4', '#1E1F22', '#6B6E72', '#A9ACAF', '#2C4A6E', '#8E1E1E', '#D9D6CF', '#3A3D40', '#E8E8E4', '#6B6E72'];
 
 function createTraffic(ctx) {
   const col = ctx.collide, A = ctx.avatar, TR = ctx.terrain, core = ctx.world.core;
   // ---- directed street graph: OSM vertices are nodes, segments edges (a -> b in way order; one-way: only that way)
-  const key = new Map(), nxA = [], nzA = [], ea = [], eb = [], ow = [], hw = [], ln = [], vm = [], br = [], rt = [];
+  const key = new Map(), nxA = [], nzA = [], ea = [], eb = [], ow = [], hw = [], ln = [], vm = [], br = [], pk = [], bl = [], lbk = [];
   const inCore = (x, z) => !core || (x > core[0] && x < core[2] && z > core[1] && z < core[3]);
   for (const r of ctx.world.roads) {
     const v = DRIVE[r.kind];
     if (!v || (r.tunnel && !BIG_TUNNEL.test(r.kind))) continue;
-    const p = r.pts, route = ROUTE.test(r.name || '');
+    const p = r.pts;
     let prev = -1;
     for (let i = 0; i < p.length; i += 2) {
       const k = (Math.round(p[i] * 10) + 60000) * 120000 + Math.round(p[i + 1] * 10) + 60000;
       let n = key.get(k);
       if (n === undefined) { n = nxA.length; key.set(k, n); nxA.push(p[i]); nzA.push(p[i + 1]); }
       if (prev >= 0 && prev !== n && inCore(p[i], p[i + 1])) {
-        ea.push(prev); eb.push(n); ow.push(r.oneway ? 1 : 0); hw.push(r.width / 2); ln.push(r.lanes || 0); vm.push(v); br.push(r.bridge ? 1 : 0); rt.push(route ? 1 : 0);
+        ea.push(prev); eb.push(n); ow.push(r.oneway ? 1 : 0); hw.push(r.width / 2); ln.push(r.lanes || 0); vm.push(v); br.push(r.bridge ? 1 : 0);
+        pk.push(r.park || 0); bl.push(r.bike || 0); lbk.push(r.lanesBack || 0);
       }
       prev = n;
     }
@@ -565,16 +566,6 @@ function createTraffic(ctx) {
     [-0.8, -0.5, 0.72, 0.84, 2.2, 2.27, TAIL, 0, 1], [0.5, 0.8, 0.72, 0.84, 2.2, 2.27, TAIL, 0, 1],
     ...wheels(0.78, [-1.4, 1.4], 0.32, 0.24),
   ]);
-  const busGeo = model([   // a 35-ft Stinger: white, Tech Gold skirt band, dark window band
-    [-1.27, 1.27, 0.35, 3.0, -5.5, 5.5, '#EDEDE8', 0, 0],
-    [-1.28, 1.28, 0.35, 1.05, -5.51, 5.51, '#B3A369', 0, 0],
-    [-1.285, 1.285, 1.45, 2.45, -4.6, 5.0, GL, 0, 0],
-    [-1.2, 1.2, 1.2, 2.7, -5.52, -5.45, GL, 0, 0],
-    [-0.9, 0.9, 3.0, 3.25, -3.5, 1.5, '#DCDCD5', 0, 0],
-    [-1.15, -0.85, 0.6, 0.78, -5.53, -5.5, LAMP, 0, 1], [0.85, 1.15, 0.6, 0.78, -5.53, -5.5, LAMP, 0, 1],
-    [-1.2, -0.95, 0.8, 1.2, 5.5, 5.53, TAIL, 0, 1], [0.95, 1.2, 0.8, 1.2, 5.5, 5.53, TAIL, 0, 1],
-    ...wheels(1.0, [-3.4, 3.0], 0.5, 0.3),
-  ]);
   const mat = ctx.look.litMaterial({
     vertexColors: true,
     vertexPars: 'attribute vec2 aK; varying float vGlow;',
@@ -586,39 +577,46 @@ function createTraffic(ctx) {
     fragmentPars: 'varying float vGlow;',
     fragmentMain: 'emissive = vColor * vGlow * uNight * 1.6;',
   });
-  const cars = new THREE.InstancedMesh(carGeo, mat, MAXC), buses = new THREE.InstancedMesh(busGeo, mat, MAXB);
-  for (const m of [cars, buses]) { m.count = 0; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); }
+  const cars = new THREE.InstancedMesh(carGeo, mat, MAXC);
+  cars.count = 0; cars.frustumCulled = false; cars.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   cars.setColorAt(0, new THREE.Color(1, 1, 1));
   const group = new THREE.Group();
-  group.add(cars, buses);
+  group.add(cars);
   ctx.addLayer('traffic', group);
-  ctx.castShadow(cars); ctx.castShadow(buses);
+  ctx.castShadow(cars);
 
   // ---- vehicles
   const list = [];
-  for (let i = 0; i < MAXC + MAXB; i++) list.push({ on: false, bus: i >= MAXC, e: 0, dir: 1, t: 0, v: 0, k: 0, nx: -1, ndir: 1, turn: 1, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, half: i >= MAXC ? 5.5 : 2.25 });
+  for (let i = 0; i < MAXC; i++) list.push({ on: false, e: 0, dir: 1, t: 0, v: 0, k: 0, nx: -1, ndir: 1, turn: 1, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, half: 2.25 });
+  // Stinger buses near the player (stingers.js poses; x, z mid-length, dx dz heading), refreshed each update
+  const near = [];
+  const busesNear = (px, pz) => {
+    near.length = 0;
+    const S = ctx.stingers;
+    if (S) for (const b of S.buses) if (b.on && !b.hid && (b.x - px) ** 2 + (b.z - pz) ** 2 < T_GONE * T_GONE) near.push(b);
+  };
   const from = (c) => (c.dir > 0 ? EA[c.e] : EB[c.e]), to = (c) => (c.dir > 0 ? EB[c.e] : EA[c.e]);
-  // Lane centre right of the centre line: two-way streets split their lanes per side, one-way streets use them all.
+  // Lane centre, right of travel. Lanes sit between the bike and parking lanes (bits: 1 left, 2 right of the way's
+  // direction), laid out as ground.js paints them: lanesBack lanes left of the centre line, the rest right of it.
   function laneOff(c) {
-    const e = c.e, h = hw[e];
-    if (ow[e]) { const n = ln[e] || Math.max(1, Math.round((2 * h) / 3.3)), w = (2 * h) / n; return -h + w * (Math.min(c.k, n - 1) + 0.5); }
-    const n = Math.max(1, Math.floor((ln[e] || 2) / 2)), w = h / n;
-    return w * (n - 1 - Math.min(c.k, n - 1) + 0.5);   // k 0: the kerb lane
+    const e = c.e, h = hw[e], p = pk[e], b = bl[e];
+    const e0 = -h + (b & 1 ? 1.5 : 0) + (p & 1 ? 2.2 : 0), e1 = h - (b & 2 ? 1.5 : 0) - (p & 2 ? 2.2 : 0), W = e1 - e0;
+    if (ow[e]) { const n = ln[e] || Math.max(1, Math.round(W / 3.3)), w = W / n; return e0 + w * (Math.min(c.k, n - 1) + 0.5); }
+    const N = Math.max(2, ln[e] || 2 * Math.round(W / 7)), lb = Math.min(lbk[e], N - 1), w = W / N;
+    const j = c.dir > 0 ? N - 1 - Math.min(c.k, (lb ? N - lb : N >> 1) - 1) : Math.min(c.k, (lb || N >> 1) - 1);   // k 0: the kerb lane
+    return c.dir * (e0 + w * (j + 0.5));
   }
   function chooseNext(c) {
     const n = to(c), L = EL[c.e], dx = (NX[n] - NX[from(c)]) / L, dz = (NZ[n] - NZ[from(c)]) / L;
     let pick = -1, pdir = 1, pc = 1, sum = 0;
-    for (const pass of c.bus ? [1, 0] : [0]) {
-      for (let k = AS[n]; k < AS[n + 1]; k++) {
-        const e = AE[k];
-        if (e === c.e || (ow[e] && EA[e] !== n) || (pass && !rt[e])) continue;
-        const m = EA[e] === n ? EB[e] : EA[e], cs = ((NX[m] - NX[n]) * dx + (NZ[m] - NZ[n]) * dz) / EL[e];
-        if (cs < -0.3) continue;                                     // no hairpins
-        const w = 0.1 + (1 + cs) * (1 + cs) + Math.random() * 0.3;
-        sum += w;
-        if (Math.random() * sum < w) { pick = e; pdir = EA[e] === n ? 1 : -1; pc = cs; }
-      }
-      if (pick >= 0) break;
+    for (let k = AS[n]; k < AS[n + 1]; k++) {
+      const e = AE[k];
+      if (e === c.e || (ow[e] && EA[e] !== n)) continue;
+      const m = EA[e] === n ? EB[e] : EA[e], cs = ((NX[m] - NX[n]) * dx + (NZ[m] - NZ[n]) * dz) / EL[e];
+      if (cs < -0.3) continue;                                     // no hairpins
+      const w = 0.1 + (1 + cs) * (1 + cs) + Math.random() * 0.3;
+      sum += w;
+      if (Math.random() * sum < w) { pick = e; pdir = EA[e] === n ? 1 : -1; pc = cs; }
     }
     if (pick < 0 && !ow[c.e]) { pick = c.e; pdir = -c.dir; pc = -1; }   // dead end: turn around
     c.nx = pick; c.ndir = pdir; c.turn = pc;
@@ -633,12 +631,12 @@ function createTraffic(ctx) {
       const a = Math.random() * TAU, rr = T_IN + Math.random() * (T_OUT - T_IN), cell = cellOf(px + Math.sin(a) * rr, pz - Math.cos(a) * rr);
       if (cell < 0 || CS[cell + 1] === CS[cell]) continue;
       const e = CE[CS[cell] + Math.floor(Math.random() * (CS[cell + 1] - CS[cell]))];
-      if (c.bus && !rt[e]) continue;
       c.e = e; c.dir = ow[e] || Math.random() < 0.5 ? 1 : -1; c.t = Math.random() * EL[e]; c.k = Math.floor(Math.random() * 2);
       target(c, tp);
       if (!anywhere && rr < 140 && npcsInView(tp.x, ctx.heightAt(tp.x, tp.z) + 1, tp.z, c.half)) continue;
       let close = false;
       for (const o of list) if (o.on && (o.x - tp.x) ** 2 + (o.z - tp.z) ** 2 < 144) close = true;
+      for (const b of near) if ((b.x - tp.x) ** 2 + (b.z - tp.z) ** 2 < 225) close = true;
       if (close) continue;
       const g0 = ctx.heightAt(tp.x, tp.z);
       c.y = col.groundAt(tp.x, tp.z, g0 + (br[e] ? 40 : 0.5), 0.6);
@@ -663,21 +661,40 @@ function createTraffic(ctx) {
     const dx = ox - c.x, dz = oz - c.z, al = dx * fx + dz * fz;
     return al > 0 && al < gap && Math.abs(dx * fz - dz * fx) < 1.9 ? Math.min(tgt, Math.max(0, (al - keep) * 0.9)) : tgt;
   }
+  // A Stinger body (inflated by the car's half width) on the look-ahead, ahead or crossing: stop short of it.
+  // Returns -1 if the car already overlaps a bus.
+  function busYield(c, fx, fz, tgt) {
+    const TY = near.length && ctx.stingers.TYPES;
+    for (const b of near) {
+      const ox = c.x - b.x, oz = c.z - b.z;
+      if (ox * ox + oz * oz > 1600) continue;
+      const ty = TY[b.R.type], hl = ty.len / 2 + 1.1, hw2 = ty.hw + 1.1, gap = c.half + 8 + c.v * 1.2;
+      for (let d = 0; d <= gap; d = d ? d + 2 : c.half) {
+        const qx = ox + fx * d, qz = oz + fz * d, lat = qx * -b.dz + qz * b.dx, lon = qx * b.dx + qz * b.dz;
+        if (Math.abs(lat) < hw2 && Math.abs(lon) < hl) {
+          if (!d) return -1;
+          tgt = Math.min(tgt, Math.max(0, (d - c.half - 1) * 0.9));
+          break;
+        }
+      }
+    }
+    return tgt;
+  }
   function update(dt, px, pz, live) {
     if (!NE) return;
     if (live && dt > 0) {
       const q0 = ctx.quality || {}, scale = (q0.detail >= 0.9 ? 1 : q0.detail >= 0.6 ? 0.75 : 0.5) * (ctx.isTouch ? 0.75 : 1);
-      const want = Math.round(18 * scale * busyT(((ctx.clock.hour % 24) + 24) % 24)), wantB = Math.min(MAXB, Math.round(2 * busyT(((ctx.clock.hour % 24) + 24) % 24) + 0.2));
-      let nc = 0, nb = 0;
-      for (const c of list) if (c.on) { if ((c.x - px) ** 2 + (c.z - pz) ** 2 > T_GONE * T_GONE) c.on = false; else if (c.bus) nb++; else nc++; }
+      const want = Math.round(18 * scale * busyT(((ctx.clock.hour % 24) + 24) % 24));
+      let nc = 0;
+      for (const c of list) if (c.on) { if ((c.x - px) ** 2 + (c.z - pz) ** 2 > T_GONE * T_GONE) c.on = false; else nc++; }
+      busesNear(px, pz);
       spawnT -= dt;
-      if (fill || spawnT <= 0) {   // one car and one bus try per tick; after a jump, fill up at once
+      if (fill || spawnT <= 0) {   // one car try per tick; after a jump, fill up at once
         spawnT = 0.25;
-        let tc = false, tb = false;
         for (const c of list) {
-          if (c.on || (c.bus ? nb >= wantB || tb : nc >= want || tc)) continue;
-          if (spawn(c, px, pz, fill)) { if (c.bus) nb++; else nc++; }
-          if (!fill) { if (c.bus) tb = true; else tc = true; }
+          if (c.on || nc >= want) continue;
+          if (spawn(c, px, pz, fill)) nc++;
+          if (!fill) break;
         }
         fill = false;
       }
@@ -685,12 +702,14 @@ function createTraffic(ctx) {
       for (const c of list) {
         if (!c.on) continue;
         const L = EL[c.e], fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw), rem = L - c.t;
-        let tgt = vm[c.e] * (c.bus ? 0.75 : 1);
+        let tgt = vm[c.e];
         if (rem < 18 && c.turn < 0.9) tgt = Math.min(tgt, 3.5 + Math.max(0, c.turn) * 5 + rem * 0.5);   // slow into a turn
         // yield: the player (any mode), the parked Wreck, the vehicle ahead in this direction
         if (play) tgt = yieldTo(c, fx, fz, A.pos.x, A.pos.z, c.half + 9, c.half + 2.5, tgt);
         if (wOn) tgt = yieldTo(c, fx, fz, wk.pos.x, wk.pos.z, c.half + 9, c.half + 3, tgt);
         for (const o of list) if (o !== c && o.on && Math.sin(o.yaw) * fx - Math.cos(o.yaw) * fz > 0.5) tgt = yieldTo(c, fx, fz, o.x, o.z, c.half + o.half + 4 + c.v * 1.2, c.half + o.half + 1.8, tgt);
+        tgt = busYield(c, fx, fz, tgt);
+        if (tgt < 0) { c.on = false; continue; }   // a Stinger ran into it (buses keep the wall-clock timetable)
         c.v += clamp(tgt - c.v, -9 * dt, 2.5 * dt);
         c.t += c.v * dt;
         for (let g = 0; g < 3 && c.t >= EL[c.e]; g++) {
@@ -710,22 +729,21 @@ function createTraffic(ctx) {
         c.y = g; c.pitch = Math.atan2(gF - gB, 2 * hf);
       }
     }
-    let ic = 0, ib = 0;
+    let ic = 0;
     for (const c of list) {
       if (!c.on) continue;
       eul.set(c.pitch, -c.yaw, 0); q.setFromEuler(eul);
       pv.set(c.x, c.y + (c.y === ctx.heightAt(c.x, c.z) ? 0.05 : 0), c.z);   // on the road ribbon, not in it
       m4.compose(pv, q, one);
-      if (c.bus) buses.setMatrixAt(ib++, m4);
-      else { cars.setMatrixAt(ic, m4); const v = CAR_LIN[c.col]; cars.setColorAt(ic++, cl.setRGB(v.x, v.y, v.z)); }
+      cars.setMatrixAt(ic, m4); const v = CAR_LIN[c.col]; cars.setColorAt(ic++, cl.setRGB(v.x, v.y, v.z));
     }
-    cars.count = ic; buses.count = ib;
-    cars.instanceMatrix.needsUpdate = true; buses.instanceMatrix.needsUpdate = true;
+    cars.count = ic;
+    cars.instanceMatrix.needsUpdate = true;
     if (cars.instanceColor) cars.instanceColor.needsUpdate = true;
   }
   return {
     update, list,
     set inView(f) { npcsInView = f; },
-    stats: () => ({ cars: list.filter((c) => c.on && !c.bus).length, buses: list.filter((c) => c.on && c.bus).length, edges: NE }),
+    stats: () => ({ cars: list.filter((c) => c.on).length, edges: NE }),
   };
 }

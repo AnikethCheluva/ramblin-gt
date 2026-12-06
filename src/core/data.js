@@ -203,6 +203,7 @@ export async function loadData(base, onProgress) {
   const roads = w.roads.map((r) => ({
     id: r.id, kind: r.k, name: r.n || '', width: r.w * 0.1, pts: m(r.p), surface: r.s || '', bridge: !!r.br,
     tunnel: !!r.tn, layer: r.ly || 0, lanes: r.ln || 0, oneway: !!r.ow, footway: r.fw || '',
+    lanesBack: r.lb || 0, bike: r.bl || 0, park: r.pk || 0, marking: r.cm || '',
   }));
   const areas = w.areas.filter((a) => !DROP_AREAS.has(a.id)).map((a) => ({ id: a.id, kind: a.k, name: a.n || '', ring: m(a.r), holes: a.hl ? a.hl.map(m) : null, tag: a.tg || '' }));
   const barriers = (w.barriers || []).map((b) => ({ kind: b.k, pts: m(b.p) }));

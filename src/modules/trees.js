@@ -279,9 +279,9 @@ export async function init(ctx) {
   const SG = 32, segs = new Map();
   for (const r of world.roads) {
     if (r.tunnel) continue;
-    const p = r.pts, hw = r.width / 2, m = hw + 2;
+    const p = r.pts, hw = r.width / 2, m = hw + 2, car = !PATHS.has(r.kind);
     for (let i = 0; i + 3 < p.length; i += 2) {
-      const s = [p[i], p[i + 1], p[i + 2], p[i + 3], hw];
+      const s = [p[i], p[i + 1], p[i + 2], p[i + 3], hw, car];
       for (let a = Math.floor((Math.min(s[0], s[2]) - m) / SG); a <= Math.floor((Math.max(s[0], s[2]) + m) / SG); a++) {
         for (let b = Math.floor((Math.min(s[1], s[3]) - m) / SG); b <= Math.floor((Math.max(s[1], s[3]) + m) / SG); b++) {
           const k = a * 65536 + b, l = segs.get(k);
@@ -290,13 +290,33 @@ export async function init(ctx) {
       }
     }
   }
-  function onHard(x, z, margin) {   // within margin (<= 2 m) of a road or path edge
+  function onHard(x, z, margin, carOnly = false) {   // within margin (<= 2 m) of a road (or path) edge
     const l = segs.get(Math.floor(x / SG) * 65536 + Math.floor(z / SG));
-    if (l) for (const [ax, az, bx, bz, hw] of l) {
+    if (l) for (const [ax, az, bx, bz, hw, car] of l) {
+      if (carOnly && !car) continue;
       const dx = bx - ax, dz = bz - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
       if (Math.hypot(x - ax - dx * t, z - az - dz * t) < hw + margin) return true;
     }
     return false;
+  }
+  // A trunk or a post inside a carriageway (to its edge + 0.3 m) moves out to edge + 0.8 m along the normal; null when
+  // that lands in another carriageway or a building. Vehicles collide with both (wreck.pushOut).
+  function offRoad(x, z) {
+    for (let pass = 0; pass < 3; pass++) {
+      const l = segs.get(Math.floor(x / SG) * 65536 + Math.floor(z / SG));
+      let moved = false;
+      if (l) for (const [ax, az, bx, bz, hw, car] of l) {
+        if (!car) continue;
+        const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, t = clamp(((x - ax) * dx + (z - az) * dz) / (L * L), 0, 1);
+        const cx = ax + dx * t, cz = az + dz * t, d = Math.hypot(x - cx, z - cz);
+        if (d >= hw + 0.3) continue;
+        const sd = (x - ax) * dz - (z - az) * dx < 0 ? 1 : -1;   // which side of the centreline
+        const nx = d > 0.05 ? (x - cx) / d : (-dz / L) * sd, nz = d > 0.05 ? (z - cz) / d : (dx / L) * sd;
+        x = cx + nx * (hw + 0.8); z = cz + nz * (hw + 0.8); moved = true;
+      }
+      if (!moved) return pass && (clsAt(x, z) & 15) === K_BLDG ? null : [x, z];
+    }
+    return null;
   }
 
   // ================================================================ placement
@@ -327,7 +347,7 @@ export async function init(ctx) {
     a.push(x, z, r);
   }
   const tx = [], tz = [], tsp = [], tsc = [];
-  function plant(x, z, mix, mapped = false) {
+  function plant(x, z, mix, mapped = false, grate = false) {   // grate: a street tree in a paved sidewalk
     let h = hash(x, z, 11), sp = 0;
     while (sp < 3 && h >= mix[sp]) { h -= mix[sp]; sp++; }
     const young = mapped && x > 10 && x < 60 && z > -112 && z < -62;   // Van Leer's south lawn: young saplings
@@ -341,7 +361,7 @@ export async function init(ctx) {
       if (s < (young ? 0.3 : 0.55)) return false;
     }
     const gap = SPEC[sp].gap * s * (mapped ? 0.5 : 1);
-    if (!roomFor(x, z, gap) || !soil(x, z) || onHard(x, z, 0.9)) return false;
+    if (!roomFor(x, z, gap) || (grate ? cover && cover(x, z) !== 'paved' : !soil(x, z)) || onHard(x, z, 0.9, grate)) return false;
     occupy(x, z, gap);
     tx.push(x); tz.push(z); tsp.push(sp); tsc.push(s);
     return true;
@@ -351,6 +371,9 @@ export async function init(ctx) {
   const PROPS = { lamp: [], banner: [], bench: [], bin: [], bikes: [] };   // flat [x, y, z, yaw]
   const lamps = new Map(), LG = 18;   // generated lamps keep LG metres from any other lamp
   function putProp(type, x, z, yaw) {
+    const o = offRoad(x, z);
+    if (!o) return;
+    [x, z] = o;
     PROPS[type].push(x, ctx.collide.groundAt(x, z, ctx.heightAt(x, z) + 0.3, 0), z, yaw); occupy(x, z, 1.2);   // on landmark paving too
     if (type === 'lamp' || type === 'banner') { const k = Math.floor(x / LG) * 65536 + Math.floor(z / LG), l = lamps.get(k); if (l) l.push(x, z); else lamps.set(k, [x, z]); }
   }
@@ -429,7 +452,9 @@ export async function init(ctx) {
   // spot, so no class or wall-clearance test; only keep clear of street furniture and the mapped trees.
   // Tech Green's rows, plus trees other landmarks list in ctx.anchors.landmarkTrees (same [x, z, species, scale] groups).
   for (const LT of [ctx.anchors.techGreenTrees, ctx.anchors.landmarkTrees]) if (LT) for (let q = 0; q < LT.length; q += 4) {
-    const x = LT[q], z = LT[q + 1];
+    const o = offRoad(LT[q], LT[q + 1]);
+    if (!o) continue;
+    const [x, z] = o;
     if (roomFor(x, z, 3)) { occupy(x, z, 3); tx.push(x); tz.push(z); tsp.push(LT[q + 2]); tsc.push(LT[q + 3]); }
   }
   for (const r of world.roads) {
@@ -437,6 +462,16 @@ export async function init(ctx) {
     const street = STREET.has(r.kind), walk = WALK.has(r.kind) && !SIDEWALK.has(r.footway);
     if (!street && !walk) continue;
     const p = r.pts, hw = r.width / 2;
+    // Midtown and Tech Square sidewalks are paved to the building line: street trees stand in grates every 9 m
+    // (research/tech_square.md "Street character"), 1.6 m behind the kerb.
+    if (cover && /^(primary|secondary|tertiary)$/.test(r.kind) && Math.min(p[0], p[p.length - 2]) > 640 && Math.max(p[0], p[p.length - 2]) < 1300) {
+      along(p, hash(p[0], p[1], 7) * 9, () => 9, (x, z, ux, uz) => {
+        for (const s of [1, -1]) {
+          const ox = x - uz * s * (hw + 1.6), oz = z + ux * s * (hw + 1.6);
+          if ((clsAt(ox, oz) & 15) !== K_BLDG) plant(ox, oz, MIX.urban, false, true);
+        }
+      });
+    }
     if (street) {
       along(p, hash(p[0], p[1], 3) * 12, (x, z) => 10 + hash(x, z, 4) * 5, (x, z, ux, uz) => {
         for (const s of [1, -1]) {
