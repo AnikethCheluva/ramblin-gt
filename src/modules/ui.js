@@ -85,7 +85,6 @@ const MARKUP = `
     <div class="rb-tele-row"><span class="rb-tele-clock"></span><span>${DATE}</span><span class="rb-tele-alt"></span></div>
     <div class="rb-tele-bar"><i></i></div>
   </div>
-  <div class="rb-legal">Unofficial fan project. Not affiliated with Georgia Tech.</div>
 </div>
 <div class="rb-pause">
   <div class="rb-pause-col">
@@ -813,7 +812,6 @@ export async function init(ctx) {
   function buildCredits(body) {
     body.innerHTML = `<div class="rb-credits"><section>
       <p><b>RAMBLIN'</b> — a walkable, stylised Georgia Tech at 1:1.</p>
-      <p>Unofficial fan project. Not affiliated with or endorsed by the Georgia Institute of Technology. No official seals or logos.</p>
       <p><b>Map data</b> © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, ODbL. The baked campus data is a derivative database under the ODbL.</p>
       <p><b>Elevation</b> AWS Terrain Tiles (Mapzen Terrarium) from USGS 3DEP / NED, public domain.</p>
       <p><b>Typeface</b> JetBrains Mono, SIL Open Font License 1.1.</p>

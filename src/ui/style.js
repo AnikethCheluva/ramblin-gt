@@ -308,7 +308,6 @@ export default String.raw`
   -webkit-mask: ${u(`<svg ${X} width='8' height='6.9'><path d='M3 0L6 1.725V5.175L3 6.9L0 5.175V1.725Z'/></svg>`)} 0 0 / 8px 6.9px repeat-x;
   mask: ${u(`<svg ${X} width='8' height='6.9'><path d='M3 0L6 1.725V5.175L3 6.9L0 5.175V1.725Z'/></svg>`)} 0 0 / 8px 6.9px repeat-x; }
 .rb-tele-bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, var(--rb-darkgold), var(--rb-buzz)); transform-origin: 0 50%; transform: scaleX(0); will-change: transform; }
-.rb-legal { position: absolute; left: calc(7vw + var(--sal)); bottom: calc(18px + var(--sab)); font-size: 11px; color: var(--rb-t3); letter-spacing: .04em; }
 
 /* the wipe into play: the swarm drags a sheet of comb across the screen; the state flips while it covers everything */
 .rb-wipe { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 40; }
@@ -516,7 +515,6 @@ body:has(.rb-root[data-sheet]) #credit { display: none; }
   .rb-tele { left: calc(6vw + var(--sal)); right: calc(6vw + var(--sar)); width: auto; bottom: calc(64px + var(--sab)); padding: 11px 12px 10px; }
   .rb-tele-c, .rb-tele-row { font-size: 12px; letter-spacing: .06em; }
   .rb-tele-f, .rb-tele-bar { display: none; }
-  .rb-legal { left: calc(6vw + var(--sal)); right: calc(6vw + var(--sar)); bottom: calc(24px + var(--sab)); font-size: 12px; }
   .rb-scrim { background: linear-gradient(180deg, rgba(0,22,44,.78), rgba(0,22,44,.34) 58%, rgba(0,22,44,.7)); }
   .rb-hexfield { top: var(--sat); width: 320px; height: 230px; opacity: .75; }
   .rb-t-main > .rb-k { letter-spacing: .05em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -530,7 +528,7 @@ body:has(.rb-root[data-sheet]) #credit { display: none; }
   .rb-btn { min-height: 44px; }
   .rb-range { height: 44px; margin: 0; }
   .rb-check { min-height: 44px; margin-top: 0; }
-  .rb-note, .rb-cap, .rb-pause-where div + div, .rb-legal, .rb-keys { font-size: 12px; }
+  .rb-note, .rb-cap, .rb-pause-where div + div, .rb-keys { font-size: 12px; }
   .rb-ed { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 50vh; transform: none; padding-bottom: var(--sab); }
   .rb-ed-hint { display: none; }
   .rb-chip { min-height: 44px; font-size: 12px; }
@@ -559,7 +557,6 @@ body:has(.rb-root[data-sheet]) #credit { display: none; }
   .rb-touchui .rb-toasts { bottom: calc(196px + var(--sab)); left: calc(262px + var(--sal)); right: calc(170px + var(--sar)); }
   .rb-banner { top: 15%; }
   .rb-touchui .rb-banner { top: calc(84px + var(--sat)); }   /* below the hotbar and its name label */
-  .rb-legal { left: auto; right: calc(6vw + var(--sar)); width: min(330px, 40vw); bottom: calc(10px + var(--sab)); text-align: right; }
 }
 
 /* portrait phones: the top hotbar has room for about five slots, so the Garage count leaves the scrolling row and sits

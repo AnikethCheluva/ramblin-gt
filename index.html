@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<title>RAMBLIN' — a walkable Georgia Tech (unofficial)</title>
-<meta name="description" content="An unofficial, walkable, 1:1 stylised Georgia Tech campus in the browser. Drive the Wreck, become Buzz, fight for Nav or Willage.">
+<title>RAMBLIN' — a walkable Georgia Tech</title>
+<meta name="description" content="A walkable, 1:1 stylised Georgia Tech campus in the browser. Drive the Wreck, become Buzz, fight for Nav or Willage.">
 <meta name="theme-color" content="#001a33">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 86.6 100'%3E%3Cpath d='M43.3 4L82.6 27V73L43.3 96L4 73V27Z' fill='%23EAAA00' stroke='%23001A33' stroke-width='8'/%3E%3Cpath d='M8 40H79V50H8ZM8 60H79V70H8Z' fill='%230B1A2B'/%3E%3C/svg%3E">
 <link rel="preload" href="./assets/fonts/JetBrainsMono-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -84,6 +84,7 @@
 #boot .tele i{display:inline-block;width:8px;height:9.2px;margin-right:7px;background:#EAAA00;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
 #boot .tele b{margin-left:6px;font-size:13px;font-weight:600;letter-spacing:.04em;color:#fff}
 #boot .fine{position:absolute;left:16px;right:16px;bottom:calc(16px + var(--sab));text-align:center;font-size:11px;color:rgba(255,255,255,.56)}
+#boot .by{display:inline-block;font-size:15px;color:#EAAA00;text-decoration:none;letter-spacing:.08em;pointer-events:auto}#boot .by:hover{text-decoration:underline}
 #boot.done{pointer-events:none}
 #boot.done .c.on,#boot.done .c.on::before,#boot.done .c.on.k::after{animation-delay:0s}
 #boot.done .sw{animation:bu .72s cubic-bezier(.45,0,.9,.5) var(--bd) both}
@@ -168,7 +169,7 @@
       <div id="boot-slow" hidden>Still building. Phones take a little longer.</div>
     </div>
     <div class="tele"><span><i></i>CELLS<b>0</b></span><span><i></i>SWARM<b>0</b></span><span><i></i>ATL<b>--:--</b></span></div>
-    <div class="fine">Unofficial fan project. Not affiliated with or endorsed by the Georgia Institute of Technology. v0.1</div>
+    <div class="fine"><a class="by" href="https://x.com/anikethcheluva" target="_blank" rel="noopener">made by @anikethcheluva</a></div>
     <div id="boot-err" hidden></div>
   </div>
 </div>
