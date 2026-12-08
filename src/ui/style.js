@@ -465,7 +465,7 @@ body:has(.rb-root[data-sheet]) #credit { display: none; }
   .rb-mini::after { width: 144px; height: 144.8px; }
   .rb-mini-cap { top: 148px; left: 6px; right: 6px; font-size: 12px; letter-spacing: .08em; }
   .rb-touchui .rb-mini-cap { display: none; }
-  .rb-touchui .rb-panels { top: calc(214px + var(--sat)); left: calc(var(--rb-pad) + var(--sal)); right: auto; align-items: flex-start; max-width: calc(100vw - 138px - var(--sal)); }
+  .rb-touchui .rb-panels { top: calc(270px + var(--sat)); left: calc(var(--rb-pad) + var(--sal)); right: auto; align-items: flex-start; max-width: calc(100vw - 138px - var(--sal)); }
   .rb-hp { font-size: 12px; }
   .rb-ms { width: auto; }
   .rb-ms-time { font-size: 19px; }
@@ -553,13 +553,21 @@ body:has(.rb-root[data-sheet]) #credit { display: none; }
   .rb-touchui .rb-mini { width: 96px; height: 100px; top: calc(68px + var(--sat)); }
   .rb-touchui .rb-mini canvas { width: 100px; height: 100px; }
   .rb-touchui .rb-mini::after { width: 104px; height: 104.6px; }
-  .rb-touchui .rb-panels { top: calc(140px + var(--sat)); max-width: 300px; }
+  .rb-touchui .rb-panels { top: calc(176px + var(--sat)); max-width: 300px; }   /* below the Campus chat row */
   .rb-touchui .rb-prompt { bottom: calc(150px + var(--sab)); }
   .rb-touchui .rb-hotbar { top: calc(4px + var(--sat)); left: calc(256px + var(--sal)); right: calc(168px + var(--sar)); align-items: center; }
   .rb-touchui .rb-toasts { bottom: calc(196px + var(--sab)); left: calc(262px + var(--sal)); right: calc(170px + var(--sar)); }
   .rb-banner { top: 15%; }
   .rb-touchui .rb-banner { top: calc(84px + var(--sat)); }   /* below the hotbar and its name label */
   .rb-legal { left: auto; right: calc(6vw + var(--sar)); width: min(330px, 40vw); bottom: calc(10px + var(--sab)); text-align: right; }
+}
+
+/* portrait phones: the top hotbar has room for about five slots, so the Garage count leaves the scrolling row and sits
+   under the minimap */
+@media (max-width: 760px) and (orientation: portrait) {
+  .rb-touchui .rb-hb-gar { position: fixed; top: calc(194px + var(--sat)); right: calc(10px + var(--sar)); width: 112px; margin: 0; box-sizing: border-box;
+    flex-direction: row; justify-content: center; gap: 6px; padding: 3px 6px; }   /* one line, clear of the chat row at 224 px */
+  .rb-touchui .rb-hb-row { gap: 4px; padding-left: 2px; padding-right: 2px; }   /* five slots fit a 375 px screen */
 }
 
 /* a sheet opened from the title covers the end of the wordmark on narrower windows */
