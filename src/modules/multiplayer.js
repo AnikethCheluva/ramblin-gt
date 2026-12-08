@@ -37,8 +37,12 @@ export async function init(ctx) {
   const timeStyle = document.createElement('style');   // the hour and speed settings follow the server while online
   timeStyle.textContent = '.rb-mp-time [data-set="hour"], .rb-mp-time [data-set="speed"] { opacity: .4; pointer-events: none; }' +
     // Chat sits under the readout (on touch phones also under the hotbar there).
-    '.rb-mp { position: fixed; left: calc(var(--rb-pad, 14px) + var(--sal, 0px)); top: calc(196px + var(--sat, 0px)); z-index: 20; width: min(300px, 80vw); color: #fff; font: 12px var(--rb-font); pointer-events: auto; }' +
-    '.rb-touchui .rb-mp { left: calc(10px + var(--sal, 0px)); top: calc(212px + var(--sat, 0px)); }';
+    // Only the button and the open chat take input, so touches on the status text still reach the stick zone (left 45%).
+    '.rb-mp { position: fixed; left: calc(var(--rb-pad, 14px) + var(--sal, 0px)); top: calc(196px + var(--sat, 0px)); z-index: 20; width: min(300px, 80vw); color: #fff; font: 12px var(--rb-font); pointer-events: none; }' +
+    '.rb-mp > button, .rb-mp [data-chat] { pointer-events: auto; }' +
+    '.rb-touchui .rb-mp { left: calc(10px + var(--sal, 0px)); top: calc(224px + var(--sat, 0px)); }' +
+    // landscape phones: straight under the readout, above the thumb's resting height (panels stack below, see style.js)
+    '@media (max-height: 520px) and (orientation: landscape) { .rb-touchui .rb-mp { top: calc(126px + var(--sat, 0px)); } }';
   document.head.appendChild(timeStyle);
   const setServerTime = (time) => {
     serverTime = time;
