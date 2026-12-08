@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { Client } from '@colyseus/sdk';
 import { PoseBuffer } from './pose-buffer.js';
 
 const VERSION = 3;
 const INTERVAL = 1 / 15;
+// The SDK loads on the first connect (not at boot, and never under ?snap / offline builds).
+let sdk = null;
 
 export async function init(ctx) {
   const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
@@ -216,11 +217,14 @@ export async function init(ctx) {
     connecting = true;
     const attempt = ++generation;
     status.textContent = 'Connecting…';
+    const lib = (sdk ||= import('@colyseus/sdk'));   // in parallel with /session
+    lib.catch(() => { if (sdk === lib) sdk = null; });   // a failed load retries with the next connect
     try {
       const response = await fetch(new URL('/session', endpoint), { cache: 'no-store' });
       if (!response.ok) throw new Error('Session unavailable');
       const { roomId } = await response.json();
       if (!roomId) throw new Error('Session is starting');
+      const { Client } = await lib;
       const joined = await new Client(endpoint).joinById(roomId, { version: VERSION });
       if (generation !== attempt) { await joined.leave(); return; }
       room = joined;

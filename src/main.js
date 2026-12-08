@@ -35,9 +35,9 @@ const MODULES = [
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
 const QUALITY = {
-  low: { name: 'low', dpr: IS_TOUCH ? 2 : 1, maxPixels: 1.0e6, shadowSize: 1024, shadowHalf: 120, shadowEvery: 3, detail: 0.45 },
+  low: { name: 'low', dpr: IS_TOUCH ? 1.5 : 1, maxPixels: 1.0e6, shadowSize: 1024, shadowHalf: 120, shadowEvery: 3, detail: 0.45 },
   medium: { name: 'medium', dpr: 2, maxPixels: IS_TOUCH ? 1.6e6 : 2.3e6, shadowSize: 2048, shadowHalf: 170, shadowEvery: 2, detail: 0.7 },
-  high: { name: 'high', dpr: 2, maxPixels: IS_TOUCH ? 2.0e6 : 3.7e6, shadowSize: IS_TOUCH ? 2048 : 4096, shadowHalf: 230, shadowEvery: 1, detail: 1.0 },
+  high: { name: 'high', dpr: 2, maxPixels: IS_TOUCH ? 2.0e6 : 3.7e6, shadowSize: IS_TOUCH ? 2048 : 4096, shadowHalf: 230, shadowEvery: IS_TOUCH ? 2 : 1, detail: 1.0 },
 };
 
 // Default spawn: Tech Green, looking east. yaw is a compass heading in radians (0 = north, +pi/2 = east).
@@ -90,12 +90,21 @@ async function main() {
     document.body.appendChild(box);
   });
 
+  // Filters (?only=, ?lm=) and every import start before the data download so they overlap it.
+  const only = params.get('only') ? new Set(params.get('only').split(',')) : null;
+  const lmOnly = params.get('lm') ? new Set(params.get('lm').split(',')) : null;
+  const enabled = (name) => !only || only.has(name) || (name === 'landmarks' && lmOnly);
+  const pre = new Map(MODULES.filter(([n, l]) => l && enabled(n)).map(([n, l]) => [n, l()]));
+  for (const p of pre.values()) p.catch(() => {});   // reported where awaited
+  const lmPre = enabled('landmarks') ? LANDMARKS.filter((L) => !lmOnly || lmOnly.has(L.key)).map((L) => [L, L.load()]) : [];
+  for (const [, p] of lmPre) p.catch(() => {});
+
   boot.set(0.02, 'Downloading campus');
   const world = await loadData('./data/', (p) => boot.set(0.02 + p * 0.68));
   boot.set(0.72, 'Laying the comb');
 
   const scene = new THREE.Scene();
-  scene.matrixWorldAutoUpdate = true;
+  scene.matrixWorldAutoUpdate = false;   // frame() updates world matrices once, before the shadow and main passes
   const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 15000);
   camera.layers.enable(0);
   const shadow = createShadow(renderer, scene);
@@ -111,7 +120,7 @@ async function main() {
     get(k, d) { try { const v = localStorage.getItem('ramblin:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
     set(k, v) { try { localStorage.setItem('ramblin:' + k, JSON.stringify(v)); } catch {} },
   };
-  const qName = params.get('q') || save.get('quality', 'high');
+  const qName = params.get('q') || save.get('quality', IS_TOUCH ? 'medium' : 'high');
   const ctx = {
     THREE, params, renderer, scene, camera, canvas, U,
     look: { litMaterial, unlitMaterial, depthMaterial, lin, linV, GT, sunPosition, GLSL_LOOK, GLSL_COMMON },
@@ -203,19 +212,14 @@ async function main() {
   shadow.configure(ctx.quality);
 
   // --------------------------------------------------------------- modules
-  const only = params.get('only') ? new Set(params.get('only').split(',')) : null;
-  const lmOnly = params.get('lm') ? new Set(params.get('lm').split(',')) : null;
-  const enabled = (name) => !only || only.has(name) || (name === 'landmarks' && lmOnly);
-
   // Landmark metas first: they decide which OSM buildings the procedural pass skips.
   const lms = [];
   ctx.minorIds = new Set();   // ids of landmarks with meta.minor: modelled, but drawn and named as ordinary buildings
   if (enabled('landmarks')) {
     // Import in parallel (keeps registry order and per-landmark error isolation); progress fills 0.72..0.76.
-    const list = LANDMARKS.filter((L) => !lmOnly || lmOnly.has(L.key));
     let n = 0;
-    const got = await Promise.all(list.map((L) => L.load().then(
-      (mod) => { boot.set(0.72 + 0.04 * (++n / list.length)); return { L, mod }; },
+    const got = await Promise.all(lmPre.map(([L, p]) => p.then(
+      (mod) => { boot.set(0.72 + 0.04 * (++n / lmPre.length)); return { L, mod }; },
       (e) => { report(`landmark ${L.key} import`, e); return null; })));
     for (const g of got) if (g) {
       lms.push({ key: g.L.key, mod: g.mod });
@@ -230,8 +234,9 @@ async function main() {
   }
 
   const updaters = [];
-  let step = 0;
-  for (const [name, load] of MODULES) {
+  let step = 0, lastYield = performance.now();
+  const maybeYield = async () => { if (performance.now() - lastYield > 50) { await new Promise((r) => setTimeout(r, 0)); lastYield = performance.now(); } };
+  for (const [name] of MODULES) {
     step++;
     boot.set(0.76 + (0.2 * step) / MODULES.length, boot.say[name] || `Building ${name.replace('_', ' ')}`);
     if (!enabled(name)) continue;
@@ -239,29 +244,32 @@ async function main() {
       for (const { key, mod } of lms) {
         try {
           const g = await mod.build(ctx);
-          if (g) { g.name = g.name || `landmark:${key}`; scene.add(g); }
+          if (g) { g.name = g.name || `landmark:${key}`; scene.add(g); renderer.compile(g, camera, scene); }
           ctx.landmarks.set(key, { meta: mod.meta, group: g || null, update: mod.update || null });
           if (mod.update) updaters.push({ name: `landmark:${key}`, fn: mod.update });
         } catch (e) { report(`landmark ${key}`, e); }
-        await new Promise((r) => setTimeout(r, 0));
+        await maybeYield();
       }
       continue;
     }
     try {
-      const mod = await load();
+      const mod = await pre.get(name);
+      const n0 = scene.children.length;
       const inst = await mod.init(ctx);
       if (inst && inst.update) updaters.push({ name, fn: inst.update });
+      for (const o of scene.children.slice(n0)) renderer.compile(o, camera, scene);   // compile what this module added, while booting
     } catch (e) { report(`module ${name}`, e); }
-    await new Promise((r) => setTimeout(r, 0));
+    await maybeYield();
   }
 
   // --------------------------------------------------------------- resize and quality
-  let autoScale = 1, emaMs = 16, slowFor = 0, fastFor = 0;
+  let autoScale = 1, emaMs = 16, slowFor = 0, fastFor = 0, lastW = 0, lastH = 0;
   function resize() {
     const w = innerWidth, h = innerHeight;
     const pr = Math.min(Math.min(devicePixelRatio || 1, ctx.quality.dpr), Math.sqrt(ctx.quality.maxPixels / (w * h))) * autoScale;
-    renderer.setPixelRatio(Math.max(0.5, pr));
-    renderer.setSize(w, h, false);
+    const npr = Math.max(0.5, pr);
+    // one canvas resize, only when something changed (CSS size untouched, like setSize(w, h, false))
+    if (npr !== renderer.getPixelRatio() || w !== lastW || h !== lastH) { renderer.setDrawingBufferSize(w, h, npr); lastW = w; lastH = h; }
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     ctx.emit('resize', { w, h });
@@ -287,6 +295,7 @@ async function main() {
   // --------------------------------------------------------------- frame
   const focus = new THREE.Vector3(), fwd = new THREE.Vector3();
   const dead = new Set();
+  let lookHour = -99;
   function frame(dt) {
     ctx.dt = dt; ctx.time += dt; ctx.frame++;
     input.update();
@@ -312,7 +321,11 @@ async function main() {
     }
     camera.updateMatrixWorld();
     sky.position.copy(camera.position);
-    updateLook(c.hour, camera, ctx.time);
+    scene.updateMatrixWorld();
+    // The look (sky colours, sun) only changes with the hour: recompute it when the hour has moved enough, else keep
+    // the uniforms unchanged so three skips re-uploading them. Jumps (rb.hour, multiplayer sync, the 24 h wrap) recompute at once.
+    if (Math.abs(c.hour - lookHour) > 0.002) { updateLook(c.hour, camera, ctx.time); lookHour = c.hour; }
+    else { U.uCamPos.value.copy(camera.position); U.uTime.value = ctx.time; }
     if (ctx.state === 'play' || ctx.state === 'pause') focus.copy(ctx.avatar.pos);
     else { camera.getWorldDirection(fwd); focus.copy(camera.position).addScaledVector(fwd, 120); focus.y = t.heightAt(focus.x, focus.z); }
     shadow.update(focus);
@@ -330,7 +343,16 @@ async function main() {
     emaMs = emaMs * 0.95 + Math.min(ms, 100) * 0.05;
     if (ctx.quality.auto && ctx.state === 'play') {
       if (emaMs > 21) { slowFor += ms; fastFor = 0; } else if (emaMs < 14) { fastFor += ms; slowFor = 0; } else { slowFor = fastFor = 0; }
-      if (slowFor > 2000 && autoScale > 0.55) { autoScale *= 0.88; slowFor = 0; resize(); }
+      if (slowFor > 2000 && autoScale * 0.88 < 0.75 && ctx.quality.name !== 'low') {
+        // next preset down instead of a blurry picture: this session only (not saved), never with more pixels than before
+        slowFor = 0;
+        const pr0 = renderer.getPixelRatio();
+        Object.assign(ctx.quality, QUALITY[ctx.quality.name === 'high' ? 'medium' : 'low']);   // keeps ctx.quality.auto
+        shadow.configure(ctx.quality);
+        autoScale = 1; resize();
+        autoScale = Math.min(1, (pr0 * 0.88) / renderer.getPixelRatio()); resize();
+        ctx.emit('quality', ctx.quality);
+      } else if (slowFor > 2000 && autoScale > 0.55) { autoScale *= 0.88; slowFor = 0; resize(); }
       if (fastFor > 5000 && autoScale < 1) { autoScale = Math.min(1, autoScale * 1.08); fastFor = 0; resize(); }
     }
   }

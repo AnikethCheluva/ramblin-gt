@@ -88,8 +88,8 @@ Every phase checks against this file.
 - Origin (0, 0, 0): centre of Tech Green, LAT0 = 33.77466, LON0 = -84.39733. Ground there is y = 0.
 - +x east, +z south, y up. KX = 111320 * cos(LAT0) metres per degree of longitude, KZ = 110574.
 - Campus (OSM relation 3341535): S 33.7685, W -84.4074, N 33.7835, E -84.3858 (about 2.0 x 1.7 km).
-- Core, everything detailed: S 33.7660, W -84.4100, N 33.7860, E -84.3830.
-- Outer, terrain plus large and tall buildings for the horizon (Midtown and Downtown skylines): 2.4 km each way (terrain reaches further east and north, to x 3680 and z −2560, for Piedmont Park and the BeltLine)
+- Core, everything detailed: S 33.7660, W -84.4100, N 33.7965, E -84.3830 (north to Atlantic Station).
+- Outer, terrain plus large and tall buildings for the horizon (Midtown and Downtown skylines): 2.4 km each way (terrain reaches further east and north, to x 3680 and z −2720, for Piedmont Park, the BeltLine and Ansley)
   from the origin.
 
 ## Landmarks (each gets its own builder file in `src/landmarks/`)

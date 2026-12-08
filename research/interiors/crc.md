@@ -84,7 +84,7 @@ footprint and the big hall.
  |  [GT]       |  10 lanes  E-W      |  FITNESS FLOOR (L1)    |
  |  stands / spectator seating       |  seen from lobby rail  |
  |  ................................ |========================|
- |  glass wall  <-- view ---         |  L2 LOBBY  [desk]      |>> MAIN DOOR
+ |  wall (doors, square windows)     |  L2 LOBBY  [desk]      |>> MAIN DOOR
  |                                   |  BuzzCard gates  [stair]|   (-535,-89)
  +---------+----hallway: 240 249 251-+------------------------+   faces E
            | spectator door          |  Crawford leisure pool  |   Ferst Dr
@@ -305,3 +305,39 @@ Open:
 | Gym courts + track (L4/L5) | 95 x 58 | 10 | maple `#D8A86A`, blue track `#2F5EA6` | navy pads `#1D3150`, yellow column pads | six courts under white Olympic trusses, ringed by a blue running track |
 | Crawford leisure pool | 40 x 28 | 9 | blue-violet tile `#5662A8` | white, clerestories | lazy river, spa and a navy spiral slide under a curved white roof |
 | Fitness floor + climbing wall | 50 x 28 | 9 (wall 12) | black rubber `#2A2B2D` | glass, navy accent `#003057`, grey rock `#8F9193` | packed weight room beside a 3-storey grey climbing wall |
+
+### Walk-in interior as built (src/interiors/crc.js)
+
+Door: the storefront of the vestibule in src/landmarks/crc.js (u 87, v 12.6..20.4), door point 1 m outside it at
+world (-534.29, -88.7), heading out 93.8 deg (east, toward Ferst Drive), ground y 18.7. Room-local frame: -z = west,
++x = north, y 0 = the Ferst entry level, the field level (fitness floor, pool deck) at y -6.6.
+
+| Space | Built size (m) | Photo it follows |
+|---|---|---|
+| Vestibule | 8.4 x 3.1 x 3.4, glass on three sides, two door banks | schooldesigns a, tour.pdf p1 |
+| Entry balcony (L2) | 44 x 11 band + 6 m walkway north, glass rails, BuzzCard gates, navy desk and directory pylon | schooldesigns c (`t_511as175c.jpg`) |
+| Atrium over fitness floor | 50 x 45.5, 19 m from the floor to the roof, white trusses every 6 m, skylight strip, white columns | schooldesigns c |
+| Grand stair | 3 m wide, 37 risers, balcony to the fitness floor | schooldesigns c |
+| Climbing wall | 29 m long x 12.6 m, sculpted grey, about 150 holds, crash pads, Kilter board | c16, c40, tour.pdf p4 |
+| Fitness floor | black rubber, cardio rows facing the natatorium wall, racks, dumbbells | c14, web8 |
+| Natatorium | 59 x 98 x 18 (deck to soffit), raked white V columns between tall windows, deep white beams, pennants | 511as175d, c21, c22, web71 |
+| Pools | 50 x 25 comp pool (10 lanes, ropes, bulkhead), 23 x 25 dive well with "GT" on the floor | web71, c22, c44, web51 |
+| Dive tower | 1/3/5/7.5/10 m platforms, springboards, "GEORGIA TECH" on the 10 m edge | c45, c22 |
+| Stands | 12 rows of teal seats on the north side, 7 aisles, concourse behind | 511as175d, c47, c23 |
+| East wall | gold panel, scoreboard, "SITE OF THE 1996 SUMMER OLYMPIC GAMES" | web71, c10 |
+
+Simplified: the gym (L4) and track (L5) above the slab, the leisure pool and lockers are not built. Which long side
+the stands are on is still inferred (north, with the windows to the south as in 511as175d).
+
+Review fixes (interior-fix-crc):
+- Stands: the front rail now has a 1.4 m gap at every aisle (it used to run across all 7), so the deck is reachable
+  from the concourse. Walked concourse to deck and back at aisles z -60, -84, -120 and -132.
+- Dive-well "GT": turned 180 degrees. It now reads upright from the dive end / tower, looking east at the gold wall,
+  as in web51 and c44.
+- East (gold) wall: web71 and web51 both show solid cream beside the gold panel, with rows of small square windows
+  and doors at deck level, and no tall glazing. The two 8.4 m glass openings into the atrium are removed. The quoted
+  "glass wall shows the natatorium" is unplaced (it may be elsewhere, e.g. toward the leisure pool); not modelled.
+- The Kilter board moved fully into the atrium (it poked 0.7 m through the shared wall).
+- "SPECTATOR SEATING" is on the atrium side of the walkway door; "McAULEY AQUATIC CENTER" is over the same door on
+  the natatorium side.
+- The blue deck bleachers sit between two V columns (z -70..-62).

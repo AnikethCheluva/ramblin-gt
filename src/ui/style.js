@@ -8,11 +8,7 @@ const SLOT = (fill, stroke, w) => u(`<svg ${X} viewBox='0 0 56 56'><path d='M9 1
 const BTN = (fill, stroke) => u(`<svg ${X} viewBox='0 0 66 76'>${HONEY}<path d='M33 1.5L64.5 19.5V56.5L33 74.5L1.5 56.5V19.5Z' fill='${fill}' stroke='${stroke}' stroke-width='2'/></svg>`);
 
 export default String.raw`
-@font-face {
-  font-family: 'RB Mono'; font-style: normal; font-weight: 100 800; font-display: swap;
-  src: url('./assets/fonts/JetBrainsMono-latin.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
+/* Latin 'RB Mono' face: index.html boot CSS (style#boot-css stays after boot). */
 @font-face {
   font-family: 'RB Mono'; font-style: normal; font-weight: 100 800; font-display: swap;
   src: url('./assets/fonts/JetBrainsMono-greek.woff2') format('woff2');

@@ -8,8 +8,10 @@
 // - Roads and paths: draped ribbons (<= 3 m samples), markings drawn procedurally, one material, 3x3 blocks.
 // - Bridge decks over the Downtown Connector trench, level between the rims, with parapets and collision. Where the
 //   highway is tagged as a tunnel under a wide deck (the 5th Street Bridge) a "lid" deck is built over it.
+// - Footbridges over streets and into buildings: raised decks with railings, ramps and stair flights (fb decks; the
+//   streets under them, surfaceAt and visibleAt look through them). Stop bars at signalised and minor approaches.
 // ctx.ground = { coverAt(x, z) -> class, surfaceAt(x, z) -> terrain or deck height, visibleAt(x, z) -> height of the
-//   mesh you see, decks, krogTunnel }
+//   mesh you see, decks (road decks and lids, no footbridges), krogTunnel }
 
 const CLASSES = ['none', 'grass', 'paved', 'road', 'water', 'wood', 'pitch', 'dirt', 'parking'];
 const CLS = Object.fromEntries(CLASSES.map((c, i) => [c, i]));
@@ -115,11 +117,15 @@ function roadStyle(r, H) {
     if (Math.abs(H(p[n * 2 - 2], p[n * 2 - 1]) - H(p[0], p[1])) < 0.1) return { T: T_CONCRETE, F: 0, col: '#BDB7AA', lift: 0.04, layer: 1.3, hw };
     return { T: T_STEPS, F: 0, col: '#BDB7AA', lift: 0.04, layer: 1.3, hw };
   }
-  if (BRICKS.has(s)) return { T: T_BRICK, F: 0, col: '#9C5B45', lift: 0.04, layer: 1.2, hw };
+  // Atlantic Drive: red brick herringbone with light granite bands (research/culc_green.md, g09)
+  if (BRICKS.has(s)) return { T: T_BRICK, F: /^Atlantic Drive/.test(r.name || '') ? F_LANES : 0, col: '#9C5B45', lift: 0.04, layer: 1.2, hw };
   if (LOOSE.has(s)) return { T: T_LOOSE, F: 0, col: /gravel|compacted/.test(s) ? '#A39A86' : '#9A6A48', lift: 0.03, layer: 1.0, hw };
   if (s === 'wood') return { T: T_PLAIN, F: 0, col: '#8A6A48', lift: 0.05, layer: 1.25, hw };
   if (s === 'asphalt' && k !== 'footway') return { T: T_ASPHALT, F: 0, col: '#55565A', lift: 0.04, layer: 1.15, hw };
-  return { T: T_CONCRETE, F: 0, col: '#C8C2B4', lift: 0.04, layer: 1.1, hw };
+  // The wide walks round Tech Green (and Skiles Walkway) are concrete panels framed by 0.3 m red brick bands about
+  // every 3 m; Skiles also has one wide brick band along its length (research/culc_green.md "Paths and paving").
+  const p = r.pts, m = (p.length >> 2) << 1, green = r.width >= 4 && p[m] > -70 && p[m] < 140 && p[m + 1] > -90 && p[m + 1] < 90;
+  return { T: T_CONCRETE, F: (green ? F_LANES : 0) | (/^Skiles/.test(r.name || '') ? F_EDGE : 0), col: '#C8C2B4', lift: 0.04, layer: 1.1, hw };
 }
 
 // ------------------------------------------------------------------ small geometry helpers (flat [x, z, ...] rings)
@@ -213,6 +219,7 @@ function bufferLine(p, hw) {
   for (let i = n - 1; i >= 0; i--) ring.push(L[i * 2], L[i * 2 + 1]);
   return ring;
 }
+function rev(p) { const o = []; for (let i = p.length - 2; i >= 0; i -= 2) o.push(p[i], p[i + 1]); return o; }
 function mulberry(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
 // ------------------------------------------------------------------ GLSL
@@ -320,6 +327,7 @@ uniform vec3 uWhite;
 uniform vec3 uCurb;
 uniform vec3 uMortar;
 uniform vec3 uBrick;
+uniform vec3 uGranite;
 ${GLSL_GROUND}
 float aaLine(float d, float w) {
   float fw = max(fwidth(d), 1e-4);
@@ -332,6 +340,14 @@ vec3 pavers(vec3 c, float u, float v, float fk, float n2) {
   float cell = floor((v + off) / 0.22);
   vec3 bc = c * (0.84 + 0.30 * hash2(vec2(row + 97.0, cell)));
   float mortar = max(aaLine((fract(u / 0.11 + 0.5) - 0.5) * 0.11, 0.014), aaLine((fract((v + off) / 0.22 + 0.5) - 0.5) * 0.22, 0.014));
+  return mix(c * (1.0 + n2 * 0.12), mix(bc, uMortar, mortar * 0.75), fk);
+}
+// Herringbone read as chevron columns: 0.2 m columns of bricks laid at 45 degrees, alternating per column.
+vec3 herring(vec3 c, float u, float v, float fk, float n2) {
+  float col = floor(u / 0.2);
+  float w = (v + (mod(col, 2.0) * 2.0 - 1.0) * u) / 0.1414;
+  vec3 bc = c * (0.84 + 0.30 * hash2(vec2(col + 31.0, floor(w))));
+  float mortar = max(aaLine((fract(u / 0.2 + 0.5) - 0.5) * 0.2, 0.014), aaLine((fract(w + 0.5) - 0.5) * 0.1414, 0.014));
   return mix(c * (1.0 + n2 * 0.12), mix(bc, uMortar, mortar * 0.75), fk);
 }
 `;
@@ -400,8 +416,13 @@ if (T == 5) {
   c *= 1.0 - 0.10 * smoothstep(hw - 0.12, hw, au);
   // Campus sidewalks: a red brick paver band about 1 m wide on the street side (research/freshman_hill.md, bcm.md).
   if ((F & 4) != 0) c = mix(c, pavers(uBrick, u, v, fk, n2), clamp((u - hw + 1.0) / max(fwidth(u), 1e-4) + 0.5, 0.0, 1.0));
+  // Tech Green walks: 0.3 m brick cross bands every 3 m
+  if ((F & 2) != 0) c = mix(c, pavers(uBrick, u, v, fk, n2), aaLine((fract(v / 3.0 + 0.5) - 0.5) * 3.0, 0.3) * step(au, hw - 0.12));
 } else if (T == 3) {
-  c = pavers(c, u, v, fk, n2);
+  if ((F & 2) != 0) {   // Atlantic Drive: herringbone, a 0.45 m granite band every 6 m
+    c = herring(c, u, v, fk, n2);
+    c = mix(c, uGranite * (1.0 + n1 * 0.06 * fk + n2 * 0.08), aaLine((fract(v / 6.0 + 0.5) - 0.5) * 6.0, 0.45));
+  } else c = pavers(c, u, v, fk, n2);
 } else if (T == 4) {
   float st = fract(v / 0.34);
   float tread = mix(0.72 + 0.28 * smoothstep(0.0, 0.2, st), 0.9, smoothstep(0.1, 0.4, fwidth(v)));
@@ -411,6 +432,13 @@ if (T == 5) {
 } else if (T == 7) {
   c *= 1.0 + (hash2(floor(p * 6.0)) - 0.5) * 0.3 * fk + n2 * 0.18;
 } else {
+  if ((F & 1) != 0) {   // footbridge railing (u along, v up, hw its height): posts, balusters, top and bottom rails
+    float post = aaLine((fract(u / 1.6 + 0.5) - 0.5) * 1.6, 0.06);
+    // far off the balusters would alias: they fade out, leaving posts and rails
+    float bal = aaLine((fract(u / 0.13 + 0.5) - 0.5) * 0.13, 0.02) * (1.0 - smoothstep(0.02, 0.05, fwidth(u)));
+    float rail = max(step(v, 0.07), step(hw - 0.06, v));
+    if (max(max(post, bal), rail) < 0.5) discard;
+  }
   c *= 1.0 + n2 * 0.08 + n1 * 0.04 * fk;
 }
 albedo = c;
@@ -455,6 +483,10 @@ export async function init(ctx) {
     return { x: x + dx * d, z: z + dz * d, h, d };
   }
   const roadIn = (r) => { for (let i = 0; i < r.pts.length; i += 2) if (inFine(r.pts[i], r.pts[i + 1], 30)) return true; return false; };
+  // Bridges also in the east 5 m boxes (Piedmont Ave and Highland Ave over the BeltLine): their decks are built there
+  // too, with an asphalt top since the ribbons stop at the core. Kept out of visibleAt (the trail ribbons under them
+  // follow it).
+  const bridgeIn = (r) => { for (let i = 0; i < r.pts.length; i += 2) if (inFine(r.pts[i], r.pts[i + 1], 30) || inFiveM(r.pts[i], r.pts[i + 1])) return true; return false; };
   const addDeck = (d) => {
     if (ringArea(d.ring) < 0) { const r = d.ring, n = r.length / 2, o = []; for (let i = n - 1; i >= 0; i--) o.push(r[i * 2], r[i * 2 + 1]); d.ring = o; }
     d.bb = bbox(d.ring);
@@ -466,9 +498,28 @@ export async function init(ctx) {
     return k >= (r.pts.length / 2) * 0.6;
   };
 
+  // Bridge walks that OSM split off a landmark-built bridge's own ways (the 17th Street Bridge's sidewalks and
+  // crosswalks past the ids the landmark lists): same layer, sharing a node with one of them, transitively. They belong
+  // to the landmark too: no deck, ribbon, paint or curb of their own.
+  const heldWalks = new Set();
+  {
+    const walks = W.roads.filter((r) => r.bridge && !r.tunnel && RANK[r.kind] === undefined && !ctx.suppress.has(r.id));
+    const held = W.roads.filter((r) => r.bridge && ctx.suppress.has(r.id));
+    const touch = (a, b) => {
+      for (let i = 0; i < a.pts.length; i += 2) for (let j = 0; j < b.pts.length; j += 2)
+        if (Math.abs(a.pts[i] - b.pts[j]) < 0.3 && Math.abs(a.pts[i + 1] - b.pts[j + 1]) < 0.3) return true;
+      return false;
+    };
+    for (let grew = held.length > 0; grew;) {
+      grew = false;
+      for (const r of walks) if (!heldWalks.has(r.id) && held.some((q) => (q.layer || 0) === (r.layer || 0) && touch(r, q))) { heldWalks.add(r.id); held.push(r); grew = true; }
+    }
+  }
+
   // OSM bridges: wide ones first so their sidewalks fold into them.
-  const deckSrc = new Set();
-  for (const r of W.roads.filter((r) => r.bridge && !r.tunnel && roadIn(r)).sort((a, b) => b.width - a.width)) {
+  const deckSrc = new Set(), fbSrc = new Set();
+  for (const r of W.roads.filter((r) => r.bridge && !r.tunnel && bridgeIn(r) && !ctx.suppress.has(r.id)).sort((a, b) => b.width - a.width)) {
+    if (heldWalks.has(r.id)) { fbSrc.add(r.id); deckSrc.add(r.id); continue; }
     if (insideAnyDeck(r)) continue;
     const p = r.pts, n = p.length / 2;
     if (n < 2) continue;
@@ -486,6 +537,7 @@ export async function init(ctx) {
     addDeck({
       id: r.id, kind: 'bridge', ring: bufferLine(line, r.width / 2 + (RANK[r.kind] !== undefined ? 2.6 : 0.5)),
       cx: A.x, cz: A.z, dx: (B.x - A.x) / L, dz: (B.z - A.z) / L, h0: A.h, g: (B.h - A.h) / L, t0: 0, t1: L, src: new Set([r.id]), lawn: null,
+      east: !roadIn(r) || NEVER_LIFT.has(r.kind), veh: RANK[r.kind] !== undefined,   // motorway ribbons never lift onto decks: asphalt top
     });
     deckSrc.add(r.id);
   }
@@ -537,8 +589,10 @@ export async function init(ctx) {
         return [q, [q[0] + dx * s, q[1] + dz * s]];
       }));
       const w0 = crossers[0].r.width / 2;
+      // Over the Connector (the 5th Street Bridge) the lid is a paved plaza; over a street (North Ave under Marietta
+      // St and the railway) it is the grassy embankment the road and tracks cross.
       addDeck({
-        id: g[0].id, kind: 'lid', ring: h.flat(), cx: X, cz: Z, dx, dz, h0, g: gr, t0: ta, t1: tb,
+        id: g[0].id, kind: 'lid', plaza: g.some((t) => t.kind.startsWith('motorway')), ring: h.flat(), cx: X, cz: Z, dx, dz, h0, g: gr, t0: ta, t1: tb,
         src: new Set(crossers.map((c) => c.r.id)), lawn: { t0: tmin + 7, t1: tmax - 7, s0: w0 + 4.5, s1: w0 + 14 },
       });
       for (const t of g) drawTunnel.add(t.id);
@@ -558,8 +612,10 @@ export async function init(ctx) {
     const ring = [[K.t0, -9.5], [18, -22], [K.t1 - 15.8, -22], [K.t1, -9.5], [K.t1, 9.5], [K.t1 - 15.8, 22], [18, 22], [K.t0, 9.5]].flatMap(([t, s]) => P(t, s));
     addDeck({ id: 'krog_tunnel', kind: 'lid', ring, cx: K.ax, cz: K.az, dx: -K.uz, dz: K.ux, h0: K.top, g: 0, t0: -22, t1: 22, src: new Set(), lawn: null, walls: K });
   }
-  const deckAt = (x, z) => {
-    for (const d of decks) if (x >= d.bb[0] && x <= d.bb[2] && z >= d.bb[1] && z <= d.bb[3] && inRing(x, z, d.ring)) return d;
+  // Footbridge decks (fb) stand over the streets and paths under them: ribbons, fillets, surfaceAt and visibleAt look
+  // through them unless asked.
+  const deckAt = (x, z, fb = false) => {
+    for (const d of decks) if ((fb || !d.fb) && x >= d.bb[0] && x <= d.bb[2] && z >= d.bb[1] && z <= d.bb[3] && inRing(x, z, d.ring)) return d;
     return null;
   };
   // Lawn strips on a lid (both sides of the road, in the deck's own frame) as rings.
@@ -585,7 +641,11 @@ export async function init(ctx) {
     .filter((a) => !(a.kind.startsWith('lu_') && a.ring.length > 16 && selfCrosses(a.ring)))   // broken multipolygons
     .map((a) => ({ a, key: areaKey(a), o: orderOf(a), A: Math.abs(ringArea(a.ring)) }))
     .sort((p, q) => p.o - q.o || q.A - p.A);
-  const drawn = W.roads.filter((r) => (!r.tunnel || drawTunnel.has(r.id)) && !ctx.suppress.has(r.id));   // landmark-built bridges
+  // Short street tunnels under a plaza or footbridge (6th St in Tech Square, 16 m) are drawn at grade: under a real
+  // building the mass hides them. Service and foot tunnels (drives under plazas) stay hidden.
+  const lenOf = (p) => { let s = 0; for (let i = 0; i + 3 < p.length; i += 2) s += Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]); return s; };
+  const shortTunnel = (r) => RANK[r.kind] >= 2 && !BIG_TUNNEL.has(r.kind) && lenOf(r.pts) < 40;
+  const drawn = W.roads.filter((r) => (!r.tunnel || drawTunnel.has(r.id) || shortTunnel(r)) && !ctx.suppress.has(r.id));   // landmark-built bridges
   const styles = new Map(drawn.map((r) => [r, roadStyle(r, H)]));
   const nodeKey = (x, z) => `${Math.round(x * 10)},${Math.round(z * 10)}`;
   // Vehicle segments in 50 m cells: [ax, az, bx, bz, hw, rank].
@@ -614,6 +674,193 @@ export async function init(ctx) {
     }
     return best;
   };
+
+  // Footbridges: footway, path, cycleway and steps bridges the dip rule left draped (over at-grade streets, into
+  // buildings). Ways meeting end to end are chained and given a height profile along their length:
+  // - over a street (a drawn vehicle road under it, 6th St's short tunnel included): 4.6 m clearance plus a 0.6 m deck;
+  // - at a building end the deck runs level into the wall; with no street under, a skybridge between two buildings
+  //   keeps the same clearance over the ground, and a bridge from a ground end runs level from it;
+  // - at least 0.35 m over the ground (less near a ground end), slopes of at most 1:12 toward a ground end;
+  // - where a ground end is still above the ground, a stair flight (0.17 m risers, 0.29 m treads) carries on straight
+  //   from it down to the ground.
+  // Each straight piece becomes a planar deck with railings; low pieces off the street are solid to the ground
+  // (abutments, stair walls), high ones stand on piers. Ribbons, fillets and surfaceAt / visibleAt look through them.
+  const FB_CLEAR = 4.6, FB_T = 0.6, RISE = 0.17, TREAD = 0.29, KR = 1 / 12;
+  const footbridges = [];
+  {
+    const bbs = new Map();
+    const atBuilding = (x, z) => W.buildings.some((b) => {
+      if (b.part || b.type === 'roof') return false;
+      let bb = bbs.get(b);
+      if (!bb) bbs.set(b, (bb = bbox(b.ring)));
+      if (x < bb[0] - 2 || x > bb[2] + 2 || z < bb[1] - 2 || z > bb[3] + 2) return false;
+      const r = b.ring;
+      if (inRing(x, z, r)) return true;
+      for (let i = 0, n = r.length / 2; i < n; i++) {
+        const j = (i + 1) % n, ax = r[i * 2], az = r[i * 2 + 1], dx = r[j * 2] - ax, dz = r[j * 2 + 1] - az, l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+        if (Math.hypot(ax + dx * t - x, az + dz * t - z) < 2) return true;
+      }
+      return false;
+    });
+    const streetY = (x, z) => { const d = deckAt(x, z); return d ? deckH(d, x, z) : H(x, z); };
+    // A walk on the OSM layer of a road bridge it touches (the 17th Street Bridge's sidewalks and crossings) is part of
+    // that bridge, not a footbridge. Under a landmark-built bridge it is hidden (the landmark draws the sidewalks);
+    // on a bridge decked here it drapes onto that deck like any sidewalk.
+    const vBridges = W.roads.filter((q) => q.bridge && !q.tunnel && RANK[q.kind] !== undefined).map((q) => ({ q, bb: bbox(q.pts) }));
+    const segD = (x, z, p) => {
+      let b = Infinity;
+      for (let i = 0; i + 3 < p.length; i += 2) {
+        const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - p[i]) * dx + (z - p[i + 1]) * dz) / l2));
+        b = Math.min(b, Math.hypot(p[i] + dx * t - x, p[i + 1] + dz * t - z));
+      }
+      return b;
+    };
+    const onRoadBridge = (r) => {
+      const rb = bbox(r.pts);
+      return vBridges.find(({ q, bb }) => {
+        const e = q.width / 2 + 0.5;
+        if ((q.layer || 0) !== (r.layer || 0) || rb[0] > bb[2] + e || rb[2] < bb[0] - e || rb[1] > bb[3] + e || rb[3] < bb[1] - e) return false;
+        for (let i = 0; i + 3 < r.pts.length; i += 2) {
+          const L = Math.max(1, Math.ceil(Math.hypot(r.pts[i + 2] - r.pts[i], r.pts[i + 3] - r.pts[i + 1])));
+          for (let j = 0; j <= L; j++) if (segD(r.pts[i] + ((r.pts[i + 2] - r.pts[i]) * j) / L, r.pts[i + 1] + ((r.pts[i + 3] - r.pts[i + 1]) * j) / L, q.pts) < e) return true;
+        }
+        return false;
+      })?.q;
+    };
+    const chains = W.roads.filter((r) => r.bridge && !r.tunnel && RANK[r.kind] === undefined && !deckSrc.has(r.id) && !ctx.suppress.has(r.id)
+      && r.pts.length >= 4 && styles.get(r) && roadIn(r) && !insideAnyDeck(r))
+      .map((r) => ({ ids: [r.id], ways: [r], p: Array.from(r.pts), hw: Math.max(0.9, r.width / 2) }));
+    const same = (p, i, q, j) => Math.hypot(p[i] - q[j], p[i + 1] - q[j + 1]) < 0.5;
+    for (let again = true; again;) {
+      again = false;
+      for (const a of chains) for (const b of chains) {
+        if (a === b || a.gone || b.gone) continue;
+        const an = a.p.length - 2, bn = b.p.length - 2;
+        const p = same(a.p, an, b.p, 0) ? [...a.p, ...b.p.slice(2)] : same(a.p, an, b.p, bn) ? [...a.p, ...rev(b.p).slice(2)]
+          : same(a.p, 0, b.p, bn) ? [...b.p, ...a.p.slice(2)] : same(a.p, 0, b.p, 0) ? [...rev(b.p), ...a.p.slice(2)] : null;
+        if (!p) continue;
+        a.p = p; a.ids.push(...b.ids); a.ways.push(...b.ways); a.hw = Math.max(a.hw, b.hw); b.gone = true; again = true;
+      }
+    }
+    for (const ch of chains) {
+      if (ch.gone) continue;
+      let onq = null;
+      for (const r of ch.ways) if ((onq = onRoadBridge(r))) break;
+      if (onq) {
+        if (ctx.suppress.has(onq.id)) for (const r of ch.ids) { fbSrc.add(r); deckSrc.add(r); }
+        continue;
+      }
+      const P = ch.p, n = P.length / 2, S = [];
+      let acc = 0;
+      for (let i = 0; i < n - 1; i++) {   // samples every <= 1 m; vtx marks a polyline corner
+        const ax = P[i * 2], az = P[i * 2 + 1], bx = P[i * 2 + 2], bz = P[i * 2 + 3], L = Math.hypot(bx - ax, bz - az);
+        if (L < 0.05) continue;
+        const k = Math.max(1, Math.ceil(L));
+        for (let j = 0; j < k; j++) S.push({ x: ax + ((bx - ax) * j) / k, z: az + ((bz - az) * j) / k, s: acc + (L * j) / k, vtx: j === 0 });
+        acc += L;
+      }
+      S.push({ x: P[n * 2 - 2], z: P[n * 2 - 1], s: acc, vtx: true });
+      if (acc < 2) continue;
+      const mid = S[S.length >> 1];
+      if (W.buildings.some((b) => !b.part && b.type !== 'roof' && Math.abs(b.cx - mid.x) < 300 && Math.abs(b.cz - mid.z) < 300 && inRing(mid.x, mid.z, b.ring))) continue;   // a corridor inside a building
+      const m = S.length, g = S.map((o) => H(o.x, o.z)), rq = new Array(m).fill(-Infinity);
+      let any = false;
+      S.forEach((o, i) => {
+        const nv = nearVeh(o.x, o.z);
+        if (!nv || nv.d > 0.5) return;
+        const q = nv.q;
+        // a road running alongside (within ~37 degrees) is not one the bridge crosses
+        const j1 = Math.min(i + 1, m - 1), j0 = Math.max(i - 1, 0), fx = S[j1].x - S[j0].x, fz = S[j1].z - S[j0].z, qx = q[2] - q[0], qz = q[3] - q[1];
+        if (Math.abs(fx * qx + fz * qz) > 0.8 * (Math.hypot(fx, fz) * Math.hypot(qx, qz) || 1)) return;
+        rq[i] = Math.max(g[i], streetY(q[0] + (q[2] - q[0]) * nv.t, q[1] + (q[3] - q[1]) * nv.t)) + FB_CLEAR + FB_T;
+        o.road = true; any = true;
+      });
+      const bA = atBuilding(S[0].x, S[0].z), bB = atBuilding(S[m - 1].x, S[m - 1].z);
+      // clearance over the ground: 0.35 m, down to 0.05 m over the last 3 m before a ground end
+      const top0 = S.map((o, i) => Math.max(g[i] + 0.05 + 0.3 * Math.min(1, (bA ? Infinity : o.s) / 3, (bB ? Infinity : acc - o.s) / 3), rq[i]));
+      if (!any) {
+        const lvl = !bA && !bB ? null : bA && bB ? Math.max(...g) + FB_CLEAR + FB_T : bA ? g[m - 1] + 0.05 : g[0] + 0.05;
+        for (let i = 0; i < m; i++) top0[i] = Math.max(top0[i], lvl ?? g[0] + ((g[m - 1] - g[0]) * S[i].s) / acc + 0.05);
+      } else {
+        const i0 = rq.findIndex((v) => v > -Infinity), i1 = m - 1 - [...rq].reverse().findIndex((v) => v > -Infinity);
+        if (bA) for (let i = 0; i < i0; i++) top0[i] = Math.max(top0[i], rq[i0]);
+        if (bB) for (let i = i1 + 1; i < m; i++) top0[i] = Math.max(top0[i], rq[i1]);
+      }
+      const top = S.map((o) => { let v = -Infinity; for (let j = 0; j < m; j++) v = Math.max(v, top0[j] - KR * Math.abs(o.s - S[j].s)); return v; });
+      const id = ch.ids[0];
+      // straight pieces: split at polyline corners and where the slope changes
+      let a = 0, k = 0;
+      const slope = (i) => (top[i + 1] - top[i]) / (S[i + 1].s - S[i].s || 1);
+      for (let i = 1; i < m; i++) {
+        if (i < m - 1 && !S[i].vtx && Math.abs(slope(i) - slope(i - 1)) < 0.004) continue;
+        const A = S[a], B = S[i], L = B.s - A.s, e0 = a > 0 && A.vtx ? Math.min(ch.hw, 1.2) : 0, e1 = i < m - 1 && B.vtx ? Math.min(ch.hw, 1.2) : 0;
+        const dx = (B.x - A.x) / L, dz = (B.z - A.z) / L;
+        let clear = 0, over = false;
+        for (let q = a; q <= i; q++) { clear = Math.max(clear, top[q] - FB_T - g[q]); over = over || !!S[q].road; }
+        addDeck({
+          id: `${id}:${k++}`, kind: 'footbridge', fb: true, th: FB_T, ring: bufferLine([A.x - dx * e0, A.z - dz * e0, B.x + dx * e1, B.z + dz * e1], ch.hw),
+          cx: A.x, cz: A.z, dx, dz, h0: top[a], g: (top[i] - top[a]) / L, t0: -e0, t1: L + e1, ends: [e0, e1], src: new Set(ch.ids), lawn: null,
+          fill: !over && clear < 3, piers: [a > 0 && !A.road ? [A.x, A.z] : null, i === m - 1 && !bB && !B.road ? [B.x, B.z] : null],
+        });
+        a = i;
+      }
+      // a straight stair flight from (o, height h) down along (ux, uz) to the ground
+      const addFlight = (o, ux, uz, h, did, extra) => {
+        let N = Math.max(2, Math.round((h - H(o.x, o.z)) / RISE)), foot = H(o.x, o.z);
+        for (let it = 0; it < 3; it++) { foot = H(o.x + ux * (N - 1) * TREAD, o.z + uz * (N - 1) * TREAD); N = Math.max(2, Math.round((h - foot) / RISE)); }
+        // the ground where the flight really ends, so the first riser off it is one rise (on a slope the loop can stop a
+        // tread off, and a 0.37 m first step left the next tread 0.54 m up: a wall at the 0.5 m step height)
+        foot = H(o.x + ux * (N - 1) * TREAD, o.z + uz * (N - 1) * TREAD);
+        const rise = (h - foot) / N, Ls = (N - 1) * TREAD;
+        addDeck({
+          id: did, kind: 'stairs', fb: true, th: FB_T, ring: bufferLine([o.x - ux * 0.02, o.z - uz * 0.02, o.x + ux * Ls, o.z + uz * Ls], ch.hw),
+          cx: o.x, cz: o.z, dx: ux, dz: uz, h0: h, g: -rise / TREAD, t0: 0, t1: Ls, src: new Set(ch.ids), lawn: null, fill: true, stairs: { N, rise }, chain: id, ...extra,
+        });
+      };
+      // stair flights off ground ends still above the ground
+      for (const [end, bld] of [[0, bA], [m - 1, bB]]) {
+        const h = top[end];
+        if (bld || h - g[end] < 0.3) continue;
+        const o = S[end], q = S[end ? m - 2 : 1];
+        const ul = Math.hypot(o.x - q.x, o.z - q.z) || 1;
+        addFlight(o, (o.x - q.x) / ul, (o.z - q.z) / ul, h, `${id}:stairs${end ? 1 : 0}`);
+      }
+      // side flights: a ground walk that OSM ends at the bridge part-way along it (the steps up from the North Ave
+      // sidewalk at Burge) gets a flight from the deck edge down along the walk, through an opening in the railing.
+      // Walks ending under a high span (> 3.5 m) or over a street pass beneath it instead.
+      const cb = bbox(P), sides = [];
+      for (const w of W.roads) {
+        if (w.bridge || w.tunnel || RANK[w.kind] !== undefined || ch.ids.includes(w.id) || w.pts.length < 4 || !styles.get(w)) continue;
+        const p = w.pts, nw = p.length / 2;
+        for (const e of [0, nw - 1]) {
+          const ex = p[e * 2], ez = p[e * 2 + 1];
+          if (ex < cb[0] - 3 || ex > cb[2] + 3 || ez < cb[1] - 3 || ez > cb[3] + 3) continue;
+          if (Math.hypot(ex - S[0].x, ez - S[0].z) < 2.5 || Math.hypot(ex - S[m - 1].x, ez - S[m - 1].z) < 2.5) continue;   // continues from an end
+          let bi = -1, bd = 2;
+          for (let i = 1; i < m - 1; i++) { const dd = Math.hypot(S[i].x - ex, S[i].z - ez); if (dd < bd) { bd = dd; bi = i; } }
+          if (bi < 0 || S[bi].road || top[bi] - g[bi] < 0.5 || top[bi] - g[bi] > 3.5) continue;
+          const f = e ? nw - 2 : 1;
+          if (segD(p[f * 2], p[f * 2 + 1], P) < ch.hw + 0.5) continue;   // a walk under the deck (it leads nowhere off its side)
+          const tx = S[bi + 1].x - S[bi - 1].x, tz = S[bi + 1].z - S[bi - 1].z, tl = Math.hypot(tx, tz) || 1;
+          let ux = p[f * 2] - ex, uz = p[f * 2 + 1] - ez;
+          const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul;
+          const along = (ux * tx + uz * tz) / tl;
+          if (Math.abs(along) > 0.7) continue;   // runs along or under the deck, not off its side
+          // start on the deck edge, at the deck's height there
+          const off = ch.hw / Math.sqrt(1 - along * along), o = { x: S[bi].x + ux * off, z: S[bi].z + uz * off };
+          const h = top[bi] + ((top[bi + 1] - top[bi - 1]) / (S[bi + 1].s - S[bi - 1].s || 1)) * off * along;
+          if (decks.some((d) => d.side && Math.hypot(d.cx - o.x, d.cz - o.z) < 2 * ch.hw)) continue;   // one flight per landing
+          addFlight(o, ux, uz, h, `${id}:side${bi}:${w.id}`, { side: true, open: off + 0.05 });
+          sides.push(`${w.id}@${bi}`);
+        }
+      }
+      for (const r of ch.ids) { fbSrc.add(r); deckSrc.add(r); }
+      const endTag = (bld, i) => (bld ? 'B' : top[i] - g[i] >= 0.3 ? 'S' : 'G') + (top[i] - g[i]).toFixed(1);   // building, stairs, ground
+      footbridges.push(`${ch.ids.join('+')} ${endTag(bA, 0)} ${Math.max(...top.map((t, i) => t - g[i])).toFixed(1)} ${endTag(bB, m - 1)}${any ? ' street' : ''}${sides.length ? ` side ${sides.join(',')}` : ''}`);
+    }
+    for (const d of decks) if (d.fb) ctx.treeless.push(Float32Array.from(d.ring));
+  }
   // Width tapers: where two vehicle ways join end to end (OSM splits a street at every tag change), the wider one
   // narrows to the other's half width over up to 30 m instead of stepping. h0 / h1: half width at the start / end.
   {
@@ -641,24 +888,29 @@ export async function init(ctx) {
       st.h0 = other(0); st.h1 = other(n - 1);
     }
   }
-  // Campus sidewalks get their brick curb band on the street side: ribbons run so that side is u > 0.
-  const flip = new Map();
+  // Campus sidewalks get their brick curb band on the street side (research/freshman_hill.md). The side is picked per
+  // ribbon row (sideAt), from the nearest street running alongside, so sidewalks wrapping a corner keep it kerbside.
   for (const r of drawn) {
     const st = styles.get(r);
     if (!st || r.footway !== 'sidewalk' || st.T !== T_CONCRETE || r.kind === 'steps') continue;
-    const p = r.pts, i = (p.length >> 2) << 1, j = Math.min(i + 2, p.length - 2), a = j - 2;
-    if (!W.campus.some((c) => inRing(p[i], p[i + 1], c))) continue;
-    const nv = nearVeh(p[i], p[i + 1]);
-    if (!nv || nv.d > 12) continue;
-    const q = nv.q, rx = q[0] + (q[2] - q[0]) * nv.t - p[i], rz = q[1] + (q[3] - q[1]) * nv.t - p[i + 1];
-    st.F |= F_EDGE;
-    // u > 0 is (-tz, tx) of the travel direction; reverse the ribbon when the street is on the other side.
-    if (-(p[j + 1] - p[a + 1]) * rx + (p[j] - p[a]) * rz < 0) {
-      const o = new Float32Array(p.length);
-      for (let k = 0; k < p.length; k += 2) { o[k] = p[p.length - 2 - k]; o[k + 1] = p[p.length - 1 - k]; }
-      flip.set(r, o);
-    }
+    const p = r.pts, j = Math.max(2, (p.length >> 2) << 1), a = j - 2, mx = (p[a] + p[j]) / 2, mz = (p[a + 1] + p[j + 1]) / 2;
+    if (!W.campus.some((c) => inRing(mx, mz, c))) continue;
+    const nv = nearVeh(mx, mz);
+    if (nv && nv.d <= 12) st.F |= F_EDGE;
   }
+  // +1 when the nearest street within 12 m running alongside (tx, tz) is on the u > 0 side ((-tz, tx)), -1 on the
+  // other, 0 when there is none.
+  const sideAt = (x, z, tx, tz) => {
+    let best = 12, sd = 0;
+    for (const q of vehCells.get(`${Math.floor(x / VC)},${Math.floor(z / VC)}`) || []) {
+      const dx = q[2] - q[0], dz = q[3] - q[1], L = Math.hypot(dx, dz) || 1;
+      if (Math.abs(dx * tx + dz * tz) / L < 0.6) continue;
+      const t = Math.max(0, Math.min(1, ((x - q[0]) * dx + (z - q[1]) * dz) / (L * L))), qx = q[0] + dx * t - x, qz = q[1] + dz * t - z;
+      const d = Math.hypot(qx, qz) - q[4];
+      if (d < best) { best = d; sd = -tz * qx + tx * qz < 0 ? -1 : 1; }
+    }
+    return sd;
+  };
   const parkingLots = W.areas.filter((a) => a.kind === 'parking' && a.tag !== 'gravel' && Math.abs(ringArea(a.ring)) > 300).map((a) => ({ a, bb: bbox(a.ring) }));
   const trace = (g, r) => { g.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) g.lineTo(r[i], r[i + 1]); g.closePath(); };
   const strokeLine = (g, p) => { g.beginPath(); g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); g.stroke(); };
@@ -731,7 +983,7 @@ export async function init(ctx) {
     if (!urb) urban();
     if (!cls && fine) paintDetails(g, vis);
     // Roads: paths first, then roads by rank so bigger roads win at junctions.
-    const list = drawn.filter((r) => styles.get(r) && !styles.get(r).hide && styles.get(r).T !== T_ZEBRA && !(fine && deckSrc.has(r.id)) && vis(r.pts))
+    const list = drawn.filter((r) => styles.get(r) && !styles.get(r).hide && styles.get(r).T !== T_ZEBRA && !deckSrc.has(r.id) && vis(r.pts))
       .sort((a, b) => (styles.get(a).rank || 0) - (styles.get(b).rank || 0) || styles.get(a).layer - styles.get(b).layer);
     for (const r of list) {
       const s = styles.get(r);
@@ -758,7 +1010,8 @@ export async function init(ctx) {
     }
     if (cls) {  // what you stand on, on top of a deck
       for (const d of decks) {
-        fillAreas(d.ring, null, d.kind === 'lid' ? 'plaza' : 'concrete');
+        if (d.fb) continue;   // footbridges stand over the ground; what is under them stays
+        fillAreas(d.ring, null, d.kind === 'lid' ? (d.plaza ? 'plaza' : 'yard') : d.veh && d.east ? 'road' : 'concrete');
         for (const lr of lawnRings(d)) fillAreas(lr, null, 'lawn');
         g.strokeStyle = style('road');
         for (const r of drawn) if (d.src.has(r.id)) { g.lineWidth = r.width; strokeLine(g, r.pts); }
@@ -1018,7 +1271,7 @@ export async function init(ctx) {
     vertexWorld: ROAD_VERT_WORLD,
     fragmentPars: ROAD_PARS,
     fragmentMain: ROAD_MAIN,
-    uniforms: { uYellow: { value: look.linV('#E2B227') }, uWhite: { value: look.linV('#EDEDE6') }, uCurb: { value: look.linV('#BDB7AA') }, uMortar: { value: look.linV('#B9A894') }, uBrick: { value: look.linV('#9C5B45') } },
+    uniforms: { uYellow: { value: look.linV('#E2B227') }, uWhite: { value: look.linV('#EDEDE6') }, uCurb: { value: look.linV('#BDB7AA') }, uMortar: { value: look.linV('#B9A894') }, uBrick: { value: look.linV('#9C5B45') }, uGranite: { value: look.linV('#C6C8C4') } },
   });
   const RB = 3, bw = (FX1 - FX0) / RB, bh = (FZ1 - FZ0) / RB;
   const blockOf = (x, z) => Math.min(RB - 1, Math.max(0, Math.floor((x - FX0) / bw))) + RB * Math.min(RB - 1, Math.max(0, Math.floor((z - FZ0) / bh)));
@@ -1049,7 +1302,7 @@ export async function init(ctx) {
   const PC = 50, pathCells = new Map();
   for (const r of drawn) {
     const st = styles.get(r);
-    if (!st || st.vehicle) continue;
+    if (!st || st.vehicle || fbSrc.has(r.id)) continue;   // a footbridge passes over the curb
     for (let i = 0; i < r.pts.length - 2; i += 2) {
       const ax = r.pts[i], az = r.pts[i + 1], bx = r.pts[i + 2], bz = r.pts[i + 3];
       for (let cx = Math.floor(Math.min(ax, bx) / PC); cx <= Math.floor(Math.max(ax, bx) / PC); cx++)
@@ -1109,19 +1362,22 @@ export async function init(ctx) {
   let roadTris = 0;
   for (const r of drawn) {
     const st = styles.get(r);
-    if (!st || st.hide || !roadIn(r)) continue;
-    const P = flip.get(r) || r.pts, zebra = st.T === T_ZEBRA, apron = st.vehicle && st.T !== T_ASPHALT;
+    if (!st || st.hide || !roadIn(r) || fbSrc.has(r.id)) continue;   // footbridges: the deck is the walk
+    const P = r.pts, zebra = st.T === T_ZEBRA, apron = st.vehicle && st.T !== T_ASPHALT;
     // Crosswalk paint stays on the carriageway: sampled every 0.5 m, kept where a vehicle road is under it. Concrete
     // and brick drives stop at the edge of the street they join.
-    const S = resample(P, zebra ? 0.5 : apron ? 1 : 3);
+    const steps = st.T === T_STEPS;
+    const S = resample(P, zebra ? 0.5 : apron ? 1 : steps ? 0.34 : 3);
     if (S.length < 2) continue;
     const hw = st.hw, curb = (st.F & F_CURB) !== 0;
     // cross-section: [u, dy, curbShare]
     const prof = [];
     const m = Math.max(1, Math.ceil((2 * hw) / 5));
     if (curb) prof.push([-(hw + 0.3), -0.07, 0], [-(hw + 0.3), 0, 1], [-hw, 0, 1]);
+    if (steps) prof.push([-hw, -0.3, 0]);   // stair sides down to the ground
     for (let k = 0; k <= m; k++) prof.push([-hw + (2 * hw * k) / m, 0, 0]);
     if (curb) prof.push([hw, 0, 1], [hw + 0.3, 0, 1], [hw + 0.3, -0.07, 0]);
+    if (steps) prof.push([hw, -0.3, 0]);
     // junction cuts along this road
     const cuts = [];
     if (st.vehicle) for (const o of S) {
@@ -1141,8 +1397,11 @@ export async function init(ctx) {
     // Samples are up to a few metres apart: lift a row by how far the ground between it and its neighbours bulges
     // above the straight line, so ribbons never dip under a crest (off decks; motorways in the trench never lift).
     const bump = (k) => { let e = 0; for (const q of [k - 1, k + 1]) { const o2 = S[q]; if (!o2) continue; const mx = (S[k].x + o2.x) / 2, mz = (S[k].z + o2.z) / 2; e = Math.max(e, H(mx, mz) - (H(S[k].x, S[k].z) + H(o2.x, o2.z)) / 2); } return e; };
-    const rows = S.map((o, k) => {
-      const bk = lift ? bump(k) : 0;
+    // brick band side per row; rows with no street alongside take their neighbours' side
+    const sds = st.T === T_CONCRETE && (st.F & F_EDGE) ? S.map((o) => sideAt(o.x, o.z, o.tx, o.tz)) : null;
+    if (sds) { let l = sds.find((v) => v) || 1; for (let k = 0; k < sds.length; k++) l = sds[k] = sds[k] || l; }
+    let rows = S.map((o, k) => {
+      const bk = lift ? bump(k) : 0, sd = sds ? sds[k] : 1;
       const d = lift ? deckAt(o.x, o.z) : null;
       const on = d && (d.src.has(r.id) || Math.abs(o.tx * d.dx + o.tz * d.dz) > 0.6) ? d : null;
       const jf = st.vehicle ? jfAt(o.s) : 1;
@@ -1152,10 +1411,28 @@ export async function init(ctx) {
         v: prof.map(([u, dy, cs]) => {
           const ut = Math.sign(u) * (Math.min(Math.abs(u), hw) * kk + Math.max(0, Math.abs(u) - hw));
           const x = o.x + sx * ut * o.m, z = o.z + sz * ut * o.m;
-          return [x, (on ? deckH(on, x, z) : H(x, z)) + st.lift + dy + (on ? 0 : bk) + cs * CURB_H * jf, z, u];
+          return [x, (on ? deckH(on, x, z) : H(x, z)) + st.lift + dy + (on ? 0 : bk) + cs * CURB_H * jf, z, u * sd];
         }),
       };
     });
+    // Steps: every row level, its height snapped up to whole 0.17 m risers from the lowest point, and each change of
+    // height emitted twice (end of the tread below, then the riser) so the quads stand up as risers.
+    if (steps) {
+      let y0 = Infinity, prev = null;
+      for (const R of rows) for (const q of R.v) y0 = Math.min(y0, q[1]);
+      const out = [];
+      for (const R of rows) {
+        let top = -Infinity;
+        R.v.forEach((q, i) => { if (!prof[i][1]) top = Math.max(top, q[1]); });
+        const y = y0 + Math.ceil((top - y0) / RISE - 0.05) * RISE, at = (yy) => ({ ...R, v: R.v.map((q, i) => [q[0], yy + prof[i][1], q[2], q[3]]) });
+        if (prev !== null && Math.abs(y - prev) > 0.01) out.push(at(prev));
+        out.push(at(y));
+        out[out.length - 1].y = y;
+        prev = y;
+      }
+      // a row in the middle of a level run (same height both sides, not a corner) adds nothing
+      rows = out.filter((R, k) => k === 0 || k === out.length - 1 || R.o.corner || R.y !== out[k - 1].y || R.y !== out[k + 1].y);
+    }
     let lastB = null, prevBase = -1;
     for (let k = 0; k < rows.length - 1; k++) {
       const A = rows[k], B = rows[k + 1];
@@ -1182,6 +1459,109 @@ export async function init(ctx) {
       }
       const up = (az - cz) * (bx - cx) - (ax - cx) * (bz - cz) > 0;
       for (let i = 0; i < N; i++) { if (up) b.idx.push(base, base + 1 + i, base + 2 + i); else b.idx.push(base, base + 2 + i, base + 1 + i); roadTris++; }
+    }
+  }
+  // Stop bars: a 0.5 m white bar across the approach lanes, 1.2 m before the crosswalk (or 2.5 m back from the cross
+  // street's kerb line where none is mapped), on curbed streets approaching a junction with traffic signals (an OSM
+  // highway=traffic_signals node within 25 m) or a bigger street (the data has no highway=stop nodes, so a minor
+  // approach counts as stop-controlled). Painted like crosswalk edge lines (T_ZEBRA rails filling a 0.5 m strip), in
+  // the road batches: no extra draw calls.
+  let stopBars = 0;
+  {
+    const sig = W.props.filter((q) => q.k === 'signal'), wc = linCol('#EDEDE6'), code = T_ZEBRA + 8 * (F_EDGE | F_CURB);
+    const vnodes = new Map();
+    for (const r of drawn) {
+      const st = styles.get(r);
+      if (!st || !st.vehicle) continue;
+      for (let i = 0, n = r.pts.length / 2; i < n; i++) {
+        const k = nodeKey(r.pts[i * 2], r.pts[i * 2 + 1]);
+        let e = vnodes.get(k);
+        if (!e) vnodes.set(k, (e = []));
+        e.push({ r, st, legs: i > 0 && i < n - 1 ? 2 : 1 });
+      }
+    }
+    const xCells = new Map();
+    for (const r of drawn) {
+      if (r.footway !== 'crossing') continue;
+      for (let i = 0; i + 3 < r.pts.length; i += 2) {
+        const k = `${Math.floor((r.pts[i] + r.pts[i + 2]) / 2 / PC)},${Math.floor((r.pts[i + 1] + r.pts[i + 3]) / 2 / PC)}`;
+        if (!xCells.has(k)) xCells.set(k, []);
+        xCells.get(k).push([r.pts[i], r.pts[i + 1], r.pts[i + 2], r.pts[i + 3]]);
+      }
+    }
+    const segT = (ax, az, bx, bz, q) => {   // where segment a-b meets q, as a fraction of a-b (or -1)
+      const rx = bx - ax, rz = bz - az, sx = q[2] - q[0], sz = q[3] - q[1], den = rx * sz - rz * sx;
+      if (Math.abs(den) < 1e-9) return -1;
+      const t = ((q[0] - ax) * sz - (q[1] - az) * sx) / den, u = ((q[0] - ax) * rz - (q[1] - az) * rx) / den;
+      return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : -1;
+    };
+    for (const r of drawn) {
+      const st = styles.get(r);
+      if (!st || st.T !== T_ASPHALT || !(st.F & F_CURB) || !roadIn(r)) continue;
+      const p = r.pts, n = p.length / 2, hw = st.hw;
+      const bL = (st.bike & 1) * 1.5, bR = ((st.bike >> 1) & 1) * 1.5, pL = (st.park & 1) * 2.2, pR = ((st.park >> 1) & 1) * 2.2;
+      const e0 = -hw + bL + pL, e1 = hw - bR - pR, lw = (e1 - e0) / Math.max(st.lanes || 1, 1), uc = st.lb > 0 ? e0 + lw * st.lb : (e0 + e1) / 2;
+      for (let i = 0; i < n; i++) {
+        const nx = p[i * 2], nz = p[i * 2 + 1], e = vnodes.get(nodeKey(nx, nz));
+        if (!e || !inFine(nx, nz, 2) || e.reduce((s, q) => s + q.legs, 0) < 3) continue;
+        let oRank = 0, oHw = 0;
+        for (const q of e) if (q.r !== r) { oRank = Math.max(oRank, q.st.rank); oHw = Math.max(oHw, q.st.hw); }
+        if (!oHw) continue;
+        if (!(st.rank < oRank) && !sig.some((q) => Math.abs(q.x - nx) < 25 && Math.abs(q.z - nz) < 25 && Math.hypot(q.x - nx, q.z - nz) < 25)) continue;
+        // approaches: from the previous vertex (forward traffic) and, on two-way streets, from the next one
+        for (const dir of r.oneway ? [-1] : [-1, 1]) {
+          // the approach polyline away from the node, on into the next way where OSM splits the street (<= 40 m)
+          const away = [];
+          for (let j = i; j >= 0 && j < n; j += dir) away.push(p[j * 2], p[j * 2 + 1]);
+          for (let hop = 0, cur = r, len = lenOf(away); hop < 3 && len < 40 && away.length >= 4; hop++) {
+            const ex = away[away.length - 2], ez = away[away.length - 1], f = vnodes.get(nodeKey(ex, ez));
+            const nxt = f && f.length === 2 && f.every((q) => q.legs === 1) ? f.find((q) => q.r !== cur) : null;
+            if (!nxt) break;
+            const q = nxt.r.pts, fw = Math.hypot(q[0] - ex, q[1] - ez) < 0.2;
+            if (nxt.r.oneway && fw) break;   // traffic there runs away from the junction
+            const ext = fw ? q : rev(q);
+            for (let j = 2; j < ext.length; j++) away.push(ext[j]);
+            cur = nxt.r; len = lenOf(away);
+          }
+          if (away.length < 4) continue;
+          // the nearest crosswalk over this approach within 30 m
+          let sX = Infinity, acc = 0, xq = null;
+          for (let j = 0; j + 3 < away.length && acc < 30; j += 2) {
+            const ax = away[j], az = away[j + 1], bx = away[j + 2], bz = away[j + 3], L = Math.hypot(bx - ax, bz - az);
+            for (let cx = Math.floor(Math.min(ax, bx) / PC) - 1; cx <= Math.floor(Math.max(ax, bx) / PC) + 1; cx++)
+              for (let cz = Math.floor(Math.min(az, bz) / PC) - 1; cz <= Math.floor(Math.max(az, bz) / PC) + 1; cz++)
+                for (const q of xCells.get(`${cx},${cz}`) || []) { const t = segT(ax, az, bx, bz, q); if (t >= 0 && acc + t * L > oHw * 0.5 && acc + t * L < sX) { sX = acc + t * L; xq = q; } }
+            acc += L;
+          }
+          const d = sX < 30 ? sX + 1.5 + 1.2 + 0.25 : oHw + 2.75;
+          // the point d along the approach, and the travel direction there
+          let s = 0, C = null;
+          for (let j = 0; j + 3 < away.length; j += 2) {
+            const ax = away[j], az = away[j + 1], L = Math.hypot(away[j + 2] - ax, away[j + 3] - az);
+            if (s + L >= d + 1) { const f = (d - s) / L, tx = (ax - away[j + 2]) / L, tz = (az - away[j + 3]) / L; C = [ax - tx * L * f, az - tz * L * f, tx, tz]; break; }
+            s += L;
+          }
+          if (!C || deckAt(C[0], C[1])) continue;
+          // travel direction and its right-hand side; at a skewed crossing the bar runs parallel to the crosswalk
+          const [cx, cz, tx, tz] = C;
+          let rx = -tz, rz = tx, sk = 1;
+          if (sX < 30) {
+            let qx = xq[2] - xq[0], qz = xq[3] - xq[1];
+            const ql = Math.hypot(qx, qz) || 1, c = (qx * rx + qz * rz) / ql;
+            if (Math.abs(c) > 0.6) { qx /= ql * Math.sign(c); qz /= ql * Math.sign(c); rx = qx; rz = qz; sk = 1 / Math.abs(c); }
+          }
+          const ax2 = rz, az2 = -rx;   // along the travel, square to the bar
+          const u0 = r.oneway ? -hw + 0.3 : (dir < 0 ? uc : -uc) + 0.15, u1 = hw - 0.3;
+          if (u1 - u0 < 1) continue;
+          const b = batch(blockOf(cx, cz)), base = b.n, J = Math.ceil((u1 - u0) / 3);
+          for (let j = 0; j <= J; j++) {
+            const u = u0 + ((u1 - u0) * j) / J;
+            for (const k of [-0.25, 0.25]) { const x = cx + rx * u * sk + ax2 * k, z = cz + rz * u * sk + az2 * k; vert(b, x, H(x, z) + 0.08, z, k, u, 0.25, code, 1, 3.2, wc); }
+          }
+          for (let j = 0; j < J; j++) { const a = base + j * 2; b.idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3, a, a + 2, a + 1, a + 2, a + 3, a + 1); roadTris += 4; }
+          stopBars++;
+        }
+      }
     }
   }
   const toMesh = (b, name) => {
@@ -1218,18 +1598,36 @@ export async function init(ctx) {
     }
     return false;
   });
+  const cWalk = linCol('#C8C2B4'), cRail = linCol('#5C6266'), cAsph = linCol('#55565A'), RAIL_H = 1.07;
   for (const d of decks) {
-    const r = d.ring, n = r.length / 2, h = (x, z) => deckH(d, x, z);
+    const r = d.ring, n = r.length / 2, h = (x, z) => deckH(d, x, z), th = d.th ?? DECK_T;
+    // underside, or the ground for decks that are solid to it (footbridge abutments and stair walls)
+    const low = d.fill ? (x, z) => Math.min(H(x, z) - 0.3, h(x, z) - th) : (x, z) => h(x, z) - th;
     const contour = [];
     for (let i = 0; i < n; i++) contour.push(new THREE.Vector2(r[i * 2], r[i * 2 + 1]));
     const tris = THREE.ShapeUtils.triangulateShape(contour, []);
-    // the Krog lid is the embankment's grassy top (lawn shading, like the terrain's yard paint around it)
-    const top = d.walls ? cYard : d.kind === 'lid' ? cPlaza : cTop, topT = d.walls ? T_LAWN : plain;
-    const tb = DB.n;
-    for (let i = 0; i < n; i++) vert(DB, r[i * 2], h(r[i * 2], r[i * 2 + 1]) + 0.01, r[i * 2 + 1], 0, 0, 0, topT, 1, 0.5, top);
-    const bb = DB.n;
-    for (let i = 0; i < n; i++) vert(DB, r[i * 2], h(r[i * 2], r[i * 2 + 1]) - DECK_T, r[i * 2 + 1], 0, 0, 0, plain, 1, 0, cUnder);
-    for (const [a, b, c] of tris) DB.idx.push(tb + a, tb + b, tb + c, tb + a, tb + c, tb + b, bb + a, bb + c, bb + b, bb + a, bb + b, bb + c);
+    // the Krog lid and the North Ave lid are grassy embankment tops (lawn shading, like the terrain's yard paint around
+    // them); the east road bridges carry no ribbon, so their deck is the asphalt
+    const yard = d.walls || (d.kind === 'lid' && !d.plaza);
+    const top = yard ? cYard : d.kind === 'lid' ? cPlaza : d.fb ? cWalk : d.veh && d.east ? cAsph : cTop, topT = yard ? T_LAWN : d.veh && d.east ? T_ASPHALT : plain;
+    if (d.stairs) {   // treads and risers across the flight: tread k at h0 - (k + 1) rise over t in [k, k + 1] treads
+      const { N, rise } = d.stairs, sx = -d.dz, sz = d.dx, hw = Math.hypot(r[0] - r[6], r[1] - r[7]) / 2;
+      const P = (t, u, y) => vert(DB, d.cx + d.dx * t + sx * u, y, d.cz + d.dz * t + sz * u, 0, 0, 0, plain, 1, 0.5, cWalk);
+      for (let k = 0; k < N - 1; k++) {
+        const y0 = d.h0 - k * rise, y1 = y0 - rise, t0 = k * TREAD, t1 = t0 + TREAD;
+        const a = P(t0, -hw, y0); P(t0, hw, y0); P(t0, -hw, y1); P(t0, hw, y1); P(t1, -hw, y1); P(t1, hw, y1);
+        quad(a, a + 1, a + 2, a + 3); quad(a + 2, a + 3, a + 4, a + 5);
+      }
+    } else {
+      const tb = DB.n;
+      for (let i = 0; i < n; i++) vert(DB, r[i * 2], h(r[i * 2], r[i * 2 + 1]) + 0.01, r[i * 2 + 1], 0, 0, 0, topT, 1, 0.5, top);
+      for (const [a, b, c] of tris) DB.idx.push(tb + a, tb + b, tb + c, tb + a, tb + c, tb + b);
+    }
+    if (!d.fill) {
+      const bb = DB.n;
+      for (let i = 0; i < n; i++) vert(DB, r[i * 2], h(r[i * 2], r[i * 2 + 1]) - th, r[i * 2 + 1], 0, 0, 0, plain, 1, 0, cUnder);
+      for (const [a, b, c] of tris) DB.idx.push(bb + a, bb + c, bb + b, bb + a, bb + b, bb + c);
+    }
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n, ax = r[i * 2], az = r[i * 2 + 1], bx = r[j * 2], bz = r[j * 2 + 1];
       const L = Math.hypot(bx - ax, bz - az);
@@ -1237,14 +1635,45 @@ export async function init(ctx) {
       const ex = (bx - ax) / L, ez = (bz - az) / L, nx = -ez, nz = ex;   // inward for a CCW (positive area) ring
       // Edges along the travel direction get a parapet, unless another deck continues past them (a sidewalk
       // bridge mapped beside its road). ponytail: tests the edge midpoint only; partial overlaps keep the wall.
-      const ox = (ax + bx) / 2 - nx * 0.6, oz = (az + bz) / 2 - nz * 0.6;
-      const para = Math.abs(ex * d.dx + ez * d.dz) > 0.64 &&
-        !decks.some((e) => e !== d && inRing(ox, oz, e.ring) && Math.abs(deckH(e, ox, oz) - deckH(d, ox, oz)) < 0.6);
+      // Footbridge pieces test every 0.25 m instead (below), and also rail the ends they extend past a bend (the outer
+      // corner's nub), so a chain's bends stay open inside and closed outside.
+      const ox = (ax + bx) / 2 - nx * 0.6, oz = (az + bz) / 2 - nz * 0.6, along = Math.abs(ex * d.dx + ez * d.dz) > 0.64;
+      const joint = d.ends && !along && d.ends[((ax + bx) / 2 - d.cx) * d.dx + ((az + bz) / 2 - d.cz) * d.dz < (d.t0 + d.t1) / 2 ? 0 : 1] > 0;
+      const beyond = (x, z) => decks.some((e) => e !== d && !e.side && x >= e.bb[0] && x <= e.bb[2] && z >= e.bb[1] && z <= e.bb[3] && inRing(x, z, e.ring) && Math.abs(deckH(e, x, z) - deckH(d, x, z)) < 0.6);
+      const para = d.fb ? along || joint : along && !beyond(ox, oz);
       const s = DB.n;
       vert(DB, ax, h(ax, az) + 0.01, az, 0, 0, 0, plain, 1, 0, cSide); vert(DB, bx, h(bx, bz) + 0.01, bz, 0, 0, 0, plain, 1, 0, cSide);
-      vert(DB, ax, h(ax, az) - DECK_T, az, 0, 0, 0, plain, 1, 0, cSide); vert(DB, bx, h(bx, bz) - DECK_T, bz, 0, 0, 0, plain, 1, 0, cSide);
+      vert(DB, ax, low(ax, az), az, 0, 0, 0, plain, 1, 0, cSide); vert(DB, bx, low(bx, bz), bz, 0, 0, 0, plain, 1, 0, cSide);
       quad(s, s + 2, s + 1, s + 3);
       if (!para) continue;
+      if (d.fb) {   // steel railing (posts, balusters and rails painted, see-through), collision like a parapet
+        // left open where a side flight leaves this edge: runs [s0, s1] in metres along it
+        let runs = [[0, L]];
+        if (!d.stairs) for (const e of decks) {
+          if (!e.side) continue;
+          const t = (e.cx - ax) * ex + (e.cz - az) * ez;
+          if (Math.abs((e.cx - ax) * nx + (e.cz - az) * nz) > 0.3 || t < -e.open || t > L + e.open) continue;
+          runs = runs.flatMap(([s0, s1]) => [[s0, Math.min(s1, t - e.open)], [Math.max(s0, t + e.open), s1]]).filter(([s0, s1]) => s1 - s0 > 0.05);
+        }
+        // and where another deck at this height carries on just outside the edge (a chain's bends and joints)
+        for (let s = 0; s < L; s += 0.25) {
+          if (beyond(ax + ex * (s + 0.125) - nx * 0.15, az + ez * (s + 0.125) - nz * 0.15))
+            runs = runs.flatMap(([s0, s1]) => [[s0, Math.min(s1, s)], [Math.max(s0, s + 0.25), s1]]).filter(([s0, s1]) => s1 - s0 > 0.05);
+        }
+        const P = (s) => [ax + ex * s, az + ez * s], u0 = (ax - d.cx) * d.dx + (az - d.cz) * d.dz, ue = ex * d.dx + ez * d.dz, ix = nx * 0.05, iz = nz * 0.05;
+        for (const [s0, s1] of runs) {
+          const [x0, z0] = P(s0), [x1, z1] = P(s1), p = DB.n, h0 = h(x0, z0), h1 = h(x1, z1);
+          vert(DB, x0 + ix, h0, z0 + iz, u0 + s0 * ue, 0, RAIL_H, plain + 8, 1, 0, cRail); vert(DB, x1 + ix, h1, z1 + iz, u0 + s1 * ue, 0, RAIL_H, plain + 8, 1, 0, cRail);
+          vert(DB, x0 + ix, h0 + RAIL_H, z0 + iz, u0 + s0 * ue, RAIL_H, RAIL_H, plain + 8, 1, 0, cRail); vert(DB, x1 + ix, h1 + RAIL_H, z1 + iz, u0 + s1 * ue, RAIL_H, RAIL_H, plain + 8, 1, 0, cRail);
+          quad(p, p + 1, p + 2, p + 3);
+          const pieces = Math.ceil((s1 - s0) / 4);
+          for (let k = 0; k < pieces; k++) {
+            const [qx0, qz0] = P(s0 + ((s1 - s0) * k) / pieces), [qx1, qz1] = P(s0 + ((s1 - s0) * (k + 1)) / pieces), hh = Math.max(h(qx0, qz0), h(qx1, qz1));
+            ctx.collide.addPolygon(new Float32Array([qx0, qz0, qx1, qz1, qx1 + nx * 0.2, qz1 + nz * 0.2, qx0 + nx * 0.2, qz0 + nz * 0.2]), { top: hh + RAIL_H, bottom: hh - th - 0.3, id: `ground:parapet:${d.id}` });
+          }
+        }
+        continue;
+      }
       // parapet in pieces of <= 4 m (the collision top follows the slope); pieces a road passes through stay open
       const pieces = Math.ceil(L / 4);
       for (let k = 0; k < pieces; k++) {
@@ -1259,6 +1688,18 @@ export async function init(ctx) {
         quad(p, p + 2, p + 1, p + 3); quad(p + 2, p + 4, p + 3, p + 5); quad(p, p + 6, p + 1, p + 7);
         ctx.collide.addPolygon(new Float32Array([x0, z0, x1, z1, x1 + nx * 0.35, z1 + nz * 0.35, x0 + nx * 0.35, z0 + nz * 0.35]), { top: hh + 1.0, bottom: hh - DECK_T - 0.5, id: `ground:parapet:${d.id}` });
       }
+    }
+    // footbridge piers: a slim wall across the deck at a joint off the street, from the ground to the underside
+    for (const q of d.piers || []) {
+      if (!q) continue;
+      const [x, z] = q, yb = h(x, z) - th, yg = H(x, z) - 0.3;
+      if (yb - yg < 0.8) continue;
+      const hw = Math.hypot(r[0] - r[6], r[1] - r[7]) / 2 - 0.3, sx = -d.dz * hw, sz = d.dx * hw, tx = d.dx * 0.25, tz = d.dz * 0.25, p = DB.n;
+      for (const [cx, cz] of [[x - sx - tx, z - sz - tz], [x + sx - tx, z + sz - tz], [x + sx + tx, z + sz + tz], [x - sx + tx, z - sz + tz]]) {
+        vert(DB, cx, yb, cz, 0, 0, 0, plain, 1, 0, cSide); vert(DB, cx, yg, cz, 0, 0, 0, plain, 1, 0, cSide);
+      }
+      for (let e = 0; e < 4; e++) { const a = p + e * 2, b = p + ((e + 1) % 4) * 2; quad(a, a + 1, b, b + 1); }
+      ctx.collide.addBox(x, z, Math.max(0.3, hw), 0.25, Math.atan2(d.dx, d.dz), { top: yb, bottom: yg, id: `ground:pier:${d.id}`, walkable: false });
     }
     if (d.walls) {   // tunnel side walls under a lid, along the road (t) at s = +-half, with colliders
       const K = d.walls, P = (t, s) => [K.ax + K.ux * t - K.uz * s, K.az + K.uz * t + K.ux * s];
@@ -1276,26 +1717,32 @@ export async function init(ctx) {
       for (let i = 0; i < m; i++) { vert(DB, lr[i * 2], h(lr[i * 2], lr[i * 2 + 1]) + 0.07, lr[i * 2 + 1], 0, 0, 0, T_LAWN, 1, 1.0, cLawn); c2.push(new THREE.Vector2(lr[i * 2], lr[i * 2 + 1])); }
       for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(c2, [])) DB.idx.push(base + a, base + b, base + c, base + a, base + c, base + b);
     }
-    // Walkable deck: strips across the travel direction, each flat, at most ~4 cm apart in height.
-    const step = Math.min(25, Math.max(0.75, 0.04 / Math.max(Math.abs(d.g), 1e-4)));
+    // Walkable deck: strips across the travel direction, each flat, at most ~4 cm apart in height (stairs: one per
+    // tread, at the tread).
+    const step = d.stairs ? TREAD : Math.min(25, Math.max(0.75, 0.04 / Math.max(Math.abs(d.g), 1e-4)));
     const proj = (x, z) => (x - d.cx) * d.dx + (z - d.cz) * d.dz;
     let tmin = Infinity, tmax = -Infinity;
     for (let i = 0; i < n; i++) { const t = proj(r[i * 2], r[i * 2 + 1]); tmin = Math.min(tmin, t); tmax = Math.max(tmax, t); }
+    if (d.stairs) tmin = 0;
     let k = 0;
-    for (let t = tmin; t < tmax; t += step, k++) {
+    for (let t = tmin; t < tmax - 1e-3; t += step, k++) {
       const c0 = d.dx * d.cx + d.dz * d.cz;
       let poly = clipHalf(r, d.dx, d.dz, -(c0 + t));
       poly = clipHalf(poly, -d.dx, -d.dz, c0 + t + step);
       if (poly.length < 6) continue;
-      const tm = Math.min(t + step / 2, tmax), top = d.h0 + d.g * tm;
-      ctx.collide.addPolygon(new Float32Array(poly), { top: top + 0.03, bottom: top - DECK_T, id: `ground:bridge:${d.id}:${k}` });
+      const tm = Math.min(t + step / 2, tmax), top = d.stairs ? d.h0 - (k + 1) * d.stairs.rise : d.h0 + d.g * tm;
+      ctx.collide.addPolygon(new Float32Array(poly), { top: top + 0.03, bottom: d.fill ? Math.min(top - th, H(poly[0], poly[1]) - 0.5) : top - th, id: `ground:bridge:${d.id}:${k}` });
     }
   }
   let deckMesh = null;
   if (DB.idx.length) {
     deckMesh = toMesh(DB, 'ground:decks');
     group.add(deckMesh);
-    ctx.castShadow(deckMesh, look.depthMaterial({ side: THREE.DoubleSide }));
+    // the see-through railings cast posts and rails only (as ROAD_MAIN's (F & 1) branch; balusters are below shadow-map texel size)
+    ctx.castShadow(deckMesh, look.depthMaterial({
+      side: THREE.DoubleSide, vertexPars: ROAD_VERT_PARS, vertexMain: 'vRoad = aRoad;', fragmentPars: 'varying vec4 vRoad;',
+      depthMain: 'int code = int(vRoad.w + 0.5); if ((code & 7) == 0 && ((code >> 3) & 1) != 0) { float post = step(abs(fract(vRoad.x / 1.6 + 0.5) - 0.5) * 1.6, 0.03); float rail = max(step(vRoad.y, 0.07), step(vRoad.z - 0.06, vRoad.y)); if (max(post, rail) < 0.5) discard; }',
+    }));
   }
 
   ctx.addLayer('ground', group);
@@ -1351,14 +1798,14 @@ export async function init(ctx) {
     surfaceAt(x, z) { const d = deckAt(x, z); return d ? deckH(d, x, z) : H(x, z); },
     // Height of the ground mesh you see: a deck or lid where there is one, else the 5 m tiles (= heightAt) or the
     // 20 m outer grid between and beyond them.
-    visibleAt(x, z) { const d = deckAt(x, z); return d ? deckH(d, x, z) : inFiveM(x, z) ? H(x, z) : h20(x, z); },
+    visibleAt(x, z) { const d = deckAt(x, z); return d && !d.east ? deckH(d, x, z) : inFiveM(x, z) ? H(x, z) : h20(x, z); },
     // The Krog Street Tunnel: road axis from (ax, az) along (ux, uz), portals at t 1.6 / 121.7 m, road bed y0, side
     // walls at +-half, lid underside `under` and top `top` (ponce_krog.js opens its portals to match).
     krogTunnel: { ...KROG },
-    decks: decks.map((d) => ({ id: d.id, kind: d.kind, ring: d.ring, heightAt: (x, z) => deckH(d, x, z) })),
+    decks: decks.filter((d) => !d.fb).map((d) => ({ id: d.id, kind: d.kind, ring: d.ring, heightAt: (x, z) => deckH(d, x, z) })),
     stats: {
       ms: { paint: +(tPaint - t0).toFixed(0), terrain: +(tTerrain - tPaint).toFixed(0), roads: +(tRoads - tTerrain).toFixed(0), total: +(performance.now() - t0).toFixed(0) },
-      fineTris, roadTris, blocks: batches.size, decks: decks.map((d) => `${d.kind}:${d.id}`), fine: fineB,
+      fineTris, roadTris, blocks: batches.size, decks: decks.filter((d) => !d.fb).map((d) => `${d.kind}:${d.id}`), footbridges, stopBars, fine: fineB,
     },
   };
   return {};

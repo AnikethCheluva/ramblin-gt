@@ -92,8 +92,8 @@ export function createCollide(bounds, heightAt, cell = 16) {
     let g = heightAt(x, z);
     const cell = polyCells.get(cj(z) * nx + ci(x));
     if (!cell) return g;
-    for (const pi of cell) {
-      const p = polys[pi];
+    for (let c = 0; c < cell.length; c++) {   // indexed: no iterator per query
+      const p = polys[cell[c]];
       if (!p.alive || !p.walkable || p.top <= g || p.top > y + stepUp) continue;
       if (inPoly(x, z, p)) g = p.top;
     }
@@ -110,12 +110,12 @@ export function createCollide(bounds, heightAt, cell = 16) {
       let moved = false;
       // Inside a footprint (fast movers): pop out through the nearest edge.
       const pc = polyCells.get(cj(pos.z) * nx + ci(pos.x));
-      if (pc) for (const pi of pc) {
-        const p = polys[pi];
+      if (pc) for (let c = 0; c < pc.length; c++) {
+        const p = polys[pc[c]];
         if (!p.alive || pos.y >= p.top - 0.05 || pos.y + height <= p.bottom || (step && p.walkable && p.top <= pos.y + step) || !inPoly(pos.x, pos.z, p)) continue;
         let best = Infinity, bx = 0, bz = 0;
-        for (const r of p.rings) {
-          const n = r.length / 2;
+        for (let h = 0; h < p.rings.length; h++) {
+          const r = p.rings[h], n = r.length / 2;
           for (let i = 0; i < n; i++) {
             const a = i * 2, b = ((i + 1) % n) * 2;
             const q = closest(pos.x, pos.z, r[a], r[a + 1], r[b], r[b + 1]);
@@ -131,7 +131,8 @@ export function createCollide(bounds, heightAt, cell = 16) {
       for (let j = ci(pos.x - radius); j <= ci(pos.x + radius); j++) for (let k = cj(pos.z - radius); k <= cj(pos.z + radius); k++) {
         const sc = segCells.get(k * nx + j);
         if (!sc) continue;
-        for (const si of sc) {
+        for (let c = 0; c < sc.length; c++) {
+          const si = sc[c];
           if (si < seen.length) { if (seen[si] === st) continue; seen[si] = st; }
           const s = segs[si], p = polys[s.p];
           if (!p.alive || pos.y >= p.top - 0.05 || pos.y + height <= p.bottom || (step && p.walkable && p.top <= pos.y + step)) continue;
@@ -168,7 +169,8 @@ export function createCollide(bounds, heightAt, cell = 16) {
       for (let j = ci(x) - 1; j <= ci(x) + 1; j++) for (let k = cj(z) - 1; k <= cj(z) + 1; k++) {
         const sc = segCells.get(k * nx + j);
         if (!sc) continue;
-        for (const si of sc) {
+        for (let c = 0; c < sc.length; c++) {
+          const si = sc[c];
           if (si < seen.length) { if (seen[si] === st) continue; seen[si] = st; }
           const g = segs[si], p = polys[g.p];
           if (!p.alive) continue;

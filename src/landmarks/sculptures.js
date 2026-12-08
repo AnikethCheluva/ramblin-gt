@@ -2,8 +2,9 @@
 // builds (Einstein, Griffin, the Campanile, Pathway of Progress, the GT letters, the Pride staircase and Crown live
 // in their own files). Positions are the GT campus-map pins / OSM nodes (+-5 m); a work whose pin sits on a path is
 // nudged off it, and a work with no known facing turns toward its nearest walk.
-// One merged mesh (one material: the kind of surface is a vertex attribute, the murals sample one canvas atlas) plus
-// one additive mesh for the night uplight pools. Statues are blocky low-poly figures in bronze or granite.
+// One material (the kind of surface is a vertex attribute, the murals sample one canvas atlas), one merged mesh per
+// site cluster (works within 90 m share one, so the far ones are culled) plus an additive mesh for the cluster's night
+// uplight pools. Statues are blocky low-poly figures in bronze or granite.
 
 const D = Math.PI / 180;
 const ring = (x, z, r, n = 10) => {
@@ -60,7 +61,7 @@ export const meta = {
 // Surface kinds (aK.x).
 const MATTE = 0, PAINT = 1, POLISH = 2, BRONZE = 3, RUST = 4, STONE = 5, MURAL = 6, BRUSH = 7, LAMP = 8, SCALES = 9, SPIKY = 10, LATTICE = 11;
 
-let pools = null;
+let pools = [];
 
 export async function build(ctx) {
   const { THREE, look, collide } = ctx;
@@ -695,10 +696,28 @@ export async function build(ctx) {
     ctx.treeless.push(new Float32Array(ring(site[k].x, site[k].z, r + 1.2, 10)));
   }
 
-  // ================================================================ mesh and material
-  const geo = ctx.utils.mergeGeometries(parts, false);
-  for (const p of parts) p.dispose();
-  geo.computeBoundingSphere();
+  // ================================================================ meshes and material
+  // Leader clustering on each part's box centre: one mesh per cluster, parts kept in build order.
+  const clusters = [];
+  const clusterAt = (x, z) => {
+    let c = clusters.find((q) => Math.hypot(q.x - x, q.z - z) < 90);
+    if (!c) clusters.push(c = { x, z, parts: [], pools: [] });
+    return c;
+  };
+  for (const g of parts) {
+    g.computeBoundingBox();
+    const b = g.boundingBox;
+    clusterAt((b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2).parts.push(g);
+  }
+  // A tiny cluster (the two east murals, 8 quads each) joins the nearest one within 250 m: a draw call costs more
+  // than drawing it off screen.
+  for (const c of [...clusters]) {
+    if (c.parts.reduce((t, g) => t + g.index.count, 0) > 600) continue;
+    let best = null, bd = 250;
+    for (const q of clusters) { const d = Math.hypot(q.x - c.x, q.z - c.z); if (q !== c && d < bd) { best = q; bd = d; } }
+    if (best) { best.parts.push(...c.parts); clusters.splice(clusters.indexOf(c), 1); }
+  }
+  for (let i = 0; i < poolQuads.length; i += 4) clusterAt(poolQuads[i], poolQuads[i + 2]).pools.push(...poolQuads.slice(i, i + 4));
   const tex = new THREE.CanvasTexture(atlas.canvas);
   tex.anisotropy = 4;
   const spinC = { value: new THREE.Vector2(site.watchtower.x, site.watchtower.z) };
@@ -773,19 +792,35 @@ vec3 skyR(vec3 V, vec3 nn) { vec3 r = reflect(V, nn); return mix(horizonColor(r)
       }
       emissive += albedo * vec3(1.0, 0.82, 0.58) * vK.y * uNight * 2.4;`,
   });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.matrixAutoUpdate = false;
-  mesh.name = 'sculptures';
   const group = new THREE.Group();
   group.userData.sites = site;   // final positions and headings (debugging, other modules)
-  group.add(mesh);
-  ctx.castShadow(mesh, look.depthMaterial({ ...VERT }));
-
+  const depth = look.depthMaterial({ ...VERT });
   // night light pools at the uplit works (additive, hidden by day)
-  if (poolQuads.length) {
-    const P = [], UV = [], I = [];
-    for (let i = 0; i < poolQuads.length; i += 4) {
-      const [x, y, z, r] = poolQuads.slice(i, i + 4), b = P.length / 3;
+  const pm = look.unlitMaterial({
+    vertexPars: 'varying vec2 vUv;', vertexMain: 'vUv = uv;',
+    fragmentPars: 'varying vec2 vUv;',
+    fragmentMain: 'float r = length(vUv * 2.0 - 1.0); albedo = vec3(0.0); emissive = vec3(1.0, 0.8, 0.52) * pow(max(1.0 - r, 0.0), 2.0) * 0.28 * uNight;',
+    fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  pools = [];
+  for (const cl of clusters) {
+    if (cl.parts.length) {
+      const geo = ctx.utils.mergeGeometries(cl.parts, false);
+      for (const p of cl.parts) p.dispose();
+      geo.computeBoundingSphere();
+      // the Watchtower's top turns in the vertex shader (arms up to 3.1 m from its mast): grow the cull sphere to cover it
+      const bs = geo.boundingSphere, wt = site.watchtower;
+      if (Math.hypot(bs.center.x - wt.x, bs.center.z - wt.z) < bs.radius + 0.1) bs.radius += 3.2;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.matrixAutoUpdate = false;
+      mesh.name = 'sculptures';
+      group.add(mesh);
+      ctx.castShadow(mesh, depth);
+    }
+    if (!cl.pools.length) continue;
+    const pq = cl.pools, P = [], UV = [], I = [];
+    for (let i = 0; i < pq.length; i += 4) {
+      const [x, y, z, r] = pq.slice(i, i + 4), b = P.length / 3;
       P.push(x - r, y, z - r, x + r, y, z - r, x + r, y, z + r, x - r, y, z + r);
       UV.push(0, 0, 1, 0, 1, 1, 0, 1);
       I.push(b, b + 2, b + 1, b, b + 3, b + 2);
@@ -796,23 +831,19 @@ vec3 skyR(vec3 V, vec3 nn) { vec3 r = reflect(V, nn); return mix(horizonColor(r)
     pg.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
     pg.setIndex(I);
     pg.computeBoundingSphere();
-    const pm = look.unlitMaterial({
-      vertexPars: 'varying vec2 vUv;', vertexMain: 'vUv = uv;',
-      fragmentPars: 'varying vec2 vUv;',
-      fragmentMain: 'float r = length(vUv * 2.0 - 1.0); albedo = vec3(0.0); emissive = vec3(1.0, 0.8, 0.52) * pow(max(1.0 - r, 0.0), 2.0) * 0.28 * uNight;',
-      fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    });
-    pools = new THREE.Mesh(pg, pm);
-    pools.matrixAutoUpdate = false;
-    pools.renderOrder = 2;
-    pools.name = 'sculptures:pools';
-    group.add(pools);
+    const pl = new THREE.Mesh(pg, pm);
+    pl.matrixAutoUpdate = false;
+    pl.renderOrder = 2;
+    pl.name = 'sculptures:pools';
+    group.add(pl);
+    pools.push(pl);
   }
   return group;
 }
 
 export function update(dt, ctx) {
-  if (pools) pools.visible = ctx.U.uNight.value > 0.02;
+  const on = ctx.U.uNight.value > 0.02;
+  for (const p of pools) p.visible = on;
 }
 
 // ---------------------------------------------------------------- mural atlas (canvas, painted in code)

@@ -38,10 +38,13 @@ export const LANDMARKS = [
   { key: 'mercedes_benz', load: () => import('./mercedes_benz.js') },
   { key: 'skyline', load: () => import('./skyline.js') },
   { key: 'skyline_downtown', load: () => import('./skyline_downtown.js') },
+  { key: 'academy_of_medicine', load: () => import('./academy_of_medicine.js') },
+  { key: 'atlantic_station', load: () => import('./atlantic_station.js') },
   { key: 'beltline', load: () => import('./beltline.js') },
   { key: 'ponce_krog', load: () => import('./ponce_krog.js') },
   { key: 'piedmont_park', load: () => import('./piedmont_park.js') },
   { key: 'scc', load: () => import('./scc.js') },
   { key: 'kendeda', load: () => import('./kendeda.js') },
   { key: 'sculptures', load: () => import('./sculptures.js') },
+  { key: 'interiors', load: () => import('./interiors.js') },
 ];

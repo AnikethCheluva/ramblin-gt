@@ -10,14 +10,17 @@ RAW = os.path.join(ROOT, "data", "raw")
 UA = {"User-Agent": "ramblin-bake/0.1 (campus model bake script)"}
 
 LAT0, LON0 = 33.77466, -84.39733
-CORE = (33.7660, -84.4100, 33.7860, -84.3830)          # S, W, N, E
+# N 33.7965 (z -2415): the detailed core reaches over Atlantic Station (the District, Atlantic Commons, the 17th St
+# bridge) so its street grid, footways and low buildings bake like campus does.
+CORE = (33.7660, -84.4100, 33.7965, -84.3830)          # S, W, N, E
 _KX = 111320 * math.cos(math.radians(LAT0))
-# Outer OSM bbox = the terrain grid below (x -2400..3680, z -2560..2640), so the east and north have streets too.
-OUTER = (LAT0 - 2640 / 110574, LON0 - 2400 / _KX, LAT0 + 2560 / 110574, LON0 + 3680 / _KX)
+# Outer OSM bbox = the terrain grid below (x -2400..3680, z -2720..2640), so the east and north have streets too.
+OUTER = (LAT0 - 2640 / 110574, LON0 - 2400 / _KX, LAT0 + 2720 / 110574, LON0 + 3680 / _KX)
 # Terrain grid (metres, +x east, +z south), same extent as OUTER: wider than ±2.4 km to the east and north so Piedmont Park, the BeltLine
-# Eastside Trail, Ponce City Market and the Krog Street tunnel stand on real ground (research/beltline.md, +150 m).
+# Eastside Trail, Ponce City Market and the Krog Street tunnel stand on real ground (research/beltline.md, +150 m), and
+# north to z -2720 so the Northeast Trail reaches its first trail bridge (lat 33.7983, research/beltline_route.json 137-140).
 # nx - 1 and nz - 1 stay multiples of 4 (ground.js draws the outer mesh at a 4-vertex stride).
-GRID = dict(x0=-2400.0, z0=-2560.0, dx=5.0, nx=1217, nz=1041)
+GRID = dict(x0=-2400.0, z0=-2720.0, dx=5.0, nx=1217, nz=1073)
 
 ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
@@ -71,9 +74,15 @@ out skel qt;"""
 
 
 def overpass(query, out):
-    if os.path.exists(out) and os.path.getsize(out) > 1000:
+    """Cached in `out`, with the query text beside it in `out`.q: a changed query (a bigger CORE or OUTER box) refetches.
+    If that refetch fails, an older file is kept with a warning so an offline bake still runs."""
+    qp = out + ".q"
+    have = os.path.exists(out) and os.path.getsize(out) > 1000
+    if have and os.path.exists(qp) and open(qp).read() == query:
         print("cached", out)
         return
+    if have:
+        print("query changed since", out, "was fetched, refetching", flush=True)
     data = urllib.parse.urlencode({"data": query}).encode()
     wait = 10
     for attempt in range(12):
@@ -90,26 +99,49 @@ def overpass(query, out):
                 print("remark:", j["remark"][:200])
             with open(out, "wb") as f:
                 f.write(body)
+            with open(qp, "w") as f:
+                f.write(query)
             print("ok", out, len(body) // 1024, "KB", len(j["elements"]), "elements", flush=True)
             return
         except Exception as e:  # network, 429, 504, bad body
             print("fail", url, str(e)[:160], flush=True)
             time.sleep(wait)
             wait = min(wait * 2, 120)
+    if have:
+        print("WARNING overpass failed, keeping the old", out, "(fetched with a different query)", flush=True)
+        return
     sys.exit("overpass failed: " + out)
+
+
+def dem_bbox(m=20.0):
+    """GRID + m metres as (W, S, E, N) degrees: the DEM the bake needs (its 5 m tent filter reaches 2.5 m past GRID)."""
+    KZ, g = 110574.0, GRID
+    return (LON0 + (g["x0"] - m) / _KX, LAT0 - (g["z0"] + (g["nz"] - 1) * g["dx"] + m) / KZ,
+            LON0 + (g["x0"] + (g["nx"] - 1) * g["dx"] + m) / _KX, LAT0 - (g["z0"] - m) / KZ)
+
+
+def dem_covers(m=20.0):
+    """True when data/raw/dem3dep.tif covers GRID + m. bake.py's elev() clamps and extrapolates past the raster edge
+    without error, so check this before baking terrain on a GRID that may have moved since the last fetch."""
+    p = os.path.join(RAW, "dem3dep.json")
+    if not (os.path.exists(p) and os.path.exists(os.path.join(RAW, "dem3dep.tif"))):
+        return False
+    (W, S, E, N), e, tol = dem_bbox(m), json.load(open(p)), 1e-5
+    return e["xmin"] <= W + tol and e["xmax"] >= E - tol and e["ymin"] <= S + tol and e["ymax"] >= N - tol
 
 
 def terrain():
     """USGS 3DEP bare-earth DEM (1 m lidar over Atlanta, flown 2019-03-03) over GRID + 20 m, about 2.5 m pixels,
     from the 3DEPElevation ImageServer (research/elevation_audit.md). The server keeps pixels square in degrees and
     widens the bbox to fit, so the extent it really used is saved beside the TIFF and the bake reads that."""
-    out = os.path.join(RAW, "dem3dep.tif")
-    if os.path.exists(out):
+    out, ext_p = os.path.join(RAW, "dem3dep.tif"), os.path.join(RAW, "dem3dep.json")
+    KZ = 110574.0
+    W, S, E, N = dem_bbox()
+    if dem_covers():
         print("cached", out)
         return
-    KZ, g, m = 110574.0, GRID, 20.0
-    W, E = LON0 + (g["x0"] - m) / _KX, LON0 + (g["x0"] + (g["nx"] - 1) * g["dx"] + m) / _KX
-    N, S = LAT0 - (g["z0"] - m) / KZ, LAT0 - (g["z0"] + (g["nz"] - 1) * g["dx"] + m) / KZ
+    if os.path.exists(out):
+        print("cached DEM does not cover GRID, refetching", flush=True)
     d = 2.5 / KZ                                              # degrees per pixel (2.5 m N-S, 2.09 m E-W)
     q = dict(bbox="%.9f,%.9f,%.9f,%.9f" % (W, S, E, N), bboxSR=4326, imageSR=4326,
              size="%d,%d" % (math.ceil((E - W) / d), math.ceil((N - S) / d)), format="tiff", pixelType="F32",
@@ -123,7 +155,7 @@ def terrain():
         sys.exit("3dep: not a tiff")
     with open(out, "wb") as f:
         f.write(body)
-    with open(os.path.join(RAW, "dem3dep.json"), "w") as f:
+    with open(ext_p, "w") as f:
         json.dump(j["extent"], f)
     print("3dep dem", len(body) // 1024, "KB", j["width"], "x", j["height"], flush=True)
 

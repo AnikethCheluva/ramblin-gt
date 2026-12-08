@@ -307,10 +307,19 @@ export async function build(ctx) {
     }
   }
   // the east side of the park (beyond the trees module's cover raster): groves along the walks and the BeltLine
+  // keep the groves off the BeltLine Northeast Trail (beltline.js builds first and leaves its line in the anchor)
+  const NE = ctx.anchors.beltline?.lines?.[1];
+  const nearTrail = (x, z, r) => {
+    if (NE) for (let i = 0; i + 3 < NE.length; i += 2) {
+      const ax = NE[i], az = NE[i + 1], dx = NE[i + 2] - ax, dz = NE[i + 3] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(x - ax - dx * t, z - az - dz * t) < r) return true;
+    }
+    return false;
+  };
   if (park) for (let x = 2398; x < 2740; x += 13) for (let z = -2390; z < -790; z += 13) {
     const jx = x + (hash(x, z) - 0.5) * 9, jz = z + (hash(z, x) - 0.5) * 9;
     const grove = 0.5 + 0.5 * Math.sin(jx * 0.021 + 1.3) * Math.cos(jz * 0.017 - 0.4);
-    if (hash(jx, jz + 3) > 0.25 + 0.6 * grove || !clear(jx, jz) || nearWalk(jx, jz, 5)) continue;
+    if (hash(jx, jz + 3) > 0.25 + 0.6 * grove || !clear(jx, jz) || nearWalk(jx, jz, 5) || nearTrail(jx, jz, 4.5)) continue;
     trees.push(jx, jz, hash(jx + 5, jz) < 0.3 ? 3 : 0, 0.75 + 0.5 * hash(jx, jz + 9));
   }
   const prevT = ctx.anchors.landmarkTrees;

@@ -858,7 +858,7 @@ export async function init(ctx) {
     setText(ro.coords, coordStr(A.pos.x, A.pos.z));
     const deg = Math.round((((hdg * 180) / Math.PI) % 360 + 360) % 360) % 360;
     setText(cmp.hdg, `${String(deg).padStart(3, '0')}°`);
-    setText(ro.tele,`HDG ${String(deg).padStart(3, '0')}° ${CARD[Math.round(deg / 45) % 8]}  ELEV ${Math.round(ELEV0 + A.pos.y)} m  ${A.vel.length().toFixed(1)} m/s`);
+    setText(ro.tele,`HDG ${String(deg).padStart(3, '0')}° ${CARD[Math.round(deg / 45) % 8]}  ELEV ${Math.round(ELEV0 + (ctx.inside ? ctx.heightAt(A.pos.x, A.pos.z) : A.pos.y))} m  ${A.vel.length().toFixed(1)} m/s`);
   }
   function pauseTick() {
     const A = ctx.avatar;
@@ -1207,7 +1207,7 @@ export async function init(ctx) {
   }
   function wpSelect() {
     const A = ctx.avatar, list = [];
-    for (const m of ctx.markers.values()) {
+    for (const m of ctx.inside ? [] : ctx.markers.values()) {   // outdoor waypoints make no sense indoors
       const d = Math.hypot(m.x - A.pos.x, m.z - A.pos.z);
       if (!(d > m.range)) list.push([d, m]);   // optional range (m): no screen waypoint beyond it; the minimap still shows it
     }

@@ -284,7 +284,7 @@ export async function init(ctx) {
     // legs that leave the map (Emory beyond Piedmont Rd): riders get off at the stop before
     const legOff = stops.map((st, j) => { for (let k = st.k, n = 0; n < NL && k !== stops[(j + 1) % m].k; k = (k + 1) % NL, n++) if (LH[k]) return true; return false; });
     const maxN = Math.max(...def.svc.map((v) => v[2]));
-    routes.push({ ...def, ri, L: NL * lst, N: NL, st: lst, LX, LZ, LY, KERB, HID: LH, U, UT, stops, legT, dw, dist, du, legOff, start, P: start[m], m, maxN, ph: ri * 97.3, VC });
+    routes.push({ ...def, ri, L: NL * lst, N: NL, st: lst, LX, LZ, LY, KERB, HID: LH, U, UT, stops, legT, dw, dist, du, legOff, start, P: start[m], m, maxN, ph: ri * 97.3, VC, want: 0 });
   });
 
   // ---------------------------------------------------------------- the buses: one slot per peak bus of each route
@@ -368,7 +368,7 @@ export async function init(ctx) {
     b.pitch = Math.atan2(lp.y - lq.y, l);
     b.hid = !!(lp.h || lq.h);
   }
-  const activeN = (R, h) => { for (const [a, z, n] of R.svc) if (h >= a && h < z) return n; return 0; };
+  const activeN = (R, h) => { const v = R.svc; for (let i = 0; i < v.length; i++) if (h >= v[i][0] && h < v[i][1]) return v[i][2]; return 0; };
 
   // ---------------------------------------------------------------- the atlas: STINGER + one destination per route
   const cv = document.createElement('canvas');
@@ -522,6 +522,10 @@ export async function init(ctx) {
   const depth = ctx.look.depthMaterial({ ...SHADER });
   const buses = new THREE.InstancedMesh(busGeo, mat, NB);
   buses.count = 0; buses.frustumCulled = false; buses.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  let warm = 8;   // the first updates draw the (maybe empty) mesh unculled, so its main and shadow programs compile at boot
+  busGeo.computeBoundingSphere();
+  const BUS_R = busGeo.boundingSphere.center.length() + busGeo.boundingSphere.radius + 0.5;   // any pose, doors open
+  const bs = buses.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0);   // set each update (frustumCulled stays on)
   const group = new THREE.Group();
   group.add(buses);
   ctx.castShadow(buses, depth);
@@ -558,7 +562,7 @@ export async function init(ctx) {
     m4.setPosition(s.x, (ctx.ground?.surfaceAt ? ctx.ground.surfaceAt(s.x, s.z) : ctx.heightAt(s.x, s.z)) - 0.05, s.z);
     poles.setMatrixAt(i, m4);
   });
-  poles.frustumCulled = false;
+  poles.computeBoundingSphere();
   group.add(poles);
   ctx.addLayer('stingers', group);
 
@@ -666,8 +670,10 @@ export async function init(ctx) {
     update(dt) {
       const t0 = performance.now(), t = now(), h = ((ctx.clock.hour % 24) + 24) % 24;
       let n = 0, best = null, bd = 14;
-      for (const b of slots) {
-        const want = activeN(b.R, h), i = Math.ceil((b.k * want) / b.R.maxN);   // running buses spread over the peak slots
+      for (let i = 0; i < routes.length; i++) routes[i].want = activeN(routes[i], h);   // once per route, not per slot
+      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;   // drawn buses' bounds
+      for (let si = 0; si < slots.length; si++) {   // indexed: no iterator per frame
+        const b = slots[si], want = b.R.want, i = Math.ceil((b.k * want) / b.R.maxN);   // running buses spread over the peak slots
         b.on = b === ride.slot || (i < want && Math.floor((i * b.R.maxN) / want) === b.k);
         if (!b.on) { b.lag = 0; b.s0p = NaN; continue; }
         pose(b, t);
@@ -676,7 +682,7 @@ export async function init(ctx) {
         ds -= Math.round(ds / b.R.L) * b.R.L;
         b.s0p = b.s0;
         let gap = Infinity;
-        if (!b.hid && Math.hypot(b.x - A.pos.x, b.z - A.pos.z) < 300) {
+        if (!b.hid && (b.x - A.pos.x) ** 2 + (b.z - A.pos.z) ** 2 < 300 * 300) {
           const W = ctx.wreck;
           if (W && W.pos && Math.abs(W.pos.y - b.y) < 3) gap = blockGap(b, W.pos, 0.86, 2.0, W.yaw);
           if (A.mode !== 'stinger' && A.mode !== 'wreck' && A.pos.y < b.y + 3.4 && A.pos.y > b.y - 1.5) {
@@ -694,8 +700,7 @@ export async function init(ctx) {
           if (b.lag > 0) pose(b, t);
         }
         if (b.hid) continue;
-        const dc = Math.hypot(b.x - cam.x, b.z - cam.z);
-        if (dc < DRAW_FAR) {
+        if ((b.x - cam.x) ** 2 + (b.z - cam.z) ** 2 < DRAW_FAR * DRAW_FAR) {
           const cp = Math.cos(b.pitch), sp = Math.sin(b.pitch);
           // basis: right r = (-dz, 0, dx); back = -(dx cp, sp, dz cp); up = back x right
           const rx = -b.dz, rz = b.dx, bx = -b.dx * cp, by = -sp, bz = -b.dz * cp;
@@ -707,14 +712,14 @@ export async function init(ctx) {
           arr[o + 12] = b.x; arr[o + 13] = b.y; arr[o + 14] = b.z; arr[o + 15] = 1;
           ab[n * 4] = b.R.type; ab[n * 4 + 1] = b.door; ab[n * 4 + 2] = b.R.ri; ab[n * 4 + 3] = 0;
           n++;
+          if (b.x < x0) x0 = b.x; if (b.x > x1) x1 = b.x; if (b.y < y0) y0 = b.y; if (b.y > y1) y1 = b.y; if (b.z < z0) z0 = b.z; if (b.z > z1) z1 = b.z;
         }
         // solid: push the walker (and any other on-foot mode) and the Wreck out of the bus
-        const da = Math.hypot(b.x - A.pos.x, b.z - A.pos.z);
-        if (da < 16 && b !== ride.slot && A.mode !== 'stinger' && A.mode !== 'wreck' && A.pos.y < b.y + 3.4 && A.pos.y > b.y - 1.5) {
+        if ((b.x - A.pos.x) ** 2 + (b.z - A.pos.z) ** 2 < 256 && b !== ride.slot && A.mode !== 'stinger' && A.mode !== 'wreck' && A.pos.y < b.y + 3.4 && A.pos.y > b.y - 1.5) {
           if (pushOut(b, A.pos, 0.36)) collide.resolve(A.pos, 0.36, 1.7);
         }
         const W = ctx.wreck;
-        if (W && W.pos && Math.hypot(b.x - W.pos.x, b.z - W.pos.z) < 16 && Math.abs(W.pos.y - b.y) < 3) {
+        if (W && W.pos && (b.x - W.pos.x) ** 2 + (b.z - W.pos.z) ** 2 < 256 && Math.abs(W.pos.y - b.y) < 3) {
           // the Wreck's body as wreck.js collides it: three 0.83 m circles along its axis
           const fx = Math.sin(W.yaw), fz = -Math.cos(W.yaw);
           let mx = 0, mz = 0;
@@ -731,8 +736,13 @@ export async function init(ctx) {
           if (d < bd) { bd = d; best = b; board.pos.copy(wp); }
         }
       }
-      buses.count = n;
+      buses.count = n; if (warm && !--warm) buses.frustumCulled = true;
+      buses.visible = n > 0 || warm > 0;   // no empty instanced draw (main + shadow) once warm
       buses.instanceMatrix.needsUpdate = true; aBus.needsUpdate = true;
+      if (n) {   // one sphere around every drawn bus (origin within BUS_R of each body), so the mesh culls when none is in view
+        bs.center.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+        bs.radius = Math.sqrt((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) / 2 + BUS_R;
+      }
       board.slot = best;
       const label = best ? `Board the ${best.R.name} → ${stopName(best, best.j + 1)}` : '';
       if (best && label !== boardItem.label) { boardItem.label = label; ctx.interact.remove(boardItem.id); ctx.interact.add(boardItem); }

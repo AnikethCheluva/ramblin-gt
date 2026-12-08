@@ -17,6 +17,10 @@ const r = await build({
 });
 const outs = r.metafile.outputs;
 const main = Object.keys(outs).find((f) => outs[f].entryPoint === 'src/main.js');
+// Every chunk main.js reaches through static imports: preloading them in <head> fetches all at once instead of one
+// import level per round trip (dynamic imports stay lazy).
+const pre = new Set();
+(function walk(f) { for (const i of outs[f].imports) if (i.kind === 'import-statement' && !pre.has(i.path)) { pre.add(i.path); walk(i.path); } })(main);
 
 // Assets resolve against the page, so they must load as './assets/...' (never import.meta.url).
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
@@ -25,7 +29,8 @@ const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
   .replace('</head>', () => {
     const endpoint = process.env.MULTIPLAYER_SERVER || '';
     if (endpoint && !/^https:\/\/[^"<>\s]+$/.test(endpoint)) throw new Error('MULTIPLAYER_SERVER must be an HTTPS URL');
-    return '<meta name="multiplayer-server" content="' + endpoint + '">\n</head>';
+    const links = [...pre].map((f) => '<link rel="modulepreload" href="./' + path.relative('dist', f) + '">\n').join('');
+    return '<meta name="multiplayer-server" content="' + endpoint + '">\n' + links + '</head>';
   });
 if (html.includes('importmap') || html.includes('./src/main.js')) throw new Error('index.html rewrite failed');
 fs.writeFileSync(path.join(dist, 'index.html'), html);
@@ -34,10 +39,9 @@ const pack = JSON.parse(fs.readFileSync(path.join(root, 'data/manifest.json'), '
 for (const f of ['manifest.json', ...pack.files.map((x) => x.name)]) fs.cpSync(path.join(root, 'data', f), path.join(dist, 'data', f));
 if (fs.existsSync(path.join(root, 'assets'))) fs.cpSync(path.join(root, 'assets'), path.join(dist, 'assets'), { recursive: true });
 
-// Hashed bundles never change, so the CDN may keep them forever; everything else revalidates.
-fs.writeFileSync(path.join(dist, 'vercel.json'), JSON.stringify({
-  headers: [{ source: '/js/(.*)', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] }],
-}, null, 2));
+// Cache headers live in the root vercel.json; copy them for deploys made straight from dist/.
+const { headers } = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8'));
+fs.writeFileSync(path.join(dist, 'vercel.json'), JSON.stringify({ headers }, null, 2));
 
 const js = Object.entries(outs).reduce((s, [, o]) => s + o.bytes, 0);
-console.log(`dist/ ready: ${Object.keys(outs).length} js files, ${(js / 1024).toFixed(0)} KB js, entry ${path.basename(main)}`);
+console.log(`dist/ ready: ${Object.keys(outs).length} js files (${pre.size} modulepreloaded), ${(js / 1024).toFixed(0)} KB js, entry ${path.basename(main)}`);

@@ -188,3 +188,11 @@ OSM via Overpass (base 2026-12-02 22:10Z), same projection. Photos are in the re
   - P12 `Morning view from the Lake Clara Meer Bridge and Piedmont Park Gazebo`
   - P13 `Piedmont Park's Active Oval under a threatening summer sky`
   - P14 `View of Lake Clara Meer from bridge`
+
+## Round 2 integration notes (2026-12-07)
+- Clearance under the road bridges: ground.js decks run level from rim to rim and the 5 m DEM fills the cut under them,
+  so data.js fixTerrain grades the cut floor under Piedmont Ave (straight line, plus 0.35 m), Edgewood Ave (1.6 m),
+  Freedom Pkwy (0.75 m) and Virginia Ave (1.5 m). Measured trail-to-soffit minimum after: Piedmont 4.67, Highland 5.07,
+  Edgewood 4.70, Freedom 4.72 / 4.75, Virginia 4.77 m (after the rebake on the z -2720 grid).
+- The terrain grid now reaches z -2720, so the Northeast Trail runs on to (2256, -2679) past Ansley Mall, with the
+  route's bridge span 138-139 (probably over Clear Creek, not in world.json) as a trail deck.

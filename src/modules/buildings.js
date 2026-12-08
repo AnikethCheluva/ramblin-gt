@@ -12,12 +12,12 @@ const FACADE = 0, PLAIN = 1, TRIM = 2, FLAT = 3, PITCH = 4, BOX = 5;   // surfac
 // Colours are sRGB hex. win: [bay m, window width (fraction of bay), sill, head (fractions of floor)].
 // fh: floor height m. par: parapet m (0 = none). pitch: roof pitch in degrees when pitched.
 const LOOK = {
-  historic: { wall: ['#A8583F', '#A0533B', '#B0603F', '#9E5039', '#B5654A'], trim: ['#D8CCAE', '#D2C6A6'], glass: ['#36434D'], roof: ['#86857F', '#7A7974'], pitched: ['#4B5157', '#475058', '#555A5E'], win: [3.0, 0.42, 0.24, 0.8], fh: 4.2, par: 0.9, pitch: 28 },
-  modern: { wall: ['#A5533C', '#A85A41', '#9A4B36', '#A0573F', '#93472F'], trim: ['#B9B4A8', '#8E9499', '#C8C4BA'], glass: ['#3E4F5C', '#41556A', '#3A4A56'], roof: ['#A9A8A2', '#C4C3BD', '#9A9993'], win: [3.4, 0.6, 0.2, 0.86], fh: 4.0, par: 1.0 },
-  concrete: { wall: ['#9A5040', '#A0533B', '#8C4A36', '#A85A41', '#B9B4A8'], trim: ['#B9B4A8', '#C3BEB2', '#ADA89C'], glass: ['#37444E', '#3E4F5C'], roof: ['#8F8E88', '#85847E'], win: [2.3, 0.72, 0.34, 0.82], fh: 3.8, par: 1.0 },
-  dorm: { wall: ['#A5533C', '#A55A42', '#9A4B36', '#A85A41', '#9E5039'], trim: ['#D8CCAE', '#C9C3B5'], glass: ['#3E4F5C', '#36434D'], roof: ['#8F8E88'], pitched: ['#4B5157', '#55524D'], win: [3.0, 0.4, 0.32, 0.8], fh: 3.1, par: 0.9, pitch: 26 },
+  historic: { wall: ['#9A4B36', '#A0503A', '#94472F', '#8E4631', '#A5553D'], trim: ['#D8CCAE', '#D2C6A6'], glass: ['#36434D'], roof: ['#86857F', '#7A7974'], pitched: ['#4B5157', '#475058', '#555A5E'], win: [3.0, 0.42, 0.24, 0.8], fh: 4.2, par: 0.9, pitch: 28 },
+  modern: { wall: ['#9A4B36', '#A0503A', '#94472F', '#A5553C', '#8E4631'], trim: ['#B9B4A8', '#8E9499', '#C8C4BA'], glass: ['#3E4F5C', '#41556A', '#3A4A56'], roof: ['#A9A8A2', '#C4C3BD', '#9A9993'], win: [3.4, 0.6, 0.2, 0.86], fh: 4.0, par: 1.0 },
+  concrete: { wall: ['#9A5040', '#A0533B', '#8C4A36', '#A85A41'], trim: ['#B9B4A8', '#C3BEB2', '#ADA89C'], glass: ['#37444E', '#3E4F5C'], roof: ['#8F8E88', '#85847E'], win: [2.3, 0.72, 0.34, 0.82], fh: 3.8, par: 1.0 },
+  dorm: { wall: ['#9A4B36', '#A0503A', '#94472F', '#A5553C', '#8E4631'], trim: ['#D8CCAE', '#C9C3B5'], glass: ['#3E4F5C', '#36434D'], roof: ['#8F8E88'], pitched: ['#4B5157', '#55524D'], win: [3.0, 0.4, 0.32, 0.8], fh: 3.1, par: 0.9, pitch: 26 },
   deck: { wall: ['#B9B4A8', '#C2BDB1', '#ADA89C'], trim: ['#A9A398', '#B3AEA2'], glass: ['#202326'], roof: ['#7D7B76', '#86847E'], win: [8.5, 1, 0, 1], fh: 3.2, par: 1.05 },
-  tower: { wall: ['#C9C2B4', '#BEB6A6', '#A9A49A'], trim: ['#B5BEC4', '#9AA4AA', '#C4CACD'], glass: ['#6E8899', '#7E95A5', '#8CA3B2', '#9DB2C0', '#788C99', '#647D8E', '#5A7181', '#4F6575'], roof: ['#8F8E88', '#9A9993'], win: [1.5, 0.6, 0.25, 0.85], fh: 3.9, par: 1.4 },
+  tower: { wall: ['#C9C2B4', '#BEB6A6', '#A9A49A'], trim: ['#B5BEC4', '#9AA4AA', '#C4CACD'], glass: ['#6E8899', '#7E95A5', '#8CA3B2', '#9DB2C0', '#647D8E', '#4F6575', '#5E8A8C', '#6F9A97', '#A9B6BE', '#B4BEC4'], roof: ['#8F8E88', '#9A9993'], win: [1.5, 0.6, 0.25, 0.85], fh: 3.9, par: 1.4 },
   techsq: { wall: ['#A5533C', '#B49A7A', '#7A3F30', '#8A8680', '#A0573F'], trim: ['#D8CCAE', '#6E7378', '#B9B4A8'], glass: ['#3E4F5C', '#3A4A58', '#41525F'], roof: ['#8F8E88'], win: [3.2, 0.62, 0.18, 0.9], fh: 4.0, par: 1.0 },
   house: { wall: ['#EDEBE4', '#E8DDBF', '#B8BCBC', '#E9DC9C', '#A9B7BF', '#A8B19A', '#F2EFE6', '#9A4B36', '#8A4632', '#D9D2C3'], trim: ['#F4F2EC', '#EFEDE6'], glass: ['#3A4752'], roof: ['#8F8E88'], pitched: ['#4B5157', '#55524D', '#3F4246', '#5E4E44', '#6A6560', '#4E4A47'], win: [3.4, 0.32, 0.3, 0.8], fh: 3.0, par: 0, pitch: 32 },
   frat: { wall: ['#A5533C', '#A5533C', '#9A4B36', '#A85A41', '#EFEDE6', '#E6DCC2', '#9E5039'], trim: ['#F4F2EC'], glass: ['#36434D'], roof: ['#8F8E88'], pitched: ['#4B5157', '#3F4246', '#55524D'], win: [3.0, 0.36, 0.28, 0.8], fh: 3.4, par: 0, pitch: 30 },
@@ -37,7 +37,9 @@ const COM_A = new Set(['restaurant', 'fast_food', 'bar', 'cafe', 'bank', 'fuel',
 // Older GT buildings on and around the Hill: red brick, limestone trim, hipped slate roofs where small.
 const HISTORIC_RE = /lyman|carnegie|savant|swann|french building|holland|bradley|chapin|smith building|old civil|william emerson|hall building|guggenheim|knight building|engineering science and mechanics|hinman|alumni and faculty|information technology engineering|daniel|coon building|brittain|success center|academy of medicine|president/i;
 const GREEK_RE = /^((alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|omicron|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega)\s*){2,3}$/i;
-const OLD_DORMS_RE = /brown resid|harris resid|cloudman|howell|harrison resid|smith resid/i;
+// The 1960s-70s campus buildings with concrete-banded ribbon windows (others are forced in data.js FIX).
+const CONCRETE_RE = /boggs|howey|bunger|rich computer|weber space|groseclose|business services|o'keefe gym/i;
+const OLD_DORMS_RE =/brown resid|harris resid|cloudman|howell|harrison resid|smith resid/i;
 // The Downtown Connector centre line (x by z), from the motorway carriageways in world.json.
 const CONN = [[-1300, 542], [-900, 566], [-500, 583], [-300, 595], [-200, 611], [-100, 631], [0, 645], [100, 658], [200, 660], [400, 672], [600, 660], [800, 770], [1000, 1075]];
 
@@ -47,6 +49,7 @@ export async function init(ctx) {
   const resRings = world.areas.filter((a) => a.kind === 'lu_residential').map((a) => a.ring);
   const nearestRoad = roadIndex(world.roads);
   const arch = new Map(), fronts = new Map(), chunks = new Map();
+  const partCols = [], partCut = new Map();   // crown-tier colliders and cut main-block tops of parts (added after the loop)
   let K = null;   // look record of the building being written (vertex attributes shared by all its vertices)
 
   // ------------------------------------------------------------- vertex writer
@@ -136,8 +139,7 @@ export async function init(ctx) {
       if (east) return b.h >= 40 ? 'tower' : 'techsq';
       if (Math.hypot(b.cx - 245, b.cz - 243) < 175) return 'historic';
       if (b.h >= 40) return 'tower';
-      const r = (hashStr(b.id) % 1000) / 1000;
-      return b.area > 2500 ? (r < 0.6 ? 'modern' : 'concrete') : r < 0.5 ? 'modern' : 'concrete';
+      return CONCRETE_RE.test(nm) ? 'concrete' : 'modern';   // GT academic buildings are mostly brick, punched windows
     }
     if (east && b.cx < connX(b.cz) + 430 && b.cz > -480 && b.cz < -40 && b.h < 40) return 'techsq';
     if (east && b.h > 30) return 'tower';
@@ -174,12 +176,21 @@ export async function init(ctx) {
     let roofCol = b.roofColor && cssBytes(THREE, b.roofColor);
     if (!roofCol) roofCol = vary(pick(pitched ? L.pitched || LOOK.house.pitched : L.roof, rnd), rnd, 0.06);
     const win = b.win || L.win;
-    return {
+    const k = {
       a, wall, trim, glass, roofCol, roof, fh, pitch: L.pitch || 30,
       par: a === 'house' || a === 'shed' || a === 'canopy' || b.area < 120 ? 0 : L.par,
       w: [Math.round((win[0] / 10) * 255), Math.round(win[1] * 255), Math.round(win[2] * 255), Math.round(win[3] * 255)],
       f: [Math.round((Math.min(fh, 9.9) / 10) * 255), Math.floor(rnd() * 256), AI[a]],
     };
+    // aFac.z = archetype | 16 curtain wall | 32 glazed ground floor (a tall lobby on towers)
+    if (b.glass) k.glass = cssBytes(THREE, b.glass) || k.glass;
+    const tall = a === 'tower' || (a === 'office' && H > 30);
+    const cw = tall && (b.cw ?? (a === 'tower' && rnd() < 0.7));
+    // the tall lobby only on near-level sites (else it floats over the downhill plinth)
+    const glz = (tall && b.pad - b.y0 < 3) || a === 'techsq' || a === 'commercial' || (a === 'modern' && rnd() < 0.45);
+    k.cw = cw;
+    k.f[2] |= (cw ? 16 : 0) | (glz ? 32 : 0);
+    return k;
   }
 
   // ------------------------------------------------------------- one building
@@ -213,19 +224,106 @@ export async function init(ctx) {
       return plan;
     }
     // Flat roof at the data top (that is where collision puts the walkable roof), parapet above it.
-    const ph = k.par;
-    const hb = ph > 0 ? H - 0.35 : H - (k.a === 'house' ? 0.25 : 0.4);
-    for (const r of rings) walls(bt, r, yb, top + ph, pad, hb, FACADE, k.wall);
-    hpoly(bt, b.ring, b.holes, top, true, k.roofCol, FLAT, pad);
+    // Midtown / Downtown towers mapped as one outline (no building:parts) stand on a podium: the tower is the outline
+    // set back about 4.5 m above a parking (residential) or 3-storey lobby (office) base.
+    const pod = podiumOf(b, k, rnd);
+    if (pod) {
+      const yp = pad + pod.h, kt = K;
+      if (pod.k) K = pod.k;
+      flatBlock(bt, b.ring, null, yb, yp, pad, 1.0, K);
+      hpoly(bt, b.ring, [pod.ring], yp, true, K.roofCol, FLAT, pad);
+      K = kt;
+      const st = stepTiers(b, pod.ring, k, top, rnd), yT = st ? st.y0 : top;
+      flatBlock(bt, pod.ring, null, yp - 0.3, yT, pad, st ? 1.0 : k.par, k);
+      hpoly(bt, pod.ring, null, yT, true, k.roofCol, FLAT, pad);
+      collide.remove(b.id);
+      collide.addPolygon(b.ring, { top: yp, bottom: b.y0 - 3, id: b.id });
+      collide.addPolygon(pod.ring, { top: yT, bottom: yp - 0.5, id: b.id });
+      if (st) emitTiers(bt, b, st, k); else roofBoxes(bt, b, pod.ring, k, top, rnd);
+      return null;
+    }
+    // Stepped crowns are cut out of the data height (an architectural height), not stacked on it.
+    const st = H > 40 && !b.holes && b.area > 400 && b.ring.length <= 120 && (b.crown || k.a === 'tower') ? stepTiers(b, b.ring, k, top, rnd) : null;
+    const yT = st ? st.y0 : top;
+    flatBlock(bt, b.ring, b.holes, yb, yT, pad, st ? 1.0 : k.par, k);
+    hpoly(bt, b.ring, b.holes, yT, true, k.roofCol, FLAT, pad);
     if (b.mh > 0.5) hpoly(bt, b.ring, b.holes, yb, false, k.trim, TRIM, pad);
+    if (st) {
+      if (b.of) partCut.set(b.id, yT);
+      else { collide.remove(b.id); collide.addPolygon(b.ring, { holes: b.holes, top: yT, bottom: b.mh > 0.5 ? b.bottom : b.y0 - 3, id: b.id }); }
+      emitTiers(bt, b, st, k);
+    } else if (H > 40 && !b.holes && b.area > 400 && b.ring.length <= 120 && (b.crown || k.a === 'tower')) roofBoxes(bt, b, b.ring, k, top, rnd);
+    else if (!b.part && !b.holes && b.area > 1400 && H > 7) roofBoxes(bt, b, b.ring, k, top, rnd);
+    else if (b.part && H > 40 && b.area > 400) roofBoxes(bt, b, b.ring, k, top, rnd);
+    return null;
+  }
+
+  // Facade walls from y0 to top + parapet ph (cornice band at the roof line), parapet inner face and coping.
+  function flatBlock(bt, ring, holes, y0, top, pad, ph, k) {
+    const H = top - pad, rings = [ring, ...(holes || [])];
+    const hb = ph > 0 ? H - 0.35 : H - (k.a === 'house' ? 0.25 : 0.4);
+    for (const r of rings) walls(bt, r, y0, top + ph, pad, hb, FACADE, k.wall);
     if (ph > 0) for (const r of rings) {
       const ins = offsetRing(r, 0.3);
       walls(bt, ins, top, top + ph, pad, 999, PLAIN, k.wall, true);
       capRing(bt, r, ins, top + ph, k.trim, pad);
     }
-    if (!b.part && !b.holes && b.area > 1400 && H > 7) roofBoxes(bt, b, k, top, rnd);
-    else if (b.part && H > 40 && b.area > 400) roofBoxes(bt, b, k, top, rnd);
-    return null;
+  }
+
+  // Podium under a tower outline: { h (m above pad), ring (the tower, set back), k (podium look or null) } or null.
+  function podiumOf(b, k, rnd) {
+    const H = b.top - b.pad;
+    if (k.a !== 'tower' || b.part || b.holes || b.mh > 0.5 || H < 45 || b.area < 1500 || b.ring.length > 120) return null;
+    if (b.cx < connX(b.cz) + 10 || b.cz > 150) return null;   // Midtown only (Downtown is skyline at 1.5 km+)
+    const o = obb(b.ring);
+    if (!o || o.hw < 15) return null;
+    const res = /apartments|residential|dormitory|hotel/.test(b.type);
+    if (!res && rnd() < 0.45) return null;   // many office towers meet a plaza with their own glass
+    const s = Math.min(4.5, o.hw * 0.25);
+    let ring = offsetRing(b.ring, s);
+    if (!ringOk(b.ring, ring)) {   // 1-2 m jogs (Mira, Hanover) collapse the miter inset: set back the oriented box instead
+      const L = o.hl - s, W = o.hw - s, P = (a, c) => [o.cx + o.ax * a - o.az * c, o.cz + o.az * a + o.ax * c];
+      ring = new Float32Array([...P(-L, -W), ...P(L, -W), ...P(L, W), ...P(-L, W)]);
+      // inside the outline iff its corners are and no outline vertex pokes into it
+      for (let i = 0; i < 8; i += 2) if (!inRing(ring[i], ring[i + 1], b.ring)) return null;
+      for (let i = 0; i < b.ring.length; i += 2) {
+        const dx = b.ring[i] - o.cx, dz = b.ring[i + 1] - o.cz;
+        if (Math.abs(dx * o.ax + dz * o.az) < L && Math.abs(-dx * o.az + dz * o.ax) < W) return null;
+      }
+    }
+    if (!res) return { h: 3 * k.fh + 1.5, ring, k: null };   // the tower look, its lobby on the street
+    const pk = lookFor({ ...b, color: '', win: null, levels: 0, glass: '', cw: false }, 'deck', rnd);
+    pk.wall = k.cw ? vary('#BDB8AE', rnd, 0.05) : k.wall;
+    return { h: 3.2 * (5 + Math.floor(rnd() * 3)) + 0.5, ring, k: pk };   // 5-7 parking levels
+  }
+
+  // Stepped crown: 2-3 setback tiers whose top is the data top (FIX crown 'step', or 40% of Midtown towers over 60 m;
+  // Downtown's flat-topped historic towers keep their roofs). { tiers, hs, y0 = where the main block stops } or null.
+  function stepTiers(b, ring, k, top, rnd) {
+    const midtown = b.cx > connX(b.cz) + 10 && b.cz < 150;
+    if (!(top - b.pad > 60 && (b.crown === 'step' || (!b.crown && midtown && rnd() < 0.4)))) return null;
+    const o = obb(ring);
+    if (!o) return null;
+    const n = b.crown === 'step' ? 3 : 2, tiers = [];
+    for (let i = 0; i < n; i++) {
+      const ri = offsetRing(ring, Math.min(o.hw * 0.12 * (i + 1), 3 * (i + 1)));
+      if (!ringOk(ring, ri)) break;
+      tiers.push(ri);
+    }
+    if (!tiers.length) return null;
+    const hs = tiers.map((_, i) => k.fh * (i === tiers.length - 1 ? 1.4 : 2));
+    return { tiers, hs, y0: top - hs.reduce((a, c) => a + c, 0) };
+  }
+  function emitTiers(bt, b, st, k) {   // the top tier is the crown: no penthouse above the data top
+    let y = st.y0;
+    st.tiers.forEach((ri, i) => {
+      const yt = y + st.hs[i];
+      flatBlock(bt, ri, null, y - 0.3, yt, b.pad, 1.0, k);
+      hpoly(bt, ri, null, yt, true, k.roofCol, FLAT, b.pad);
+      const o = { top: yt, bottom: y - 0.5, id: b.of || b.id };
+      if (b.of) partCols.push([ri, o]); else collide.addPolygon(ri, o);
+      y = yt;
+    });
   }
 
   function capRing(bt, outer, inner, y, col, pad) {
@@ -256,12 +354,17 @@ export async function init(ctx) {
     }
     if (b.ring.length > 120) return null;
     const eaveRing = offsetRing(b.ring, -ov);
-    if (!ringOk(b.ring, eaveRing)) return null;
-    for (let s = (o.hw + ov) * 0.9, i = 0; i < 4; i++, s *= 0.62) {
+    if (ringOk(b.ring, eaveRing)) for (let s = (o.hw + ov) * 0.9, i = 0; i < 4; i++, s *= 0.62) {
       const inner = offsetRing(eaveRing, s);
       if (!ringOk(eaveRing, inner)) continue;
       const rh = fit(s * tan);
       return rh > 0 ? { kind: 'inset', eaveRing, inner, rh, s } : null;
+    }
+    // President's House by audit: its inset fails, so hip the oriented box. Not a generic rule: on L- and cross-plans
+    // the box roof would float a corner over the notch (gate any generic rule on every OBB corner being inside the ring).
+    if (b.id === 'w42796721') {
+      const rh = fit((o.hw + ov) * tan);
+      return rh > 0 ? { kind: k.roof === 'gable' ? 'gable' : k.roof === 'pyramid' ? 'pyramid' : 'hip', o, ov, rh } : null;
     }
     return null;
   }
@@ -299,15 +402,15 @@ export async function init(ctx) {
   }
 
   // Mechanical penthouses and boxes on big flat roofs; a stepped crown on towers.
-  function roofBoxes(bt, b, k, top, rnd) {
-    const o = obb(b.ring);
+  function roofBoxes(bt, b, ring, k, top, rnd) {
+    const o = obb(ring);
     if (!o) return;
     const col = vary(pick(['#B4B2AC', '#A9AAA6', '#C2C0B8'], rnd), rnd, 0.04);
     const H = top - b.pad;
     if (H > 40) {
-      const r = offsetRing(b.ring, Math.min(o.hw * 0.28, 9));
+      const r = offsetRing(ring, Math.min(o.hw * 0.28, 9));
       const hh = 4 + rnd() * 3;
-      if (!b.holes && b.ring.length <= 200 && ringOk(b.ring, r)) {
+      if (!b.holes && ring.length <= 200 && ringOk(ring, r)) {
         walls(bt, r, top - 0.5, top + hh, b.pad, 999, BOX, col);
         hpoly(bt, r, null, top + hh, true, k.roofCol, FLAT, b.pad);
         return;
@@ -321,7 +424,7 @@ export async function init(ctx) {
       let ok = true;
       for (const [sa, sb] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
         const x = cx + o.ax * hl * sa - o.az * hw * sb, z = cz + o.az * hl * sa + o.ax * hw * sb;
-        if (!inRing(x, z, b.ring)) { ok = false; break; }
+        if (!inRing(x, z, ring)) { ok = false; break; }
       }
       if (!ok) continue;
       box(bt, cx, cz, o.ax, o.az, hl, hw, top - 0.2, top + 2.2 + rnd() * 2.2, col, BOX, vary('#9A9993', rnd, 0.04), FLAT, b.pad);
@@ -394,7 +497,7 @@ export async function init(ctx) {
 
   // Pitched roofs: walls stop at the eave and terraces follow the slope (steps <= 0.45 m, within rh / (2N)), so roofs are
   // walkable where they are drawn instead of at the ridge height. Same remove-then-add as fixTiny; parts with an outline
-  // have no collider (main.js).
+  // get a plain prism at their own top after the build loop.
   function stepRoof(b, plan) {
     const ye = b.top - plan.rh, N = Math.min(20, Math.max(2, Math.ceil(plan.rh / 0.45)));
     const bottom = b.type === 'roof' ? b.top - 0.8 : b.mh > 0.5 ? b.bottom : b.y0 - 3;
@@ -428,6 +531,16 @@ export async function init(ctx) {
       if ((a === 'frat' || (a === 'house' && rnd() < 0.75)) && !b.part && b.area > 60) porch(bt, b, plan);
     } catch (e) { ctx.report(`buildings ${b.id}`, e); }
   }
+  // Multi-part outlines: main.js gives the outline one prism at its own top; give each part its own height instead.
+  const partsOf = new Map();
+  for (const p of world.buildings) if (p.of) { if (!partsOf.has(p.of)) partsOf.set(p.of, []); partsOf.get(p.of).push(p); }
+  for (const [oid, ps] of partsOf) {
+    const o = world.byId.get(oid);
+    if (!o || ctx.suppress.has(oid)) continue;
+    collide.remove(oid);
+    for (const p of ps) collide.addPolygon(p.ring, { holes: p.holes, top: partCut.get(p.id) ?? p.top, bottom: p.type === 'roof' ? p.top - 0.8 : p.mh > 0.5 ? p.bottom : o.y0 - 3, id: oid });
+  }
+  for (const [r, o] of partCols) if (!ctx.suppress.has(o.id)) collide.addPolygon(r, o);
 
   // ------------------------------------------------------------- meshes
   const mat = facadeMaterial(ctx);
@@ -485,8 +598,9 @@ float inside(float x, float a, float b, float aa) { return clamp(min(x - a, b - 
 // line of half width hw at distance d; fades out when thinner than a pixel
 float thin(float d, float hw, float aa) { return (1.0 - smoothstep(hw - aa, hw + aa, d)) * min(1.0, hw / aa); }`,
     fragmentMain: /* glsl */ `
-float st = vFac.z, sf = vFac.w, seed = vFac.y;
-int si = int(st);
+float sf = vFac.w, seed = vFac.y;
+int code = int(vFac.z + 0.5), si = code & 15;          // archetype | 16 curtain wall | 32 glazed ground floor
+bool cwF = (code & 16) != 0, glz = (code & 32) != 0;
 float u = vUV.x, v = vUV.y, L = vUV.z, Hb = vUV.w;
 vec3 wallC = vColor;
 if (sf < 0.5) {
@@ -502,12 +616,15 @@ if (sf < 0.5) {
   float bw = max(L / nb, 0.05);   // gable ends have L = 0: no windows, no NaN
   float bx = u / bw, bi = floor(bx);
   float fx = (bx - bi - 0.5) * bw;
-  float fi = floor(v / fh);
-  float fy = v - fi * fh;
+  // towers: a 5.4 m glazed lobby storey, the floor grid starts above it
+  float LH = (glz && (si == 5 || si == 11)) ? 5.4 : 0.0;
+  float vf = LH > 0.0 ? v - LH + fh : v;
+  float fi = floor(vf / fh);
+  float fy = vf - fi * fh;
   float ww = 0.5 * vWin.y * bw;
   float sill = vWin.z * fh, head = vWin.w * fh;
   float wallId = floor(L * 3.7) * 17.0 + floor(seed * 251.0);
-  bool curtain = (si == 5 && fract(seed * 5.31) > 0.3) || (si == 1 && L > 9.0 && hash2(vec2(floor(L * 4.7), seed * 255.0)) < 0.3);
+  bool curtain = cwF || (si == 1 && L > 18.0 && hash2(vec2(floor(L * 4.7), seed * 255.0)) < 0.06);
   float winM = 0.0;              // glass mask for night lights
   // Window cells smaller than a few pixels fade to their average colour and glow: no shimmer on far facades.
   float fine = smoothstep(1.6, 4.5, min(bw / au, fh / av));
@@ -527,6 +644,7 @@ if (sf < 0.5) {
     // curtain wall: vertical mullions, a spandrel at each floor line, glass brightening with height
     float zone = inside(v, baseH, Hb, av) * step(2.0, L);
     float mull = thin(abs(abs(fx) - 0.5 * bw), 0.045, au);
+    mull = max(mull, thin(abs(fract(bx / 3.0 + 1.0 / 6.0) - 0.5) * 3.0 * bw, 0.11, au) * 0.85);   // pier every 3rd mullion
     float spand = inside(fy, -0.05, 0.6, av);
     float trans = thin(abs(fy - 0.62), 0.025, av);
     float h1 = hash2(vec2(floor(bx * 0.5) + wallId, fi + floor(seed * 113.0)));
@@ -540,8 +658,9 @@ if (sf < 0.5) {
     avgW = zone * 0.8;
   } else {
     // punched / ribbon windows
-    float rowOk = step(fi * fh + head, Hb - 0.15) * step(baseH + 0.05, fi * fh + sill) * step(1.5, L) * step(0.01, vWin.y);
-    if ((si == 9 || si == 6 || si == 1) && fi < 0.5 && Hb > 3.4) {          // storefront / glazed ground floor
+    float voff = LH > 0.0 ? LH - fh : 0.0;
+    float rowOk = step(fi * fh + head + voff, Hb - 0.15) * step(baseH + 0.05, fi * fh + sill + voff) * step(1.5, L) * step(0.01, vWin.y);
+    if (glz && LH == 0.0 && fi < 0.5 && Hb > 3.4) {                    // storefront / glazed ground floor
       sill = 0.45; head = min(fh - 0.55, 3.2); ww = 0.5 * bw - 0.28;
       rowOk = step(1.5, L);
     }
@@ -596,6 +715,20 @@ if (sf < 0.5) {
     avgW = (2.0 * ww / bw) * clamp((head - sill) / fh, 0.0, 1.0) * rowOk;
     avgC = mix(wallA, vGlass * 0.9, avgW);
   }
+  // tower lobby: tall storefront glass, dark mullions and transom, a metal fascia band; warm glow at night
+  float lz = 0.0, lglow = 0.0;
+  if (LH > 0.0 && L > 3.0) {
+    lz = 1.0 - inside(v, LH, 1e6, av);
+    float nb2 = max(1.0, floor(L / 1.8 + 0.5)), bw2 = L / nb2;
+    float lm = max(thin(abs(fract(u / bw2 + 0.5) - 0.5) * bw2, 0.05, au), thin(abs(v - 3.4), 0.04, av));
+    float gl = inside(v, 0.3, LH - 0.85, av);
+    vec3 sg = vGlass * 0.5 + vec3(0.02, 0.024, 0.026);
+    vec3 fas = vTrim * 0.28;
+    vec3 lc = mix(fas, mix(sg, vec3(0.03), lm), gl);
+    albedo = mix(albedo, lc, lz);
+    avgC = mix(avgC, mix(fas, sg, 0.75), lz);
+    lglow = lz * gl * (1.0 - lm);
+  }
   albedo = mix(avgC, albedo, fine);
   // base course, cornice / parapet band with its shadow line, ground contact
   vec3 baseC = mix(vTrim, wallC, 0.4) * 0.68;
@@ -612,7 +745,8 @@ if (sf < 0.5) {
   vec2 cc = floor(cell / vec2(2.0, 1.0));
   float fineC = smoothstep(1.6, 4.5, min(2.0 * bw / au, fh / av));
   float farLit = mix(LIT[si] * 0.3, step(hash2b(cc * 1.37 + 3.0), LIT[si]) * (0.45 + 0.3 * hash2(cc + 5.0)), fineC) * avgW;
-  emissive += wc * mix(farLit, lit * winM * (0.34 + 0.42 * hash2(cell + 23.0)), fine) * uNight;
+  emissive += wc * mix(farLit, lit * winM * (0.34 + 0.42 * hash2(cell + 23.0)), fine) * uNight * (1.0 - lz);
+  emissive += vec3(1.0, 0.74, 0.44) * 0.42 * mix(0.75, lglow, fine) * lz * uNight;
 } else if (sf < 1.5) {
   // ---------------- plain wall (parapet insides)
   albedo = wallC * 0.9 * (0.93 + 0.14 * vnoise(vWorld.xz * 0.3 + vWorld.y * 0.2));

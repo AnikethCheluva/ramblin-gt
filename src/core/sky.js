@@ -52,8 +52,14 @@ export function createSky() {
       }`,
     side: THREE.BackSide,
     depthWrite: false,
+    // Drawn after every opaque mesh (first in the transparent list, renderOrder -1000) so early depth test skips the
+    // sky shader wherever the world already covers the pixel. NoBlending: alpha is 1, so the output is unchanged.
+    // Nothing opaque may lie beyond the dome (nearest facet ~14.84 km; the ground's far ring reaches ~14.5 km from
+    // anywhere on the map; camera far 15000). If camera far or ground.js D[4]=6500 changes, the radius must follow.
+    transparent: true,
+    blending: THREE.NoBlending,
   });
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(10000, 48, 24), mat);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(14900, 48, 24), mat);
   dome.frustumCulled = false;
   dome.renderOrder = -1000;
   dome.name = 'sky';

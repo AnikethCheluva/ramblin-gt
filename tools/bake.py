@@ -16,7 +16,7 @@ from shapely.geometry.polygon import orient
 from shapely.ops import polygonize, unary_union
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fetch import CORE, GRID, LAT0, LON0, OUTER  # noqa: E402
+from fetch import CORE, GRID, LAT0, LON0, OUTER, bb, dem_covers, overpass  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, "data", "raw")
@@ -66,6 +66,8 @@ DEM_FIX = {(-115, 20): 7.25, (-115, 25): 7.2, (-115, 30): 7.1, (-115, 35): 7.0,
 
 def bake_terrain():
     g = GRID
+    if not dem_covers():
+        sys.exit("terrain: data/raw/dem3dep.tif does not cover fetch.GRID - run python3 tools/fetch.py terrain first")
     H = array("h")
     for j in range(g["nz"]):
         z = g["z0"] + j * g["dx"]
@@ -133,7 +135,36 @@ def load(name):
     return json.load(open(p))["elements"]
 
 
-els = load("osm_core.json")
+# Detail pull beside osm_core.json, cached in data/raw/osm_detail_<name>.json and fetched here on the first bake.
+# The outer pull has arterials only (fetch.Q_OUTER), so without it the BeltLine had no streets. (Atlantic Station is in
+# osm_core.json since CORE's north edge moved to 33.7965.)
+# east: streets only, in ground.js's 5 m east boxes (EAST there; x0, z0, x1, z1 in metres): Virginia Ave over the
+#   Eastside Trail, Old Fourth Ward, Virginia-Highland. Fetched over their bounding box, kept where they touch a box.
+Q_DETAIL = """[out:json][timeout:180];
+(
+  way["highway"~"^(secondary_link|tertiary|tertiary_link|residential|unclassified|living_street|pedestrian|cycleway|busway)$"]({b});
+  way["highway"="service"]["name"]({b});
+);
+out body;
+>;
+out skel qt;"""
+EAST = [(1690, -2400, 2760, -900), (1690, -900, 2600, -780), (2600, -900, 3560, 2480)]
+x0, z0, x1, z1 = min(b[0] for b in EAST), min(b[1] for b in EAST), max(b[2] for b in EAST), max(b[3] for b in EAST)
+DETAIL = {"east": Q_DETAIL.format(b=bb((LAT0 - z1 / KZ, LON0 + x0 / KX, LAT0 - z0 / KZ, LON0 + x1 / KX)))}
+
+
+detail_els = []
+for name, q in DETAIL.items():    # fetched only when missing (no .q beside them): delete the file to refetch
+    if not os.path.exists(os.path.join(RAW, "osm_detail_%s.json" % name)):
+        overpass(q, os.path.join(RAW, "osm_detail_%s.json" % name))
+    el = load("osm_detail_%s.json" % name)
+    if name == "east":    # not its cycleways: beltline.js builds the Eastside Trail and its bridges itself
+        nd = {e["id"]: proj(e["lat"], e["lon"]) for e in el if e["type"] == "node"}
+        el = [e for e in el if e["type"] != "way" or (e.get("tags") or {}).get("highway") != "cycleway" and any(
+            b[0] <= nd[n][0] <= b[2] and b[1] <= nd[n][1] <= b[3] for n in e["nodes"] if n in nd for b in EAST)]
+    detail_els += el
+
+els = load("osm_core.json") + detail_els
 outer_els = load("osm_outer.json")
 nodes, ways, rels = {}, {}, {}
 outer_ids = set()
@@ -263,7 +294,7 @@ def height_of(t, area):
     return h, (mh or 0), rh, lv
 
 
-def in_core(x, z):
+def in_core(x, z):    # osm_core.json's box (fetch.CORE, ground.js's fine region)
     return cx0 <= x <= cx1 and cz0 <= z <= cz1
 
 
@@ -406,7 +437,9 @@ for key, e in ways.items():
     if hw in VEHICLE:
         ln, ow = num(t.get("lanes")), t.get("oneway") in ("yes", "-1")
         if ln and ls.length > 120 and hw not in WIDE:       # lanes counts the turn bay at the end; the block is only as wide as its through lanes
-            ln -= sum(turn_only(t.get(k)) for k in ("turn:lanes", "turn:lanes:forward", "turn:lanes:backward"))
+            tl = sum(turn_only(t.get(k)) for k in ("turn:lanes", "turn:lanes:forward", "turn:lanes:backward"))
+            if tl < ln:                  # all turn lanes (a ramp splitting left|right): the whole way is that wide
+                ln = max(ln - tl, 1 if ow else 2)
         rd["_ln"] = int(ln) if ln and ln > 0 else None
         cw = lambda sd: t.get("cycleway:" + sd) or t.get("cycleway:both") or (t.get("cycleway") == "lane" and (sd == "right" or not ow) and "lane")
         pk = lambda sd: next((t[k] for k in ("parking:" + sd, "parking:both", "parking:lane:" + sd, "parking:lane:both") if t.get(k)), "")
@@ -454,10 +487,15 @@ for _ in range(6):
     for rd in roads:
         if "_ln" not in rd or rd["_ln"] or rd["_wt"] or not rd.get("n") or rd["k"] in WIDE:
             continue
-        nb = [o["_ln"] for k in ((rd["p"][0], rd["p"][1]), (rd["p"][-2], rd["p"][-1])) for o in ends.get(k, [])
-              if o is not rd and o.get("n") == rd["n"] and o["_ln"]]
+        # Across a one-way / two-way change: one half of a split street (another one-way piece of it leaves the same
+        # node) carries half the two-way's lanes; a two-way piece has at least 2.
+        ow, nb = bool(rd.get("ow")), []
+        for k in ((rd["p"][0], rd["p"][1]), (rd["p"][-2], rd["p"][-1])):
+            same = [o for o in ends.get(k, []) if o is not rd and o.get("n") == rd["n"]]
+            split = ow and any(o.get("ow") for o in same)
+            nb += [(o["_ln"] + 1) // 2 if split and not o.get("ow") else o["_ln"] for o in same if o["_ln"]]
         if nb:
-            got.append((rd, min(nb)))
+            got.append((rd, max(1 if ow else 2, min(nb))))
     for rd, ln in got:
         rd["_ln"] = ln
 for _ in range(6):
@@ -482,7 +520,27 @@ for rd in roads:
         rd["ln"] = ln
     w = wt or (ln * (3.3 if hw in WIDE else LANE_W) + 1.0 + x if ln else WIDTH.get(hw, 4.0) + x)
     rd["w"] = dm(w)
-print("roads", len(roads))
+# A short piece between two same-named pieces (a turn bay, a parking or bike tag change) keeps their kerb line: the
+# narrower neighbour's width. Its lane count stays, so the markings still show the bay. Not the Connector (trench.js).
+plen = lambda p: sum(math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) for i in range(0, len(p) - 2, 2)) / 10
+wends = {}
+for rd in roads:
+    if rd["k"] in VEHICLE and rd.get("n"):
+        for k in ((rd["p"][0], rd["p"][1]), (rd["p"][-2], rd["p"][-1])):
+            wends.setdefault(k, []).append(rd)
+got = []
+for rd in roads:
+    if rd["k"] not in VEHICLE or rd["k"] in ("motorway", "motorway_link") or not rd.get("n") or plen(rd["p"]) > 60:
+        continue
+    nb = [[o["w"] for o in wends.get(k, []) if o is not rd and o.get("n") == rd["n"] and bool(o.get("ow")) == bool(rd.get("ow"))]
+          for k in ((rd["p"][0], rd["p"][1]), (rd["p"][-2], rd["p"][-1]))]
+    w = min(nb[0] + nb[1]) if nb[0] and nb[1] else rd["w"]
+    x = BIKE_W * bin(rd.get("bl", 0)).count("1") + PARK_W * bin(rd.get("pk", 0)).count("1")
+    if w != rd["w"] and 2.6 <= (w / 10 - 1.0 - x) / (rd.get("ln") or 1) <= 5.0:   # its lanes stay 2.6-5 m wide
+        got.append((rd, w))
+for rd, w in got:
+    rd["w"] = w
+print("roads", len(roads), "kerb-matched", len(got))
 
 # ------------------------------------------------------------------ areas
 
@@ -618,6 +676,11 @@ world = {
 if sys.argv[1:] == ["world"]:
     import shutil
     shutil.copyfile(os.path.join(OUT, "terrain.bin.gz"), os.path.join(OUT, "terrain.bin.gz.tmp"))
+    # The kept terrain.bin.gz goes with the grid it was baked on, not fetch.GRID (which may have moved since).
+    old = json.load(open(os.path.join(OUT, "world.json")))
+    world["terrain"], world["h0"] = old["terrain"], old["h0"]
+    if old["terrain"] != GRID:
+        print("kept terrain grid", old["terrain"], "- fetch.GRID is", GRID, "- run python3 tools/bake.py to rebake it")
 else:
     bake_terrain()
 write(world)
