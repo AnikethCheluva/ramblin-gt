@@ -340,3 +340,30 @@ and 1 HSR plan). No interior photos of Tech Tower exist on Wikimedia Commons (ch
 | West corridor | 10 x 2.8 | 3.6 | oak #B9875A | tan, beadboard | straight run to a bright arched door |
 | Garden corridor | ~30 x 2.4 | 3.2 | marble #E6E3DD, veins #9C9C98 | cream #F1EBDD | long white marble hall, niches, granite room off it |
 | Tower top room | ~6 x 6 | ~8 (pyramid) | planks #9C8F7A | brick #7B3B2A, boards #5A3B26 | dusty attic, chalk names, yellow letters outside |
+
+### Game model (src/interiors/tech_tower.js), checked 2026-12-07
+Photos re-viewed for this pass: s_835x500 (lobby looking north to REGISTRAR), r03 (lobby looking north-east: console,
+elevator alcove, oak door), r05 (the 2016 stair from a landing).
+- Built: portico doors (two arched glass doors, x 242.2 / 244.9), vestibule 5.8 x 7.1 x 4.2 m with the portrait, exit
+  door and fountain; the open 1888 doors; lobby 14.3 x 8.9 m, beams at 4.0 m, coffers at 4.3 m, two cased columns, six
+  bowl pendants, lounge, four framed photos, console with acrylic case, elevator alcove; REGISTRAR doors on the axis
+  with the counter zone behind; west corridor 10 x 2.85 x 3.6 m to the arched west door; the 2016 stair up 2.3 m to its
+  half landing and on to a closed second-floor door at 4.6 m.
+- Corrected against the photos in this pass: REGISTRAR letters dark bronze (not gold); Registrar counter greige panels
+  with a black top over a grey floor in front of the woven orange wall (no sign text there); open-frame black console
+  with a lower shelf; dark elevator doors; wainscot wraps the alcove wings and runs either side of the vestibule
+  opening; stair treads light grey with dark nosings and khaki balusters round an open well (was a solid wall).
+- Still inferred: the stair's position (north-east of the lobby) and its 13 + 13 risers of 0.177 m.
+
+### Review fixes, 2026-12-07
+- Every open door leaf (the 1888 pair, the REGISTRAR pair, the stair door) now has a thin blocking collider, so the
+  player and the camera stop at it. The paths stay clear: 2.4 m between the 1888 leaves, 2.2 m between the REGISTRAR
+  leaves, and the stair door is reached along z ~242.9 (between the leaf end and the elevator alcove wing).
+- The REGISTRAR doors stand open out into the lobby (s_835x500: the leaves cover the casing jambs on the lobby side and
+  stand on the oak floor; the closers are on the lobby side, and the counter sits too close behind the doorway for an
+  inward swing).
+- The REGISTRAR letters sit straight on the wall, with no plate (s_835x500). The sign background is the tan wall with
+  its AO at that height (#C0A37D), and the sign is laid out in the atlas so no dark sign is next to it.
+- Footprint check: every room, the stair included (x 247.3..250.8, z 234..241.5), lies inside the Tech Tower outline
+  (w42706709). Bradley (w42706705) only starts at x 250.9 and z 233.7 and below. When the position panel shows
+  "W.C. & Sarah Bradley" on the stair landing, that comes from the UI's nearby-place heuristic, not from the footprint.

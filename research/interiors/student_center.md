@@ -290,3 +290,24 @@ Newcomb & Boyd project page; Cooper Carry project page; official floor maps (stu
 | Dining Hub (L2) | 42 x 50 | 4.2 | polished concrete `#C9C6C0` | navy soffits `#1F3F78`, white | food counters round a central island, joist ceiling |
 | Stamps L1 dining hall | 40 x 15 | 5.0 | grey concrete `#B4B6B4` | curtain wall, concrete `#BDB9B1` | glass hall with bleacher steps through the glass |
 | Stamps upper lounges / vista | 20 x 15 | 5.0 | concrete + dark rugs | glass, yellow columns `#F0B81E` | skyline lounge with triangle-fabric sofas |
+
+### Built in the game (src/interiors/student_center.js, Dec 2026)
+Scope: the renovated Wenn core only (Stamps Commons, Tech Rec and the theaters are not built). Local frame: origin at
+the main east door (-119.7, 72.0), -z = west, +x = north; world = (-119.7 + z, 72 - x).
+- Level 1 (floor 0): east glass porch wall (16 m, two door pairs), 3.2 m vestibule with an inner door set, lobby
+  20 m N-S x 21 m E-W (x -10..10, z 0..-21), grand stair 5.6 m wide rising west, 27 risers of 0.178 m to Level 2: 5 steps, a 1.4 m landing, 22 steps (uzun2
+  shows the landing a few steps up; IBC 1011.8 caps a flight at 3.66 m of rise) (navy stringers, cable rails, oak cap, black nosings, centre steel rail; uzun2, cc interior-view). Restrooms, elevator
+  and Tech Rec doors on the north wall; package lockers, Post Office, vending on the south; Piedmont Room door and
+  oak panels on the west; honeycomb panel by the Tech Rec corridor.
+- Level 2 (floor 4.8, joists at 4.2 m clear, 0.91 m pan-joist ceiling, white round ducts, linear LED pendants):
+  east glass lounge (navy rug, grey sofas) with the "ANSWER the HIGHEST CALLING" mural and four leather ottomans
+  (gtf_069, cc interior-design-2); John Lewis mural, 11.6 x 3.85 m, on a free-standing navy/oak wall with four
+  blue booths (aia_6, hg_IMG_2703); Information Desk on the south wall with Burdell's shop window just east of
+  it and DePoe Eye Center's glass front in the SW corner by the Dixon doors (Second Floor Directory: DePoe = 2 in
+  the SW corner, Burdell's = 4 east of it, the desk = 3 on its north edge), Dixon Entrance Hall west doors with a lounge; Dining Hub: a 28 x 18 m central counter block under a navy soffit
+  (Kinnamons, taim, Fresh Brothers Pizza, Krafted, Wander Dawgs, Benny's Cheesesteaks, Big Chicken, Tech It To
+  Go), Blenz Bowls and Twisted Taco on the west wall, four-tops, long tables with gold stools beside the navy
+  cut-out-students wall, blue booths at the north windows.
+- Stair hall: open from Level 2 to a roof at 14.3 m, second stair (6 steps, landing, 21 steps) rising east to a
+  Level 3 landing with the Ehmer Theater / meeting rooms door; oak panels on navy walls, black cone pendants.
+- Murals are drawn on one 2048 x 1024 canvas (no photos, no logos): stylised greyscale portrait, plain text.

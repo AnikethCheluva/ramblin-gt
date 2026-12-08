@@ -356,6 +356,10 @@ Ground = terrain under the centre (m relative to Tech Green / ASL).
   only colour. Optional.
 - **Ground:** 12.6 / 297 ASL.
 - Photo: `Alina_1072WPeachtr2602.jpg` (2026, with crane).
+- Built (2026-12-06, skyline.js): 1072 West Peachtree suppressed (w1464967906 + parts w1464967895/904/905) and rebuilt
+  from the part rings: stone base #B9B1A2 to 39 m, beige punched office block #C8BCA6 to 76.5 m, glass shaft #4A6E94
+  to 223.5 m, lighter glass parapet #6F8FB0 to 228.3 m, dark balcony slot on the east face. Photo re-viewed:
+  Alina_1072WPeachtr2602.jpg.
 
 ### 15. Four Seasons Hotel / GLG Grand (75 14th St NE)
 - **OSM:** outline **w269843469** (hp, h 186, 53 levels). Only the 16.8 m podium part w885988325 is in world.json.
@@ -416,6 +420,13 @@ Ground = terrain under the centre (m relative to Tech Green / ASL).
   item. Optional colour fix only.
 - **Ground:** 15.6 / 300 ASL.
 - Photo: `Federal_Reserve_Bank_Building__Atlanta___Sept_2023.jpg`.
+- Built (2026-12-06, skyline.js): Federal Reserve outline w28979077 suppressed; every part rebuilt from its ring in
+  white marble #E9E8E4 (base r19935718 with its two courtyards). The east strip w1457022228 (12.8 m) is the loggia:
+  dark glass behind square piers and an entablature. Eight free-standing columns from the old bank stand about 10 m
+  east of it on the Peachtree lawn (x about 1199, z -879..-836). Photo re-viewed:
+  Federal_Reserve_Bank_Building__Atlanta___Sept_2023.jpg (it shows the pier loggia and the column row; the columns are
+  free-standing, not a giant order on the facade).
+- Not built: Southern Company Gas w164876035, 999 Peachtree w886036475, 10 10th w235006974 (no photo viewed).
 
 ### Also noted (not ranked, no photo viewed)
 - **One Coca-Cola Plaza** (Coca-Cola HQ tower, **w536717630**, 122.8 m, at (65, 419), only 0.42 km from Tech

@@ -6,6 +6,8 @@
 // - Google / 1105 West Peachtree: white X-braced exoskeleton over teal glass (no letters: the real "G" is a logo).
 // - Four Seasons / GLG Grand: pink granite shaft between two wings, slate hip caps (OSM tower parts were never baked).
 // - Tower Square (ex-AT&T Midtown Center): cream precast slab with notched corners, the nearest 200 m tower.
+// - 1072 West Peachtree (2026): blue glass shaft on a beige office block over a blank stone parking base.
+// - Federal Reserve Bank of Atlanta: white marble block, pier loggia and the old bank's free-standing columns.
 // This file also exports the geometry kit and facade material that skyline_downtown.js uses.
 
 export const meta = {
@@ -19,6 +21,8 @@ export const meta = {
     'w269843469',    // Four Seasons outline (+ its podium part); tower parts below are not baked yet
     'w1451185775', 'w1451185776', 'w1451185777', 'w1453256511',
     'w26800371',     // Tower Square
+    'w1464967906', 'w1464967895', 'w1464967904', 'w1464967905',   // 1072 West Peachtree outline + parts
+    'w28979077',     // Federal Reserve Bank of Atlanta outline (its parts go with it and are rebuilt here)
   ],
   keepNames: true,
   anchor: [1010, -1300],
@@ -104,12 +108,12 @@ export function kit(ctx) {
     return u;
   }
   const walls = (r, y0, y1) => loft(r, y0, r, y1);
-  function cap(r, y, up = true) {
-    const pts = [];
-    for (let i = 0; i < r.length; i += 2) pts.push(new THREE.Vector2(r[i], r[i + 1]));
+  function cap(r, y, up = true, holes = []) {
+    const v2 = (q) => { const o = []; for (let i = 0; i < q.length; i += 2) o.push(new THREE.Vector2(q[i], q[i + 1])); return o; };
+    const pts = v2(r), hs = holes.map(v2);
     const b = nv, n = [0, up ? 1 : -1, 0];
-    for (const p of pts) vx([p.x, y, p.y], n, p.x, p.y);
-    for (const t of THREE.ShapeUtils.triangulateShape(pts, [])) {
+    for (const p of pts.concat(...hs)) vx([p.x, y, p.y], n, p.x, p.y);
+    for (const t of THREE.ShapeUtils.triangulateShape(pts, hs)) {
       const [i0, i1, i2] = [b + t[0], b + t[1], b + t[2]];
       const ux = P[i1 * 3] - P[i0 * 3], uz = P[i1 * 3 + 2] - P[i0 * 3 + 2], wx = P[i2 * 3] - P[i0 * 3], wz = P[i2 * 3 + 2] - P[i0 * 3 + 2];
       if ((uz * wx - ux * wz > 0) === up) I.push(i0, i1, i2); else I.push(i0, i2, i1);
@@ -420,6 +424,73 @@ export async function build(ctx) {
       style(K.ROOF, '#9A968C'); cap(r, Y(206));
       style(K.PLAIN, '#C9C3B4'); box([980, 196, 1010, 198.5, 1008, 224, 978, 221.5], Y(206), Y(212));
       poly(r, Y(206.4), yb, 'tower-square');
+    }
+  }
+
+  // ============================================================ 1072 West Peachtree (228.3 m, 60 floors, 2026)
+  // Blank stone parking base, beige precast office block with punched windows, blue glass shaft with a dark balcony
+  // slot up the east face, a glass parapet screen hiding the roof (research/skyline.md section 14).
+  {
+    const base = ring('w1464967895'), office = ring('w1464967905'), tw = ring('w1464967904');
+    if (base && office && tw) {
+      const yb = seat(base);
+      style(K.PLAIN, '#B9B1A2'); walls(base, yb, Y(39));
+      style(K.ROOF, '#8F8E88'); cap(base, Y(39));
+      style(K.STONE, '#C8BCA6', 0.71); walls(office, Y(39), Y(76.5));
+      style(K.ROOF, '#9A968C'); cap(office, Y(76.5));
+      style(K.GLASS, '#4A6E94', 0.72); walls(tw, Y(76.5), Y(223.5));
+      style(K.GLASS, '#6F8FB0', 0.73); walls(tw, Y(223.5), Y(228.3));
+      style(K.ROOF, '#8F8E88'); cap(tw, Y(228.3));   // level with the parapet top and the collider
+      style(K.BAND, '#7E858C', 0.74);
+      const sx = 863.0 + 0.15, z0 = -1056.5, z1 = -1052.5, y0 = Y(78), y1 = Y(222);
+      k.quad([[sx, y0, z0], [sx, y0, z1], [sx, y1, z1], [sx, y1, z0]], [1, 0, 0], [[0, 78], [4, 78], [4, 222], [0, 222]]);
+      poly(base, Y(39), yb, '1072-base');
+      poly(office, Y(76.5), Y(39), '1072-office');
+      poly(tw, Y(228.3), Y(76.5), '1072-tower');
+    }
+  }
+
+  // ============================================================ Federal Reserve Bank of Atlanta (2001)
+  // White Georgia marble, 10 storeys with deep punched windows and a chamfered corner tower; along Peachtree a
+  // two-storey loggia of square piers, and in front of it a free-standing row of Corinthian columns from the old bank
+  // (photo Federal_Reserve_Bank_Building__Atlanta___Sept_2023.jpg). Every OSM part is rebuilt from its ring.
+  {
+    const r = ring('w28979077');
+    if (r) {
+      const yb = seat(r);
+      for (const b of ctx.world.buildings) {
+        if (b.of !== 'w28979077') continue;
+        const pr = Array.from(b.ring), hs = (b.holes || []).map((h) => Array.from(h));
+        const loggia = b.id === 'w1457022228';
+        style(loggia ? K.GLASS : K.STONE, loggia ? '#4A5866' : '#E9E8E4', 0.9 + b.h * 0.002);
+        walls(pr, yb, Y(b.h));
+        style(K.STONE, '#E9E8E4', 0.95);
+        for (const h of hs) walls(h, yb, Y(b.h));
+        style(K.ROOF, '#C4C1B9'); cap(pr, Y(b.h), true, hs);
+        ctx.collide.addPolygon(b.ring, { holes: b.holes, top: Y(b.h), bottom: yb, id: `skyline:${b.id}` });
+      }
+      // loggia piers and their entablature along the east face (1188.8,-887) -> (1187,-830.8)
+      style(K.PLAIN, '#ECEBE7');
+      const ax = 1189.6, az = -887.0, bx = 1187.8, bz = -830.8, NP = 10;
+      for (let i = 0; i <= NP; i++) {
+        const t = i / NP, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+        beam([x, yb, z], [x, Y(12.2), z], 1.5);
+        ctx.collide.addBox(x, z, 0.75, 0.75, 0, { top: Y(13.6), bottom: yb, id: `skyline:fed-pier${i}` });
+      }
+      beam([ax, Y(12.8), az], [bx, Y(12.8), bz], 1.6);
+      // the old bank's columns: plinth, round shaft, flared capital
+      style(K.PLAIN, '#DAD6CC');
+      for (let i = 0; i < 8; i++) {
+        const x = 1199.5 - i * 0.2, z = -879 + i * 6.2, g = ctx.heightAt(x, z) - 0.3;
+        box(rect(x - 0.8, x + 0.8, z - 0.8, z + 0.8), g, g + 1.0);
+        walls(circle(x, z, 0.55, 8), g + 1.0, g + 8.4);
+        loft(circle(x, z, 0.55, 8), g + 8.4, circle(x, z, 0.95, 8), g + 9.4);
+        box(rect(x - 1.0, x + 1.0, z - 1.0, z + 1.0), g + 9.4, g + 9.8);
+        cap(rect(x - 1.0, x + 1.0, z - 1.0, z + 1.0), g + 9.4, false);   // abacus soffit, seen from the lawn
+        ctx.collide.addCircle(x, z, 0.8, { top: g + 9.8, bottom: g, id: `skyline:fed-col${i}` });
+      }
+      // column row and pier line stand outside the OSM footprints: keep trees and tufts off them
+      ctx.treeless.push(new Float32Array(rect(1187.4, 1201.5, -888, -830)));   // piers, the gap and the column row
     }
   }
 

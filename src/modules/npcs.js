@@ -329,9 +329,9 @@ export function createNpcs(ctx) {
     if (r.wob > 0) { r.wob = Math.max(0, r.wob - dt * 0.9); r.tilt = Math.sin(ctx.time * 17 + r.i) * 0.28 * r.wob; } else r.tilt = 0;
   }
   // Nobody stands inside the player.
-  function pushOut(r, rad) {
+  function pushOut(r) {
     if (!near.on) return;
-    const dx = r.pos.x - near.x, dz = r.pos.z - near.z, d2 = dx * dx + dz * dz;
+    const rad = near.r, dx = r.pos.x - near.x, dz = r.pos.z - near.z, d2 = dx * dx + dz * dz;
     if (d2 >= rad * rad || d2 < 1e-6) return;
     const d = Math.sqrt(d2);
     r.pos.x = near.x + (dx / d) * rad; r.pos.z = near.z + (dz / d) * rad;
@@ -383,7 +383,7 @@ export function createNpcs(ctx) {
     p.x += (r.vx + r.kx) * dt; p.z += (r.vz + r.kz) * dt;
     const kd = Math.exp(-4.5 * dt);
     r.kx *= kd; r.kz *= kd;
-    pushOut(r, near.r);
+    pushOut(r);
     _p.set(p.x, p.y + 0.05, p.z);
     col.resolve(_p, 0.3, 1.6);
     p.x = _p.x; p.z = _p.z;
@@ -419,13 +419,14 @@ export function createNpcs(ctx) {
       near.car = mode === 'wreck' || mode.startsWith('veh:') || mode === 'rocket-bike' || mode === 'trike';
       near.clear = near.car ? 2.3 : 1.25; near.ahead = near.car ? 4 + Math.hypot(A.vel.x, A.vel.z) * 0.6 : 4.2; near.r = near.car ? 1.9 : 0.62;
       let active = 0;
-      for (const r of recs) {
+      for (let ri = 0; ri < recs.length; ri++) {   // indexed loops in the per-frame paths: no iterator objects
+        const r = recs[ri];
         if (r.mode === FREE) continue;
         if (r.mode === OWNED) { physics(r, dt); continue; }
         if (r.mode === WALK) walk(r, dt); else loiter(r, dt);
         physics(r, dt);
         if (r.mode === FREE) continue;
-        pushOut(r, near.r);
+        pushOut(r);
         const d2 = (r.pos.x - px) ** 2 + (r.pos.z - pz) ** 2;
         if (d2 > R_GONE * R_GONE && (!r.visible || d2 > (R_GONE + 40) ** 2)) {   // left behind: back near the player
           retire(r);
@@ -464,7 +465,8 @@ export function createNpcs(ctx) {
       }
     }
     // visibility, transforms and gait
-    for (const r of recs) {
+    for (let ri = 0; ri < recs.length; ri++) {
+      const r = recs[ri];
       if (r.mode === FREE) { if (r.visible) hide(r); continue; }
       const d2 = (r.pos.x - cb.x) ** 2 + (r.pos.z - cb.z) ** 2;
       const vis = d2 < R_FAR * R_FAR && inView(r.pos.x, r.pos.y + 0.9 + r.hy, r.pos.z, 2.4);
@@ -579,6 +581,10 @@ function createTraffic(ctx) {
   });
   const cars = new THREE.InstancedMesh(carGeo, mat, MAXC);
   cars.count = 0; cars.frustumCulled = false; cars.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  let warm = 8;   // the first updates draw the (maybe empty) mesh unculled, so its main and shadow programs compile at boot
+  carGeo.computeBoundingSphere();
+  const CAR_R = carGeo.boundingSphere.center.length() + carGeo.boundingSphere.radius + 0.1;   // any heading and pitch
+  const bs = cars.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0);   // set each update (frustumCulled stays on)
   cars.setColorAt(0, new THREE.Color(1, 1, 1));
   const group = new THREE.Group();
   group.add(cars);
@@ -593,7 +599,7 @@ function createTraffic(ctx) {
   const busesNear = (px, pz) => {
     near.length = 0;
     const S = ctx.stingers;
-    if (S) for (const b of S.buses) if (b.on && !b.hid && (b.x - px) ** 2 + (b.z - pz) ** 2 < T_GONE * T_GONE) near.push(b);
+    if (S) for (let i = 0, B = S.buses; i < B.length; i++) { const b = B[i]; if (b.on && !b.hid && (b.x - px) ** 2 + (b.z - pz) ** 2 < T_GONE * T_GONE) near.push(b); }
   };
   const from = (c) => (c.dir > 0 ? EA[c.e] : EB[c.e]), to = (c) => (c.dir > 0 ? EB[c.e] : EA[c.e]);
   // Lane centre, right of travel. Lanes sit between the bike and parking lanes (bits: 1 left, 2 right of the way's
@@ -665,8 +671,8 @@ function createTraffic(ctx) {
   // Returns -1 if the car already overlaps a bus.
   function busYield(c, fx, fz, tgt) {
     const TY = near.length && ctx.stingers.TYPES;
-    for (const b of near) {
-      const ox = c.x - b.x, oz = c.z - b.z;
+    for (let i = 0; i < near.length; i++) {
+      const b = near[i], ox = c.x - b.x, oz = c.z - b.z;
       if (ox * ox + oz * oz > 1600) continue;
       const ty = TY[b.R.type], hl = ty.len / 2 + 1.1, hw2 = ty.hw + 1.1, gap = c.half + 8 + c.v * 1.2;
       for (let d = 0; d <= gap; d = d ? d + 2 : c.half) {
@@ -686,7 +692,7 @@ function createTraffic(ctx) {
       const q0 = ctx.quality || {}, scale = (q0.detail >= 0.9 ? 1 : q0.detail >= 0.6 ? 0.75 : 0.5) * (ctx.isTouch ? 0.75 : 1);
       const want = Math.round(18 * scale * busyT(((ctx.clock.hour % 24) + 24) % 24));
       let nc = 0;
-      for (const c of list) if (c.on) { if ((c.x - px) ** 2 + (c.z - pz) ** 2 > T_GONE * T_GONE) c.on = false; else nc++; }
+      for (let i = 0; i < list.length; i++) { const c = list[i]; if (c.on) { if ((c.x - px) ** 2 + (c.z - pz) ** 2 > T_GONE * T_GONE) c.on = false; else nc++; } }
       busesNear(px, pz);
       spawnT -= dt;
       if (fill || spawnT <= 0) {   // one car try per tick; after a jump, fill up at once
@@ -699,7 +705,8 @@ function createTraffic(ctx) {
         fill = false;
       }
       const wk = ctx.wreck, wOn = wk && !wk.occupied, play = ctx.state === 'play';
-      for (const c of list) {
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
         if (!c.on) continue;
         const L = EL[c.e], fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw), rem = L - c.t;
         let tgt = vm[c.e];
@@ -707,7 +714,12 @@ function createTraffic(ctx) {
         // yield: the player (any mode), the parked Wreck, the vehicle ahead in this direction
         if (play) tgt = yieldTo(c, fx, fz, A.pos.x, A.pos.z, c.half + 9, c.half + 2.5, tgt);
         if (wOn) tgt = yieldTo(c, fx, fz, wk.pos.x, wk.pos.z, c.half + 9, c.half + 3, tgt);
-        for (const o of list) if (o !== c && o.on && Math.sin(o.yaw) * fx - Math.cos(o.yaw) * fz > 0.5) tgt = yieldTo(c, fx, fz, o.x, o.z, c.half + o.half + 4 + c.v * 1.2, c.half + o.half + 1.8, tgt);
+        for (let oi = 0; oi < list.length; oi++) {
+          const o = list[oi];
+          if (o === c || !o.on) continue;
+          const al = (o.x - c.x) * fx + (o.z - c.z) * fz;   // yieldTo's own range test first: most pairs make no call
+          if (al > 0 && al < c.half + o.half + 4 + c.v * 1.2 && Math.sin(o.yaw) * fx - Math.cos(o.yaw) * fz > 0.5) tgt = yieldTo(c, fx, fz, o.x, o.z, c.half + o.half + 4 + c.v * 1.2, c.half + o.half + 1.8, tgt);
+        }
         tgt = busYield(c, fx, fz, tgt);
         if (tgt < 0) { c.on = false; continue; }   // a Stinger ran into it (buses keep the wall-clock timetable)
         c.v += clamp(tgt - c.v, -9 * dt, 2.5 * dt);
@@ -729,15 +741,19 @@ function createTraffic(ctx) {
         c.y = g; c.pitch = Math.atan2(gF - gB, 2 * hf);
       }
     }
-    let ic = 0;
-    for (const c of list) {
+    let ic = 0, x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
       if (!c.on) continue;
+      if (c.x < x0) x0 = c.x; if (c.x > x1) x1 = c.x; if (c.y < y0) y0 = c.y; if (c.y > y1) y1 = c.y; if (c.z < z0) z0 = c.z; if (c.z > z1) z1 = c.z;
       eul.set(c.pitch, -c.yaw, 0); q.setFromEuler(eul);
       pv.set(c.x, c.y + (c.y === ctx.heightAt(c.x, c.z) ? 0.05 : 0), c.z);   // on the road ribbon, not in it
       m4.compose(pv, q, one);
       cars.setMatrixAt(ic, m4); const v = CAR_LIN[c.col]; cars.setColorAt(ic++, cl.setRGB(v.x, v.y, v.z));
     }
-    cars.count = ic;
+    cars.count = ic; if (warm && !--warm) cars.frustumCulled = true;
+    cars.visible = ic > 0 || warm > 0;   // no empty instanced draw (main + shadow) once warm
+    if (ic) { bs.center.set((x0 + x1) / 2, (y0 + y1) / 2 + 0.05, (z0 + z1) / 2); bs.radius = Math.sqrt((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) / 2 + CAR_R; }
     cars.instanceMatrix.needsUpdate = true;
     if (cars.instanceColor) cars.instanceColor.needsUpdate = true;
   }

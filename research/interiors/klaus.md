@@ -236,3 +236,17 @@ Photos viewed in total: 36 (including 4 plans and drawing sheets).
 | Auditorium 1443 | 20 x 18 | 4.5-6 (inferred) | charcoal carpet `#3E4045` | checker `#6E7378`/`#B5B5B3`/`#59667A` | 200-seat rake, curved maple table, curved back wall |
 | Tiered classrooms 2443/1456 | 18 x 14 | 3.6 | grey-blue carpet `#5A6170` | white/sage checker `#E8E6E1`/`#B7B39E` | Curved maple desks on black panels |
 | L2 lounge and galleries | 8 x 6, galleries 3 deep | 4.5 | maroon carpet `#6B2E35` | stainless mesh guard `#A9ADB1`, maple rail `#C99A5E` | Study spot overlooking the atrium |
+
+---
+
+### What `src/interiors/klaus.js` builds (and the calls made)
+
+- **Door:** world (75.7, -258.7), yaw π (faces south onto the walkway), the Research Wing bay of the exterior model (glass bay x 71.2 to 80.2 on z -258.7, see `ATR` in `src/landmarks/klaus.js`). Local origin = that door; local x = world x - 75.7, local z = world z + 258.7.
+- **Vestibule:** 9 x 5 m, 3.6 m ceiling, walk-off grille, two round white columns, glass outer wall (the door you came in by) and an inner glass wall with an open pair of doors.
+- **Atrium:** local x -4.5..24, z -5..-30 (28.5 x 25 m), roof 12.8 m; L2 floor at 4.8, L3 at 9.0 (inferred floor-to-floor). Placement compromise: the cc.gatech plan has the vestibule opening into the SW corner of the atrium, while the OSM/exterior footprint puts most of the atrium east of x 80. The room starts at the vestibule and runs east, so the walk-in sequence and proportions match the photos (#6, #17, #36) and the room stays over the real building on the minimap.
+- **South glass** on three levels (L1 storefront with three "Exit Only" pairs, aqua L2/L3 bands with white louver blades), three full-height round white columns.
+- **Pixel-mosaic** north and east walls (random checker of the five sampled colours, a few lit punched windows), white pilasters on the east.
+- **Green glass stair** (27 risers of 0.178 m, 2.8 m wide) up the west wall to the L2 maroon-carpet lounge; **white stair** (24 risers) along the north gallery from L2 to the L3 balcony on its white column. Clear glass stair guards with steel rails; galleries with stainless-mesh guards and a maple cap rail.
+- **Sign band** "CHRISTOPHER W. KLAUS / ADVANCED COMPUTING BUILDING" (serif, grey letters on white) under the north gallery above the wood double doors and the mailroom opening; wayfinding signs from the plan labels.
+- **Furniture:** six café tables with royal-blue chairs on a dark carpet inset, three bar tables with blue-grey stools by the sign band, lounge tables and armchairs on L2, armchairs on the L3 balcony, bins, a planter.
+- Not built: the classroom wing, 1116/1123, the Binary Bridge door (signed only). The NW diagonal wall is squared off.

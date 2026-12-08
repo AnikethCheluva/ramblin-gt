@@ -20,13 +20,19 @@ const SORORITIES = new Set(['Alpha Chi Omega', 'Alpha Delta Chi', 'Alpha Delta P
 
 // Districts from the real streets, local metres [x0, z0, x1, z1].
 const TECH_SQUARE = [640, -400, 935, -50];   // Spring St to West Peachtree St, 4th St to 6th St
-const MIDTOWN = [650, -2560, 2760, 372];     // east of the Downtown Connector, north of North Avenue, to Monroe Dr
+const MIDTOWN = [650, -2720, 2760, 372];     // east of the Downtown Connector, north of North Avenue, to Monroe Dr
 // East-side neighbourhoods along the BeltLine (approximate boxes; the smallest box under a point wins).
 const EAST_SIDE = [
   ['Old Fourth Ward', [1400, 150, 3080, 2340]],      // Ponce de Leon Ave to Edgewood/DeKalb, Piedmont Ave to the BeltLine
   ['Inman Park', [3080, 1530, 3680, 2470]],          // Freedom Pkwy to the rail line, east of the BeltLine and Krog St
   ['Poncey-Highland', [3080, 150, 3680, 1530]],      // east of the BeltLine, Ponce de Leon Ave to Freedom Pkwy
-  ['Virginia-Highland', [2760, -2560, 3680, 150]],   // east of Monroe Dr, north of Ponce de Leon Ave
+  ['Virginia-Highland', [2760, -2720, 3680, 150]],   // east of Monroe Dr, north of Ponce de Leon Ave
+];
+// West-side neighbourhoods (approximate street boxes). The OSM 'Atlantic Station' area is landuse (skipped below) and
+// Home Park has none. Points inside the GT campus polygon stay Georgia Tech (offCampus, see contains).
+const WEST_SIDE = [
+  ['Atlantic Station', [-560, -2300, 470, -1640]],   // Northside Dr side to the Connector, 16th St to 20th St
+  ['Home Park', [-900, -1290, -130, -830]],          // Northside Dr / Hemphill Ave to State St / Atlantic Dr, 14th St to campus
 ];
 const IMPORTANT_AREAS = new Set(['grass', 'pitch', 'plaza', 'stadium', 'track', 'sports', 'wood']);
 const BTYPE = {
@@ -105,6 +111,7 @@ export function createPlaces(ctx) {
   const midtown = boxPlace({ name: 'Midtown', kind: 'district', important: true, sub: 'Atlanta, Georgia' }, MIDTOWN);
   list.push(techSquare, midtown);
   for (const [name, box] of EAST_SIDE) list.push(boxPlace({ name, kind: 'district', important: true, sub: 'Atlanta, Georgia' }, box));
+  for (const [name, box] of WEST_SIDE) list.push(boxPlace({ name, kind: 'district', important: true, sub: 'Atlanta, Georgia', offCampus: true }, box));
 
   // Named areas (lawns, fields, plazas...). On-campus green spaces and fields are important (banners).
   const areaByName = new Map();
@@ -189,7 +196,7 @@ export function createPlaces(ctx) {
 
   function contains(p, x, z) {
     if (x < p.minx || x > p.maxx || z < p.minz || z > p.maxz) return false;
-    if (p.type === 'box') return true;
+    if (p.type === 'box') return !(p.offCampus && inCampus(x, z));
     if (p.type === 'circles') {
       const c = p.c;
       for (let i = 0; i < c.length; i += 3) { const dx = x - c[i], dz = z - c[i + 1]; if (dx * dx + dz * dz < c[i + 2] * c[i + 2]) return true; }

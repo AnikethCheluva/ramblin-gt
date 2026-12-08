@@ -9,8 +9,13 @@ export const SHADOW_LAYER = 1;
 export function createShadow(renderer, scene) {
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 3001);
   cam.layers.set(SHADOW_LAYER);
-  const DEPTH = depthMaterial({});
-  const casters = new Set();
+  // One default depth material per mesh kind (plain, instanced, instanced with instanceColor): three.js keeps one
+  // program state per material, so a material shared across kinds re-resolves its program whenever the kind
+  // alternates in the draw order. Same shader, so the same GL program.
+  const DEPTH = [depthMaterial({}), depthMaterial({}), depthMaterial({})];
+  // Casters as a flat list of { o, d (depth material asked for, or null), prev } (indexed loops, no Set iterator
+  // garbage per frame) with an index for O(1) removal.
+  const casters = [], index = new Map();
   let rt = null, size = 0, half = 100, every = 1, frame = 0, enabled = true;
   const right = new THREE.Vector3(), up = new THREE.Vector3(), back = new THREE.Vector3(), c = new THREE.Vector3();
   const bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
@@ -35,11 +40,22 @@ export function createShadow(renderer, scene) {
     obj.traverse((o) => {
       if (!o.isMesh) return;
       o.layers.enable(SHADOW_LAYER);
-      if (depthMat) o.userData.depthMat = depthMat;
-      casters.add(o);
+      const e = casters[index.get(o)];
+      if (e) { if (depthMat) e.d = depthMat; return; }
+      index.set(o, casters.length);
+      casters.push({ o, d: depthMat || null, prev: null });
     });
   }
-  function remove(obj) { obj.traverse((o) => { o.layers.disable(SHADOW_LAYER); casters.delete(o); }); }
+  function remove(obj) {
+    obj.traverse((o) => {
+      o.layers.disable(SHADOW_LAYER);
+      const i = index.get(o);
+      if (i === undefined) return;
+      const last = casters.pop();
+      if (i < casters.length) { casters[i] = last; index.set(last.o, i); }
+      index.delete(o);
+    });
+  }
 
   function update(focus, force = false) {
     if (!enabled || !rt) return;
@@ -65,17 +81,20 @@ export function createShadow(renderer, scene) {
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
 
-    for (const o of casters) { o.userData._mat = o.material; o.material = o.userData.depthMat || DEPTH; }
+    for (let i = 0; i < casters.length; i++) {
+      const e = casters[i], o = e.o;   // kind read every pass: instanceColor can appear after registration
+      e.prev = o.material; o.material = e.d || DEPTH[o.isInstancedMesh ? (o.instanceColor ? 2 : 1) : 0];
+    }
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(rt);
     renderer.clear(true, true, false);
     renderer.render(scene, cam);
     renderer.setRenderTarget(prev);
-    for (const o of casters) { o.material = o.userData._mat; o.userData._mat = null; }
+    for (let i = 0; i < casters.length; i++) { const e = casters[i]; e.o.material = e.prev; e.prev = null; }
 
     U.uShadowMat.value.copy(bias).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
     U.uShadowParams.value.set(1 / size, 0.1 / (cam.far - cam.near), 1, 0.06);
   }
 
-  return { configure, add, remove, update, camera: cam, get casters() { return casters.size; } };
+  return { configure, add, remove, update, camera: cam, get casters() { return casters.length; } };
 }

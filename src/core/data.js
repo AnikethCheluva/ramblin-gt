@@ -5,7 +5,7 @@ import { carveTrench } from './trench.js';
 
 // Per-building corrections where OSM is wrong or missing (sources: the landmark research notes and photos).
 // h / mh: metres above the pad; color: wall colour; arch: forces the buildings.js archetype; n: name ('' drops it);
-// lv: levels. Freshness fixes (as of 2026-12-02, sources in the audit) are marked "now".
+// lv: levels; rc: roof colour. Freshness fixes (as of 2026-12-02, sources in the audit) are marked "now".
 const FIX = {
   w42872520: { h: 6.8 },                              // Campus Recreation parking deck: two decks above Stamps Field
   w42706131: { mh: 7 },                               // Van Leer - MiRC skywalk: one glazed storey, open below
@@ -42,8 +42,31 @@ const FIX = {
   r3178624_1: { h: 26, lv: 6, arch: 'concrete', color: '#A9583B', win: [5.0, 0.18, 0.3, 0.8] },   // Howey H block
   r3178624: { h: 9, lv: 2, arch: 'concrete', color: '#A9583B', win: [5.0, 0.0, 0, 0] },            // Howey lecture-hall wing
   w179223077: { arch: 'office', color: '#E4DED0', h: 28, lv: 7 },   // Mason: cream precast, punched windows
-  w42831079: { arch: 'modern' },                      // Montgomery Knight: 1960s, not Hill-era
+  w42831079: { arch: 'concrete', color: '#9A4B36' },  // Montgomery Knight: brick, banded windows (no curtain wall)
   r3178625: { arch: 'modern' },                       // Weber SST III: 2010s brick and glass
+  // accuracy round 2 (campus materials audit). roof / rh: roof:shape and roof:height overrides.
+  w43332682: { arch: 'modern', color: '#9A4B36', lv: 4 },   // Whitaker (2003): red brick like Petit / ES&T
+  w42872637: { h: 11.5, lv: 2, arch: 'modern', color: '#9A4B36', win: [3.2, 0.5, 0.3, 0.8] },   // Instructional Center: two storeys, brick
+  w42877900: { arch: 'industrial', color: '#A7A9A6', rc: '#E6E2D6', h: 20, roof: 'round', rh: 5.5 },   // Brock IPF: ash-grey corrugated walls, bone-white curved metal roof (Fabral)
+  w42796721: { h: 12.5, lv: 2, rh: 4.5 },             // President's House: two storeys under a hipped slate roof
+  w42726100: { arch: 'historic', h: 15, lv: 3 },      // O'Keefe Main: 1920s brick school, stone trim
+  w42706129: { arch: 'modern', color: '#9A4B36', win: [3.0, 0.5, 0.3, 0.82] },   // Pettit MiRC: brick, punched windows
+  // Midtown towers (Wikipedia list of tallest buildings in Atlanta; NCR photo research/sq5.md c08). glass: curtain-wall
+  // tint; cw: true = glass curtain wall, false = punched windows in stone / precast; crown: 'step' = stepped top (cut out
+  // of h). Multi-part outlines need no h: buildings.js gives each part its own collider.
+  w886033995: { arch: 'tower', h: 97, lv: 21, cw: true, glass: '#3E7489' },   // NCR HQ north tower: blue-teal glass
+  w886033999: { arch: 'tower', cw: true, glass: '#3E7489' },                  // NCR HQ south tower
+  w1297223465: { h: 114, cw: true, glass: '#6F8E9C' },                        // Midtown Union office (2022), 26 floors
+  w1297223462: { h: 98, mh: 0, lv: 26, cw: true, glass: '#7D96A2' },         // Mira at Midtown Union, 26 floors: OSM has no podium under its 33.8 m min_height
+  w269843399: { h: 111.9, cw: false, color: '#C9A497', crown: 'step' },         // Regions Plaza: rose granite "mini One Atlantic"
+  w269843396: { h: 104.9, crown: 'step' },                                      // The Proscenium, 24 floors
+  w886024375: { cw: false, color: '#B5917F', crown: 'step' },                 // 1100 Peachtree: octagonal granite, ziggurat top
+  w1344870475: { h: 95.4, cw: true, glass: '#5F8696' },                         // Elevance (Anthem) Technology Center, 21 floors
+  w505414295: { h: 109 }, w885777452: { h: 109 },                             // Atlantic House, 32 floors
+  w505421514: { h: 107 },                                                     // Hanover Midtown, 31 floors
+  w1300593936: { h: 108 },                                                    // Nomia, 32 floors
+  w886034011: { arch: 'historic', color: '#8A4E3C' },                         // Biltmore (1924): the rest of the block
+  w42792949: { arch: 'historic', color: '#8A4E3C' },
 };
 // now: construction dirt where buildings are finished (1072 West Peachtree; Peterson Hall and Stella, built as landmarks)
 const DROP_AREAS = new Set(['w1429394320', 'w1451249433', 'w1209228407']);
@@ -138,6 +161,35 @@ function fixTerrain(t, H) {
       }
     }
   }
+  // BeltLine Northeast Trail under Piedmont Ave NE (OSM w226119769, bridge over the old rail cut): the DEM carries a
+  // ~3 m hump under the bridge (-28.2 to -25.0 to -27.7), leaving ~1.8 m headroom. Grade the cut floor straight from
+  // (2470.7, -2232.6) at -28.14 to (2431.7, -2319.2) at -27.87: full within 6 m of that line, eased out by 11 m.
+  {
+    const ax = 2470.7, az = -2232.6, bx = 2431.7, bz = -2319.2, L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
+    for (let j = Math.floor((-2335 - z0) / dx); j <= Math.ceil((-2215 - z0) / dx); j++) {
+      for (let i = Math.floor((2415 - x0) / dx); i <= Math.ceil((2490 - x0) / dx); i++) {
+        const px = x0 + i * dx - ax, pz = z0 + j * dx - az, t = px * ux + pz * uz, s = Math.abs(px * uz - pz * ux);
+        if (t < 0 || t > L || s > 11) continue;
+        const y = -28.14 + 0.27 * (t / L), e = Math.min(1, (11 - s) / 5, t / 10, (L - t) / 10), k = j * nx + i;
+        H[k] -= e * Math.max(0, H[k] - y);
+      }
+    }
+  }
+  // The BeltLine under Edgewood Ave, Freedom Pkwy, Virginia Ave and Piedmont Ave: ground.js's decks run level from rim
+  // to rim, which leaves the trail 3.2-4.3 m of headroom over the DEM's cut floor. Lower the floor by d (m) within 6 m
+  // of the trail centreline (x, z, heading ux, uz; eased out by 11 m) across the deck (|t| <= 12 m along the trail),
+  // easing back to the DEM at 4% along the trail, for about 4.6 m clear.
+  for (const [cx, cz, ux, uz, d] of [[2945.2, 2255.7, -0.068, 0.998, 1.6], [3489.7, 1130, 0.004, 1, 0.75],
+    [2727.4, -714.9, 0.541, 0.841, 1.5], [2446, -2290.4, -0.395, -0.919, 0.35]]) {
+    const T = 12 + d / 0.04, R = T + 11;
+    for (let j = Math.floor((cz - R - z0) / dx); j <= Math.ceil((cz + R - z0) / dx); j++) {
+      for (let i = Math.floor((cx - R - x0) / dx); i <= Math.ceil((cx + R - x0) / dx); i++) {
+        const px = x0 + i * dx - cx, pz = z0 + j * dx - cz, t = Math.abs(px * ux + pz * uz), s = Math.abs(px * uz - pz * ux);
+        const e = Math.min(1, (11 - s) / 5, (T - t) / (T - 12));
+        if (e > 0) H[j * nx + i] -= d * e;
+      }
+    }
+  }
 }
 
 const m = (a) => { const f = new Float32Array(a.length); for (let i = 0; i < a.length; i++) f[i] = a[i] * 0.1; return f; };
@@ -187,8 +239,9 @@ export async function loadData(base, onProgress) {
     const f = FIX[b.id] || {};
     const h = f.h ?? b.h * 0.1, mh = f.mh ?? (b.mh || 0) * 0.1;
     return {
-      id: b.id, ring, holes: b.hl ? b.hl.map(m) : null, h, mh, roofH: (b.rh || 0) * 0.1, levels: f.lv ?? (b.lv || 0),
-      type: b.t, name: f.n ?? (b.n || ''), roof: b.rs || '', roofColor: b.rc || '', color: f.color || b.bc || '', arch: f.arch || '', win: f.win || null, material: b.bm || '',
+      id: b.id, ring, holes: b.hl ? b.hl.map(m) : null, h, mh, roofH: f.rh ?? (b.rh || 0) * 0.1, levels: f.lv ?? (b.lv || 0),
+      type: b.t, name: f.n ?? (b.n || ''), roof: f.roof ?? (b.rs || ''), roofColor: f.rc || b.rc || '', color: f.color || b.bc || '', arch: f.arch || '', win: f.win || null, material: b.bm || '',
+      glass: f.glass || '', cw: f.cw ?? null, crown: f.crown || '',
       amenity: b.am || '', part: !!b.part, hasParts: !!b.hp, of: b.of || '', campus: !!b.cp, outer: !!b.o, cx, cz, area,
       y0: st.min, pad: st.median, top: st.median + h, bottom: st.median + mh,
     };

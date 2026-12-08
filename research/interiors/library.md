@@ -369,3 +369,26 @@ Open questions:
 | Archives Reading Room | 15 x 10 | ~3.5 | dark cork #5A3E2C | walnut bookcases #7A4A2C | Oak tables and green chairs among walnut shelves |
 | Sci-Fi Lounge | 10 x 8 | ~4 | carpet (inferred) #4A4C50 | travertine #D9CBB0, white curved shelves | Curved white book display looking down onto the pendants |
 | PG Gallery | 12 x 11 | ~3.5 | honey cork #B8864E | white, track lights | Small archive exhibit room |
+
+---
+
+## As built (src/interiors/library.js, Dec 2026)
+
+Scope: the renewed Price Gilbert Grove Level (the main floor you enter), the double-height Level 1 reading room above it, and the Grove link east into Crosland's book room. Local frame: origin at the Grove door, -z = south into PG, +x = west.
+
+| Space | Built extent (local) | Height | Photo basis |
+|---|---|---|---|
+| Grove Level hall (INFODesk, Gadgets, IMZ, study, workstations) | x -3.9..50, z -0.5..-29.6 (54 x 29 m, PG's footprint) | 3.4 m, amber wood-batten ceiling with linear LEDs | am02, am03 (ceiling, columns, north glass); IMZ size from hg.gatech.edu |
+| Sideways Cafe (SE corner) | x -3.9..10, z -16..-29.6 | 3.4 m | px3_sideways_1-5 (walnut counter, quartz top, subway tile, mural, bar tables) |
+| Level 1 reading room + Level 2 mezzanine | x -3.9..50, z 1.75..-17.5; mezzanine z -11.5..-17.5 at +7.72 | 6.9 m clear (3.82 to 10.72) | am08, pg.png (north glass, round dark columns, navy end wall + clock, light wood stair, glass rail, wood fascia, wood shelves) |
+| Grove link to Crosland | x -3.9..-16, z -18..-21 | 3.0 m | Inferred (the 2021 complex map shows the Grove-level connection) |
+| Crosland Grove book room | x -16..-34, z -14.5..-32 (18 x 17.5 m, under about two of Crosland's 10.3 m bays) | 8.4 m double height, mezzanine at the east end | am06, am07, am10 (pendant field, long tables, orange/blue/teal chairs, low white shelves, tall dark-mullion glass, Hinman brick outside) |
+
+Views out of the glass are painted in the shader: the Grove's gravel bed, walk and oaks (PG Grove glass), Midtown over the trees (Level 1 glass), and Hinman's brick highbay with its top windows (Crosland glass), all following the time of day.
+Simplified: the book room is shorter than the real 34 m (about 18 m of it is built); the bleacher stair, Crosland upper floors and PG Levels 3-4 are not built.
+
+### Review fixes (Dec 2026)
+- The Grove glass collider now stops at the Grove ceiling (3.4 m), so the Level 1 cantilever strip and its lounge seats by the north glass can be reached.
+- The Level 1 stair well now runs x 21.9..32.7, so the trailing camera stays inside the opening while a player climbs from the Grove (no jump, and it no longer ends up in front of the player). The z -7.6 table at x 23 was dropped, and the "LEVEL 1 READING ROOM" sign moved to x 24, z -8.2, facing the door.
+- The link floor now meets the Grove floor at the doorway (the 0.2 m gap is closed).
+- The Grove lounge groups are centred in the 8.42 m column bays (x 25.5, 33.9, 42.3), so no column passes through a chair.

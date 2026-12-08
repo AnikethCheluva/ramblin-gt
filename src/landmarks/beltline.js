@@ -10,11 +10,13 @@
 // Two draw calls, one material: the flat ribbons (no shadow) and the structures (cast shadows).
 
 const EAST = [2666,-813.1,2669.9,-806.6,2680.6,-789.3,2703,-752.9,2734.4,-704.1,2739,-698,2762.4,-672.5,2764.8,-669.5,2767.3,-666.5,2799.4,-618.7,2815.5,-593.4,2854.7,-525,2874.8,-489,2891.4,-453.4,2910.1,-406.3,2926.4,-348.4,2932.3,-326.1,2957,-232.6,2959.1,-223.8,3004.2,-4.4,3019.7,100.4,3024.9,125,3025.4,127.5,3032.2,159.5,3046,224.3,3058.1,278.3,3058.5,280.2,3062.9,295.2,3086.2,357.7,3086.9,363.8,3085.2,369.9,3085.1,376.1,3095.1,404.1,3096.9,407.7,3103.9,412.8,3106.5,415.9,3108.5,420.5,3109.1,421.7,3125,458.2,3144.9,493.1,3149.8,501.6,3199,577.7,3216.8,601.9,3234.6,626.2,3236.5,628.4,3254.9,649.6,3257.2,652.4,3278.8,677.3,3284.4,683.7,3309.4,713.5,3333.2,741.9,3355.4,766.9,3369.2,783.2,3389,806.4,3418.7,843.8,3441.4,878.9,3460.4,916.7,3464.5,927.4,3469.3,940,3478.2,970.7,3484.2,995.8,3489.5,1026.7,3492.1,1051.1,3492,1071.4,3492.2,1082.5,3489.6,1106.5,3489.8,1157.6,3487.6,1169.2,3484,1187.7,3475.7,1218.9,3467.7,1244,3465.3,1251.7,3463.9,1255.9,3458.6,1271.1,3450.3,1291.9,3434.5,1321.6,3423.2,1339.7,3415,1352.3,3406.9,1363.2,3404.8,1366,3394.6,1379.9,3374.2,1406.9,3350.4,1430.9,3284.5,1493.3,3283,1494.8,3225.4,1540.2,3220.7,1543.9,3178.1,1578.1,3143.5,1609.1,3112.5,1643.7,3101.1,1658.1,3086.7,1677.5,3075.6,1693.5,3054.2,1731.6,3036.8,1768.9,3027.1,1790.8,3013.1,1837.3,3002.5,1884.8,3001.5,1890.6,3000.6,1895.3,2998.6,1906.9,2993.3,1937.7,2982.1,2003.7,2980.1,2015,2971.6,2067.3,2967.1,2095.1,2957.4,2163.1,2950.1,2213.4,2946.1,2241.9,2944.9,2259.6,2945.2,2267.9,2947.4,2277.8,2954,2290.9,2957.1,2294.5,2967.9,2306.1,2973.7,2318.2,2979.7,2335.1,2985.1,2343.1,2992.8,2347.9,3001.4,2351.3,3007.3,2351.7,3011.9,2351.1,3017.7,2349.6,3085.3,2331.5,3089.2,2333.5,3096.1,2338.1,3104.3,2342.7];
-const NE = [2666,-813.1,2654.5,-832,2637.5,-857,2621.6,-878.8,2594.1,-918.6,2575.1,-948.4,2544.5,-998.2,2515.4,-1048.7,2505.5,-1067.9,2496.8,-1087,2493.7,-1094.8,2489.1,-1107.2,2481.4,-1128.3,2474.8,-1148.8,2471.7,-1160.7,2465.3,-1185.3,2461.3,-1196.8,2456.4,-1208.8,2449.6,-1226.7,2445.9,-1239,2443.4,-1251.6,2442.5,-1261.3,2441.8,-1271.5,2440.8,-1306.2,2441.2,-1327.3,2443.6,-1359.7,2445.2,-1375.5,2446.2,-1389.3,2446.2,-1399,2445.8,-1420.2,2446.1,-1438.8,2447.3,-1453.7,2449.9,-1474.2,2453.2,-1497.6,2456.1,-1513.1,2458.8,-1526.6,2460.9,-1540.6,2463.1,-1558.1,2464.3,-1567.8,2466.2,-1578.1,2469.3,-1591.1,2471.5,-1599.4,2472.2,-1604.3,2471.9,-1608.9,2470.7,-1613.3,2468.4,-1617.4,2465.3,-1621.2,2459.5,-1624.3,2452.5,-1626.1,2448.6,-1626.2,2442.8,-1624.6,2436.1,-1621.3,2435.2,-1620.8,2432.6,-1619.9,2428,-1619.6,2422.7,-1620.7,2420.1,-1622.1,2417.5,-1623.6,2413.9,-1626.4,2412.6,-1630.3,2412.6,-1631.8,2412.5,-1634.1,2413.9,-1638.2,2416.8,-1650.4,2420,-1672.9,2422.1,-1683.7,2424,-1692.3,2429.4,-1707.8,2435.9,-1724.2,2443,-1744.1,2445.6,-1753.4,2451.6,-1777.9,2454.2,-1787.9,2457.4,-1796.4,2463.6,-1810.1,2465.8,-1816.8,2467.4,-1824.1,2467.6,-1832.2,2467.5,-1839.8,2466,-1849.7,2464,-1859,2460.8,-1868.2,2457,-1876,2452.8,-1882.5,2448,-1887.5,2442.8,-1891.6,2439,-1893.9,2433.7,-1897.2,2430.2,-1900.3,2427.4,-1903.6,2424.9,-1908.1,2422.5,-1913.3,2418.8,-1921.9,2412.5,-1932,2402.1,-1944.8,2395.8,-1953.2,2392.5,-1964,2391.5,-1975.7,2393.1,-1986.7,2397.2,-1994.8,2403,-2002.8,2419.1,-2016.2,2433.6,-2029.9,2445.3,-2041.1,2457.5,-2055.8,2471.1,-2077.8,2480.1,-2094.6,2483.5,-2101.8,2485.7,-2105.5,2489,-2108.4,2492.9,-2110.1,2497.3,-2111.7,2495,-2120.5,2494,-2124.4,2491.2,-2134.8,2490,-2141.5,2489.9,-2147.3,2490.8,-2155.9,2491.2,-2165.4,2490.9,-2171.5,2489.3,-2181.5,2486.1,-2192.8,2481.2,-2206.8,2475.6,-2221,2462.1,-2252.9,2445.2,-2292.2,2445.1,-2292.3,2435.9,-2311.3,2389.6,-2399.8,2354.6,-2464.3,2348,-2475.2,2337.8,-2491.4,2329.5,-2505.5,2320.8,-2523,2313.9,-2539.5,2307.4,-2559.4];
+const NE = [2666,-813.1,2654.5,-832,2637.5,-857,2621.6,-878.8,2594.1,-918.6,2575.1,-948.4,2544.5,-998.2,2515.4,-1048.7,2505.5,-1067.9,2496.8,-1087,2493.7,-1094.8,2489.1,-1107.2,2481.4,-1128.3,2474.8,-1148.8,2471.7,-1160.7,2465.3,-1185.3,2461.3,-1196.8,2456.4,-1208.8,2449.6,-1226.7,2445.9,-1239,2443.4,-1251.6,2442.5,-1261.3,2441.8,-1271.5,2440.8,-1306.2,2441.2,-1327.3,2443.6,-1359.7,2445.2,-1375.5,2446.2,-1389.3,2446.2,-1399,2445.8,-1420.2,2446.1,-1438.8,2447.3,-1453.7,2449.9,-1474.2,2453.2,-1497.6,2456.1,-1513.1,2458.8,-1526.6,2460.9,-1540.6,2463.1,-1558.1,2464.3,-1567.8,2466.2,-1578.1,2469.3,-1591.1,2471.5,-1599.4,2472.2,-1604.3,2471.9,-1608.9,2470.7,-1613.3,2468.4,-1617.4,2465.3,-1621.2,2459.5,-1624.3,2452.5,-1626.1,2448.6,-1626.2,2442.8,-1624.6,2436.1,-1621.3,2435.2,-1620.8,2432.6,-1619.9,2428,-1619.6,2422.7,-1620.7,2420.1,-1622.1,2417.5,-1623.6,2413.9,-1626.4,2412.6,-1630.3,2412.6,-1631.8,2412.5,-1634.1,2413.9,-1638.2,2416.8,-1650.4,2420,-1672.9,2422.1,-1683.7,2424,-1692.3,2429.4,-1707.8,2435.9,-1724.2,2443,-1744.1,2445.6,-1753.4,2451.6,-1777.9,2454.2,-1787.9,2457.4,-1796.4,2463.6,-1810.1,2465.8,-1816.8,2467.4,-1824.1,2467.6,-1832.2,2467.5,-1839.8,2466,-1849.7,2464,-1859,2460.8,-1868.2,2457,-1876,2452.8,-1882.5,2448,-1887.5,2442.8,-1891.6,2439,-1893.9,2433.7,-1897.2,2430.2,-1900.3,2427.4,-1903.6,2424.9,-1908.1,2422.5,-1913.3,2418.8,-1921.9,2412.5,-1932,2402.1,-1944.8,2395.8,-1953.2,2392.5,-1964,2391.5,-1975.7,2393.1,-1986.7,2397.2,-1994.8,2403,-2002.8,2419.1,-2016.2,2433.6,-2029.9,2445.3,-2041.1,2457.5,-2055.8,2471.1,-2077.8,2480.1,-2094.6,2483.5,-2101.8,2485.7,-2105.5,2489,-2108.4,2492.9,-2110.1,2497.3,-2111.7,2495,-2120.5,2494,-2124.4,2491.2,-2134.8,2490,-2141.5,2489.9,-2147.3,2490.8,-2155.9,2491.2,-2165.4,2490.9,-2171.5,2489.3,-2181.5,2486.1,-2192.8,2481.2,-2206.8,2475.6,-2221,2462.1,-2252.9,2445.2,-2292.2,2445.1,-2292.3,2435.9,-2311.3,2389.6,-2399.8,2354.6,-2464.3,2348,-2475.2,2337.8,-2491.4,2329.5,-2505.5,2320.8,-2523,2313.9,-2539.5,2307.4,-2559.4,2303.7,-2570.4,2300.3,-2579.6,2292.7,-2596.0,2286.2,-2609.4,2258.7,-2668.8,2256.0,-2679.0];
 const H4W = [3071.4,1012.8,3011.3,1056.9,2962,993,2946.2,965.8,2942.4,945.4,2940.6,935.7,2940.5,917,2940.1,840.2,2940.4,819.9,2945.4,806.9,2947,744.5,2941.8,735.2,2939.2,719.6,2942.3,704.9,2948.3,602.9,2954.3,581,2959.8,565.6,2957.9,550.5,2970.6,539,2979.6,530.1,2978.2,514.1,2969.3,498.2,2958.6,466,2946.6,444,2940.1,433.1,2921.6,414.3,2908.6,401.1,2988.9,401.4,3007.6,437.2,3052.4,516.4,3091.7,586.1,3103,606.4,3109.1,617.4,3037.9,647,3033.3,653.5,3033,870,3007.5,892.5,3009.2,895.2,3012.5,900.5,3007.9,926.6,3036.1,927.7,3062,985.1,3059.3,985.8,3069,1007.5];
 const POND = [3034.1,612.2,3034.1,617.7,3032.2,622.1,3027.3,625,3021.5,624.9,3014.7,628.4,3010.4,632.8,3006.4,638.2,3001.6,647.6,2999.6,652.5,3000.3,657.1,3003,659.5,3006.4,663.2,3008.9,668.1,3009.2,674.4,3008.6,681.5,3006.7,687,3004.6,692.8,3002.6,696.8,3001.5,704.2,3001.8,711.5,3003.5,721.3,3001.8,729.5,2997.8,735.2,2989.6,738.8,2984.3,740.1,2984.3,737.3,2982.7,735,2980.1,732.7,2976.1,733.5,2973.8,735.5,2968.6,731,2966.1,724,2968.1,714.1,2974.3,705.7,2981.2,697,2985.2,687.8,2987.2,678.3,2986.7,669.2,2985.2,660.6,2981.6,651.8,2978.1,645.5,2973.8,640.9,2969.2,634.3,2964,628.5,2962.7,621,2964.4,612.3,2968.6,606.1,2975.3,601.3,2982,599.5,2990.4,599.8,2997,602.6,3001.6,607.3,3011,609.7,3014.4,611,3022.7,611.2,3029.6,608.6];
 const SKATE = [3390.3,1092.2,3394,1093.5,3394.7,1096,3393.3,1099.1,3394.9,1103,3398.3,1103,3401.6,1101.5,3403.5,1098.7,3407.5,1095.7,3410.9,1095.7,3415.5,1096.3,3437,1086.5,3439.5,1089.3,3459.8,1082.2,3461.9,1087.7,3425.3,1101.2,3422.3,1105.2,3417.9,1107,3415.8,1109.7,3413,1112.8,3408.1,1112.8,3403.5,1112.5,3400.1,1113.4,3396.1,1117.7,3393,1119.8,3390.6,1126.2,3383.8,1127.2,3378.3,1124.4,3374.6,1120.7,3374.3,1117.4,3375.5,1112.5,3378,1107.9,3377,1103.9,3377.7,1100,3377.7,1096.9,3376.4,1094.2,3377.3,1091.1,3375.2,1087.7,3377.3,1084.1,3377.7,1079.8,3378.9,1075.2,3383.5,1071.8,3387,1072,3388.7,1074.4,3389.8,1077.4,3389.8,1081.2,3391.6,1083,3393,1085.9,3391.8,1088.2];
 
+// OSM road bridges over the trail (bridge=yes, layer 1). ground.js builds their decks; this adds abutments under them.
+const OVER_IDS = ['w226119769', 'w44062174', 'w44062182', 'w29094065', 'w156324725', 'w9236399'];
 const W = 4.3;          // trail width (14 ft)
 const SH = 1.5;         // shoulder width
 const LAMP = 32;        // lamp spacing, metres of chainage
@@ -87,7 +89,7 @@ export async function build(ctx) {
   const lin = (hex) => { const c = look.lin(hex); return [c.r, c.g, c.b]; };
   const COL = {
     trail: lin('#C8C2B4'), mulch: lin('#8E5A3A'), gravel: lin('#9C958A'), conc: lin('#B5B0A5'), dark: lin('#2B2D2F'),
-    steel: lin('#1E2022'), road: lin('#4A4B4D'), water: lin('#4C7F95'), stone: lin('#9A9488'), lamp: lin('#3A3C3E'),
+    steel: lin('#1E2022'), sub: lin('#A39D91'), road: lin('#4A4B4D'), water: lin('#4C7F95'), stone: lin('#9A9488'), lamp: lin('#3A3C3E'),
   };
 
   // ------------------------------------------------------------------ writer: two buffers (flat, solid)
@@ -149,6 +151,8 @@ export async function build(ctx) {
   const roads = [];    // street stubs under the bridges: [x, z, ux, uz, halfLen, halfWidth]
   const lampsAt = [];
   let wallId = 0, segId = 0;
+  const OVERS = planOverpasses(ctx);
+  const underDeck = (x, z) => OVERS.some((o) => inRing(o.ring, x, z));
 
   function buildTrail(pts, name, bridgeSpans) {
     const sm = samples(pts);
@@ -184,6 +188,18 @@ export async function build(ctx) {
       o.span = onSpan(o.s);
     }
 
+    // lamp k stands at chainage LAMP/2 + k*LAMP unless a road bridge is over or against it; the shader's pool for a
+    // missing lamp is switched off through the ribbon's 4th attribute (1 = no lamp)
+    const memo = new Map(), sEnd = sm[sm.length - 1].s;
+    const noLamp = (s) => {
+      const k = Math.round((s - LAMP / 2) / LAMP);
+      if (!memo.has(k)) {
+        const sl = LAMP / 2 + k * LAMP, [x0, z0, tx, tz] = at(sm, sl), off = W / 2 + 0.5, x = x0 - tz * off, z = z0 + tx * off;
+        memo.set(k, sl < 0 || sl >= sEnd || [-3, 0, 3].some((e) => underDeck(x + tx * e, z + tz * e)) ? 1 : 0);
+      }
+      return memo.get(k);
+    };
+
     // ribbon + shoulders (flat buffer); bridge spans get a deck instead of shoulders
     for (let k = 0; k < sm.length - 1; k++) {
       const A = sm[k], B = sm[k + 1];
@@ -197,7 +213,8 @@ export async function build(ctx) {
       };
       const a = prof(A), b = prof(B);
       buf = FLAT; kind = TRAIL; col = COL.trail;
-      quad(a.eL, a.eR, b.eR, b.eL, [0, 1, 0], [A.s, -1, 0], [A.s, 1, 0], [B.s, 1, 0], [B.s, -1, 0]);
+      const na = noLamp(A.s), nb = noLamp(B.s);
+      quad(a.eL, a.eR, b.eR, b.eL, [0, 1, 0], [A.s, -1, na], [A.s, 1, na], [B.s, 1, nb], [B.s, -1, nb]);
       if (A.span && B.span) continue;
       kind = SHOULDER; col = COL.mulch;
       quad(a.oL, a.eL, b.eL, b.oL, [0, 1, 0], [A.s, -2, 0], [A.s, -1, 0], [B.s, -1, 0], [B.s, -2, 0]);
@@ -278,7 +295,7 @@ export async function build(ctx) {
         run = [];
       };
       for (const o of sm) {
-        if (o.span || deckAt(o.s)) { flush(); continue; }
+        if (o.span || deckAt(o.s) || underDeck(o.x, o.z)) { flush(); continue; }
         const sx = -o.tz * side, sz = o.tx * side;
         const hc = Math.max(S(o.x + sx * 7.5, o.z + sz * 7.5), S(o.x + sx * 10, o.z + sz * 10)) - o.y;
         if (hc > 1.6) run.push({ o, h: Math.min(hc + 0.3, 5.5) }); else flush();
@@ -288,7 +305,8 @@ export async function build(ctx) {
 
     // lamps: one side, every 32 m of chainage (the shader lights matching pools on the concrete)
     buf = SOLID;
-    for (let s = LAMP / 2; s < sm[sm.length - 1].s; s += LAMP) {
+    for (let s = LAMP / 2; s < sEnd; s += LAMP) {
+      if (noLamp(s)) continue;   // no lamp under or against a road bridge
       const [x0, z0, tx, tz] = at(sm, s), side = 1, off = W / 2 + 0.5;
       const x = x0 - tz * side * off, z = z0 + tx * side * off, d = onSpan(s);
       const y0 = d ? deckY(d, s) + 0.07 : Math.min(S(x, z), h5(x, z)) - 0.2;
@@ -334,7 +352,76 @@ export async function build(ctx) {
   }
 
   const east = buildTrail(EAST, 'Eastside', BRIDGES);
-  buildTrail(NE, 'Northeast', []);
+  const ne = buildTrail(NE, 'Northeast', [[139, 140, 'Clear Creek', 0]]);   // research/beltline_route.json span 138-139 (NE runs one ahead)
+
+  // ------------------------------------------------------------------ under the road bridges over the trail
+  // Piedmont Ave, Highland Ave, Edgewood Ave and Freedom Pkwy cross over the old rail cut (OSM bridge=yes, layer 1).
+  // ground.js builds their decks (level between the banks, parapets, collision); the trail runs on underneath. This
+  // adds what holds them up: concrete abutment walls along both trail edges, from the cut floor to the deck soffit,
+  // and wing walls under the deck edges closing the fill behind them. Trail lamps and cut walls stop under the deck.
+  for (const o of OVERS) {
+    const { d, cx, cz, a } = o, th = d.th ?? 1.2;
+    const mx = -o.tz, mz = o.tx;                                       // across the trail
+    const f = (x, z) => (x - cx) * mx + (z - cz) * mz;                 // signed offset from the trail centre line
+    const soffit = (x, z) => d.heightAt(x, z) - th;                   // ground.js decks are 1.2 m slabs
+    const r = d.ring, n = r.length / 2;
+    buf = SOLID; kind = CONC; col = COL.sub;
+    const wall = (ax, az, bx, bz, hint, sink) => {
+      const ga = S(ax, az) - sink, gb = S(bx, bz) - sink, ta = soffit(ax, az), tb = soffit(bx, bz);
+      if (ga >= ta && gb >= tb) return;
+      quad([ax, Math.min(ga, ta), az], [bx, Math.min(gb, tb), bz], [bx, tb, bz], [ax, ta, az], hint, [0, 0, 0], [0, 0, 0], [0, tb - gb, 0], [0, ta - ga, 0]);
+      const l = Math.hypot(bx - ax, bz - az);
+      if (l > 0.2) C.addBox((ax + bx) / 2 - hint[0] * 0.3, (az + bz) / 2 - hint[2] * 0.3, 0.3, l / 2, Math.atan2(bx - ax, bz - az),
+        { top: Math.min(ta, tb), bottom: Math.min(ga, gb) - 2, id: `beltline:abut${segId++}`, walkable: false });
+    };
+    // wing walls: every ring edge, cut where it enters the trail opening (f is linear along an edge)
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, ax = r[i * 2], az = r[i * 2 + 1], bx = r[j * 2], bz = r[j * 2 + 1];
+      const L = Math.hypot(bx - ax, bz - az);
+      if (L < 0.05) continue;
+      const out = [(bz - az) / L, 0, -(bx - ax) / L];                 // outward for a CCW ring
+      const fa = f(ax, az), fb = f(bx, bz), cuts = [0, 1];
+      for (const e of [-a, a]) if ((fa - e) * (fb - e) < 0) cuts.push((e - fa) / (fb - fa));
+      cuts.sort((p, q) => p - q);
+      for (let k = 0; k < cuts.length - 1; k++) {
+        const t0 = cuts[k], t1 = cuts[k + 1], tm = (t0 + t1) / 2;
+        if (Math.abs(fa + (fb - fa) * tm) < a) continue;
+        const pieces = Math.max(1, Math.ceil(((t1 - t0) * L) / 3));
+        for (let q = 0; q < pieces; q++) {
+          const u0 = t0 + ((t1 - t0) * q) / pieces, u1 = t0 + ((t1 - t0) * (q + 1)) / pieces;
+          wall(ax + (bx - ax) * u0, az + (bz - az) * u0, ax + (bx - ax) * u1, az + (bz - az) * u1, out, 0.6);
+        }
+      }
+    }
+    // abutments: the lines f = +-a across the deck, between where they cross the ring
+    for (const e of [-a, a]) {
+      const hits = [];
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n, ax = r[i * 2], az = r[i * 2 + 1], bx = r[j * 2], bz = r[j * 2 + 1], fa = f(ax, az), fb = f(bx, bz);
+        if ((fa - e) * (fb - e) <= 0 && fa !== fb) { const t = (e - fa) / (fb - fa); hits.push([ax + (bx - ax) * t, az + (bz - az) * t]); }
+      }
+      if (hits.length < 2) continue;
+      hits.sort((p, q) => (p[0] - q[0]) * o.tx + (p[1] - q[1]) * o.tz);
+      const [p0, p1] = [hits[0], hits[hits.length - 1]], hint = [-mx * Math.sign(e), 0, -mz * Math.sign(e)];
+      const pieces = Math.max(1, Math.ceil(Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / 3));
+      const wid = 40 + segId++;   // one mural id per abutment wall, so its 8 m panels run across the 3 m pieces
+      for (let q = 0; q < pieces; q++) {
+        const u0 = q / pieces, u1 = (q + 1) / pieces;
+        // painted panels on the trail side, like the cut walls (0.6 of them)
+        kind = hash(o.id.length * 7 + e, cx) < 0.6 ? MURAL : CONC;
+        const ax = p0[0] + (p1[0] - p0[0]) * u0, az = p0[1] + (p1[1] - p0[1]) * u0, bx = p0[0] + (p1[0] - p0[0]) * u1, bz = p0[1] + (p1[1] - p0[1]) * u1;
+        const ga = S(ax, az) - 0.8, gb = S(bx, bz) - 0.8, ta = soffit(ax, az), tb = soffit(bx, bz);
+        const sa = (ax - cx) * o.tx + (az - cz) * o.tz, sb = (bx - cx) * o.tx + (bz - cz) * o.tz, y0 = S(cx, cz);
+        if (ga < ta || gb < tb) {
+          quad([ax, Math.min(ga, ta), az], [bx, Math.min(gb, tb), bz], [bx, tb, bz], [ax, ta, az], hint,
+            [sa, Math.min(ga, ta) - y0, wid], [sb, Math.min(gb, tb) - y0, wid], [sb, tb - y0, wid], [sa, ta - y0, wid]);
+          C.addBox((ax + bx) / 2 - hint[0] * 0.3, (az + bz) / 2 - hint[2] * 0.3, 0.3, Math.hypot(bx - ax, bz - az) / 2, Math.atan2(bx - ax, bz - az),
+            { top: Math.min(ta, tb), bottom: Math.min(ga, gb) - 2, id: `beltline:abut${segId++}`, walkable: false });
+        }
+      }
+      kind = CONC;
+    }
+  }
 
   // ------------------------------------------------------------------ streets under the bridges
   buf = FLAT; kind = ROAD; col = COL.road;
@@ -400,7 +487,7 @@ export async function build(ctx) {
   // ------------------------------------------------------------------ trees along the old rail corridor, map, marker
   const trees = [];
   const skip = (x, z) => (x > 2800 && x < 3140 && z > 120 && z < 390)            // Ponce City Market, 725 Ponce, Ford lofts
-    || inRing(POND, x, z) || (x > 3370 && x < 3470 && z > 1065 && z < 1135)      // pond, skatepark
+    || inRing(POND, x, z) || underDeck(x, z) || (x > 3370 && x < 3470 && z > 1065 && z < 1135)      // pond, skatepark
     || roads.some(([rx, rz, ux, uz, hl, hw]) => { const dx = x - rx, dz = z - rz, a = dx * ux + dz * uz; return Math.abs(a) < hl && Math.abs(dx * uz - dz * ux) < hw + 4; });
   for (const [pts, gap] of [[EAST, 11], [NE, 14]]) {
     const sm = samples(pts, gap);
@@ -420,12 +507,43 @@ export async function build(ctx) {
   }
   const prevT = ctx.anchors.landmarkTrees;
   ctx.anchors.landmarkTrees = prevT ? Float32Array.from([...prevT, ...trees]) : new Float32Array(trees);
+  for (const o of OVERS) ctx.treeless.push(new Float32Array(o.ring));
   ctx.treeless.push(new Float32Array(buffer(EAST, W / 2 + SH)), new Float32Array(buffer(NE, W / 2 + SH)),
     new Float32Array([3080, 380, 3088, 400, 2990, 330, 2990, 300]));   // the open skyline view west from the North Ave bridge
 
   ctx.markers.set('beltline:trailhead', { x: EAST[0], z: EAST[1], label: 'Atlanta BeltLine Eastside Trail', color: '#B3A369', kind: 'pin', range: 350 });
   ctx.anchors.beltline = { east: east.map((o) => [o.x, o.y, o.z]), trailhead: [EAST[0], EAST[1]], lines: [EAST, NE] };   // lines: flat [x, z, ...] for the map
   return group;
+}
+
+
+// Crossing of polyline p with polyline t: point and t's unit tangent there.
+function crossing(p, t) {
+  for (let i = 0; i + 3 < p.length; i += 2) for (let j = 0; j + 3 < t.length; j += 2) {
+    const ax = p[i], az = p[i + 1], rx = p[i + 2] - ax, rz = p[i + 3] - az, cx = t[j], cz = t[j + 1], sx = t[j + 2] - cx, sz = t[j + 3] - cz;
+    const den = rx * sz - rz * sx;
+    if (Math.abs(den) < 1e-9) continue;
+    const u = ((cx - ax) * sz - (cz - az) * sx) / den, v = ((cx - ax) * rz - (cz - az) * rx) / den;
+    if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+    const l = Math.hypot(sx, sz);
+    return { x: ax + rx * u, z: az + rz * u, tx: sx / l, tz: sz / l };
+  }
+  return null;
+}
+
+// The ground module's decks for the road bridges over the trail, with where each crosses the trail.
+function planOverpasses(ctx) {
+  const out = [], decks = (ctx.ground && ctx.ground.decks) || [];
+  for (const r of ctx.world.roads) {
+    if (!OVER_IDS.includes(r.id)) continue;
+    const d = decks.find((k) => k.id === r.id || (k.src && k.src.has && k.src.has(r.id)));
+    if (!d || !d.heightAt || out.some((o) => o.d === d)) continue;
+    for (const T of [EAST, NE]) {
+      const c = crossing(r.pts, T);
+      if (c) out.push({ id: r.id, d, ring: d.ring, cx: c.x, cz: c.z, tx: c.tx, tz: c.tz, a: W / 2 + SH + 0.6 });
+    }
+  }
+  return out;
 }
 
 function ccw(r) {
@@ -489,7 +607,7 @@ if (kind == 0) {
   albedo = vColor * (0.92 + 0.12 * n) * (1.0 - 0.06 * smoothstep(0.75, 1.0, abs(v)));
   albedo = mix(albedo, uJoint, max(j, c));
   float d = abs(fract(s / 32.0) - 0.5) * 32.0;
-  emissive += uWarm * 0.16 * exp(-d * d / 45.0) * (1.0 - 0.35 * abs(v)) * uNight;
+  emissive += uWarm * 0.16 * exp(-d * d / 45.0) * (1.0 - 0.35 * abs(v)) * uNight * (1.0 - vK.w);   // w: no lamp here
 } else if (kind == 1) {
   // shoulders: red mulch with grass tufts (west) or ballast gravel (east)
   float n = fbm3(vWorld.xz * 0.9), g = smoothstep(0.55, 0.7, fbm3(vWorld.xz * 0.21 + 7.0));

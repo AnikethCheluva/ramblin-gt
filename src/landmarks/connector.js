@@ -4,14 +4,17 @@
 // show: vertical retaining walls where the cut is steep (cast-in-place panels, buff ashlar MSE blocks near 14th),
 // coping, chain-link or black picket fence on top, Jersey barriers at the wall foot, the tall median barrier (a
 // retaining wall where the NB lanes run higher south of North Ave), twin-arm median lights, high masts near 14th,
-// median piers under the decks, green overhead signs (plain text, no shields) on the bridge fascias and two gantries.
-// Three draw calls: concrete and metal (kinds painted in the shader), fences (cut out), signs (canvas atlas).
+// median piers under the decks, green overhead signs (plain text, no shields) on the bridge fascias and two gantries,
+// and the whole 17th Street Bridge north of the trench (bridge17). Three draw calls: concrete and metal (kinds painted in the shader), fences (cut out), signs (canvas atlas).
 import { trenchWays, TRENCH, FOOT } from '../core/trench.js';
 
 export const meta = {
   key: 'connector',
   name: 'Downtown Connector (I-75/85)',
-  osmIds: [],
+  // The 17th Street Bridge's ways (built here, see bridge17): the four carriageways, the two sidewalks and the
+  // crosswalk at the I-75 ramp signal (all bridge=yes, so ground.js would otherwise build them as decks/footbridges).
+  osmIds: ['w112508108', 'w26786744', 'w963897075', 'w1452444264',
+    'w636143630', 'w1354310196', 'w1354310197', 'w636143784', 'w1354310195'],
   anchor: [600, -250],
   facts: [
     'I-75 and I-85 share about 14 lanes through Midtown',
@@ -22,7 +25,7 @@ export const meta = {
 };
 
 // Shader kinds (aK.x).
-const PLAIN = 0, WALL = 1, MSE = 2, COPING = 3, BARRIER = 4, TOPG = 5, LAMP = 6, ASPH = 7, CHAIN = 8, PICKET = 9;
+const PLAIN = 0, WALL = 1, MSE = 2, COPING = 3, BARRIER = 4, TOPG = 5, LAMP = 6, ASPH = 7, CHAIN = 8, PICKET = 9, DECK = 10;
 
 // Signs (plain text, research/connector.md "Signage"). Lines: [text, size]; tab: small panel above; band: yellow strip.
 const SIGNS = [
@@ -71,12 +74,25 @@ export async function build(ctx) {
     r.cum = new Float32Array(n);
     for (let i = 1; i < n; i++) r.cum[i] = r.cum[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
     r.len = r.cum[n - 1];
+    // Segment grid (16 m cells) for the threshold test `close` below.
+    r.grid = new Map();
+    for (let i = 0; i < n - 1; i++) {
+      const ax = p[i * 2], az = p[i * 2 + 1], bx = p[i * 2 + 2], bz = p[i * 2 + 3];
+      for (let gx = Math.floor(Math.min(ax, bx) / 16); gx <= Math.floor(Math.max(ax, bx) / 16); gx++)
+        for (let gz = Math.floor(Math.min(az, bz) / 16); gz <= Math.floor(Math.max(az, bz) / 16); gz++) {
+          const key = gx * 4096 + gz, l = r.grid.get(key);
+          if (l) l.push(i * 2); else r.grid.set(key, [i * 2]);
+        }
+    }
+    r.at = 0;
   }
   const at = (r, s) => {   // point and unit tangent at arc length s
     const p = r.p, c = r.cum, n = p.length / 2;
     s = Math.max(0, Math.min(r.len, s));
-    let i = 0;
+    // resume from the last segment when s has not gone back past it (cum is non-decreasing: same answer as from 0)
+    let i = c[r.at] < s ? r.at : 0;
     while (i < n - 2 && c[i + 1] < s) i++;
+    r.at = i;
     const L = c[i + 1] - c[i] || 1, u = (s - c[i]) / L, tx = (p[i * 2 + 2] - p[i * 2]) / L, tz = (p[i * 2 + 3] - p[i * 2 + 1]) / L;
     return { x: p[i * 2] + tx * L * u, z: p[i * 2 + 1] + tz * L * u, tx, tz };
   };
@@ -90,7 +106,20 @@ export async function build(ctx) {
     }
     return { d: best, s };
   };
-  const inZone = (x, z, self, slack = 0) => ways.some((r) => r !== self && near(r, x, z).d < r.e - slack);
+  // near(r, x, z).d < t, testing only the segments in grid cells within t (+1 m) of the point; same per-segment distance.
+  const close = (r, x, z, t) => {
+    const p = r.p, g0 = Math.floor((x - t - 1) / 16), g1 = Math.floor((x + t + 1) / 16), h0 = Math.floor((z - t - 1) / 16), h1 = Math.floor((z + t + 1) / 16);
+    for (let gx = g0; gx <= g1; gx++) for (let gz = h0; gz <= h1; gz++) {
+      const l = r.grid.get(gx * 4096 + gz);
+      if (l) for (const i of l) {
+        const ax = p[i], az = p[i + 1], bx = p[i + 2] - ax, bz = p[i + 3] - az, L2 = bx * bx + bz * bz || 1;
+        const u = Math.max(0, Math.min(1, ((x - ax) * bx + (z - az) * bz) / L2));
+        if (Math.hypot(ax + bx * u - x, az + bz * u - z) < t) return true;
+      }
+    }
+    return false;
+  };
+  const inZone = (x, z, self, slack = 0) => ways.some((r) => r !== self && close(r, x, z, r.e - slack));
 
   // ---------------------------------------------------------------- obstacles: building footprints and street ribbons
   // 1 m bitmap over the corridor window. Wall blocks stop short of them.
@@ -104,14 +133,30 @@ export async function build(ctx) {
     }
     return c;
   };
+  const xs = [];
   for (const b of ctx.world.buildings) {
     if (b.part || b.cx < OX - 150 || b.cx > OX + OW + 150 || b.cz < OZ - 150 || b.cz > OZ + OH + 150) continue;
     const r = b.ring;
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (let i = 0; i < r.length; i += 2) { x0 = Math.min(x0, r[i]); x1 = Math.max(x1, r[i]); z0 = Math.min(z0, r[i + 1]); z1 = Math.max(z1, r[i + 1]); }
-    for (let z = Math.max(0, Math.floor(z0 - OZ - 1)); z <= Math.min(OH - 1, Math.ceil(z1 - OZ + 1)); z++)
-      for (let x = Math.max(0, Math.floor(x0 - OX - 1)); x <= Math.min(OW - 1, Math.ceil(x1 - OX + 1)); x++)
-        if (inRing(OX + x + 0.5, OZ + z + 0.5, r)) obst[z * OW + x] = 1;
+    // Scanline fill, the same test as inRing per cell centre: a cell is in when an odd number of edge crossings lie
+    // to its right (crossings computed with inRing's own expression).
+    for (let z = Math.max(0, Math.floor(z0 - OZ - 1)); z <= Math.min(OH - 1, Math.ceil(z1 - OZ + 1)); z++) {
+      const pz = OZ + z + 0.5;
+      xs.length = 0;
+      for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+        const xi = r[i], zi = r[i + 1], xj = r[j], zj = r[j + 1];
+        if ((zi > pz) !== (zj > pz)) xs.push(((xj - xi) * (pz - zi)) / (zj - zi) + xi);
+      }
+      if (!xs.length) continue;
+      xs.sort((a, b) => a - b);
+      let k = 0;
+      for (let x = Math.max(0, Math.floor(x0 - OX - 1)); x <= Math.min(OW - 1, Math.ceil(x1 - OX + 1)); x++) {
+        const px = OX + x + 0.5;
+        while (k < xs.length && xs[k] <= px) k++;
+        if ((xs.length - k) & 1) obst[z * OW + x] = 1;
+      }
+    }
   }
   const trenchIds = new Set(ways.flatMap((r) => r.ids));
   for (const r of ctx.world.roads) {
@@ -198,7 +243,7 @@ export async function build(ctx) {
         let o = r.e, Tmax = 8, between = false;
         // Another carriageway or ramp right beside this one: the wall stands halfway between their edges and is as
         // thick as the gap (a ramp climbing beside the main line, exit 249D, the NB entries south of North Ave).
-        const other = ways.find((w) => w !== r && near(w, c.x + nx * (r.e + 1.5), c.z + nz * (r.e + 1.5)).d < w.e - 0.5);
+        const other = ways.find((w) => w !== r && close(w, c.x + nx * (r.e + 1.5), c.z + nz * (r.e + 1.5), w.e - 0.5));
         if (other) {
           const D = near(other, c.x, c.z).d;
           if (D < r.hw + other.hw + 1.5) { flush(); continue; }
@@ -345,7 +390,7 @@ export async function build(ctx) {
       const gap = best.d - r.hw - best.m.hw;
       if (gap < 0.5) { prev = null; continue; }
       const mid = r.hw + gap / 2, mx = c.x + ux * mid, mz = c.z + uz * mid;
-      if (inZone(mx, mz, null, 1) && ways.some((w) => !w.main && near(w, mx, mz).d < w.hw + 0.5)) { prev = null; continue; }
+      if (inZone(mx, mz, null, 1) && ways.some((w) => !w.main && close(w, mx, mz, w.hw + 0.5))) { prev = null; continue; }
       const yS = H(c.x + ux * (r.hw + 0.5), c.z + uz * (r.hw + 0.5)), yN = H(o.x - ux * (best.m.hw + 0.5), o.z - uz * (best.m.hw + 0.5));
       const cur = { x: mx, z: mz, yS, yN, ux, uz, gap, s };
       if (gap < 14 && prev) {
@@ -394,11 +439,10 @@ export async function build(ctx) {
         const nx = -c.tz * side, nz = c.tx * side;
         let out = r.e - 0.6;
         for (const m of opp) {
-          const h = near(m, c.x + nx * (r.hw + 2), c.z + nz * (r.hw + 2));
-          if (h.d < m.hw + 16) { const D = near(m, c.x, c.z).d; out = Math.min(out, (D - m.hw + r.hw) / 2 - 0.5); }
+          if (close(m, c.x + nx * (r.hw + 2), c.z + nz * (r.hw + 2), m.hw + 16)) { const D = near(m, c.x, c.z).d; out = Math.min(out, (D - m.hw + r.hw) / 2 - 0.5); }
         }
         let o = out;
-        while (o > r.hw + 0.3 && ways.some((w) => w !== r && near(w, c.x + nx * o, c.z + nz * o).d < w.hw + 0.3)) o -= 0.5;
+        while (o > r.hw + 0.3 && ways.some((w) => w !== r && close(w, c.x + nx * o, c.z + nz * o, w.hw + 0.3))) o -= 0.5;
         cur.o.push(o);
       }
       if (prev) for (let k = 0; k < 2; k++) {
@@ -429,10 +473,20 @@ export async function build(ctx) {
 
   // ---------------------------------------------------------------- decks: median piers, fascia signs
   const decks = (ctx.ground && ctx.ground.decks) || [];
-  const deckAt = (x, z) => decks.find((d) => inRing(x, z, d.ring));
+  // bounding box first (padded 1 cm): outside it inRing is false
+  const dbb = new Map(decks.map((d) => {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (let i = 0; i < d.ring.length; i += 2) { x0 = Math.min(x0, d.ring[i]); x1 = Math.max(x1, d.ring[i]); z0 = Math.min(z0, d.ring[i + 1]); z1 = Math.max(z1, d.ring[i + 1]); }
+    return [d, [x0 - 0.01, z0 - 0.01, x1 + 0.01, z1 + 0.01]];
+  }));
+  const inDeckRing = (x, z, d) => { const b = dbb.get(d); return x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && inRing(x, z, d.ring); };
+  const deckAt = (x, z) => decks.find((d) => inDeckRing(x, z, d));
   // Where a carriageway passes under a deck: [s_in, s_out, deck]
+  const underMemo = new Map();
   const under = (r) => {
+    if (underMemo.has(r)) return underMemo.get(r);
     const out = [];
+    underMemo.set(r, out);
     let cur = null;
     for (let s = 0; s <= r.len; s += 1) {
       const c = at(r, s), d = deckAt(c.x, c.z);
@@ -475,7 +529,7 @@ export async function build(ctx) {
         let t = 0;
         while (t < 90) {
           const x = c.x + ex * sg * (t + 1), z = c.z + ez * sg * (t + 1);
-          if (!inRing(x, z, a.d.ring) || H(x, z) > a.d.heightAt(x, z) - 1.25 - gd) break;
+          if (!inDeckRing(x, z, a.d) || H(x, z) > a.d.heightAt(x, z) - 1.25 - gd) break;
           t += 1;
         }
         return t;
@@ -588,6 +642,8 @@ export async function build(ctx) {
     }
   }
 
+  const b17 = bridge17(ctx, { G, F, quad, member, box, col, coll, fl, treeless, C });
+
   // ---------------------------------------------------------------- meshes
   const toGeom = (g, uv) => {
     const geo = new THREE.BufferGeometry();
@@ -602,9 +658,10 @@ export async function build(ctx) {
   const kPars = 'attribute vec4 aK; varying vec4 vK;';
   const concrete = ctx.look.litMaterial({
     vertexColors: true, vertexPars: kPars, vertexMain: 'vK = aK;',
-    fragmentPars: 'varying vec4 vK; uniform vec3 uJoint; uniform vec3 uStain; uniform vec3 uLamp;',
+    fragmentPars: 'varying vec4 vK; uniform vec3 uJoint; uniform vec3 uStain; uniform vec3 uLamp; uniform vec3 uPaint; uniform vec3 uYellow;',
     fragmentMain: CONCRETE_FRAG,
-    uniforms: { uJoint: { value: ctx.look.linV('#8E8370') }, uStain: { value: ctx.look.linV('#8F8A80') }, uLamp: { value: ctx.look.linV('#FFB45A') } },
+    uniforms: { uJoint: { value: ctx.look.linV('#8E8370') }, uStain: { value: ctx.look.linV('#8F8A80') }, uLamp: { value: ctx.look.linV('#FFB45A') },
+      uPaint: { value: ctx.look.linV('#ECECE6') }, uYellow: { value: ctx.look.linV('#E0BE4A') } },
   });
   const fence = ctx.look.litMaterial({
     vertexColors: true, side: THREE.DoubleSide, vertexPars: kPars + ' attribute vec2 aUV; varying vec2 vUV;', vertexMain: 'vK = aK; vUV = aUV;',
@@ -636,8 +693,178 @@ export async function build(ctx) {
     treeless.push(fl(L));
   }
   ctx.treeless.push(...treeless);
-  group.userData.stats = { walls: nWalls, lamps: lamps.length, tris: (G.P.length + F.P.length + S.P.length) / 9 };
+  group.userData.stats = { walls: nWalls, lamps: lamps.length, b17, tris: (G.P.length + F.P.length + S.P.length) / 9 };
   return group;
+}
+
+// ------------------------------------------------------------------ the 17th Street Bridge
+// Atlantic Station to Midtown over I-75/85 and its ramps (2005; research/connector.md "17th Street Bridge", p10, p19).
+// North of the trench; its OSM ways (carriageways, sidewalks, crosswalk) are in meta.osmIds so the ground pass does not
+// paint them, and the deck is built here. The fine ground region covers it (data/world.json core), so ground.js's OSM
+// bridge-deck loop must also skip ctx.suppress, or it builds its own deck and parapets inside this one.
+// The deck is level between hand-set ends that sit on the ground: the Atlantic Station platform (y -7.75, x 330) and the Spring St side (y -8.95, x 655). 41.8 m wide (NBI): two 3-lane carriageways, wide raised sidewalks,
+// a low parapet with a steel railing and black lantern posts; beige haunched plate girders (the fascia girders form the outer faces) on round-column
+// piers placed only where no road runs under them (the medians and gores).
+const B17_LINE = [[330, -1826], [361, -1826], [380, -1828.5], [420, -1839.5], [625, -1902], [655, -1909]];
+const B17_Y0 = -7.75, B17_Y1 = -8.95, B17_HALF = 20.9, B17_ROAD = 11.6, B17_KERB = 0.18, B17_PARA = 0.75;
+const B17_PIERS = [38, 130, 225, 290];   // target stations (m from the west end): 2 approach + 3 main spans
+function bridge17(ctx, { G, F, quad, member, box, col, coll, fl, treeless, C }) {
+  const H = ctx.heightAt;
+  // centreline resampled every metre and smoothed (3 passes of +-8 m), so the curve has no kinks; the ends stay put
+  // so the deck meets the ground where B17_LINE says
+  let pts = [];
+  for (let i = 0; i < B17_LINE.length - 1; i++) {
+    const [ax, az] = B17_LINE[i], [bx, bz] = B17_LINE[i + 1], n = Math.ceil(Math.hypot(bx - ax, bz - az));
+    for (let k = 0; k < n; k++) pts.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
+  }
+  pts.push(B17_LINE[B17_LINE.length - 1]);
+  for (let pass = 0; pass < 3; pass++) {
+    pts = pts.map((_, i) => {
+      if (i === 0 || i === pts.length - 1) return pts[i];
+      let x = 0, z = 0, k = 0;
+      for (let j = Math.max(0, i - 8); j <= Math.min(pts.length - 1, i + 8); j++) { x += pts[j][0]; z += pts[j][1]; k++; }
+      return [x / k, z / k];
+    });
+  }
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const L = cum[cum.length - 1];
+  const frame = (s) => {
+    let i = 0;
+    while (i < pts.length - 2 && cum[i + 1] < s) i++;
+    const l = cum[i + 1] - cum[i] || 1, u = Math.max(0, Math.min(1, (s - cum[i]) / l));
+    const tx = (pts[i + 1][0] - pts[i][0]) / l, tz = (pts[i + 1][1] - pts[i][1]) / l;
+    return { s, x: pts[i][0] + tx * l * u, z: pts[i][1] + tz * l * u, tx, tz, y: B17_Y0 + ((B17_Y1 - B17_Y0) * s) / L };
+  };
+  // across offset o > 0 is the right of eastbound travel (south side)
+  const P = (f, o, y) => [f.x - f.tz * o, y, f.z + f.tx * o];
+
+  // Piers: four round columns per line; a column is dropped where a road (or ramp) runs within its width + 1.6 m.
+  const roads = ctx.world.roads.filter((r) => {
+    if (ctx.suppress.has(r.id) || FOOT.has(r.kind) || !(r.width > 0)) return false;
+    for (let i = 0; i < r.pts.length; i += 2) if (r.pts[i] > 260 && r.pts[i] < 740 && r.pts[i + 1] > -2000 && r.pts[i + 1] < -1730) return true;
+    return false;
+  });
+  const clear = (x, z) => !roads.some((r) => {
+    const p = r.pts, hw = r.width / 2 + 1.6;
+    for (let i = 0; i < p.length - 2; i += 2) {
+      const ax = p[i], az = p[i + 1], bx = p[i + 2] - ax, bz = p[i + 3] - az, L2 = bx * bx + bz * bz || 1;
+      const u = Math.max(0, Math.min(1, ((x - ax) * bx + (z - az) * bz) / L2));
+      if (Math.hypot(ax + bx * u - x, az + bz * u - z) < hw) return true;
+    }
+    return false;
+  });
+  const COLS = [-16, -5.5, 5.5, 16];
+  const piers = [];
+  for (const t of B17_PIERS) {
+    let best = null;
+    for (let s = Math.max(12, t - 30); s <= Math.min(L - 12, t + 30); s += 1) {
+      const f = frame(s), ok = COLS.filter((o) => { const [x, , z] = P(f, o, 0); return clear(x, z) && H(x, z) < f.y - 6; });
+      if (!best || ok.length > best.ok.length || (ok.length === best.ok.length && Math.abs(s - t) < Math.abs(best.s - t))) best = { s, ok };
+    }
+    if (best && best.ok.length >= 2) piers.push(best);
+  }
+  // Haunched girders: 3.2 m deep over the piers, 1.5 m at midspan, never closer than 5 m to the ground under them.
+  const SLAB = 0.45;
+  const depth = (f) => {
+    let dp = Infinity;
+    for (const p of piers) dp = Math.min(dp, Math.abs(f.s - p.s));
+    const h = 1.5 + 1.7 * Math.max(0, 1 - dp / 26) ** 2;
+    let room = Infinity;
+    for (const o of [-B17_HALF, -10, 0, 10, B17_HALF]) { const [x, , z] = P(f, o, 0); room = Math.min(room, f.y - SLAB - H(x, z) - 5); }
+    return Math.max(0.9, Math.min(h, room));
+  };
+
+  const gird = C('#C8B48A'), soffit = C('#9A968C'), walk = C('#C8C2B4'), kerb = C('#BDB8AC'), asph = C('#4A4B4D'), rail = C('#8E9294');
+  const pole = C('#2B2F33');
+  const n = Math.ceil(L / 3), F_ = [];
+  for (let i = 0; i <= n; i++) { const f = frame((L * i) / n); f.d = depth(f); F_.push(f); }
+  // faces: horizontal (up or down) between offsets o0 < o1; vertical at o facing +o (sg 1) or -o (sg -1)
+  const hface = (a, b, o0, o1, ya, yb, up, c, k) => (up
+    ? quad(G, P(a, o0, ya), P(a, o1, ya), P(b, o1, yb), P(b, o0, yb), c, k)
+    : quad(G, P(a, o0, ya), P(b, o0, yb), P(b, o1, yb), P(a, o1, ya), c, k));
+  const vface = (g, a, b, o, a0, a1, b0, b1, sg, c, k, uv) => (sg > 0
+    ? quad(g, P(a, o, a0), P(b, o, b0), P(b, o, b1), P(a, o, a1), c, k, uv)
+    : quad(g, P(b, o, b0), P(a, o, a0), P(a, o, a1), P(b, o, b1), c, k, uv));
+  const W = B17_HALF, R = B17_ROAD, K = B17_KERB, PA = B17_PARA;
+  for (let i = 0; i < n; i++) {
+    const a = F_[i], b = F_[i + 1], ya = a.y, yb = b.y;
+    // roadway with its paint (kind DECK: offset and station per corner)
+    hface(a, b, -R, R, ya, yb, true, asph, [[DECK, -R, a.s], [DECK, R, a.s], [DECK, R, b.s], [DECK, -R, b.s]]);
+    for (const sg of [-1, 1]) {
+      const [o0, o1] = sg > 0 ? [R, W - 0.5] : [-(W - 0.5), -R];
+      vface(G, a, b, sg * R, ya, ya + K, yb, yb + K, -sg, kerb, [PLAIN]);               // kerb face toward the road
+      hface(a, b, o0, o1, ya + K, yb + K, true, walk, [PLAIN]);                          // sidewalk
+      vface(G, a, b, sg * (W - 0.5), ya + K, ya + PA, yb + K, yb + PA, -sg, kerb, [PLAIN]); // parapet, inner face
+      hface(a, b, sg > 0 ? W - 0.5 : -W, sg > 0 ? W : -(W - 0.5), ya + PA, yb + PA, true, kerb, [COPING]);
+      // outer face: a straight concrete band (parapet and slab edge) over the beige haunched fascia girder
+      vface(G, a, b, sg * W, ya - SLAB, ya + PA, yb - SLAB, yb + PA, sg, kerb, [PLAIN]);
+      vface(G, a, b, sg * (W - 0.12), ya - SLAB - a.d, ya - SLAB, yb - SLAB - b.d, yb - SLAB, sg, gird, [PLAIN]);
+      hface(a, b, sg > 0 ? W - 0.12 : -W, sg > 0 ? W : -(W - 0.12), ya - SLAB, yb - SLAB, false, kerb, [PLAIN]);
+      vface(G, a, b, sg * (W - 0.5), ya - SLAB - a.d, ya - SLAB, yb - SLAB - b.d, yb - SLAB, -sg, gird, [PLAIN]);
+      hface(a, b, sg > 0 ? W - 0.5 : -(W - 0.12), sg > 0 ? W - 0.12 : -(W - 0.5), ya - SLAB - a.d, yb - SLAB - b.d, false, gird, [PLAIN]);
+      // railing on the parapet (cut out in the fence shader)
+      const ra = ya + PA, rb = yb + PA, fh = 1.15;
+      vface(F, a, b, sg * (W - 0.25), ra, ra + fh, rb, rb + fh, sg, rail, [PICKET, 0, 0, fh], [a.s, 0, b.s, 0, b.s, fh, a.s, fh]);
+    }
+    hface(a, b, -(W - 0.5), W - 0.5, ya - SLAB, yb - SLAB, false, soffit, [PLAIN]);    // deck underside
+    // inner girders: web both sides and bottom flange
+    for (const o of [-14, -7, 0, 7, 14]) {
+      const da = a.d * 0.92, db = b.d * 0.92;
+      for (const sg of [-1, 1]) vface(G, a, b, o + sg * 0.2, ya - SLAB - da, ya - SLAB, yb - SLAB - db, yb - SLAB, sg, gird, [PLAIN]);
+      hface(a, b, o - 0.35, o + 0.35, ya - SLAB - da, yb - SLAB - db, false, gird, [PLAIN]);
+    }
+    // collision: flat strips (the grade is 4 mm per metre), sidewalks a kerb higher, parapet and railing solid
+    const strip = (o0, o1) => fl([...P(a, o0, 0), ...P(b, o0, 0), ...P(b, o1, 0), ...P(a, o1, 0)].filter((_, j) => j % 3 !== 1));
+    const top = Math.max(ya, yb);
+    coll.addPolygon(strip(-R, R), { top, bottom: top - 1.2, id: 'connector:b17' });
+    for (const sg of [-1, 1]) {
+      coll.addPolygon(strip(sg > 0 ? R : -(W - 0.5), sg > 0 ? W - 0.5 : -R), { top: top + K, bottom: top - 1.2, id: 'connector:b17' });
+      coll.addPolygon(strip(sg > 0 ? W - 0.5 : -W, sg > 0 ? W : -(W - 0.5)), { top: top + PA + 1.15, bottom: top - 1.2, id: 'connector:b17rail', walkable: false });
+    }
+  }
+  // Abutment faces at both ends: precast-block walls from the girders down into the ground (MSE, p19).
+  for (const f of [F_[0], F_[n]]) {
+    for (let o = -W; o < W - 0.01; o += 2) {
+      const o1 = Math.min(W, o + 2), q0 = P(f, o, 0), q1 = P(f, o1, 0), y0 = H(q0[0], q0[2]) - 1, y1 = H(q1[0], q1[2]) - 1, yt = f.y - SLAB;
+      if (Math.min(y0, y1) > yt - 0.3) continue;
+      const A = [q0[0], y0, q0[2]], B = [q1[0], y1, q1[2]], Bt = [q1[0], yt, q1[2]], At = [q0[0], yt, q0[2]];
+      const k = [[MSE, o], [MSE, o1], [MSE, o1], [MSE, o]];
+      quad(G, B, A, At, Bt, col.wallMse, [k[1], k[0], k[0], k[1]]); quad(G, A, B, Bt, At, col.wallMse, k);   // seen from both sides
+    }
+  }
+  // Piers: a cap beam across the columns under the girders, round columns down to the ground.
+  for (const p of piers) {
+    const f = frame(p.s), d = depth(f), capTop = f.y - SLAB - d, capBot = capTop - 1.3;
+    const o0 = Math.min(...p.ok) - 1.4, o1 = Math.max(...p.ok) + 1.4, mid = P(f, (o0 + o1) / 2, 0);
+    box(G, mid[0], mid[2], (o1 - o0) / 2, 0.9, capBot, capTop + 0.05, Math.atan2(f.tx, -f.tz), col.pier, [PLAIN]);
+    for (const o of p.ok) {
+      const [x, , z] = P(f, o, 0), y0 = H(x, z) - 0.5;
+      if (capBot - y0 < 2) continue;
+      for (let k = 0; k < 10; k++) {
+        const t0 = ((k + 1) / 10) * Math.PI * 2, t1 = (k / 10) * Math.PI * 2, r = 0.75;
+        const p0 = [x + Math.cos(t0) * r, z + Math.sin(t0) * r], p1 = [x + Math.cos(t1) * r, z + Math.sin(t1) * r];
+        quad(G, [p0[0], y0, p0[1]], [p1[0], y0, p1[1]], [p1[0], capBot, p1[1]], [p0[0], capBot, p0[1]], col.pier, [PLAIN]);
+      }
+      coll.addCircle(x, z, 0.8, { top: capBot, bottom: y0 - 2, id: 'connector:b17pier', walkable: false });
+    }
+  }
+  // Black lantern posts at the back of the sidewalks, both sides, staggered every 32 m (p19).
+  for (let s = 14, k = 0; s < L - 8; s += 16, k++) {
+    const f = frame(s), sg = k & 1 ? 1 : -1, base = f.y + K, top = base + 4.4, a = Math.atan2(f.tx, -f.tz);
+    const [x, , z] = P(f, sg * (W - 1.2), 0);
+    member(G, [x, base, z], [x, top, z], 0.16, pole);
+    box(G, x, z, 0.2, 0.2, top, top + 0.55, a, col.lampHead, [LAMP]);       // lantern glass
+    box(G, x, z, 0.3, 0.3, top + 0.55, top + 0.75, a, pole);                // cap, and its underside
+    const c = Math.cos(a), sn = Math.sin(a), u = (p, q) => [x + p * c - q * sn, top + 0.55, z + p * sn + q * c];
+    quad(G, u(-0.3, -0.3), u(0.3, -0.3), u(0.3, 0.3), u(-0.3, 0.3), pole, [PLAIN]);
+    coll.addCircle(x, z, 0.2, { top: top + 0.75, bottom: base - 1, id: 'connector:b17pole', walkable: false });
+  }
+  // no trees through the deck
+  const Lr = [], Rr = [];
+  for (const f of F_) { Lr.push(...P(f, -W - 2, 0).filter((_, j) => j !== 1)); Rr.unshift(...P(f, W + 2, 0).filter((_, j) => j !== 1)); }
+  treeless.push(fl([...Lr, ...Rr]));
+  return { L, ends: [F_[0], F_[n]].map((f) => [f.x, f.z, f.tx, f.tz, f.y]), piers: piers.map((p) => [Math.round(p.s), p.ok.length]) };
 }
 
 // ------------------------------------------------------------------ shaders
@@ -666,6 +893,14 @@ const CONCRETE_FRAG = /* glsl */ `
     albedo *= 0.8 + 0.35 * fbm3(vWorld.xz * 0.25);
   } else if (kind == 7.0) {     // shoulder asphalt
     albedo *= 0.9 + 0.16 * fbm3(vWorld.xz * 0.6);
+  } else if (kind == 10.0) {    // 17th St Bridge roadway: double yellow centre, dashed lane lines, white edge lines
+    float o = abs(vK.y), fw = fwidth(vK.y) + 0.01;
+    albedo *= 0.9 + 0.16 * fbm3(vWorld.xz * 0.6);
+    float yl = 1.0 - smoothstep(0.06, 0.06 + fw, abs(o - 0.18));
+    float ln = (1.0 - smoothstep(0.06, 0.06 + fw, min(abs(o - 3.85), abs(o - 7.45)))) * step(fract(vK.z / 12.0), 0.25);
+    float ed = 1.0 - smoothstep(0.07, 0.07 + fw, abs(o - 11.0));
+    albedo = mix(albedo, uYellow, yl * 0.9);
+    albedo = mix(albedo, uPaint, max(ln, ed) * 0.85);
   } else if (kind == 6.0) {     // sodium lamps
     emissive = uLamp * (2.2 * step(n.y, -0.3) + 1.3) * uNight;
     albedo = mix(albedo, uLamp, 0.4 * uNight);

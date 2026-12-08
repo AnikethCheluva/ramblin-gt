@@ -319,3 +319,37 @@ Open questions:
 | Auditorium 152 / 144 | 24 x 24 | ~7 | charcoal carpet #4A4C50 (inferred) | wood veneer #C79A63 (inferred) | 300-seat tiered lecture hall |
 | Winsett Gallery (L3) | 10 x 7 | ~3.5 | grey carpet #6E7276 with blue #3E5C8A | black panels #2B2D30, green wall #6F8A45 | Black grid ceiling over student art near the library link |
 | Core Desk zone (L2) | 9 x 12 | ~17 (atrium) | dark polished concrete #5F574F | wood desk #C79A63 | Wood-clad info desk at the foot of the stair |
+
+---
+
+## Build notes (src/interiors/culc.js, December 2026)
+
+Local frame: origin = the south doors at plaza level (world 71.2, 49.6), -z = north, +x = east, no rotation
+(local x = world x - 71.2, local z = world z - 49.6). Room altitude: slot 2 in the INTERIORS list.
+
+Doors (world): main south doors (0) at **(71.2, 49.6)**, yaw pi, just outside the glass door line of the landmark's
+recessed entrance (z 49.2, x 64.6-77.7, between its two round columns). North porch vestibule (1) at
+**(71.0, -43.6)**, yaw 0, outside the landmark's vestibule box (z -43.0..-41.8). Terrain says the south doors are
+4.45 m above the north doors (4.15 vs -0.30), which is the L1 / L2 offset used inside.
+
+| Space | Real (notes above, photos) | Built |
+|---|---|---|
+| Entry box | 15 x 6 m glass box, five pairs of doors (b07, exterior) | x -7.6..7.5, z -6.4..0, curtain wall with door push bars, mat, EXIT sign |
+| Kaldi's Coffee | east of the entry, 10 x 10 m (2019 map) | counter, pastry case, back bar, menu boards, pendants, six bistro tables (materials inferred: no photo) |
+| Central atrium | void about 17 x 21 m, about 17 m to the lantern (b03, cm01, am_atrium) | shaft x -4.8..24, z -37..-7, void x -4.8..16.6, z -33..-11, folded white ceiling at 16.8 m, lantern 14.4 x 12 m with sky glass |
+| Monumental stair | concrete flights with cable rails, white / concrete treads (cm02, b03) | L2 to L3 walkable (two flights east on a concrete mass), L3 to L5 scissor flights seen only; L4 / L5 gated at L3 |
+| Bridges and rings | concrete bridges with blue edge stripes, maple slat parapets (cm01, am_atrium) | bridges x 3..6 at L3 / L4 / L5 with cable rails; every ring edge a 1.1 m solid maple-slat parapet with a steel cap; slab fascias with blue stripes, maple slat soffits and shaft walls; a cable-rail gate across the L3 foot of the closed upper flight |
+| Core Desk | wood-clad desk with screens at the stair foot (b03) | veneer desk, white top, tall back panel with two glowing screens (ASK US, OPEN 24 HOURS) |
+| Columns | round board-formed concrete, about 1 m, floor numbers (b03) | r 0.5 m columns, "2" / "3" / "4" painted on them |
+| West glass | tall west glass onto Tech Green, louvres outside the gallery (b04, b08) | curtain walls with mullions; bay C glass box projecting 5.4 m west, 13 m tall; either side of bay C the atrium matches the landmark's brick bar (underside local 2.05, parapet 12.05): gallery glass below it, a plaster inner wall with the landmark's two ribbon windows (local 4.35-6.1 and 8.5-9.85), clerestory glass above 12.05; louvre blades outside the gallery |
+| West gallery (L1) | 15 x 50 m, double height, polished concrete, beams and ducts, mezzanine with glass rail, veneer east wall (b04, c07) | x -4.8..9, z -91.2..-44, floor 4.45 m below L2, ceiling 4.1 m above L2, beams, two ducts, LED strips, glass-rail mezzanine, auditorium doors 144 / 152 |
+| Oak bleachers | terraces with a stair beside, along the west glass, rising south (b08, c07, lib_15C3120) | ten oak terraces 6 m wide x 1.8 m deep x 0.445 m rise, concrete stair beside them with rails |
+| Outside the glass | Tech Green, Skiles, the plaza | one-call diorama: terrain, OSM paths, walls, buildings (window bands lit at night), trees, sky from today's uniforms |
+
+Simplified or left out: L4 / L5 are seen, not walked; the L2 rooms north and east of the atrium are walls with doors;
+the suspended sculpture (open question 4) is not built; auditoria, roof garden and the Winsett Gallery are not walkable.
+
+Review fixes (December 2026): the camera ceiling under the upper flights now stays below L3 feet + 1 (L2 / stair
+only); from L3 the camera pulls in against stepped colliders under the flights instead of being clamped to y 5.8
+(which put it in front of the player or inside the concrete). The L3 slab no longer pokes 2.8 m out past the west
+glass by the entry box. Inside: 4 draw calls, 35.1k triangles (was 36.2k), 0.65 ms bench.

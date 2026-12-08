@@ -10,6 +10,7 @@
 // - Grass tufts in clumps near the camera. GT lamp posts (some with navy and Tech Gold banners), benches, bins and
 //   bike racks; lamps glow at night with a soft pool of light on the ground.
 import * as THREE from 'three';
+import { inRing } from '../ui/places.js';
 
 const TAU = Math.PI * 2;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -169,51 +170,67 @@ export async function init(ctx) {
   const { world, look, camera } = ctx;
   const lin = look.lin;
 
-  // ================================================================ cover raster (2.5 m) and distance fields
-  // Over the terrain's rectangle (NX x NZ cells). JO keeps the per-cell hashes keyed to the old -2400 origin, so trees
-  // inside the old square stay where they were.
-  const C = 2.5, X0 = ctx.terrain.x0, Z0 = ctx.terrain.z0;
-  const NX = Math.ceil((ctx.terrain.xMax - X0) / C), NZ = Math.ceil((ctx.terrain.zMax - Z0) / C);
-  const IO = Math.round((X0 + 2400) / C), JO = Math.round((Z0 + 2400) / C);
+  // ================================================================ cover rasters and distance fields
+  // Two rasters on the terrain's grid lines from (X0, Z0): 2.5 m over world.core plus FM metres (FIN), 5 m over the
+  // whole terrain. Lookups inside FIN use the fine one, which reaches 70 m further so its distance fields (which stop
+  // at 63.75 m) are exact there. Cells are indexed from X0 / Z0 and IO / JO keep the per-cell hashes keyed to the old
+  // -2400 origin, so trees inside FIN stay exactly where the single 2.5 m raster put them.
+  const C = 2.5, X0 = ctx.terrain.x0, Z0 = ctx.terrain.z0, FM = 80;
   const K_LAWN = 2, K_WOOD = 3, K_PATH = 8, K_ROAD = 9, K_PAVED = 10, K_WATER = 11, K_BLDG = 12;
   const F_CAMPUS = 16, F_HOME = 32, F_URBAN = 64, F_OPEN = 128;   // F_OPEN: sports lawns and quads stay open
-  const cls = new Uint8Array(NX * NZ);
-  const cellOf = (x, z) => {
-    const i = Math.floor((x - X0) / C), j = Math.floor((z - Z0) / C);
-    return i < 0 || j < 0 || i >= NX || j >= NZ ? -1 : j * NX + i;
+  const core = world.core || [X0, Z0, ctx.terrain.xMax, ctx.terrain.zMax];
+  const FIN = [core[0] - FM, core[1] - FM, core[2] + FM, core[3] + FM];
+  function grid(c, x0, z0, x1, z1) {   // cells [oi, oi + nx) x [oj, oj + nz) of size c, clamped to the terrain
+    const NX = Math.ceil((ctx.terrain.xMax - X0) / c), NZ = Math.ceil((ctx.terrain.zMax - Z0) / c);
+    const oi = clamp(Math.floor((x0 - X0) / c), 0, NX), oj = clamp(Math.floor((z0 - Z0) / c), 0, NZ);
+    const nx = clamp(Math.ceil((x1 - X0) / c), oi, NX) - oi, nz = clamp(Math.ceil((z1 - Z0) / c), oj, NZ) - oj;
+    return { c, oi, oj, nx, nz, io: Math.round((X0 + 2400) / c), jo: Math.round((Z0 + 2400) / c), cls: new Uint8Array(nx * nz) };
+  }
+  const FINE = grid(C, FIN[0] - 70, FIN[1] - 70, FIN[2] + 70, FIN[3] + 70), COARSE = grid(5, X0, Z0, ctx.terrain.xMax, ctx.terrain.zMax);
+  const GRIDS = [FINE, COARSE];
+  const gridAt = (x, z) => (x >= FIN[0] && x < FIN[2] && z >= FIN[1] && z < FIN[3] ? FINE : COARSE);
+  const cellOf = (G, x, z) => {
+    const i = Math.floor((x - X0) / G.c) - G.oi, j = Math.floor((z - Z0) / G.c) - G.oj;
+    return i < 0 || j < 0 || i >= G.nx || j >= G.nz ? -1 : j * G.nx + i;
   };
-  const setK = (v) => (k) => { if ((cls[k] & 15) < v) cls[k] = (cls[k] & 0xf0) | v; };
-  const setF = (f) => (k) => { cls[k] |= f; };
+  const setK = (v) => (cls, k) => { if ((cls[k] & 15) < v) cls[k] = (cls[k] & 0xf0) | v; };
+  const setF = (f) => (cls, k) => { cls[k] |= f; };
   function fillPoly(rings, fn) {   // even-odd over all rings, cell centres inside
     let z0 = Infinity, z1 = -Infinity;
     for (const r of rings) for (let i = 1; i < r.length; i += 2) { if (r[i] < z0) z0 = r[i]; if (r[i] > z1) z1 = r[i]; }
-    const j0 = Math.max(0, Math.ceil((z0 - Z0) / C - 0.5)), j1 = Math.min(NZ - 1, Math.floor((z1 - Z0) / C - 0.5));
-    const xs = [];
-    for (let j = j0; j <= j1; j++) {
-      const z = Z0 + (j + 0.5) * C;
-      xs.length = 0;
-      for (const r of rings) {
-        const n = r.length / 2;
-        for (let i = 0, k = n - 1; i < n; k = i++) {
-          const za = r[i * 2 + 1], zb = r[k * 2 + 1];
-          if ((za > z) !== (zb > z)) xs.push(r[i * 2] + ((z - za) / (zb - za)) * (r[k * 2] - r[i * 2]));
+    for (const G of GRIDS) {
+      const c = G.c, { oi, oj, nx, cls } = G;
+      const j0 = Math.max(oj, Math.ceil((z0 - Z0) / c - 0.5)), j1 = Math.min(oj + G.nz - 1, Math.floor((z1 - Z0) / c - 0.5));
+      const xs = [];
+      for (let j = j0; j <= j1; j++) {
+        const z = Z0 + (j + 0.5) * c;
+        xs.length = 0;
+        for (const r of rings) {
+          const n = r.length / 2;
+          for (let i = 0, k = n - 1; i < n; k = i++) {
+            const za = r[i * 2 + 1], zb = r[k * 2 + 1];
+            if ((za > z) !== (zb > z)) xs.push(r[i * 2] + ((z - za) / (zb - za)) * (r[k * 2] - r[i * 2]));
+          }
         }
-      }
-      xs.sort((a, b) => a - b);
-      for (let q = 0; q + 1 < xs.length; q += 2) {
-        const i0 = Math.max(0, Math.ceil((xs[q] - X0) / C - 0.5)), i1 = Math.min(NX - 1, Math.floor((xs[q + 1] - X0) / C - 0.5));
-        for (let i = i0; i <= i1; i++) fn(j * NX + i);
+        xs.sort((a, b) => a - b);
+        for (let q = 0; q + 1 < xs.length; q += 2) {
+          const i0 = Math.max(oi, Math.ceil((xs[q] - X0) / c - 0.5)), i1 = Math.min(oi + nx - 1, Math.floor((xs[q + 1] - X0) / c - 0.5));
+          for (let i = i0; i <= i1; i++) fn(cls, (j - oj) * nx + i - oi);
+        }
       }
     }
   }
   function fillSeg(ax, az, bx, bz, r, fn) {
-    const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - r - X0) / C)), i1 = Math.min(NX - 1, Math.floor((Math.max(ax, bx) + r - X0) / C));
-    const j0 = Math.max(0, Math.floor((Math.min(az, bz) - r - Z0) / C)), j1 = Math.min(NZ - 1, Math.floor((Math.max(az, bz) + r - Z0) / C));
     const vx = bx - ax, vz = bz - az, l2 = vx * vx + vz * vz || 1e-9;
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const px = X0 + (i + 0.5) * C - ax, pz = Z0 + (j + 0.5) * C - az;
-      const t = clamp((px * vx + pz * vz) / l2, 0, 1), dx = px - vx * t, dz = pz - vz * t;
-      if (dx * dx + dz * dz <= r * r) fn(j * NX + i);
+    for (const G of GRIDS) {
+      const c = G.c, { oi, oj, nx, cls } = G;
+      const i0 = Math.max(oi, Math.floor((Math.min(ax, bx) - r - X0) / c)), i1 = Math.min(oi + nx - 1, Math.floor((Math.max(ax, bx) + r - X0) / c));
+      const j0 = Math.max(oj, Math.floor((Math.min(az, bz) - r - Z0) / c)), j1 = Math.min(oj + G.nz - 1, Math.floor((Math.max(az, bz) + r - Z0) / c));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const px = X0 + (i + 0.5) * c - ax, pz = Z0 + (j + 0.5) * c - az;
+        const t = clamp((px * vx + pz * vz) / l2, 0, 1), dx = px - vx * t, dz = pz - vz * t;
+        if (dx * dx + dz * dz <= r * r) fn(cls, (j - oj) * nx + i - oi);
+      }
     }
   }
   const AREA_K = { wood: K_WOOD, grass: K_LAWN, water: K_WATER, plaza: K_PAVED, parking: K_PAVED, pitch: K_PAVED, track: K_PAVED, stadium: K_PAVED, bridge: K_PAVED, sand: K_PAVED, playground: K_PAVED, sports: K_PAVED, dirt: K_PAVED };
@@ -239,38 +256,38 @@ export async function init(ctx) {
   for (const r of ctx.treeless || []) fillPoly([r], setK(K_BLDG));   // landmark plazas and structures
 
   // Chamfer distance (units of 0.25 m, 255 = 63.75 m or more) to the nearest cell passing `test`.
-  function distField(test) {
-    const d = new Uint8Array(NX * NZ);
-    for (let k = 0; k < d.length; k++) d[k] = test(cls[k] & 15) ? 0 : 255;
+  function distField(G, test) {
+    const { nx: NX, nz: NZ, cls } = G, A = 4 * G.c, B = Math.round(5.6 * G.c), d = new Uint8Array(NX * NZ);
+    const lut = new Uint8Array(16).map((_, c) => (test(c) ? 0 : 255));
+    for (let k = 0; k < d.length; k++) d[k] = lut[cls[k] & 15];
     for (let j = 0; j < NZ; j++) for (let i = 0, k = j * NX; i < NX; i++, k++) {
       let v = d[k];
       if (!v) continue;
-      if (i > 0 && d[k - 1] + 10 < v) v = d[k - 1] + 10;
+      if (i > 0 && d[k - 1] + A < v) v = d[k - 1] + A;
       if (j > 0) {
-        if (d[k - NX] + 10 < v) v = d[k - NX] + 10;
-        if (i > 0 && d[k - NX - 1] + 14 < v) v = d[k - NX - 1] + 14;
-        if (i < NX - 1 && d[k - NX + 1] + 14 < v) v = d[k - NX + 1] + 14;
+        if (d[k - NX] + A < v) v = d[k - NX] + A;
+        if (i > 0 && d[k - NX - 1] + B < v) v = d[k - NX - 1] + B;
+        if (i < NX - 1 && d[k - NX + 1] + B < v) v = d[k - NX + 1] + B;
       }
       d[k] = v;
     }
     for (let j = NZ - 1; j >= 0; j--) for (let i = NX - 1, k = j * NX + NX - 1; i >= 0; i--, k--) {
       let v = d[k];
       if (!v) continue;
-      if (i < NX - 1 && d[k + 1] + 10 < v) v = d[k + 1] + 10;
+      if (i < NX - 1 && d[k + 1] + A < v) v = d[k + 1] + A;
       if (j < NZ - 1) {
-        if (d[k + NX] + 10 < v) v = d[k + NX] + 10;
-        if (i < NX - 1 && d[k + NX + 1] + 14 < v) v = d[k + NX + 1] + 14;
-        if (i > 0 && d[k + NX - 1] + 14 < v) v = d[k + NX - 1] + 14;
+        if (d[k + NX] + A < v) v = d[k + NX] + A;
+        if (i < NX - 1 && d[k + NX + 1] + B < v) v = d[k + NX + 1] + B;
+        if (i > 0 && d[k + NX - 1] + B < v) v = d[k + NX - 1] + B;
       }
       d[k] = v;
     }
     return d;
   }
-  const hardD = distField((c) => c >= K_PATH);
-  let bldD = distField((c) => c === K_BLDG);
-  const hardAt = (x, z) => { const k = cellOf(x, z); return k < 0 ? 0 : hardD[k] * 0.25; };
-  const bldAt = (x, z) => { const k = cellOf(x, z); return k < 0 ? 0 : bldD[k] * 0.25; };
-  const clsAt = (x, z) => { const k = cellOf(x, z); return k < 0 ? K_BLDG : cls[k]; };
+  for (const G of GRIDS) { G.hard = distField(G, (c) => c >= K_PATH); G.bld = distField(G, (c) => c === K_BLDG); }
+  const hardAt = (x, z) => { const G = gridAt(x, z), k = cellOf(G, x, z); return k < 0 ? 0 : G.hard[k] * 0.25; };
+  const bldAt = (x, z) => { const G = gridAt(x, z), k = cellOf(G, x, z); return k < 0 ? 0 : G.bld[k] * 0.25; };
+  const clsAt = (x, z) => { const G = gridAt(x, z), k = cellOf(G, x, z); return k < 0 ? K_BLDG : G.cls[k]; };
   // Anything the ground module says is not soil vetoes a tree, a prop or a tuft.
   const cover = ctx.ground && typeof ctx.ground.coverAt === 'function' ? (x, z) => ctx.ground.coverAt(x, z) : null;
   const SOIL = new Set(['grass', 'lawn', 'wood', 'forest', 'dirt', 'soil', 'ground', 'clay', 'yard', 'park', 'garden', 'meadow', 'mulch', 'bare', 'earth']);
@@ -346,15 +363,27 @@ export async function init(ctx) {
     if (!a) occ.set(k, (a = []));
     a.push(x, z, r);
   }
+  // Exact ctx.treeless test (the 5 m class raster misses cells whose centre is outside a thin ring, e.g. trail edges).
+  const TL = new Map(), TLC = 32;   // 32 m cell -> treeless rings whose bbox touches it
+  for (const r of ctx.treeless || []) {
+    let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+    for (let i = 0; i < r.length; i += 2) { a = Math.min(a, r[i]); c = Math.max(c, r[i]); b = Math.min(b, r[i + 1]); d = Math.max(d, r[i + 1]); }
+    for (let i = Math.floor(a / TLC); i <= Math.floor(c / TLC); i++) for (let j = Math.floor(b / TLC); j <= Math.floor(d / TLC); j++) {
+      const k = okey(i, j), l = TL.get(k);
+      if (l) l.push(r); else TL.set(k, [r]);
+    }
+  }
+  const treeless = (x, z) => (TL.get(okey(Math.floor(x / TLC), Math.floor(z / TLC))) || []).some((r) => inRing(r, x, z));
   const tx = [], tz = [], tsp = [], tsc = [];
   function plant(x, z, mix, mapped = false, grate = false) {   // grate: a street tree in a paved sidewalk
+    if (treeless(x, z)) return false;
     let h = hash(x, z, 11), sp = 0;
     while (sp < 3 && h >= mix[sp]) { h -= mix[sp]; sp++; }
     const young = mapped && x > 10 && x < 60 && z > -112 && z < -62;   // Van Leer's south lawn: young saplings
     let s = young ? 0.45 : 0.8 + 0.45 * hash(x, z, 12);
-    // Crown clearance from walls. Cells are 2.5 m, so the wall may be 1.25 m nearer than the field says; high crowns
+    // Crown clearance from walls. The wall may be half a cell (1.25 m, 2.5 m outside FIN) nearer than the field says; high crowns
     // (oak, pine) may overhang a little, low ones (magnolia, crepe myrtle) must not.
-    const room = bldAt(x, z) - 1.25, need = (k) => SPEC[k].R * WALL[k];
+    const room = bldAt(x, z) - gridAt(x, z).c / 2, need = (k) => SPEC[k].R * WALL[k];
     if (need(sp) * s > room) {
       if (sp !== CREPE) sp = room > need(MAG) * 0.7 ? MAG : CREPE;   // tight spot next to a building: a smaller tree
       s = Math.min(s, room / need(sp));
@@ -498,25 +527,33 @@ export async function init(ctx) {
     }
   }
   // Area scatter: one candidate per raster cell, probability by what the ground is.
-  for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
-    const k = j * NX + i, c = cls[k], kk = c & 15;
-    if (kk >= K_PATH || hardD[k] < (kk === K_WOOD ? 6 : 8)) continue;
-    const hi = i + IO, hj = j + JO, r = hash(hi, hj, 33);
-    if (r > 0.25) continue;   // no cell rule below exceeds this
-    const x = X0 + (i + hash(hi, hj, 31)) * C, z = Z0 + (j + hash(hi, hj, 32)) * C;
-    let p, mix;
-    if (kk === K_WOOD) { p = 0.165 * (0.4 + 1.2 * noise(x / 30, z / 30)); mix = MIX.wood; }
-    else if (kk === K_LAWN) {
-      const edge = 1 - smooth(4, 13, hardD[k] * 0.25), grove = smooth(0.58, 0.82, noise(x / 55 + 9.1, z / 55 - 3.7));
-      p = c & (F_CAMPUS | F_OPEN) ? 6.25 * (edge / 230 + 1 / 3000) : 6.25 * (1 / 420 + edge / 400 + grove / 70);
-      mix = c & F_CAMPUS ? MIX.campus : MIX.park;
-    } else if (c & F_CAMPUS) { p = (6.25 / 700) * (0.4 + 1.2 * noise(x / 60, z / 60)); mix = MIX.campus; }
-    else if (c & F_HOME) { p = (6.25 / 240) * (0.3 + 1.4 * noise(x / 70, z / 70)); mix = MIX.yard; }
-    else if (c & F_URBAN) { p = 6.25 / 2600; mix = MIX.urban; }
-    else { p = (6.25 / 520) * (0.2 + 1.6 * noise(x / 90, z / 90)); mix = MIX.fill; }
-    if (r < p) plant(x, z, mix);
+  // A 5 m cell takes the odds of the four 2.5 m cells it covers; each spot belongs to one raster (FIN: the fine one).
+  // pMax: the most each cell rule below can give, so most cells stop after one hash (same trees, less work).
+  const pMax = (c, kk) => (kk === K_WOOD ? 0.265 : kk === K_LAWN ? (c & (F_CAMPUS | F_OPEN) ? 0.0293 : 0.12)
+    : c & F_CAMPUS ? 0.0143 : c & F_HOME ? 0.0443 : c & F_URBAN ? 0.0025 : 0.0217);
+  for (const G of GRIDS) {
+    const { nx, nz, oi, oj, io, jo, cls, hard: hardD } = G, a = (G.c / C) ** 2;
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const k = j * nx + i, c = cls[k], kk = c & 15;
+      if (kk >= K_PATH || hardD[k] < (kk === K_WOOD ? 6 : 8)) continue;
+      const gi = i + oi, gj = j + oj, hi = gi + io, hj = gj + jo, r = hash(hi, hj, 33) / a;
+      if (r > 0.25 || r >= pMax(c, kk)) continue;   // the 0.25 cap is the old cut (dense woods); hash / 4 never reaches it
+      const x = X0 + (gi + hash(hi, hj, 31)) * G.c, z = Z0 + (gj + hash(hi, hj, 32)) * G.c;
+      if ((G === FINE) !== (gridAt(x, z) === FINE)) continue;
+      let p, mix;
+      if (kk === K_WOOD) { p = 0.165 * (0.4 + 1.2 * noise(x / 30, z / 30)); mix = MIX.wood; }
+      else if (kk === K_LAWN) {
+        const edge = 1 - smooth(4, 13, hardD[k] * 0.25), grove = smooth(0.58, 0.82, noise(x / 55 + 9.1, z / 55 - 3.7));
+        p = c & (F_CAMPUS | F_OPEN) ? 6.25 * (edge / 230 + 1 / 3000) : 6.25 * (1 / 420 + edge / 400 + grove / 70);
+        mix = c & F_CAMPUS ? MIX.campus : MIX.park;
+      } else if (c & F_CAMPUS) { p = (6.25 / 700) * (0.4 + 1.2 * noise(x / 60, z / 60)); mix = MIX.campus; }
+      else if (c & F_HOME) { p = (6.25 / 240) * (0.3 + 1.4 * noise(x / 70, z / 70)); mix = MIX.yard; }
+      else if (c & F_URBAN) { p = 6.25 / 2600; mix = MIX.urban; }
+      else { p = (6.25 / 520) * (0.2 + 1.6 * noise(x / 90, z / 90)); mix = MIX.fill; }
+      if (r < p) plant(x, z, mix);
+    }
   }
-  bldD = null;   // placement done; the cover raster and hardD stay for the grass
+  for (const G of GRIDS) G.bld = null;   // placement done; the cover rasters and hard fields stay for the grass
 
   const n = tx.length;
   const TX = new Float32Array(tx), TZ = new Float32Array(tz), TY = new Float32Array(n), TS = new Uint8Array(tsp);
@@ -807,14 +844,19 @@ export async function init(ctx) {
   const proxy = SPECIES.map((s) => shadowOnly(instanced(s.proxy, proxyDepth, MID_CAP, treeGroup), proxyDepth));
   const cards = SPECIES.map((s) => shadowOnly(instanced(s.near, nearDepth, NEAR_CAP, treeGroup), nearDepth));
   ctx.addLayer('trees', treeGroup);
-  // Far tier: one static billboard per tree, built once (no re-pick upload, no tiny instances). Trees inside the far
-  // range collapse to a point in the vertex shader.
+  // Far tier: one static billboard per tree, built once (no tiny instances). Trees inside the far range collapse to a
+  // point in the vertex shader. One draw call, culled by compass sector: every FAR_MOVE metres of camera travel the
+  // index buffer is re-sorted into FS sectors around the camera (laid out twice, so any arc of sectors is one range),
+  // leaving out the trees that stay inside the fade-in radius until the next sort; each frame draws only the sectors
+  // the view can see.
+  const FS = 24, FAR_MOVE = 100, farI = new Uint32Array(n * 12), farSec = new Uint8Array(n), secAt = new Uint32Array(FS + 1);
+  let far, farN = 0, farRX = 0, minTY = Infinity, maxTY = -Infinity;
   {
     const P = new Float32Array(n * 12), UV = new Float32Array(n * 8), C = new Float32Array(n * 12), R = new Float32Array(n * 12);
-    const I = new Uint32Array(n * 6);
     for (let i = 0; i < n; i++) {
       const sp = TS[i], S = SPECIES[sp], s = Math.hypot(TA[i], TB[i]), f = [LEAF[sp].r, LEAF[sp].g, LEAF[sp].b];
       const rx = Math.max(S.rad.x, S.rad.z) * 0.8 * s, ry = S.rad.y * 0.85 * TH[i], cy = S.cen.y * TH[i];
+      farRX = Math.max(farRX, Math.hypot(rx, ry)); minTY = Math.min(minTY, TY[i]); maxTY = Math.max(maxTY, TY[i]);
       for (let k = 0; k < 4; k++) {
         const v = i * 4 + k;
         P[v * 3] = TX[i]; P[v * 3 + 1] = TY[i]; P[v * 3 + 2] = TZ[i];
@@ -822,18 +864,74 @@ export async function init(ctx) {
         for (let c = 0; c < 3; c++) C[v * 3 + c] = 0.8 * f[c] * TINT[i * 3 + c];
         R[v * 3] = rx; R[v * 3 + 1] = ry; R[v * 3 + 2] = cy;
       }
-      I.set([i * 4, i * 4 + 1, i * 4 + 3, i * 4, i * 4 + 3, i * 4 + 2], i * 6);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(P, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(UV, 2));
     g.setAttribute('color', new THREE.BufferAttribute(C, 3));
     g.setAttribute('aR', new THREE.BufferAttribute(R, 3));
-    g.setIndex(new THREE.BufferAttribute(I, 1));
-    const far = new THREE.Mesh(g, farMat);
+    g.setIndex(new THREE.BufferAttribute(farI, 1).setUsage(THREE.DynamicDrawUsage));
+    far = new THREE.Mesh(g, farMat);
     far.frustumCulled = false;
+    far.onBeforeRender = (r, s, cam) => farRange(cam);
     treeGroup.add(far);
   }
+  const farAt = V(1e9, 0, 0), _v = V(), secW = TAU / FS;
+  const azOf = (dx, dz) => Math.atan2(dx, -dz) + Math.PI;   // 0..2 pi
+  function sortFar() {
+    const p = camera.position, L = uLod.value, rEx = Math.max(0, L.z - L.w / 2 - 8 - FAR_MOVE), r2 = rEx * rEx;
+    farAt.copy(p);
+    secAt.fill(0);
+    for (let i = 0; i < n; i++) {
+      const dx = TX[i] - p.x, dy = TY[i] - p.y, dz = TZ[i] - p.z;
+      if (dx * dx + dy * dy + dz * dz <= r2) { farSec[i] = 255; continue; }
+      const s = Math.min(FS - 1, Math.floor(azOf(dx, dz) / secW));
+      farSec[i] = s; secAt[s + 1]++;
+    }
+    for (let s = 0; s < FS; s++) secAt[s + 1] += secAt[s];
+    farN = secAt[FS];
+    const fill = secAt.slice(0, FS);
+    for (let i = 0; i < n; i++) {
+      if (farSec[i] === 255) continue;
+      const q = fill[farSec[i]]++ * 6, b = i * 4;
+      farI[q] = farI[q + farN * 6] = b; farI[q + 1] = farI[q + 1 + farN * 6] = b + 1; farI[q + 2] = farI[q + 2 + farN * 6] = b + 3;
+      farI[q + 3] = farI[q + 3 + farN * 6] = b; farI[q + 4] = farI[q + 4 + farN * 6] = b + 3; farI[q + 5] = farI[q + 5 + farN * 6] = b + 2;
+    }
+    const ix = far.geometry.index;
+    ix.clearUpdateRanges(); ix.addUpdateRange(0, Math.max(1, farN * 12)); ix.needsUpdate = true;
+  }
+  // The compass arc a camera can see (its frustum corners; all of it when straight up or down is in view), padded by
+  // the angle the camera's travel since the sort plus the widest billboard can make at the nearest drawn tree: 3D
+  // distance >= R, so horizontal distance >= sqrt(R^2 - dy^2) with dy bounded by the trees' height range.
+  function farRange(cam) {
+    const dr = far.geometry.drawRange;
+    dr.start = 0; dr.count = farN * 6;
+    if (!cam.isPerspectiveCamera) return;
+    for (const y of [-1, 1]) {
+      _v.set(0, y, 0).transformDirection(cam.matrixWorldInverse);
+      if (_v.z < 0 && (_v.applyMatrix4(cam.projectionMatrix), Math.abs(_v.x) <= 1 && Math.abs(_v.y) <= 1)) return;
+    }
+    cam.getWorldDirection(_v);
+    const a0 = azOf(_v.x, _v.z);
+    let lo = 0, hi = 0;
+    for (let k = 0; k < 4; k++) {
+      _v.set(k & 1 ? 1 : -1, k & 2 ? 1 : -1, 0.5).unproject(cam).sub(cam.position);
+      const d = ((azOf(_v.x, _v.z) - a0 + 3 * Math.PI) % TAU) - Math.PI;
+      if (d < lo) lo = d; if (d > hi) hi = d;
+    }
+    const L = uLod.value, R = L.z - L.w / 2 - 8, p = cam.position, dy = Math.max(p.y - minTY, maxTY - p.y), h2 = R * R - dy * dy;
+    const m = p.distanceTo(farAt) + farRX;
+    if (h2 <= m * m) return;
+    const pad = Math.asin(m / Math.sqrt(h2)) + 0.01, s0 = Math.floor((a0 + lo - pad) / secW), s1 = Math.floor((a0 + hi + pad) / secW);
+    if (s1 - s0 + 1 >= FS) return;
+    const a = ((s0 % FS) + FS) % FS, b = a + s1 - s0 + 1;
+    dr.start = secAt[a] * 6;
+    dr.count = ((b <= FS ? secAt[b] : farN + secAt[b - FS]) - secAt[a]) * 6;
+  }
+  // Static: no per-frame matrix work. renderOrder 2 draws the cut-out tiers after the ground and buildings (meshes
+  // only: a Group's renderOrder would become the group order and sort the trees after the sky).
+  const freeze = (g) => g.traverse((o) => { if (o.isMesh && !o.material.transparent) o.renderOrder = 2; o.updateMatrix(); o.matrixAutoUpdate = false; });
+  freeze(treeGroup);
 
   function putTree(m, k, i) {
     const a = m.instanceMatrix.array, o = k * 16, c = TA[i], s = TB[i];
@@ -851,9 +949,24 @@ export async function init(ctx) {
     }
   }
   const nc = [0, 0, 0, 0], mc = [0, 0, 0, 0], pc = [0, 0, 0, 0], cc = [0, 0, 0, 0];
-  let shReach = 460;
-  function pickTrees() {
-    const p = camera.position, L = uLod.value, M = 32;
+  let shReach = 460, shHalf = 230, pickHour = ctx.clock.hour;
+  // The shadow map (src/core/shadow.js) is an ortho box along uSunDir, +-shadowHalf across, centred on the focus
+  // main.js gives it. Stand-ins and cards outside it cannot reach the map; SH_PAD covers 25 m of focus travel, 1 degree
+  // of sun (11 m at 650 m), a 33 m crown and sway between picks.
+  const SH_PAD = 80, shR = V(), shU = V(), shFocus = V(1e9, 0, 0), shSun = V(), _f = V();
+  function shadowFocus(out) {
+    if (ctx.state === 'play' || ctx.state === 'pause') return out.copy(ctx.avatar.pos);
+    camera.getWorldDirection(out);
+    out.multiplyScalar(120).add(camera.position);
+    out.y = ctx.heightAt(out.x, out.z);
+    return out;
+  }
+  function pickTrees(open = false) {   // open: skip the shadow-box test (the sun is about to jump)
+    const p = camera.position, L = uLod.value, M = 32, S = ctx.U.uSunDir.value;
+    if (open) shSun.set(0, 0, 0); else shSun.copy(S);   // open: force the boxed re-pick next frame, once the new sun is set
+    shR.set(0, Math.abs(S.y) > 0.995 ? 0 : 1, Math.abs(S.y) > 0.995 ? -1 : 0).cross(S).normalize();   // shadow camera right and up
+    shU.crossVectors(S, shR);
+    const fx = shadowFocus(shFocus).dot(shR), fy = shFocus.dot(shU), H = shHalf + SH_PAD;
     const nearMax = (L.x + L.y / 2 + 3 + M) ** 2, midMin = Math.max(0, L.x - L.y / 2 - 3 - M) ** 2;
     const midMax = (L.z + L.w / 2 + 8 + M) ** 2;
     const shMax = (shReach + M) ** 2, cardMax = (uCardR.value + 8 + M) ** 2;   // stand-ins past shMax miss the shadow map
@@ -862,7 +975,10 @@ export async function init(ctx) {
       const dx = TX[i] - p.x, dy = TY[i] - p.y, dz = TZ[i] - p.z, d2 = dx * dx + dy * dy + dz * dz, sp = TS[i];
       if (d2 < nearMax && nc[sp] < NEAR_CAP) putTree(near[sp], nc[sp]++, i);
       if (d2 > midMin && d2 < midMax && mc[sp] < MID_CAP) putTree(mid[sp], mc[sp]++, i);
-      if (d2 < shMax && d2 < midMax && pc[sp] < MID_CAP) putTree(proxy[sp], pc[sp]++, i);
+      if (d2 >= shMax || d2 >= midMax) continue;
+      const x = TX[i], y = TY[i], z = TZ[i];
+      if (!open && (Math.abs(x * shR.x + y * shR.y + z * shR.z - fx) >= H || Math.abs(x * shU.x + y * shU.y + z * shU.z - fy) >= H)) continue;
+      if (pc[sp] < MID_CAP) putTree(proxy[sp], pc[sp]++, i);
       if (d2 < cardMax && cc[sp] < NEAR_CAP) putTree(cards[sp], cc[sp]++, i);
     }
     for (let sp = 0; sp < 4; sp++) { commit(near[sp], nc[sp]); commit(mid[sp], mc[sp]); commit(proxy[sp], pc[sp]); commit(cards[sp], cc[sp]); }
@@ -911,8 +1027,8 @@ export async function init(ctx) {
   grass.frustumCulled = false;
   ctx.addLayer('grass', grass);
   const isGrass = cover
-    ? (x, z) => cover(x, z) === 'grass' && !onHard(x, z, 0.3) && (clsAt(x, z) & 15) !== K_BLDG
-    : (x, z) => { const k = cellOf(x, z); if (k < 0 || hardD[k] < 4) return false; const c = cls[k], kk = c & 15; return kk === K_LAWN || (kk === 0 && (c & (F_CAMPUS | F_HOME)) !== 0); };
+    ? (x, z) => cover(x, z) === 'grass' && !onHard(x, z, 0.3) && (clsAt(x, z) & 15) !== K_BLDG && !treeless(x, z)
+    : (x, z) => { const G = gridAt(x, z), k = cellOf(G, x, z); if (k < 0 || G.hard[k] < 4) return false; const c = G.cls[k], kk = c & 15; return (kk === K_LAWN || (kk === 0 && (c & (F_CAMPUS | F_HOME)) !== 0)) && !treeless(x, z); };
   const chunks = new Map();
   function chunk(ci, cj) {
     const key = ci * 65536 + cj;
@@ -1022,6 +1138,7 @@ export async function init(ctx) {
   pools.frustumCulled = false;
   propGroup.add(pools);
   ctx.addLayer('props', propGroup);
+  freeze(propGroup);
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _n = new THREE.Vector3(), _up = new THREE.Vector3(0, 0, 1);
   let propR = 300;
   function pickProps() {
@@ -1055,13 +1172,15 @@ export async function init(ctx) {
     uLod.value.set(120 * k, 24, 600 * k, 100);
     uGrassR.value = 45 * d;
     uCardR.value = 45 * k;
-    shReach = 2 * (ctx.quality.shadowHalf || 230);
+    shHalf = ctx.quality.shadowHalf || 230;
+    shReach = 2 * shHalf;
     propR = 300 * k;
     lastPick.set(1e9, 0, 0); lastGrass.set(1e9, 0, 0);
+    sortFar();   // the fade-in radius may have changed
   }
   applyQuality();
   ctx.on('quality', applyQuality);
-  ctx.on('teleport', () => { lastPick.set(1e9, 0, 0); lastGrass.set(1e9, 0, 0); });
+  ctx.on('teleport', () => { lastPick.set(1e9, 0, 0); lastGrass.set(1e9, 0, 0); farAt.set(1e9, 0, 0); });
   // Trunks block walkers: a CSR grid of trunk positions; pushOut(p, r) moves p (a Vector3) off any trunk it overlaps.
   // ponytail: one trunk radius (0.3 m) and 3 m of trunk for every species, as wreck.js does for the car.
   const TC = 8, TR = ctx.terrain, gnx = Math.ceil((TR.xMax - TR.x0) / TC) + 1, gnz = Math.ceil((TR.zMax - TR.z0) / TC) + 1;
@@ -1089,8 +1208,16 @@ export async function init(ctx) {
 
   return {
     update() {
-      const p = camera.position;
-      if (p.distanceToSquared(lastPick) > 625) { lastPick.copy(p); pickTrees(); pickProps(); }
+      const p = camera.position, h = ctx.clock.hour;
+      // main.js sets uSunDir after the updaters, so on a jump of the hour (settings slider, rb.hour, multiplayer sync)
+      // the box would follow the old sun: pick without the box this frame; the sun test re-picks with it next frame.
+      // Normal running moves the clock at most ~0.007 h per frame, so only real jumps take the open pick.
+      const jump = Math.abs(h - pickHour) > 0.02;
+      pickHour = h;
+      if (jump || p.distanceToSquared(lastPick) > 625 || shadowFocus(_f).distanceToSquared(shFocus) > 625 || ctx.U.uSunDir.value.dot(shSun) < 0.99985) {
+        lastPick.copy(p); pickTrees(jump); pickProps();
+      }
+      if (p.distanceToSquared(farAt) > FAR_MOVE * FAR_MOVE) sortFar();
       if (p.distanceToSquared(lastGrass) > 9) { lastGrass.copy(p); pickGrass(); }
       pools.visible = ctx.U.uNight.value > 0.03;
     },
