@@ -1604,7 +1604,7 @@ export async function init(ctx) {
         for (let cz = Math.floor(Math.min(az, bz) / PC); cz <= Math.floor(Math.max(az, bz) / PC); cz++) {
           const k = `${cx},${cz}`;
           if (!pathCells.has(k)) pathCells.set(k, []);
-          pathCells.get(k).push([ax, az, bx, bz, st.hw, r]);
+          pathCells.get(k).push([ax, az, bx, bz, st.hw, r, i === 0, i + 4 >= r.pts.length]);   // the last two: a way's own ends
         }
     }
   }
@@ -1715,8 +1715,8 @@ export async function init(ctx) {
   // over the through walk's ribbon a few millimetres off (each drapes on its own rows), so the two showed in ragged
   // patches of each (brick bands broken up on the concrete); a walk mapped onto a carriageway did the same over the
   // asphalt. Only a branch end is cut (the node has a straight-through pair of other ways and none carrying straight on
-  // from this one) or a free end; bends, Y forks and continuations are left alone. At most 10 m; a way lying wholly
-  // inside others is dropped.
+  // from this one) or a free end; bends, Y forks and continuations are left alone. At most 20 m and never past a junction
+  // further along the way; a way still covered there is left whole, and a way lying wholly inside others is dropped.
   const cutStart = (p, d) => {   // polyline p less its first d metres (null if it is shorter)
     for (let i = 0; i + 3 < p.length; i += 2) {
       const L = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]);
@@ -1725,11 +1725,14 @@ export async function init(ctx) {
     }
     return null;
   };
-  const inOther = (r, x, z) => {   // (x, z) on a carriageway, or on another (non-crossing) walk's ribbon
+  const inOther = (r, x, z, ends, rk) => {   // (x, z) on a carriageway, or on another (non-crossing) walk's ribbon
     if ((nearVeh(x, z)?.d ?? 1) < 0) return true;
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of pathCells.get(`${Math.floor(x / PC) + i},${Math.floor(z / PC) + j}`) || []) {
-      if (q[5] === r || styles.get(q[5]).T === T_ZEBRA) continue;
-      const dx = q[2] - q[0], dz = q[3] - q[1], t = Math.max(0, Math.min(1, ((x - q[0]) * dx + (z - q[1]) * dz) / (dx * dx + dz * dz || 1)));
+      if (q[5] === r || ends.has(q[5]) || styles.get(q[5]).T === T_ZEBRA) continue;
+      // a way that carries on from r's far end ends square there (no round cap), so a point past that end is not on it
+      const dx = q[2] - q[0], dz = q[3] - q[1], t0 = ((x - q[0]) * dx + (z - q[1]) * dz) / (dx * dx + dz * dz || 1);
+      if ((t0 < 0 && q[6] && rk.has(nodeKey(q[0], q[1]))) || (t0 > 1 && q[7] && rk.has(nodeKey(q[2], q[3])))) continue;
+      const t = Math.max(0, Math.min(1, t0));
       if (Math.hypot(q[0] + dx * t - x, q[1] + dz * t - z) < q[4]) return true;
     }
     return false;
@@ -1738,18 +1741,26 @@ export async function init(ctx) {
     const o = (nodes.get(nodeKey(p[0], p[1]))?.dir || []).filter((q) => q[2] !== r), l = Math.hypot(p[2] - p[0], p[3] - p[1]) || 1;
     if (o.some((q) => (q[0] * (p[2] - p[0]) + q[1] * (p[3] - p[1])) / l < -0.9)) return 0;   // another way carries straight on
     if (o.length && !o.some((a) => o.some((b) => a[0] * b[0] + a[1] * b[1] < -0.9))) return 0;   // a bend or a Y
-    const head = [p[0], p[1]];   // its first 10.5 m (resampling a whole long walk every 0.25 m is slow)
-    for (let i = 0, d = 10.5; i + 3 < p.length && d > 0; i += 2) {
+    // a way that ends here with nothing carrying straight on from it is trimmed too, so it is no cover here
+    const ends = new Set(o.filter((a) => o.filter((q) => q[2] === a[2]).length === 1 && !o.some((b) => a[0] * b[0] + a[1] * b[1] < -0.9)).map((a) => a[2]));
+    let stop = 20;   // at most 20 m, and never past a junction further along this way (a way branching there would be left hanging)
+    for (let i = 2, d = 0; i < p.length - 2; i += 2) { d += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); if (d >= 20) break; if ((nodes.get(nodeKey(p[i], p[i + 1]))?.deg ?? 0) >= 3) { stop = d; break; } }
+    const head = [p[0], p[1]];   // up to the stop and a metre past it (resampling a whole long walk every 0.25 m is slow)
+    for (let i = 0, d = stop + 1.5; i + 3 < p.length && d > 0; i += 2) {
       const L = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]), f = Math.min(1, d / (L || 1));
       head.push(p[i] + (p[i + 2] - p[i]) * f, p[i + 1] + (p[i + 3] - p[i + 1]) * f);
       d -= L;
     }
-    const Q = resample(head, 0.25), k = Q.findIndex((q) => q.s > 10 || !inOther(r, q.x, q.z));
+    const rk = new Set([nodeKey(p[p.length - 2], p[p.length - 1])]);   // r's far end
+    // the first sample a metre clear of the others: a kerb strip or verge under a metre wide does not stop the cut
+    const Q = resample(head, 0.25), memo = [], inQ = (i) => (memo[i] ??= i < Q.length && inOther(r, Q[i].x, Q[i].z, ends, rk));
+    const k = Q.findIndex((q, i) => q.s > stop || !(inQ(i) || inQ(i + 1) || inQ(i + 2) || inQ(i + 3) || inQ(i + 4)));
     if (k < 0) return Infinity;
-    if (k === 0 || Q[k].s > 10) return Math.min(10, Q[k].s);
+    if (Q[k].s > stop) return stop < 20 ? stop : 0;   // still under another 20 m in: leave it whole (a square end there breaks the other's pattern)
+    if (k === 0) return 0;
     let a = 0, b = 1;   // to within 2 cm of the other's edge, so no strip of ground shows between them
     const A = Q[k - 1], B = Q[k];
-    for (let i = 0; i < 4; i++) { const f = (a + b) / 2; if (inOther(r, A.x + (B.x - A.x) * f, A.z + (B.z - A.z) * f)) a = f; else b = f; }
+    for (let i = 0; i < 4; i++) { const f = (a + b) / 2; if (inOther(r, A.x + (B.x - A.x) * f, A.z + (B.z - A.z) * f, ends, rk)) a = f; else b = f; }
     return A.s + (B.s - A.s) * a;
   };
   let roadTris = 0;
