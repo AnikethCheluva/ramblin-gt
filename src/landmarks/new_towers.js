@@ -6,9 +6,11 @@
 // - Signia by Hilton (2024, GWCC): 88 x 22 m blue mirror slab, silver pinstripes, inset panel, glass crown with the
 //   script sign on the south face, glass podium and pool deck with a white canopy.
 // - Cosm (2026, Centennial Yards): dark ribbed two-tier box, rounded wood-soffit canopy with red LED lines, red sign.
+// - Ascent Peachtree (2022, Downtown): a light grey slab with a charcoal bay on the parking deck w270470181 (36 m, FIX).
+// - The Legacy at Centennial (2025, Downtown): white grid with brown bays over a brown brick base.
 // One merged mesh with one facade material (window grids painted in the shader) + one cut-out sign mesh.
-// None of the OSM ways of these buildings is in world.json, so nothing is suppressed; footprints come from the
-// research bboxes (OSM ids listed there) and the aerials.
+// None of the OSM ways of these buildings is in world.json (osmIds: the Juniper's, should a bake add them), so nothing
+// is suppressed; footprints come from the research bboxes (OSM ids listed there) and the aerials.
 
 const D = Math.PI / 180;
 // Juniper podium axis: 4.3 deg east of north (from the w1300600863 ring).
@@ -50,11 +52,15 @@ const JN_N = place(notched(31, 36.6, 2.6), 1420, -1036.5, JH);
 const JN_S = place(notched(37.3, 37.3, 2.8), 1417, -955, JH);
 const SG_T = rect(-367, -279, 1774, 1796);
 const CO_LOW = place(rect(-25, 25, -24, 24), CX, CZ, CH);
+// slabs with their long faces split at the bays (local x): walls 1.. of the first long face, then the far end, then back
+const bays = (xs, hd) => [...xs.flatMap((x) => [x, -hd]), ...[...xs].reverse().flatMap((x) => [x, hd])];
+const AS_T = place(bays([-47, -10, -4, 47], 10), 1127.5, 1695, 0.96 * D);
+const LG_T = place(bays([-21, -13, -5, 5, 13, 21], 15), 628, 1837, 50 * D);
 
 export const meta = {
   key: 'new_towers',
   name: 'New Midtown towers',
-  osmIds: [],
+  osmIds: ['w1436985550', 'w1436985551'],
   anchor: [1419, -996],
   keepNames: true,
   facts: [
@@ -69,6 +75,7 @@ export const meta = {
     { name: 'The Reserve at Juniper', sub: '33 floors, 116 m, 2024', ring: JN_S },
     { name: 'Signia by Hilton Atlanta', sub: 'GWCC hotel, 131 m, 2024', ring: SG_T },
     { name: 'Cosm Atlanta', sub: 'Shared Reality dome, 2026', ring: CO_LOW },
+    { name: 'The Legacy at Centennial', sub: 'Apartments, 109 m, 2025', ring: LG_T },
   ],
 };
 
@@ -325,6 +332,26 @@ export async function build(ctx) {
     poly(deck, Y(DK), yb - 1, 'cosm-deck');
     poly(upper, Y(TOP + 0.2), Y(LOW), 'cosm-dome');
     treeless(offset(CO_LOW, 14));
+  }
+
+  // ================================================================ Ascent Peachtree and The Legacy at Centennial
+  {
+    const deck = ctx.world.buildings.find((b) => b.id === 'w270470181');
+    const yb = seat(AS_T), y0 = deck ? deck.top - 0.4 : yb;
+    if (deck) pad = deck.pad;
+    walls(AS_T, y0, Y(99), false, (i) => style(JUN, i === 1 || i === 5 ? '#4A515A' : '#D6DCDC', 0.35));
+    style(ROOF, '#C9CBCA', 0.3); cap(AS_T, Y(98.4));
+    style(PLAIN, '#B9BEBE'); box(place(rect(-22, -12, -5, 5), 1127.5, 1695, 0.96 * D), Y(98.4), Y(103));
+    poly(AS_T, Y(99), y0, 'ascent');
+  }
+  {
+    const yb = seat(LG_T);
+    walls(LG_T, yb, Y(24), false, () => style(JUN, '#8A6558', 0.77));
+    walls(LG_T, Y(24), Y(109), false, (i) => style(JUN, [1, 3, 7, 9].includes(i) ? '#94746A' : '#E6E4DE', 0.83));
+    style(ROOF, '#C9C7C0', 0.6); cap(LG_T, Y(108.4));
+    style(PLAIN, '#CFCDC7'); box(place(rect(-9, 9, -6, 6), 628, 1837, 50 * D), Y(108.4), Y(113));
+    poly(LG_T, Y(109), yb, 'legacy');
+    treeless(offset(LG_T, 3));
   }
 
   // ------------------------------------------------------------------ main mesh

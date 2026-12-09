@@ -1,6 +1,6 @@
 // Procedural buildings. Every ordinary OSM building ((c) OpenStreetMap contributors, ODbL) is extruded, given a
 // Georgia Tech archetype (Hill red brick, modern brick + glass, 60s-70s concrete, dorms, decks, Midtown glass,
-// Tech Square, Home Park and frat row houses, shops, sheds) and merged into ~250 m chunks: one draw call per chunk,
+// Tech Square, Home Park and frat row houses, shops, sheds) and merged into 450 m chunks (1100 m off campus): one draw call per chunk,
 // ONE shared facade material. Floors, windows, mullions, trim and night lights are painted in the fragment shader
 // from per-vertex parameters. Landmarks replace some buildings (ctx.suppress). See AGENTS.md.
 
@@ -12,20 +12,20 @@ const FACADE = 0, PLAIN = 1, TRIM = 2, FLAT = 3, PITCH = 4, BOX = 5;   // surfac
 // Colours are sRGB hex. win: [bay m, window width (fraction of bay), sill, head (fractions of floor)].
 // fh: floor height m. par: parapet m (0 = none). pitch: roof pitch in degrees when pitched.
 const LOOK = {
-  historic: { wall: ['#9A4B36', '#A0503A', '#94472F', '#8E4631', '#A5553D'], trim: ['#D8CCAE', '#D2C6A6'], glass: ['#36434D'], roof: ['#86857F', '#7A7974'], pitched: ['#4B5157', '#475058', '#555A5E'], win: [3.0, 0.42, 0.24, 0.8], fh: 4.2, par: 0.9, pitch: 28 },
-  modern: { wall: ['#9A4B36', '#A0503A', '#94472F', '#A5553C', '#8E4631'], trim: ['#B9B4A8', '#8E9499', '#C8C4BA'], glass: ['#3E4F5C', '#41556A', '#3A4A56'], roof: ['#A9A8A2', '#C4C3BD', '#9A9993'], win: [3.4, 0.6, 0.2, 0.86], fh: 4.0, par: 1.0 },
-  concrete: { wall: ['#9A5040', '#A0533B', '#8C4A36', '#A85A41'], trim: ['#B9B4A8', '#C3BEB2', '#ADA89C'], glass: ['#37444E', '#3E4F5C'], roof: ['#8F8E88', '#85847E'], win: [2.3, 0.72, 0.34, 0.82], fh: 3.8, par: 1.0 },
-  dorm: { wall: ['#9A4B36', '#A0503A', '#94472F', '#A5553C', '#8E4631'], trim: ['#D8CCAE', '#C9C3B5'], glass: ['#3E4F5C', '#36434D'], roof: ['#8F8E88'], pitched: ['#4B5157', '#55524D'], win: [3.0, 0.4, 0.32, 0.8], fh: 3.1, par: 0.9, pitch: 26 },
+  historic: { wall: ['#9C5C48', '#A2614C', '#965841', '#905642', '#A76650'], trim: ['#D8CCAE', '#D2C6A6'], glass: ['#36434D'], roof: ['#86857F', '#7A7974'], pitched: ['#4B5157', '#475058', '#555A5E'], win: [3.0, 0.42, 0.24, 0.8], fh: 4.2, par: 0.9, pitch: 28 },
+  modern: { wall: ['#9C5C48', '#A2614C', '#965841', '#A7664F', '#905642'], trim: ['#B9B4A8', '#8E9499', '#C8C4BA'], glass: ['#3E4F5C', '#41556A', '#3A4A56'], roof: ['#A9A8A2', '#C4C3BD', '#9A9993'], win: [3.4, 0.6, 0.2, 0.86], fh: 4.0, par: 1.0 },
+  concrete: { wall: ['#9C6050', '#A2644D', '#8E5846', '#AA6B54'], trim: ['#B9B4A8', '#C3BEB2', '#ADA89C'], glass: ['#37444E', '#3E4F5C'], roof: ['#8F8E88', '#85847E'], win: [2.3, 0.72, 0.34, 0.82], fh: 3.8, par: 1.0 },
+  dorm: { wall: ['#9C5C48', '#A2614C', '#965841', '#A7664F', '#905642'], trim: ['#D8CCAE', '#C9C3B5'], glass: ['#3E4F5C', '#36434D'], roof: ['#8F8E88'], pitched: ['#4B5157', '#55524D'], win: [3.0, 0.4, 0.32, 0.8], fh: 3.1, par: 0.9, pitch: 26 },
   deck: { wall: ['#B9B4A8', '#C2BDB1', '#ADA89C'], trim: ['#A9A398', '#B3AEA2'], glass: ['#202326'], roof: ['#7D7B76', '#86847E'], win: [8.5, 1, 0, 1], fh: 3.2, par: 1.05 },
   tower: { wall: ['#C9C2B4', '#BEB6A6', '#A9A49A'], trim: ['#B5BEC4', '#9AA4AA', '#C4CACD'], glass: ['#6E8899', '#7E95A5', '#8CA3B2', '#9DB2C0', '#647D8E', '#4F6575', '#5E8A8C', '#6F9A97', '#A9B6BE', '#B4BEC4'], roof: ['#8F8E88', '#9A9993'], win: [1.5, 0.6, 0.25, 0.85], fh: 3.9, par: 1.4 },
-  techsq: { wall: ['#A5533C', '#B49A7A', '#7A3F30', '#8A8680', '#A0573F'], trim: ['#D8CCAE', '#6E7378', '#B9B4A8'], glass: ['#3E4F5C', '#3A4A58', '#41525F'], roof: ['#8F8E88'], win: [3.2, 0.62, 0.18, 0.9], fh: 4.0, par: 1.0 },
-  house: { wall: ['#EDEBE4', '#E8DDBF', '#B8BCBC', '#E9DC9C', '#A9B7BF', '#A8B19A', '#F2EFE6', '#9A4B36', '#8A4632', '#D9D2C3'], trim: ['#F4F2EC', '#EFEDE6'], glass: ['#3A4752'], roof: ['#8F8E88'], pitched: ['#4B5157', '#55524D', '#3F4246', '#5E4E44', '#6A6560', '#4E4A47'], win: [3.4, 0.32, 0.3, 0.8], fh: 3.0, par: 0, pitch: 32 },
-  frat: { wall: ['#A5533C', '#A5533C', '#9A4B36', '#A85A41', '#EFEDE6', '#E6DCC2', '#9E5039'], trim: ['#F4F2EC'], glass: ['#36434D'], roof: ['#8F8E88'], pitched: ['#4B5157', '#3F4246', '#55524D'], win: [3.0, 0.36, 0.28, 0.8], fh: 3.4, par: 0, pitch: 30 },
-  commercial: { wall: ['#9A4B36', '#8E5A43', '#D9CDB4', '#CFC3A8', '#BDB6A6', '#B49A7A', '#A8A397'], trim: ['#C8C2B4', '#5D6266', '#E2DBC9'], glass: ['#3E4F5C'], roof: ['#8F8E88', '#9A9993'], win: [3.6, 0.5, 0.3, 0.8], fh: 3.8, par: 0.8 },
+  techsq: { wall: ['#A7654F', '#B49A7A', '#7C4C3D', '#8A8680', '#A26751'], trim: ['#D8CCAE', '#6E7378', '#B9B4A8'], glass: ['#3E4F5C', '#3A4A58', '#41525F'], roof: ['#8F8E88'], win: [3.2, 0.62, 0.18, 0.9], fh: 4.0, par: 1.0 },
+  house: { wall: ['#EDEBE4', '#E8DDBF', '#B8BCBC', '#E9DC9C', '#A9B7BF', '#A8B19A', '#F2EFE6', '#9C5C48', '#8C5542', '#D9D2C3'], trim: ['#F4F2EC', '#EFEDE6'], glass: ['#3A4752'], roof: ['#8F8E88'], pitched: ['#4B5157', '#55524D', '#3F4246', '#5E4E44', '#6A6560', '#4E4A47'], win: [3.4, 0.32, 0.3, 0.8], fh: 3.0, par: 0, pitch: 32 },
+  frat: { wall: ['#A7654F', '#A7654F', '#9C5C48', '#AA6B54', '#EFEDE6', '#E6DCC2', '#A0614B'], trim: ['#F4F2EC'], glass: ['#36434D'], roof: ['#8F8E88'], pitched: ['#4B5157', '#3F4246', '#55524D'], win: [3.0, 0.36, 0.28, 0.8], fh: 3.4, par: 0, pitch: 30 },
+  commercial: { wall: ['#9C5C48', '#8E5A43', '#D9CDB4', '#CFC3A8', '#BDB6A6', '#B49A7A', '#A8A397'], trim: ['#C8C2B4', '#5D6266', '#E2DBC9'], glass: ['#3E4F5C'], roof: ['#8F8E88', '#9A9993'], win: [3.6, 0.5, 0.3, 0.8], fh: 3.8, par: 0.8 },
   industrial: { wall: ['#A7AAA6', '#B8B2A2', '#8F959A', '#C4BBA5', '#9C9F98'], trim: ['#7E837F', '#8F8E88'], glass: ['#4A5660'], roof: ['#9A9994', '#8F8E88'], win: [2.6, 0.42, 0, 1], fh: 4.5, par: 0.4 },
-  office: { wall: ['#C9C2B4', '#BEB6A6', '#D4CCBC', '#9A4B36', '#B49A7A', '#A9A49A'], trim: ['#B9B4A8', '#5D6266', '#D8CCAE'], glass: ['#3E4F5C', '#465A6A'], roof: ['#8F8E88'], win: [3.0, 0.5, 0.3, 0.82], fh: 3.6, par: 1.0 },
-  church: { wall: ['#8F4431', '#9A4B36', '#CFC3A6'], trim: ['#D8CCAE'], glass: ['#3A3550', '#2F3D52'], roof: ['#8F8E88'], pitched: ['#4B5157'], win: [4.5, 0.26, 0.15, 0.85], fh: 9.5, par: 0, pitch: 40 },
-  shed: { wall: ['#B9B4A8', '#A7AAA6', '#9A4B36', '#C4BBA5'], trim: ['#8F8E88'], glass: ['#3E4F5C'], roof: ['#8F8E88'], win: [3, 0, 0, 0], fh: 3.5, par: 0 },
+  office: { wall: ['#C9C2B4', '#BEB6A6', '#D4CCBC', '#9C5C48', '#B49A7A', '#A9A49A'], trim: ['#B9B4A8', '#5D6266', '#D8CCAE'], glass: ['#3E4F5C', '#465A6A'], roof: ['#8F8E88'], win: [3.0, 0.5, 0.3, 0.82], fh: 3.6, par: 1.0 },
+  church: { wall: ['#915442', '#9C5C48', '#CFC3A6'], trim: ['#D8CCAE'], glass: ['#3A3550', '#2F3D52'], roof: ['#8F8E88'], pitched: ['#4B5157'], win: [4.5, 0.26, 0.15, 0.85], fh: 9.5, par: 0, pitch: 40 },
+  shed: { wall: ['#B9B4A8', '#A7AAA6', '#9C5C48', '#C4BBA5'], trim: ['#8F8E88'], glass: ['#3E4F5C'], roof: ['#8F8E88'], win: [3, 0, 0, 0], fh: 3.5, par: 0 },
   canopy: { wall: ['#9DA3A6', '#B9B4A8'], trim: ['#C8C6C0', '#B5B3AD'], glass: ['#3E4F5C'], roof: ['#9DA3A6', '#A9A8A2'], win: [3, 0, 0, 0], fh: 4, par: 0 },
 };
 
@@ -35,10 +35,10 @@ const IND_T = new Set(['industrial', 'warehouse', 'hangar', 'manufacture', 'serv
 const COM_T = new Set(['retail', 'commercial', 'supermarket', 'store', 'fast_food', 'retail;apartments']);
 const COM_A = new Set(['restaurant', 'fast_food', 'bar', 'cafe', 'bank', 'fuel', 'pharmacy', 'nightclub', 'pub', 'atm']);
 // Older GT buildings on and around the Hill: red brick, limestone trim, hipped slate roofs where small.
-const HISTORIC_RE = /lyman|carnegie|savant|swann|french building|holland|bradley|chapin|smith building|old civil|william emerson|hall building|guggenheim|knight building|engineering science and mechanics|hinman|alumni and faculty|information technology engineering|daniel|coon building|brittain|success center|academy of medicine|president/i;
+const HISTORIC_RE = /lyman|carnegie|savant|swann|french building|holland|bradley|chapin|smith building|old civil|william emerson|hall building|guggenheim|knight building|engineering science and mechanics|alumni and faculty|information technology engineering|daniel|coon building|brittain|success center|academy of medicine|president/i;
 const GREEK_RE = /^((alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|omicron|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega)\s*){2,3}$/i;
 // The 1960s-70s campus buildings with concrete-banded ribbon windows (others are forced in data.js FIX).
-const CONCRETE_RE = /boggs|howey|bunger|rich computer|weber space|groseclose|business services|o'keefe gym/i;
+const CONCRETE_RE = /boggs|howey|weber space|groseclose|business services|o'keefe gym/i;
 const OLD_DORMS_RE =/brown resid|harris resid|cloudman|howell|harrison resid|smith resid/i;
 // The Downtown Connector centre line (x by z), from the motorway carriageways in world.json.
 const CONN = [[-1300, 542], [-900, 566], [-500, 583], [-300, 595], [-200, 611], [-100, 631], [0, 645], [100, 658], [200, 660], [400, 672], [600, 660], [800, 770], [1000, 1075]];
@@ -50,6 +50,15 @@ export async function init(ctx) {
   const nearestRoad = roadIndex(world.roads);
   const arch = new Map(), fronts = new Map(), chunks = new Map();
   const partCols = [], partCut = new Map();   // crown-tier colliders and cut main-block tops of parts (added after the loop)
+  const tallest = new Map(), partArea = new Map();   // outline id -> height of its tallest part, summed area of its parts
+  for (const p of world.buildings) if (p.of) {
+    tallest.set(p.of, Math.max(tallest.get(p.of) || 0, p.h)); partArea.set(p.of, (partArea.get(p.of) || 0) + p.area);
+  }
+  // Parts that cover little of an outline with a height of its own are extras, so the outline is drawn too: the tower
+  // behind its mapped canopies (Loews, Lilli, Midtown Center) or the podium under its mapped tower (Omni, Grady).
+  for (const b of world.buildings) if (b.hasParts && Math.abs(tallest.get(b.id) - b.h) > 0.1 * b.h && partArea.get(b.id) < 0.75 * b.area) b.hasParts = false;
+  // Its lower parts from the ground up are then buried inside it and would only cut through its walls.
+  const skip = new Set(world.buildings.filter((p) => { const o = world.byId.get(p.of); return o && !o.hasParts && p.h < o.h && !(p.mh > 0.5); }));
   let K = null;   // look record of the building being written (vertex attributes shared by all its vertices)
 
   // ------------------------------------------------------------- vertex writer
@@ -123,11 +132,12 @@ export async function init(ctx) {
   function classify(b) {
     const t = b.type, am = b.amenity, nm = b.name;
     if (b.arch) return b.arch;
-    if (t === 'roof') return 'canopy';
+    if (t === 'roof' && !(b.part && b.levels >= 4 && !(b.mh > 0.5))) return 'canopy';   // a many-storey 'roof' part on the ground is a solid block
     if (t === 'stadium' || t === 'grandstand') return 'deck';             // open concrete concourses, no glass
     if (t === 'parking' || (am === 'parking' && b.h > 4.5) || /parking (deck|garage)/i.test(nm)) return 'deck';
     if (b.campus && (am === 'social_centre' || am === 'social_center' || GREEK_RE.test(nm))) return 'frat';
     if (am === 'place_of_worship' || t === 'church' || t === 'chapel' || t === 'cathedral') return b.campus ? (b.area < 900 ? 'house' : 'historic') : 'church';
+    if (b.part && b.h >= 40 && !b.campus) return 'tower';                  // a slim slice of a tower is no shed
     if (SHED_T.has(t) || b.area < 45) return 'shed';
     if (IND_T.has(t)) return 'industrial';
     if (HOUSE_T.has(t) && b.h <= 14 && !(b.campus && b.area > 700)) return 'house';
@@ -152,8 +162,9 @@ export async function init(ctx) {
 
   // Per-building look: colours (sRGB bytes) with a small seeded hue/value spread, window parameters, roof plan.
   function lookFor(b, a, rnd) {
-    const L = LOOK[a];
-    const wall = (b.color && cssBytes(THREE, b.color)) || vary(pick(L.wall, rnd), rnd, a === 'tower' ? 0.04 : 0.07);
+    const L = LOOK[a], o = world.byId.get(b.of) || b;   // a part with no colour of its own takes its outline's
+    const color = b.color || o.color, tint = b.glass || o.glass;
+    const wall = (color && cssBytes(THREE, color)) || vary(pick(L.wall, rnd), rnd, a === 'tower' ? 0.04 : 0.07);
     const trim = vary(pick(L.trim, rnd), rnd, 0.03);
     const glass = vary(pick(L.glass, rnd), rnd, 0.05);
     const H = b.top - b.pad;
@@ -183,9 +194,9 @@ export async function init(ctx) {
       f: [Math.round((Math.min(fh, 9.9) / 10) * 255), Math.floor(rnd() * 256), AI[a]],
     };
     // aFac.z = archetype | 16 curtain wall | 32 glazed ground floor (a tall lobby on towers)
-    if (b.glass) k.glass = cssBytes(THREE, b.glass) || k.glass;
+    if (tint) k.glass = cssBytes(THREE, tint) || k.glass;
     const tall = a === 'tower' || (a === 'office' && H > 30);
-    const cw = tall && (b.cw ?? (a === 'tower' && rnd() < 0.7));
+    const cw = tall && (b.cw ?? o.cw ?? (a === 'tower' && rnd() < 0.7));
     // the tall lobby only on near-level sites (else it floats over the downhill plinth)
     const glz = (tall && b.pad - b.y0 < 3) || a === 'techsq' || a === 'commercial' || (a === 'modern' && rnd() < 0.45);
     k.cw = cw;
@@ -218,6 +229,8 @@ export async function init(ctx) {
     const H = top - pad;
     if (plan) {
       const eave = top - plan.rh;
+      // the roof takes part of the height: divide the wall that is left, or the top window row is lost
+      if (b.levels > 0 && k.a !== 'church') k.f[0] = Math.round((clamp((eave - pad) / b.levels, 2.7, 5.5) / 10) * 255);
       for (const r of rings) walls(bt, r, yb, eave, pad, eave - pad - 0.3, FACADE, k.wall);
       emitPitched(bt, plan, eave, pad);
       if (b.mh > 0.5) hpoly(bt, b.ring, b.holes, yb, false, k.trim, TRIM, pad);
@@ -297,11 +310,11 @@ export async function init(ctx) {
     return { h: 3.2 * (5 + Math.floor(rnd() * 3)) + 0.5, ring, k: pk };   // 5-7 parking levels
   }
 
-  // Stepped crown: 2-3 setback tiers whose top is the data top (FIX crown 'step', or 40% of Midtown towers over 60 m;
-  // Downtown's flat-topped historic towers keep their roofs). { tiers, hs, y0 = where the main block stops } or null.
+  // Stepped crown: 2-3 setback tiers whose top is the data top (FIX crown 'step', or 40% of Midtown towers over 60 m,
+  // on the tallest part only; FIX crown 'flat' and Downtown's flat-topped historic towers keep their roofs). { tiers, hs, y0 = where the main block stops } or null.
   function stepTiers(b, ring, k, top, rnd) {
     const midtown = b.cx > connX(b.cz) + 10 && b.cz < 150;
-    if (!(top - b.pad > 60 && (b.crown === 'step' || (!b.crown && midtown && rnd() < 0.4)))) return null;
+    if (!(top - b.pad > 60 && (b.crown === 'step' || (!b.crown && midtown && b.h >= (tallest.get(b.of) || 0) && rnd() < 0.4)))) return null;
     const o = obb(ring);
     if (!o) return null;
     const n = b.crown === 'step' ? 3 : 2, tiers = [];
@@ -404,7 +417,7 @@ export async function init(ctx) {
   // Mechanical penthouses and boxes on big flat roofs; a stepped crown on towers.
   function roofBoxes(bt, b, ring, k, top, rnd) {
     const o = obb(ring);
-    if (!o) return;
+    if (!o || b.crown === 'flat') return;
     const col = vary(pick(['#B4B2AC', '#A9AAA6', '#C2C0B8'], rnd), rnd, 0.04);
     const H = top - b.pad;
     if (H > 40) {
@@ -461,7 +474,7 @@ export async function init(ctx) {
     let g = Infinity;
     for (const [s, d] of [[-wb, D], [wb, D], [0, D], [-wb, 0.3], [wb, 0.3]]) { const p = at(s, d); g = Math.min(g, ctx.heightAt(p[0], p[1])); }
     const pc = at(0, D / 2);
-    box(bt, pc[0], pc[1], tx, tz, wb, D / 2, g - 0.3, floorY, frat ? k.trim : hexBytes('#8A4632'), frat ? TRIM : PLAIN, hexBytes('#A49C90'), FLAT, b.pad);
+    box(bt, pc[0], pc[1], tx, tz, wb, D / 2, g - 0.3, floorY, frat ? k.trim : hexBytes('#8C5542'), frat ? TRIM : PLAIN, hexBytes('#A49C90'), FLAT, b.pad);
     const nc = frat ? (wb > 4.6 ? 6 : 4) : Math.max(2, Math.round((2 * wb) / 2.6) + 1);
     const cw = frat ? 0.27 : 0.11;
     for (let c = 0; c < nc; c++) {
@@ -515,11 +528,11 @@ export async function init(ctx) {
   // ------------------------------------------------------------- shared walls
   // OSM often draws two buildings (a tower and its podium, two parts of one block) with an outer wall on the same line
   // facing the same way, so the two facades lie in one plane and flicker through each other (Midtown, Sam Nunn). An
-  // exact duplicate is drawn once. Otherwise the lower building (the smaller on a tie) has just those walls moved 1 m
+  // exact duplicate is drawn once (skip, above). Otherwise the lower building (the smaller on a tie) has just those walls moved 1 m
   // into its own footprint: inside the taller one they are hidden, past it they read as a shallow recess; its other
   // walls stay put, so nothing it abuts opens a gap. The world's rings are left as they are.
   // ponytail: 1 m separates the planes out to about 2 km; split the shared wall intervals if it flickers further out.
-  const shifted = new Map(), skip = new Set();
+  const shifted = new Map();
   {
     const drawn = world.buildings.filter((b) => !ctx.suppress.has(b.id) && !b.hasParts && !(b.of && ctx.suppress.has(b.of)));
     for (const b of drawn) fixTiny(b);
@@ -582,9 +595,9 @@ export async function init(ctx) {
     const a = classify(b);
     arch.set(b.id, a);
     if (b.hasParts || (b.of && ctx.suppress.has(b.of))) continue;
-    const rnd = rng(hashStr(b.id));
+    const rnd = rng(hashStr(b.of || b.id));   // the parts of one building share one look
     K = lookFor(b, a, rnd);
-    const s = Math.hypot(b.cx, b.cz) < 800 ? 300 : 900;   // ~300 m chunks on campus, bigger ones out to the skyline
+    const s = Math.hypot(b.cx, b.cz) < 800 ? 450 : 1100;   // chunk size in m: smaller ones draw more calls, bigger ones more triangles
     const key = `${s}:${Math.floor(b.cx / s)}:${Math.floor(b.cz / s)}`;
     let bt = chunks.get(key);
     if (!bt) chunks.set(key, (bt = newBatch()));
@@ -600,8 +613,8 @@ export async function init(ctx) {
   for (const [oid, ps] of partsOf) {
     const o = world.byId.get(oid);
     if (!o || ctx.suppress.has(oid)) continue;
-    collide.remove(oid);
-    for (const p of ps) collide.addPolygon(p.ring, { holes: p.holes, top: partCut.get(p.id) ?? p.top, bottom: p.type === 'roof' ? p.top - 0.8 : p.mh > 0.5 ? p.bottom : o.y0 - 3, id: oid });
+    if (o.hasParts) collide.remove(oid);
+    for (const p of ps) if (!ctx.suppress.has(p.id) && !skip.has(p)) collide.addPolygon(p.ring, { holes: p.holes, top: partCut.get(p.id) ?? p.top, bottom: arch.get(p.id) === 'canopy' ? p.top - 0.8 : p.mh > 0.5 ? p.bottom : o.y0 - 3, id: oid });
   }
   for (const [r, o] of partCols) if (!ctx.suppress.has(o.id)) collide.addPolygon(r, o);
 

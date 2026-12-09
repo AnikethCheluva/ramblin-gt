@@ -24,55 +24,71 @@ const FIX = {
   // accuracy round 1 (audits bld-west / bld-east / materials; Wikipedia, GT News, Wikimedia Commons photos).
   // win: [bay m, window width, sill, head] overrides the archetype's window rhythm.
   w42825797: { arch: 'historic' },                    // Couch Building: 1935 brick school
-  w42872682: { arch: 'concrete', color: '#9A4B36' },  // MARC: long low brick front, ribbon windows
-  w42872689: { color: '#9A4B36' },                    // MRDC: brick cylinders like its sibling MARC
   w42872589: { color: '#9A4B36' },                    // Montag: brick like its 1972 twin Freeman
   w560915363: { h: 27, lv: 6, color: '#9A4B36' },     // Krone EBB: seven storeys on the slope, brick and glass
   w42796728: { h: 24, lv: 5, color: '#9A4B36', n: 'Molecular Science and Engineering Building (Robinson)' },
-  w42796835: { color: '#9A4B36' },                    // Marcus Nanotechnology: brick and glass
   w42822497: { color: '#9A4B36' },                    // Eighth Street Apartments East: same brick as West / South
   w178658173: { h: 16.5, lv: 4 },                     // Armstrong Hall: four floors, like Hefner
   w42872564: { color: '#9A4B36' },                    // Nelson-Shell: brick like Maulding
   w42825900: { color: '#9A4B36' },                    // Zbar Hall: brick like the Olympic-era halls
   w977377065: { h: 12.5, lv: 2, arch: 'modern', color: '#8E6650' },   // Kendeda: 2 storeys, recycled brick + treated wood, glass
-  w88636657: { arch: 'concrete', color: '#B0623F', win: [6.0, 0.1, 0.35, 0.8] },   // Boggs: nearly blank brick, slot windows
-  r3178624_1: { h: 26, lv: 6, arch: 'concrete', color: '#A9583B', win: [5.0, 0.18, 0.3, 0.8] },   // Howey H block
-  r3178624: { h: 9, lv: 2, arch: 'concrete', color: '#A9583B', win: [5.0, 0.0, 0, 0] },            // Howey lecture-hall wing
-  w179223077: { arch: 'office', color: '#E4DED0', h: 28, lv: 7 },   // Mason: cream precast, punched windows
   w42831079: { arch: 'concrete', color: '#9A4B36' },  // Montgomery Knight: brick, banded windows (no curtain wall)
   r3178625: { arch: 'modern' },                       // Weber SST III: 2010s brick and glass
   // accuracy round 2 (campus materials audit). roof / rh: roof:shape and roof:height overrides.
-  w43332682: { arch: 'modern', color: '#9A4B36', lv: 4 },   // Whitaker (2003): red brick like Petit / ES&T
   w42872637: { h: 11.5, lv: 2, arch: 'modern', color: '#9A4B36', win: [3.2, 0.5, 0.3, 0.8] },   // Instructional Center: two storeys, brick
+  w43331463: { h: 27, lv: 7, arch: 'concrete', color: '#A9583B' },   // Centennial Research: seven storeys, brick and cream bands
+  w42706787: { h: 9, lv: 2 },                         // Lambda Chi Alpha: two storeys
   w42796721: { h: 12.5, lv: 2, rh: 4.5 },             // President's House: two storeys under a hipped slate roof
   w42726100: { arch: 'historic', h: 15, lv: 3 },      // O'Keefe Main: 1920s brick school, stone trim
-  w42706129: { arch: 'modern', color: '#9A4B36', win: [3.0, 0.5, 0.3, 0.82] },   // Pettit MiRC: brick, punched windows
   // Midtown towers (Wikipedia list of tallest buildings in Atlanta; NCR photo research/sq5.md c08). glass: curtain-wall
   // tint; cw: true = glass curtain wall, false = punched windows in stone / precast; crown: 'step' = stepped top (cut out
-  // of h). Multi-part outlines need no h: buildings.js gives each part its own collider.
+  // of h), 'flat' = none. Parts without color, glass or cw take their outline's. Multi-part outlines need no h: buildings.js gives each part its own collider.
   w886033995: { arch: 'tower', h: 97, lv: 21, cw: true, glass: '#3E7489' },   // NCR HQ north tower: blue-teal glass
   w886033999: { arch: 'tower', cw: true, glass: '#3E7489' },                  // NCR HQ south tower
   w1297223465: { h: 114, cw: true, glass: '#6F8E9C' },                        // Midtown Union office (2022), 26 floors
   w1297223462: { h: 98, mh: 0, lv: 26, cw: true, glass: '#7D96A2' },         // Mira at Midtown Union, 26 floors: OSM has no podium under its 33.8 m min_height
   w269843399: { h: 111.9, cw: false, color: '#C9A497', crown: 'step' },         // Regions Plaza: rose granite "mini One Atlantic"
   w269843396: { h: 104.9, crown: 'step' },                                      // The Proscenium, 24 floors
-  w886024375: { cw: false, color: '#B5917F', crown: 'step' },                 // 1100 Peachtree: octagonal granite, ziggurat top
-  w1344870475: { h: 95.4, cw: true, glass: '#5F8696' },                         // Elevance (Anthem) Technology Center, 21 floors
+  w234935281: { cw: true, glass: '#2F6F86', crown: 'flat' },                  // 1010 Midtown: blue glass
+  w234935283: { cw: true, glass: '#6F8C8E', crown: 'flat' },                  // Loews: pale green-grey glass
+  w795480473: { h: 100.6, lv: 29, cw: true, glass: '#2B353A', crown: 'flat' },   // The Dagny: near-black glass
+  w536841834: { cw: true, glass: '#5C7F84', crown: 'flat' },                  // Spire (lantern and mast in skyline.js)
+  w885777456: { h: 157, cw: false, color: '#CFCCBE', crown: 'flat' }, w1453256512: { h: 150, cw: false, color: '#CFCCBE' },   // The Hue
+  w39449002: { h: 123.8, cw: true, glass: '#46535A', crown: 'flat' },         // Peachtree Summit: dark glass
+  w208355680: { cw: false, color: '#A89C88', rc: '#66705C' },                 // Ponce Condominium (1913): pale stone, green hipped turrets
+  w208355682: { cw: false, color: '#5E4038', glass: '#3A4146' },              // Hotel Indigo (Cox-Carlton, 1925): very dark brown brick
+  w886041064: { cw: false, color: '#A89F90', glass: '#454D52' }, w1341948172: { cw: true, glass: '#5F7FA0', crown: 'flat' },   // Georgian Terrace: grey-tan stone, dark windows, a blue glass turret (its cone is in fox_theatre.js)
+  // Podiums under a mapped tower: OSM's levels of the outline, which the bake gave its tower's height
+  w536841833: { h: 31.5, cw: false }, w1300600862: { h: 24, cw: false }, w886041054: { h: 9 },
+  // Built in skyline.js / skyline_downtown.js: these rows only carry the name, height and floors shown on labels.
+  w1344630139: { n: 'Norfolk Southern Headquarters', h: 96, lv: 17 }, w30978402: { n: 'One Georgia Center', h: 113.1, lv: 24 },
+  w234939892: { n: 'Crowne Plaza Midtown', h: 96, lv: 25 }, w996610148: { h: 95.4, lv: 21 }, w996610147: { h: 95, lv: 21 },
+  w536719882: { lv: 38 }, w1300600861: { h: 121.9, lv: 25 }, w1300604915: { h: 107, lv: 30 }, w791850319: { h: 100, lv: 29 },
+  w269542125: { h: 120 }, w269542282: { h: 114.3 }, w247997228: { h: 102.4 }, w886036475: { h: 120.7 }, w39450210: { h: 130.5 }, w234935278: { h: 148.7 },
+  w262879645: { n: '101 Marietta Street', h: 140, lv: 36 }, w1389861153: { h: 138.1 }, w345615605: { h: 169.5 },
   w505414295: { h: 109 }, w885777452: { h: 109 },                             // Atlantic House, 32 floors
   w505421514: { h: 107 },                                                     // Hanover Midtown, 31 floors
   w1300593936: { h: 108 },                                                    // Nomia, 32 floors
   // Civic Center MARTA station spans the Connector. fixTerrain grades the road bed under it (pads become 12.25 and
   // 14.56), so the two halves float from about 19 m (just under the West Peachtree St deck, 20.5) up to their mapped tops.
   w269550509: { h: 17.5, mh: 6.8 }, w270470108: { h: 15, mh: 4.5 },
+  // Outer towers whose height sits on a building part (heights: Wikipedia list of tallest buildings in Atlanta;
+  // colours: Wikimedia Commons photos). The Mayfair's corner turrets end in dark pyramids above the shaft.
+  w1450884820: { h: 101.2, cw: true, glass: '#2C3033', color: '#8A8D8E', crown: 'flat' },   // Georgia Power: near-black box, fine grey floor lines
+  w270470181: { h: 36, arch: 'deck' },                                         // Ascent Peachtree's parking deck; the tower is in new_towers.js
+  w1522340326: { h: 94.3, cw: false, color: '#CDBFA3', crown: 'flat' },     // Omni: tan precast, punched windows
+  w536739494: { h: 94.5, cw: true, glass: '#3F6377', crown: 'flat' },       // The Starling: blue glass
+  w536728182: { h: 115, cw: false, color: '#DAD9D4', crown: 'flat' }, w1451201958: { h: 118, cw: false, color: '#DAD9D4' },   // Mayfair Renaissance
+  w1451201959: { h: 120.4, rh: 5.4, cw: false, color: '#DAD9D4', rc: '#3E4248' }, w1451201960: { h: 120.4, rh: 5.4, cw: false, color: '#DAD9D4', rc: '#3E4248' },
+  w1451201961: { h: 120.4, rh: 5.4, cw: false, color: '#DAD9D4', rc: '#3E4248' }, w1451201962: { h: 120.4, rh: 5.4, cw: false, color: '#DAD9D4', rc: '#3E4248' },
 };
 // now: construction dirt where buildings are finished (1072 West Peachtree; Peterson Hall and Stella, built as landmarks)
-// Per-road corrections at decode: w = width (m), ln = lanes, lb = lanes running backwards, bl = painted bike lanes.
+// Per-road corrections at decode: w = width (m), ln = lanes, lb = lanes running backwards, bl = painted bike lanes, tw = centre turn lane.
 const ROAD_FIX = {
-  // 5th St on the Connector bridge: a 48 ft (14.4-14.6 m) roadway, not OSM's 8.7 m. Since 2025 it carries one lane each
-  // way and a centre turn lane, with the protected cycle track (drawn by ground.js) right beside the eastbound lane, so
-  // no painted bike lane and no extra westbound lane.
-  w26800206: { w: 14.4, ln: 3, lb: 0, bl: 0 },
+  // State St's last block before 10th: the bike lane moves in between the turn lanes (green, drawn by ground.js STRIPS).
+  w62605955: { bl: 0 },
 };
+export const CY_W = [0, 3.6, 3.6, 2.8];   // width of a road's cycle zone by its `cycle` code (bake.py has the same)
 const DROP_AREAS = new Set(['w1429394320', 'w1451249433', 'w1209228407']);
 // Points of interest by OSM source id: '' drops one, a string renames it. POI_ADD: places OSM does not have yet (metres).
 const POI_FIX = {
@@ -355,19 +371,31 @@ export async function loadData(base, onProgress) {
     b.pad = o.pad; b.y0 = Math.min(b.y0, o.y0); b.top = b.pad + b.h; b.bottom = b.pad + b.mh;
   }
   const roads = w.roads.map((r) => {
-    const f = ROAD_FIX[r.id] || {};
+    const f = ROAD_FIX[r.id] || {}, bl = f.bl ?? (r.bl || 0), pk = r.pk || 0, cy = r.cy || 0;
     return {
       id: r.id, kind: r.k, name: r.n || '', width: f.w ?? r.w * 0.1, pts: m(r.p), surface: r.s || '', bridge: !!r.br,
       tunnel: !!r.tn, layer: r.ly || 0, lanes: f.ln ?? (r.ln || 0), oneway: !!r.ow, footway: r.fw || '',
-      lanesBack: f.lb ?? (r.lb || 0), bike: f.bl ?? (r.bl || 0), park: r.pk || 0, marking: r.cm || '',
+      // An odd count with no split tagged and no centre turn lane: the extra lane runs forward.
+      lanesBack: f.lb ?? (r.lb || (!r.ow && !r.tw && r.ln > 2 && r.ln % 2 ? r.ln >> 1 : 0)), bike: bl, park: pk, marking: r.cm || '',
+      // Two-way left-turn lane in the middle; turn lanes by OSM ('l|-|tr', left to right, forward and backward); mph.
+      turnLane: f.tw ?? !!r.tw, turnF: r.tl || '', turnB: r.tb || '', mph: r.ms || 0,
+      // cycle: 1 / 2 a two-way cycle track along the left / right kerb, 3 a protected one-way bike lane at the right kerb.
+      // inL / inR: metres of the carriageway that bike, parking and cycle lanes take on the left / right of the travel lanes.
+      cycle: cy, inL: (bl & 1) * 1.5 + (pk & 1) * 2.2 + (cy === 1 ? CY_W[1] : 0), inR: (bl >> 1) * 1.5 + (pk >> 1) * 2.2 + (cy > 1 ? CY_W[cy] : 0),
+      // Side bits (1 left, 2 right): kerbed bike track, buffered bike lane, sharrows, diagonal parking; bus-only lanes (bit 0 = leftmost).
+      track: r.ct || 0, buffer: r.cb || 0, sharrow: r.cs || 0, diagonal: r.pd || 0, busLanes: r.bu || 0,
+      signal: !!r.xs, island: !!r.ci, calming: r.tc || '',   // crossings: signalised, refuge island; traffic_calming
     };
   });
   const areas = w.areas.filter((a) => !DROP_AREAS.has(a.id)).map((a) => ({ id: a.id, kind: a.k, name: a.n || '', ring: m(a.r), holes: a.hl ? a.hl.map(m) : null, tag: a.tg || '' }));
+  // heading: compass degrees of the traffic the sign faces.
+  const stops = (w.stops || []).map((s) => ({ x: s.x * 0.1, z: s.z * 0.1, heading: s.d, all: !!s.a, yield: !!s.y, way: s.w }));
+  const busStops = (w.busstops || []).map((s) => ({ x: s.x * 0.1, z: s.z * 0.1, name: s.n || '', shelter: !!s.s, bench: !!s.b }));
   const barriers = (w.barriers || []).map((b) => ({ kind: b.k, pts: m(b.p) }));
 
   return {
     origin: w.origin, core: w.core, outer: w.outer, terrain,
-    buildings, byId, roads, areas, barriers, props: (w.props || []).map((p) => ({ k: p.k, x: p.x * 0.1, z: p.z * 0.1 })),
+    buildings, byId, roads, areas, barriers, stops, busStops, props: (w.props || []).map((p) => ({ k: p.k, x: p.x * 0.1, z: p.z * 0.1 })),
     trees: m(w.trees), pois: w.pois.filter((p) => POI_FIX[p.src] !== '').map((p) => ({ ...p, n: POI_FIX[p.src] || p.n, x: p.x * 0.1, z: p.z * 0.1 })).concat(POI_ADD),
     campus: w.campus ? w.campus.map(m) : [],
   };

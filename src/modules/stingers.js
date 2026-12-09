@@ -20,6 +20,7 @@
 //   ctx.stingers = { routes, stops, buses (live poses), ride: { slot, want }, ms (update cost) }
 // ponytail: weekday service only (the weekend routes are left out); add a day switch if weekend play matters.
 import * as THREE from 'three';
+import { CY_W } from '../core/data.js';
 
 const STEP = 2, DWELL = 14, LAYOVER = 40, DRAW_FAR = 1500;
 const WRECK_C = [0.95, -0.15, -1.25];   // wreck.js collision circles (centre offsets along its axis, radius 0.83)
@@ -88,17 +89,15 @@ export async function init(ctx) {
       }
     }
     if (!br) return false;
-    // Travel lanes sit between the bike (1.5 m) and parking (2.2 m) lanes, bits 1 left / 2 right of the way, as ground.js
-    // paints them (and npcs.js drives them); the bus takes the kerb-side travel lane, and on lanes too narrow for it keeps
+    // Travel lanes sit between the bike, parking and cycle lanes (road.inL / inR), as ground.js paints them (and npcs.js drives them); the bus takes the kerb-side travel lane, and on lanes too narrow for it keeps
     // its body 0.15 m clear of the painted centre line (over the bike or parking lane) so oncoming traffic can pass.
-    // A cycle track along a kerb (ground.js CYCLE_TRACK: the 5th Street Bridge's south side) takes CT_W off that side.
-    const h = br.width / 2, pk = br.park || 0, bk = br.bike || 0, ct = ctx.ground?.CYCLE_TRACK?.[br.id] || 0, ctw = ctx.ground?.CT_W || 0;
-    const e0 = -h + (bk & 1 ? 1.5 : 0) + (pk & 1 ? 2.2 : 0) + (ct & 1 ? ctw : 0), e1 = h - (bk & 2 ? 1.5 : 0) - (pk & 2 ? 2.2 : 0) - (ct & 2 ? ctw : 0), W = e1 - e0;
+    // A cycle track along a kerb (road.cycle) takes CY_W off that side.
+    const h = br.width / 2, e0 = -h + br.inL, e1 = h - br.inR, W = e1 - e0;
     const n = br.oneway ? br.lanes || Math.max(1, Math.round(W / 3.4)) : Math.max(2, br.lanes || 2 * Math.round(W / 7)), w = W / n;
     out[0] = fw ? e1 - w / 2 : -e0 - w / 2;   // centre of the kerb travel lane, right of travel
     if (!br.oneway) { const uc = br.lanesBack ? e0 + w * Math.min(br.lanesBack, n - 1) : (e0 + e1) / 2; out[0] = Math.max(out[0], (fw ? uc : -uc) + 1.45); }
     out[1] = h;
-    out[4] = h - (ct & (fw ? 2 : 1) ? ctw : 0);   // the kerb a bus may pull to: never into a cycle track on its right
+    out[4] = h - ((fw ? br.cycle > 1 : br.cycle === 1) ? CY_W[br.cycle] : 0);   // the kerb a bus may pull to: never into a cycle track on its right
     return true;
   }
 
