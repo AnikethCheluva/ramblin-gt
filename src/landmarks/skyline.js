@@ -9,7 +9,9 @@
 // - Tower Square (ex-AT&T Midtown Center): cream precast slab with notched corners, the nearest 200 m tower.
 // - 1072 West Peachtree (2026): blue glass shaft on a beige office block over a blank stone parking base.
 // - Federal Reserve Bank of Atlanta: white marble block, pier loggia and the old bank's free-standing columns.
-// This file also exports the geometry kit and facade material that skyline_downtown.js uses.
+// - The plainer Midtown, Connector and Atlantic Station towers are rows of blocks in towers() (plan: their OSM rings,
+//   heights: Wikipedia's list of tallest buildings in Atlanta, looks: Wikimedia Commons photos of Oct-Nov 2025).
+// This file also exports the geometry kit and facade material that skyline_downtown.js and fox_theatre.js use.
 
 export const meta = {
   key: 'skyline',
@@ -24,6 +26,18 @@ export const meta = {
     'w26800371',     // Tower Square
     'w1464967906', 'w1464967895', 'w1464967904', 'w1464967905',   // 1072 West Peachtree outline + parts
     'w28979077',     // Federal Reserve Bank of Atlanta outline (its parts go with it and are rebuilt here)
+    // towers(): whole outlines
+    'w1344630139',   // Norfolk Southern headquarters
+    'w536719882',    // 1280 West
+    'w1300600861', 'w1300604915', 'w791850319',   // 1020 Spring, Sora, Modera Midtown
+    'w269542125',    // 171 17th Street
+    'w886036475',    // 999 Peachtree
+    'w30978402', 'w234939892',                    // One Georgia Center, Crowne Plaza
+    'w996610148', 'w996610147',                   // Elevance, 712 West Peachtree
+    // towers(): only the tower part, the podium stays procedural
+    'w884897812', 'w1563682781',                  // The Atlantic, Twelve Midtown
+    'w1562299300', 'w1562299301', 'w1562299302',  // 271 17th Street
+    'w886024375', 'w1427593091', 'w1434982572',   // 1100 Peachtree, 1075 Peachtree
   ],
   keepNames: true,
   anchor: [1010, -1300],
@@ -38,8 +52,9 @@ export const meta = {
 // Surface kinds painted by the facade shader.
 // GRID / FINS / SAIL / GLOW are 1180 Peachtree's: white aluminium grid on the long faces, dense vertical fins on the
 // end faces, the grid on the crown sails (no floors behind it), and its cool-blue crown and seam light.
+// RIB: opaque ribbed panels, seed = metres between joints. STRIPE / LATTICE: the Fox Theatre's brick and onion dome.
 export const K = { PLAIN: 0, STONE: 1, GLASS: 2, BAND: 3, GOOG: 4, ROOF: 5, LIT: 6, LED: 7, COPPER: 8, WARM: 9, ARCH: 10,
-  GRID: 11, FINS: 12, SAIL: 13, GLOW: 14 };
+  GRID: 11, FINS: 12, SAIL: 13, GLOW: 14, RIB: 15, STRIPE: 16, LATTICE: 17 };
 
 export const rect = (x0, x1, z0, z1) => [x0, z0, x1, z0, x1, z1, x0, z1];
 export function circle(cx, cz, r, n = 24) {
@@ -141,15 +156,6 @@ export function kit(ctx) {
       quad([P0, P1, P2, P3], n, [[u0, P0[1] - pad], [u0 + w, P1[1] - pad], [u0 + L, P2[1] - pad], [u0 + L, P3[1] - pad]]);
     }
   }
-  // flat two-sided panel a -> b (plan), heights y0 .. y1a at a / y1b at b
-  function fin(a, b, y0, y1a, y1b, t = 0.3) {
-    const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz), nx = dz / l * t, nz = -dx / l * t;
-    for (const s of [1, -1]) {
-      const n = [s * nx / t, 0, s * nz / t], ox = s * nx, oz = s * nz;
-      quad([[a[0] + ox, y0, a[1] + oz], [b[0] + ox, y0, b[1] + oz], [b[0] + ox, y1b, b[1] + oz], [a[0] + ox, y1a, a[1] + oz]], n,
-        [[0, y0 - pad], [l, y0 - pad], [l, y1b - pad], [0, y1a - pad]]);
-    }
-  }
   // seat a building on its own ground: pad = median terrain under the ring, returns a base below the lowest point
   function seat(r) { const s = ctx.terrain.ringStats(new Float32Array(r)); pad = s.median; return s.min - 2.5; }
   const Y = (h) => pad + h;
@@ -166,8 +172,55 @@ export function kit(ctx) {
     m.matrixAutoUpdate = false;
     return m;
   }
+  const ring = (id) => { const b = ctx.world.byId && ctx.world.byId.get(id); return b ? Array.from(b.ring) : null; };
+  // edge i of a ring: start, unit direction (tx, tz) and length; its outward normal is (tz, -tx)
+  function edge(r, i) {
+    const n = r.length / 2, j = (i + 1) % n, dx = r[j * 2] - r[i * 2], dz = r[j * 2 + 1] - r[i * 2 + 1], L = Math.hypot(dx, dz) || 1;
+    return { x: r[i * 2], z: r[i * 2 + 1], tx: dx / L, tz: dz / L, L };
+  }
+  // index of the ring's longest edge that faces (nx, nz)
+  function side(r, nx, nz) {
+    let best = 0, bl = 0;
+    for (let i = 0; i < r.length / 2; i++) { const e = edge(r, i); if (e.L > bl && e.tz * nx - e.tx * nz > 0.8) { best = i; bl = e.L; } }
+    return best;
+  }
+  // upright strip on edge i, from a to b metres along it, o metres proud of the wall
+  function panel(r, i, a, b, y0, y1, o = 0.2) {
+    const e = edge(r, i), p = (s, y) => [e.x + e.tx * s + e.tz * o, y, e.z + e.tz * s - e.tx * o];
+    quad([p(a, y0), p(b, y0), p(b, y1), p(a, y1)], [e.tz, 0, -e.tx], [[0, y0 - pad], [b - a, y0 - pad], [b - a, y1 - pad], [0, y1 - pad]]);
+  }
+  // fn(x, z, edge) about every s metres round a ring, each corner once
+  function along(r, s, fn) {
+    for (let i = 0; i < r.length / 2; i++) { const e = edge(r, i), n = Math.max(1, Math.round(e.L / s)); for (let k = 0; k < n; k++) fn(e.x + e.tx * e.L * k / n, e.z + e.tz * e.L * k / n, e); }
+  }
+  // flat strips on every wall: vertical ones about every s metres, or bands h tall every s metres up
+  function ribs(r, s, w, y0, y1) {
+    for (let i = 0; i < r.length / 2; i++) { const L = edge(r, i).L, n = Math.round(L / s); for (let k = 0; k <= n && L > 2; k++) { const a = (L - w) * k / Math.max(n, 1); panel(r, i, a, a + w, y0, y1); } }
+  }
+  function bands(r, s, h, y0, y1, o) { for (let y = y0; y + h <= y1 + 0.01; y += s) for (let i = 0; i < r.length / 2; i++) panel(r, i, 0, edge(r, i).L, y, y + h, o); }
+  // ring r with a slot cut d deep into edge i, from a to b metres along it
+  function notch(r, i, a, b, d) {
+    const e = edge(r, i), p = (s, o) => [e.x + e.tx * s - e.tz * o, e.z + e.tz * s + e.tx * o];
+    return [...r.slice(0, i * 2 + 2), ...p(a, 0), ...p(a, d), ...p(b, d), ...p(b, 0), ...r.slice(i * 2 + 2)];
+  }
+  // A building as data: rows of [ring or OSM id, y0, y1, kind, colour, seed, roof colour], heights in metres above the
+  // outline's pad (y0 null: down into the ground). Every block gets a roof and a collider. False without the outline.
+  function blocks(key, id, rows) {
+    const o = ring(id), base = o && seat(o);
+    if (o) rows.forEach(([q, y0, y1, kind, hex, sd = (y1 * 0.37) % 1, roof = '#8F8E88'], i) => {
+      const r = typeof q === 'string' ? ring(q) : q, a = y0 === null ? base : Y(y0);
+      if (!r) return;
+      // punched and ribbon windows never reach the sidewalk: those towers get a glazed ground floor
+      const g = y0 === null && y1 > 9 && (kind === K.STONE || kind === K.BAND) ? Y(3.9) : a;
+      if (g > a) { style(K.WARM, '#3A4248', sd); walls(r, a, g); }
+      style(kind, hex, sd); walls(r, g, Y(y1));
+      style(K.ROOF, roof); cap(r, Y(y1));
+      ctx.collide.addPolygon(new Float32Array(r), { top: Y(y1), bottom: a, id: `${key}:${id}-${i}` });
+    });
+    return !!o;
+  }
   const collide = (key) => (r, top, bottom, id) => ctx.collide.addPolygon(new Float32Array(r), { top, bottom, id: `${key}:${id}` });
-  return { style, quad, loft, walls, cap, box, pyramid, beam, fin, seat, Y, mesh, collide, get pad() { return pad; } };
+  return { style, quad, loft, walls, cap, box, pyramid, beam, seat, Y, mesh, collide, ring, side, panel, along, ribs, bands, notch, blocks, get pad() { return pad; } };
 }
 
 // ------------------------------------------------------------------ the shared facade material
@@ -289,6 +342,20 @@ if (k == 1) {
   // ---- 1180 Peachtree crown and seam light: cool blue at night, seed = intensity
   albedo = wallC * (0.95 + 0.08 * vnoise(vWorld.xz * 0.3 + vWorld.y * 0.2));
   emissive += vec3(0.22, 0.6, 1.0) * seed * uNight;
+} else if (k == 15) {
+  // ---- ribbed metal or concrete panels, a joint every seed metres
+  albedo = wallC * (0.93 + 0.1 * vnoise(vec2(u * 0.3, v * 0.06)));
+  albedo *= 1.0 - 0.4 * thin(abs(fract(u / seed + 0.5) - 0.5) * seed, min(0.1, seed * 0.14), au);
+} else if (k == 16) {
+  // ---- cream and tan brick in metre-high stripes
+  float st = clamp((0.5 - abs(fract(v * 0.5) * 2.0 - 1.0)) / av + 0.5, 0.0, 1.0);
+  albedo = wallC * mix(vec3(0.7, 0.63, 0.53), vec3(1.0), st) * (0.94 + 0.1 * vnoise(vec2(u * 0.4, v * 0.4)));
+} else if (k == 17) {
+  // ---- tiled dome: a brown diamond lattice on white, pale blue hearts; (u, v) count diamonds, seed = night intensity
+  float d = 0.5 - max(abs(fract(u + v) - 0.5), abs(fract(u - v) - 0.5)), aa = max(au, av);
+  vec3 tile = mix(vec3(0.69, 0.76, 0.73), vec3(0.33, 0.54, 0.55), smoothstep(0.2 - aa, 0.2 + aa, d));
+  albedo = mix(wallC, tile, smoothstep(0.1 - aa, 0.1 + aa, d));
+  emissive += albedo * seed * uNight;
 } else {
   albedo = wallC * (0.93 + 0.12 * vnoise(vWorld.xz * 0.3 + vWorld.y * 0.2));
 }
@@ -307,9 +374,7 @@ if (avgW > 0.0) {
 // ------------------------------------------------------------------ Midtown
 export async function build(ctx) {
   const { THREE } = ctx;
-  const W = (id) => ctx.world.byId && ctx.world.byId.get(id);
-  const ring = (id) => { const b = W(id); return b ? Array.from(b.ring) : null; };
-  const k = kit(ctx), { style, walls, cap, box, pyramid, loft, beam, fin, seat, Y } = k;
+  const k = kit(ctx), { style, walls, cap, box, pyramid, loft, beam, seat, Y, ring } = k;
   const poly = k.collide('skyline');
 
   // ============================================================ One Atlantic Center (250 m to the finial)
@@ -380,6 +445,7 @@ export async function build(ctx) {
       const yb = seat(r);
       style(K.GLASS, '#3F6A6A', 0.83); walls(r, yb, Y(129));
       style(K.ROOF, '#9A9C98'); cap(r, Y(129));
+      poly(r, Y(129), yb, 'google');
       // exoskeleton planes on the bbox, 0.8 m out
       const x0 = 892.5, x1 = 945.5, z0 = -1164.7, z1 = -1109.0, c = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
       for (let i = 0; i < 4; i++) {
@@ -498,6 +564,8 @@ export async function build(ctx) {
     }
   }
 
+  towers(ctx, k);
+
   const mesh = k.mesh('skyline');
   ctx.castShadow(mesh);
   const group = new THREE.Group();
@@ -505,6 +573,247 @@ export async function build(ctx) {
   if (sign1180) group.add(sign1180);
   return group;
 }
+
+// ------------------------------------------------------------------ Midtown, Connector and Atlantic Station towers
+// Each is a few rows of blocks on its OSM rings plus the details that make it recognisable. No signs or logos.
+function towers(ctx, k) {
+  const { style, walls, cap, box, pyramid, loft, beam, quad, Y, ring, side, panel, along, ribs, bands, notch } = k;
+  const blocks = (id, rows) => k.blocks('skyline', id, rows);
+  // square posts from the ground to y1 about every s metres along the edges of r that keep(edge) accepts
+  const posts = (r, s, w, y1, keep = () => true) => along(r, s, (x, z, e) => {
+    if (!keep(e)) return;
+    const g = ctx.heightAt(x, z) - 0.5;
+    beam([x, g, z], [x, y1, z], w);
+    ctx.collide.addBox(x, z, w / 2, w / 2, 0, { top: y1, bottom: g, id: 'skyline:post' });
+  });
+
+  // ============================================================ Norfolk Southern headquarters (96 m, 2021)
+  // Three sheared glass slabs side by side in each block, finned end bays, a link between the blocks.
+  const ns = { w1344630134: 94, w1344630135: 96, w1344630136: 96, w1344630131: 61, w1344630132: 63, w1344630133: 63 };
+  if (blocks('w1344630139', [
+    ...Object.entries(ns).flatMap(([id, h]) => [[id, null, 6, K.WARM, '#3C464A'], [id, 6, h - 5, K.GLASS, '#4A5F66'], [id, h - 5, h, K.RIB, '#2B3438', 3]]),
+    ...[['w1344630137', 82], ['w1344870482', 82], ['w1344630138', 49], ['w1344870481', 49]].map(([id, h]) => [id, null, h, K.FINS, '#34434A']),
+    ['w1344630130', null, 24, K.GLASS, '#4A5F66'], ['w1344630129', null, 9, K.PLAIN, '#B9BCBA'],
+    ['w1344630127', 4.6, 5.2, K.PLAIN, '#C9CDCC'], ['w1344630128', 4.6, 5.2, K.PLAIN, '#C9CDCC'],
+  ])) {
+    style(K.PLAIN, '#B9BCBA');
+    for (const [id, nx, nz] of [['w1344630135', 0, 1], ['w1344630136', 0, -1], ['w1344630132', 1, 0], ['w1344630133', -1, 0]]) {
+      posts(ring(id), 7.5, 1, Y(6), (e) => e.tz * nx - e.tx * nz > 0.8);
+    }
+    style(K.LIT, '#E6EAEA', 0.5); beam([868, Y(96), 239.6], [854.5, Y(5), 239.6], 0.8);   // the raking white line
+  }
+
+  // ============================================================ 1280 West (125 m, 1989)
+  // Blank cream corners, a balcony bay up the middle of every face, shoulders stepping in under a green hipped roof.
+  if (blocks('w536719882', [
+    ['w1453256515', null, 24, K.PLAIN, '#CFCCC1'], ['w1453246985', null, 20.2, K.STONE, '#CFCCC1'], ['w1428119749', null, 24, K.STONE, '#CFCCC1'],
+    ['w536720791', null, 9, K.PLAIN, '#CFCCC1'], ['w1428119758', null, 5.2, K.PLAIN, '#CFCCC1'],
+    ['w1453256516', null, 24, K.PLAIN, '#CFCCC1'], ['w1453256517', null, 24, K.PLAIN, '#CFCCC1'],
+    [SHAFT_1280, null, 110, K.STONE, '#DAD8CE'], [rect(782, 812.4, -1675.3, -1641.2), 110, 113, K.PLAIN, '#DAD8CE'],
+  ])) {
+    for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const i = side(SHAFT_1280, nx, nz), L = nx ? 34.1 : 38;
+      style(K.PLAIN, '#DAD8CE');
+      panel(SHAFT_1280, i, nx ? 0 : 8, nx ? L : L - 8, Y(21), Y(110));
+      style(K.BAND, '#A79F86', 0.4); panel(SHAFT_1280, i, L / 2 - 6, L / 2 + 6, Y(25), Y(nz ? 113 : 110), 0.4);
+    }
+    style(K.PLAIN, '#E6E4DB'); box(rect(781.7, 812.7, -1675.6, -1640.9), Y(113), Y(113.8)); cap(rect(781.7, 812.7, -1675.6, -1640.9), Y(113), false);
+    const hip = (t) => rect(783 + 6.5 * t, 811.4 - 6.5 * t, -1674 + 8 * t, -1642.4 - 8 * t);
+    style(K.COPPER, '#2F8268', 100); loft(hip(0), Y(113.8), hip(1), Y(124.2));
+    style(K.PLAIN, '#E6E4DB'); box(hip(1), Y(124.2), Y(125));
+    for (let i = 0; i < 5; i++) k.collide('skyline')(hip((i + 0.5) / 5), Y(113.8 + 2.08 * (i + 1)) + (i === 4 ? 0.8 : 0), Y(113), '1280-roof');
+  }
+
+  // ============================================================ 1020 Spring (121.9 m, 2024)
+  // Dark blue glass on a charcoal finned parking base with one open floor of white V-trusses facing the Connector.
+  {
+    const base = ring('w1300600861'), tw = ring('w1431517736');
+    if (base && tw) {
+      const i = side(tw, -1, 0), slot = notch(tw, i, 51, 56, 3);   // 18 m in from the north-west corner
+      blocks('w1300600861', [
+        [base, null, 34, K.RIB, '#213543', 1.5], [slot, 34, 117.9, K.GLASS, '#1B4A62'], [notch(tw, i, 28, 56, 4), 117.9, 121.9, K.GLASS, '#1B4A62'],
+        ['w1431517730', 34, 61.5, K.RIB, '#2A3F4D', 1.5],
+      ]);
+      const w = side(base, -1, 0);
+      style(K.WARM, '#2C4250'); panel(base, w, 2, 104, Y(16), Y(20));
+      style(K.PLAIN, '#DDE1E2');
+      for (let s = 2; s < 104; s += 6) {
+        const a = 636.6 - 0.3, z = (d) => -847.3 - d, p = (d, y) => [a, Y(y), z(d)];
+        beam(p(s, 16), p(s + 3, 20), 0.4); beam(p(s + 3, 20), p(s + 6, 16), 0.4);
+      }
+    }
+  }
+
+  // ============================================================ Sora (107 m) and Modera Midtown (100 m)
+  if (blocks('w1300604915', [
+    ['w1456782061', null, 35, K.STONE, '#3C444C'], ['w1431380393', null, 107, K.STONE, '#D9DCDD'],
+    ['w1456782063', null, 100, K.STONE, '#D9DCDD'], ['w1456782064', null, 100, K.STONE, '#D9DCDD'], ['w1456782062', null, 93, K.STONE, '#D9DCDD'],
+  ])) {
+    const r = ring('w1431380393');
+    style(K.GLASS, '#36617C', 0.4); panel(r, side(r, 1, 0), 15, 29, Y(35), Y(105));
+    const q = ring('w1456782064'); panel(q, side(q, 0, 1), 4, 18, Y(35), Y(98));
+  }
+  if (blocks('w791850319', [
+    ['w791850319', null, 22, K.STONE, '#C9CCC8'], ['w791850320', 22, 92, K.BAND, '#5A6466'], ['w791850320', 92, 100, K.STONE, '#5A6466'],
+    ['w791850321', 22, 85, K.STONE, '#D5D8D4'],
+  ])) {
+    // pale balcony slabs on the painted 3 m floors, a glass bay up each long face
+    const r = ring('w791850320');
+    style(K.GLASS, '#557177', 0.6); for (const nx of [1, -1]) panel(r, side(r, nx, 0), 24, 35, Y(24), Y(92));
+    style(K.PLAIN, '#C9CDCB'); bands(r, 3, 0.35, Y(24), Y(91), 0.35);
+  }
+
+  // ============================================================ One Georgia Center (113.1 m, 1968)
+  // White concrete fins and slabs over dark glass, a blank ribbed crown, an open colonnade at the foot.
+  {
+    const r = ring('w30978402');
+    if (r && blocks('w30978402', [[scaleR(r, 0.8), null, 9, K.WARM, '#3A444C'], [r, 9, 99, K.GRID, '#3A444C'], [r, 99, 113.1, K.RIB, '#CFD3D3', 3.3]])) {
+      style(K.PLAIN, '#DADDDD'); cap(r, Y(9), false);
+      ribs(r, 3, 0.7, Y(9), Y(99)); bands(r, 4.1, 1, Y(12.3), Y(99));   // on the painted grid's 1.5 x 4.1 m lines
+      ribs(r, 3.3, 0.5, Y(99), Y(113.1));
+      posts(r, 3.3, 0.6, Y(9));
+    }
+  }
+  // ============================================================ Crowne Plaza (96 m, 1972)
+  // Blank white end walls, black glass between thin white piers, a white box on columns over a dark ground floor.
+  {
+    const p = ring('w1456370857'), t = ring('w1456370858');
+    if (p && t && blocks('w234939892', [[rect(800, 895, 481, 502.5), null, 9, K.WARM, '#33383B'], [p, 9, 17, K.PLAIN, '#D8DBDA'], [t, 17, 88, K.GLASS, '#2E3840'], [t, 88, 96, K.PLAIN, '#D8DBDA']])) {
+      style(K.PLAIN, '#D8DBDA'); cap(p, Y(9), false);
+      for (const nx of [1, -1]) { const i = side(t, nx, 0); panel(t, i, 0, 24, Y(17), Y(88), 0.15); }
+      ribs(t, 8.1, 0.5, Y(17), Y(88)); bands(t, 7.4, 0.7, Y(18.2), Y(88));   // on the painted 3.7 m floors
+      posts(p, 8, 0.8, Y(9));
+    }
+  }
+
+  // ============================================================ Elevance (95.4 m, 2020) and 712 West Peachtree (95 m, 2021)
+  // Dark glass on blank metal parking bases. Elevance is three white-banded blocks, the north-east one lower, round a
+  // plain glass core set back 4 m or more between them (OSM ring; photo AAnthemTechCentr740WPMT2510-0489 from the east).
+  {
+    const t = ring('w1344870475'), low = rect(898.5, 912, -41.9, -21.8), se = rect(890.8, 912.1, -2.8, 20.5), nw = rect(863.2, 884.9, -42.4, -3);
+    if (t && blocks('w996610148', [
+      ['w996610148', null, 6, K.WARM, '#3C464C'], ['w996610148', 6, 33, K.RIB, '#66757E', 3],
+      [t, 33, 90.4, K.GLASS, '#3C505D'], [se, 90.4, 95.4, K.RIB, '#C9CED0', 1.5], [nw, 90.4, 95.4, K.RIB, '#C9CED0', 1.5], [low, 33, 81, K.GLASS, '#3C505D', 0.5, '#6F8A5A'],
+    ])) {
+      style(K.PLAIN, '#D5DADC');
+      for (const [q, top] of [[se, 90.4], [nw, 90.4], [low, 81]]) bands(q, 3.7, 1.2, Y(36.7), Y(top));   // on the painted floors
+      // the folded facet over the corner entrance
+      const A = [912.5, Y(32), -42.2], C = [914, Y(6), -43.8], P = [912.5, Y(6), -34], Q = [904, Y(6), -42.3], f = 26;
+      style(K.RIB, '#8C9AA2', 3);
+      quad([A, P, C, C], [1, 0.06, 0], [[0, f], [-8, 0], [2, 0], [2, 0]]); quad([A, C, Q, Q], [0, 0.06, -1], [[0, f], [-2, 0], [8, 0], [8, 0]]);
+      style(K.PLAIN, '#C9CED0'); quad([P, C, Q, Q], [0, -1, 0], [[0, 0], [1, 0], [1, 1], [1, 1]]);
+    }
+    blocks('w996610147', [
+      ['w996610147', null, 6, K.WARM, '#33393B'], ['w996610147', 6, 30, K.RIB, '#3F4649', 3], ['w1344870476', 30, 92, K.GLASS, '#3E4D51'],
+      [rect(872, 886, 50, 60), 92, 95, K.RIB, '#2B3133', 0.75], [rect(880, 911.4, 23.5, 32.6), 30, 58, K.STONE, '#A9ABA6'], ['w1344870473', 30, 57.8, K.STONE, '#A9ABA6'],
+    ]);
+  }
+
+  // ============================================================ The Atlantic (176 m, 2009)
+  // Tan precast stepping in twice under an open picket crown; dark balcony slots up the long faces.
+  {
+    const r = ring('w884897812');
+    if (r && blocks('w269542078', [
+      [r, null, 148, K.STONE, '#C9BFA0'], [scaleR(r, 0.93), 148, 160, K.STONE, '#C9BFA0'], [scaleR(r, 0.82), 160, 168, K.STONE, '#D2C8AA'],
+    ])) {
+      style(K.BAND, '#8B8470', 0.6);
+      for (const nz of [1, -1]) { const i = side(r, 0, nz); for (const a of [12, 27]) panel(r, i, a, a + 5, Y(22), Y(148)); }
+      const c = scaleR(r, 0.8);
+      style(K.LIT, '#DAD3BC', 0.5);
+      along(c, 2, (x, z) => {
+        beam([x, Y(168), z], [x, Y(176), z], 0.6);
+        ctx.collide.addBox(x, z, 0.3, 0.3, 0, { top: Y(176), bottom: Y(168), id: 'skyline:picket' });
+      });
+      for (let i = 0; i < c.length; i += 2) { const j = (i + 2) % c.length; beam([c[i], Y(173.5), c[i + 1]], [c[j], Y(173.5), c[j + 1]], 0.5); }
+    }
+  }
+  // ============================================================ Twelve Midtown (102.4 m, 2006)
+  {
+    const r = ring('w1563682781'), caps = [-113, -105.5, -38, -30.6].flatMap((x) => [[x, -1884.4], [x, -1858]]);
+    if (r && blocks('w247997228', [[r, null, 94, K.GRID, '#5E8A7C'], ...caps.map(([x, z]) => [rect(x - 1.5, x + 1.5, z - 1.5, z + 1.5), 94, 102.4, K.PLAIN, '#C2BBA8'])])) {
+      style(K.STONE, '#C2BBA8', 0.2);
+      for (const nx of [1, -1]) { const i = side(r, nx, 0); panel(r, i, 0, nx > 0 ? 33.6 : 30.2, Y(6), Y(94)); }
+      style(K.LIT, '#ECEEEA', 1.5); for (const [x, z] of caps) beam([x, Y(102.4), z], [x, Y(107), z], 0.5);
+    }
+  }
+  // ============================================================ 271 17th Street (114.3 m, 2009) and 171 17th Street (120 m, 2003)
+  if (blocks('w269542282', [
+    ['w1562299302', null, 98, K.STONE, '#2B3033'], ['w1562299302', 98, 114.3, K.RIB, '#23282B', 1.5],
+    ['w1562299300', null, 98, K.GLASS, '#39474B'], ['w1562299301', null, 98, K.GLASS, '#39474B'],
+  ])) {
+    style(K.PLAIN, '#D8DCDD');
+    for (const [id, nz] of [['w1562299300', -1], ['w1562299301', 1]]) { const q = ring(id), i = side(q, 0, nz); for (let y = 18.5; y < 97; y += 3.7) panel(q, i, 0, 66, Y(y - 0.05), Y(y + 0.35)); }
+  }
+  if (blocks('w269542125', [['w1562299337', null, 101, K.STONE, '#CFC9B8'], ['w1562299339', null, 111, K.GLASS, '#5F7670'], ['w1562299338', null, 120, K.GLASS, '#4F6B66']])) {
+    style(K.PLAIN, '#D5D8D4'); bands(ring('w1562299339'), 3.7, 0.4, Y(22.15), Y(110));
+  }
+
+  // ============================================================ 1075 Peachtree (148.7 m, 2010): a thin roof plate over the glass
+  {
+    const r = ring('w1434982572');
+    if (r && blocks('w234935278', [[r, null, 143.7, K.GLASS, '#3F6670'], [scaleR(r, 1.08), 147.7, 148.7, K.PLAIN, '#C9CED0', 0, '#C9CED0']])) {
+      style(K.PLAIN, '#C9CED0'); cap(scaleR(r, 1.08), Y(147.7), false);
+      along(scaleR(r, 0.94), 12, (x, z) => beam([x, Y(143.7), z], [x, Y(147.7), z], 0.5));
+    }
+  }
+  // ============================================================ 999 Peachtree (120.7 m, 1987): cream precast, a barrel-vaulted top
+  {
+    const c = '#D3CDBF', r = ring('w234733182');
+    if (r && blocks('w886036475', [
+      ['w796359188', null, 14.2, K.STONE, c], ['w796359189', null, 14.2, K.STONE, c], ['w796359190', null, 9.3, K.STONE, c],
+      ['w886036478', null, 54.6, K.STONE, c], ['w886036479', null, 54.6, K.STONE, c], ['w886036480', null, 54.6, K.STONE, c],
+      [r, null, 110, K.STONE, c], ['w796359186', 110, 115, K.PLAIN, c],
+    ])) {
+      style(K.GLASS, '#3A4248', 0.7);
+      for (const nx of [1, -1]) { const i = side(r, nx, 0); panel(r, i, 20, 29, Y(12), Y(109)); }
+      // the vault: an arc along the 38 m ring, its gables on the west and east faces, a medallion on each
+      const A = [1254.4, -727.1], D = [1252.3, -699.7], B = [1270.9, -725.8], C = [1268.8, -698.4], M = 10;
+      const at = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t], y = (t) => Y(115 + 5.7 * Math.sin(Math.PI * t) ** 0.75);
+      for (let j = 0; j < M; j++) {
+        const t0 = j / M, t1 = (j + 1) / M, [w0, w1, e0, e1] = [at(A, D, t0), at(A, D, t1), at(B, C, t0), at(B, C, t1)];
+        const s = y(t1) - y(t0), n = Math.hypot(s, 2.75), uv = [[0, 0], [2, 0], [2, 2], [0, 2]];
+        style(K.ROOF, '#BDB7A9'); quad([[w0[0], y(t0), w0[1]], [w1[0], y(t1), w1[1]], [e1[0], y(t1), e1[1]], [e0[0], y(t0), e0[1]]], [0, 2.75 / n, -s / n], uv);
+        style(K.PLAIN, c);
+        k.collide('skyline')([...w0, ...e0, ...e1, ...w1], (y(t0) + y(t1)) / 2, Y(115), '999-vault');
+        for (const [a, b, nx] of [[w0, w1, -1], [e0, e1, 1]]) quad([[a[0], Y(115), a[1]], [b[0], Y(115), b[1]], [b[0], y(t1), b[1]], [a[0], y(t0), a[1]]], [nx, 0, 0], uv);
+      }
+      style(K.PLAIN, '#5F5A50');
+      for (const [x, z, nx] of [[1253.15, -713.4, -1], [1270.05, -712.1, 1]]) {
+        const q = circle(0, 0, 1.6, 8), P = (i) => [x, Y(117.9) + q[i * 2], z + q[i * 2 + 1]];
+        for (const f of [[0, 1, 2, 3], [0, 3, 4, 7], [4, 5, 6, 7]]) quad(f.map(P), [nx, 0, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+      }
+    }
+  }
+  // ============================================================ 1100 Peachtree (130.5 m, 1990)
+  // Banded grey-beige granite on the diagonal, dark glass up the middle of each face, an octagonal attic under a stepped pyramid.
+  {
+    const r = ring('w886024375'), o = ring('w1427593091');
+    if (r && o && blocks('w39450210', [[r, null, 103, K.BAND, '#CFC7BB'], [o, 103, 115, K.LIT, '#D2CAC0', 0.35]])) {
+      for (const [nx, nz] of [[0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) {
+        const i = side(r, nx, nz);
+        style(K.GLASS, '#2E3438', 0.3); panel(r, i, 15.5, 21.5, Y(10), Y(99));
+        style(K.PLAIN, '#CFC7BB'); panel(r, i, 0, 37, Y(99), Y(103));
+      }
+      style(K.PLAIN, '#33302D'); ribs(o, 4, 1.8, Y(104.5), Y(111.5));
+      for (let s = 0; s < 8; s++) {
+        const q = scaleR(o, 1.0 - s * 0.115), y0 = 115 + s * 1.94;
+        style(K.PLAIN, '#A9A59E'); walls(q, Y(y0), Y(y0 + 1.94)); style(K.ROOF, '#B5B1AA'); cap(q, Y(y0 + 1.94));
+        k.collide('skyline')(q, Y(y0 + 1.94), Y(y0), '1100-roof');
+      }
+    }
+  }
+  // ============================================================ Spire (138 m, 2005): the glass lantern and mast on the procedural tower
+  {
+    const r = ring('w536841833');
+    if (r) {
+      k.seat(r);
+      style(K.GLASS, '#5C7F84', 0.5); walls(rect(1108.5, 1114, -401, -395.5), Y(109.5), Y(124)); k.collide('skyline')(rect(1108.5, 1114, -401, -395.5), Y(126), Y(109.5), 'spire-lantern');
+      style(K.LIT, '#A9C4C6', 0.6); pyramid(rect(1108.5, 1114, -401, -395.5), Y(124), Y(129));
+      style(K.PLAIN, '#C8CCD0'); beam([1111.2, Y(127), -398.2], [1111.2, Y(138), -398.2], 0.5);
+    }
+  }
+}
+const SHAFT_1280 = rect(778.3, 816.3, -1675.3, -1641.2);
 
 // ------------------------------------------------------------------ 1180 Peachtree (King & Spalding, 2006)
 // research/skyline.md section 9. Plan from the OSM parts of w885660351: a 58 x 34.6 m shaft (x 1215.8..1273.8)

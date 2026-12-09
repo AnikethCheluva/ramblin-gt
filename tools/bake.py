@@ -294,6 +294,23 @@ def height_of(t, area):
     return h, (mh or 0), rh, lv
 
 
+# Campus buildings OSM gives no height or levels: metres and storeys from GT's public building layer (FLOORCOUNT, about
+# 3.5 m a floor, 2.6 m a parking level) and the estimates in Microsoft's building footprints. Any other untagged campus
+# building takes the two-storey rule in add_building.
+CAMPUS_H = {
+    "w43332751": (8.5, 3), "w42825663": (11, 4), "w42796811": (13, 5), "w977377067": (12.5, 4), "w42726829": (18.5, 7),   # decks: Student Center, Curran, North, Dalney, 10th & Home
+    "w42831367": (9.5, 2), "w42872499": (9, 2), "w42872500": (8, 2), "w43335057": (7.5, 2), "w43335055": (7.5, 2),        # Smithgall, Whitehead, pharmacy, Business Services, HR
+    "w42821538": (8, 2), "w43335096": (9, 2), "w43335122": (6, 1), "w42706134": (11.5, 3), "r3178627": (12, 3),           # SREB, Food Processing, Tech Way, Lamar Allen, Weber I
+    "r3178625": (12, 3), "w43331463": (27, 7), "w43331465": (15, 4), "w43331393": (11.5, 3), "w43331406": (13, 3),        # Weber III, Centennial Research, Baker, GTRI North, GTRI South
+    "w42706702": (11.5, 3), "w42706703": (11.5, 3), "w42706711": (13, 4), "w42706716": (12, 3), "w42726571": (11.5, 3),   # French, Lyman, Bill Moore, Alumni House, Luck Facilities
+    "w42830543": (14.5, 4), "w42830610": (14.5, 4), "w42831050": (15, 4), "w42831083": (14, 4), "w42872633": (14.5, 4),   # Savant, Swann, ESM, Guggenheim, Groseclose
+    "w42872634": (14.5, 4), "w43330347": (12, 3), "w177021936": (12.5, 3), "w977377066": (12.5, 3), "w42825379": (12, 3),   # ISyE, Grants, Emerson, Dalney offices, GTRC
+    "w42872649": (22, 6), "w42796800": (22, 6), "w42796745": (19, 5), "w42796835": (19, 5), "w42872682": (19, 4),         # Love, ES&T, Petit, Marcus, MaRC: laboratory storeys run taller
+    "w42872689": (19, 4), "w88636657": (19, 4), "w43332682": (16.5, 4), "w42706129": (12.5, 3),                           # MRDC, Boggs, Whitaker, Pettit
+    "w42706662": (13, 3), "w42726049": (13, 3), "w42725969": (13, 3), "w951519945": (13, 3), "w42726125": (11.5, 3),      # taller Greek houses: Sigma Nu, Theta Chi, Alpha Gamma Delta, Alpha Phi, Psi Upsilon
+}
+
+
 def in_core(x, z):    # osm_core.json's box (fetch.CORE, ground.js's fine region)
     return cx0 <= x <= cx1 and cz0 <= z <= cz1
 
@@ -315,12 +332,17 @@ def add_building(key, t, g, is_part):
         if not outer and cen.x < -1172 and num(t.get("height")) is None and not num(t.get("building:levels")) \
                 and (t.get("building") or "yes") in ("yes", "retail", "commercial"):
             h = min(5.5 + math.sqrt(p.area) / 12, 10.0)
+        bid = "%s%d%s" % (key[0], key[1], "" if k == 0 else "_%d" % k)
+        campus = campus_union is not None and campus_union.contains(cen)
+        if bid in CAMPUS_H:
+            h, lv = CAMPUS_H[bid]
+        elif campus and not is_part and h == min(9 + math.sqrt(p.area) / 6, 19):    # height_of knew nothing
+            h, lv = (9.0, 2) if t.get("amenity") in ("social_centre", "social_center") else (3.5 if p.area < 60 else min(5.5 + math.sqrt(p.area) / 12, 10.0), None)
         if outer and not (h >= 12 or p.area >= 2000):
             continue
         r, holes = encode_poly(p, 0.4)
         if not r:
             continue
-        bid = "%s%d%s" % (key[0], key[1], "" if k == 0 else "_%d" % k)
         b = {"id": bid, "r": r, "h": dm(h), "t": t.get("building") or t.get("building:part") or "yes"}
         if holes:
             b["hl"] = holes
@@ -338,7 +360,7 @@ def add_building(key, t, g, is_part):
             b["part"] = 1
         if outer:
             b["o"] = 1
-        if campus_union is not None and campus_union.contains(cen):
+        if campus:
             b["cp"] = 1
         buildings.append((b, p))
 
@@ -375,6 +397,48 @@ for b, p in buildings:
         for pb in inside:
             pb["of"] = b["id"]
         b["h"] = max(b["h"], max(pb["h"] for pb in inside))
+
+# Outer towers whose height sits on building parts (osm_parts.json): Q_OUTER asks for outlines only, so they fell back to
+# the 9-19 m default. Only outlines with a part of 40 m / 10 floors or more that stands 15 m over what they have now;
+# not the four a landmark module draws whole (Marriott Marquis, Hyatt Regency, Georgia-Pacific, The Juniper).
+pnodes = {e["id"]: proj(e["lat"], e["lon"]) for e in load("osm_parts.json") if e["type"] == "node"}
+pw = []
+for e in load("osm_parts.json"):
+    if e["type"] == "way" and len(e["nodes"]) > 3 and e["nodes"][0] == e["nodes"][-1] and "tags" in e:
+        g = Polygon([pnodes[n] for n in e["nodes"]]).buffer(0)
+        if not in_core(g.centroid.x, g.centroid.y):
+            pw.append((e, e["tags"], g))
+known = {b["id"]: (b, p) for b, p in buildings}
+pparts = [q for q in pw if "building:part" in q[1] and "building" not in q[1]]
+for e, t, g in pw:
+    oid = "w%d" % e["id"]
+    if "building" not in t or e["id"] in (39448231, 40808010, 479134200, 1300600863):
+        continue
+    rim = g.buffer(0.5)
+    mine = [q for q in pparts if rim.contains(q[2].representative_point())]
+    hs = [height_of(q[1], q[2].area)[0] for q in mine if num(q[1].get("height")) or num(q[1].get("building:levels"))]
+    if not hs or max(hs) < 39 or max(hs) < (known[oid][0]["h"] / 10 if oid in known else 0) + 15:
+        continue
+    if oid not in known:
+        outer_ids.add(("w", e["id"]))
+        add_building(("w", e["id"]), t, g, False)
+        known[oid] = buildings[-1]
+    o = known[oid][0]
+    # Parts that fill the outline replace it; a tower on part of a deck stands on that deck's roof instead.
+    whole = unary_union([q[2] for q in mine]).area > 0.9 * g.area
+    for e2, t2, g2 in mine:
+        h = height_of(t2, g2.area)[0]
+        if "w%d" % e2["id"] in known or not whole and h < 39:
+            continue
+        outer_ids.discard(("w", e2["id"]))      # keep it however low it is
+        add_building(("w", e2["id"]), t2, g2, True)
+        b = buildings[-1][0]
+        b["of"], b["o"] = oid, 1
+        if not whole:
+            b["mh"] = max(b.get("mh", 0), o["h"] - 5)
+        known[b["id"]] = buildings[-1]
+    if whole:
+        o["hp"], o["h"] = 1, max(o["h"], dm(max(hs)))
 buildings = [b for b, p in buildings]
 print("buildings", len(buildings), "outer", sum(1 for b in buildings if b.get("o")), "parts", len(parts))
 
@@ -388,18 +452,98 @@ WIDTH = {
 # Measured widths of GT's main walks (research/culc_green.md; Atlantic Drive is a converted street, SCUP award page).
 WIDTH_ID = {9245986: 7, 303454533: 7, 1072133831: 7, 41679635: 7, 41604183: 7, 369133027: 7, 43735098: 7,
             178721866: 6.5, 179980954: 7, 233974186: 6, 1453230957: 6, 1453230958: 6,
-            233974187: 6, 233974191: 6, 233974193: 6, 233974195: 6, 43674693: 6}
+            233974187: 6, 233974191: 6, 233974193: 6, 233974195: 6, 43674693: 6,
+            96443991: 10.2, 179238156: 10.2, 179238155: 10.2, 327496715: 10.2,   # Tech Parkway (Esri: 10-10.5 m)
+            # Howell Mill, Monroe and Luckie: two lanes, but 10-11 m kerb to kerb (Esri imagery)
+            9254778: 10.3, 361218259: 10.3, 9254772: 10.3, 1377774688: 10.3, 1372101744: 10.3, 1372101745: 10.3,
+            9278026: 10.3, 75359070: 10.3, 1064344685: 10.3, 1442134058: 10.3,
+            959690884: 10.2,      # Peachtree St, 10th St to Ponce (Esri: 10.5 m at 3rd)
+            1534659926: 2, 1534659927: 2}   # Juniper St's bike lane
 VEHICLE = {"motorway", "trunk", "primary", "secondary", "tertiary", "residential", "unclassified", "service", "living_street",
            "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link", "busway", "road"}
 WIDE = {"motorway", "motorway_link", "trunk", "trunk_link"}
 LANE_W = 3.1     # urban travel lane (10-11 ft)
 BIKE_W, PARK_W = 1.5, 2.2   # added per side: bike lane (its line sits this far in from the kerb), parallel parking lane
+# Parking lanes read off Esri imagery (bits: 1 left, 2 right). Tech Parkway from North Ave to the bend at x -569: the
+# north side only, whatever OSM's parking:lanes:both says (the ways run west, so north is right). Fowler St from 5th to
+# 10th: both sides, untagged in OSM.
+PARK_ID = {96443991: 2, 179238156: 2, 179238155: 2, 327496715: 2, 311764291: 3}
+# Streets rebuilt since OSM was tagged: fields of the baked road, over what its tags give. cy: 1 / 2 a two-way cycle
+# track (3.6 m) along the left / right kerb, 3 a protected one-way bike lane (1.9 m and a 0.9 m buffer) at the right one.
+CY_W = (0, 3.6, 3.6, 2.8)       # as ground.js and data.js have them
+_WP = {"_ln": 3, "_li": 3, "_wt": 14.9, "pk": 2, "bl": 0, "cy": 3}      # three lanes, parking, buffer, bike lane (Midtown Alliance, July 2026)
+_SPR = {"_ln": 3, "_li": 3, "_wt": 11.8, "bl": 0, "cy": 3}               # Esri: 11.6-11.8 m kerb to kerb from 12th to 3rd
+_JUN = {"_ln": 2, "_li": 2, "_wt": 6.6}                                  # Juniper St: the bike lane is its own way, west of the buffer
+STREET_ID = {
+    # Ferst Dr / 5th St two-way track (GT Facilities, 2024-25) on the campus side, from the Groseclose drive to the bridge
+    **{"w" + i: {"bl": 0, "cy": 2, "pk": 0, "_wt": 10.2} for i in    # (the plan has no parking lane by Hemphill Ave)
+       ("234900122b", "310449467", "310449466", "179231491", "370317314", "44450078", "1118916314", "1118916315")},
+    "w311764289": {"bl": 0, "cy": 2, "_wt": 13.3}, **{"w" + i: {"bl": 0, "cy": 1, "_wt": 13.3} for i in ("311764288", "144425184")},
+    "w310449462": {"bl": 0, "cy": 1, "_wt": 13.3, "_ln": 3, "_li": 3, "tw": 1},       # between the two left-turn pockets
+    # The bridge: a 48 ft (14.4-14.6 m) roadway, not OSM's 8.7 m, with a lane each way and a centre turn lane since 2025.
+    "w26800206": {"bl": 0, "cy": 1, "_wt": 14.4, "_ln": 3, "_li": 3, "lb": 0, "tw": 1},
+    **{"w" + i: _WP for i in ("44450082", "311764308", "1117890734", "234013261", "311764298", "311764294", "75359067")},
+    **{"w" + i: {"bl": 0, "cy": 3, "_wt": 18} for i in ("75359073", "311764304")},   # five lanes by 10th St: no parking
+    **{"w" + i: _SPR for i in ("48663359", "306157879", "234013260", "1103152009", "234013259")},
+    **{"w" + i: _JUN for i in ("9272944", "1029549928", "750019484", "1118733307", "1029549929", "435349852")},
+    "w1534659926": {"s": "asphalt"}, "w1534659927": {"s": "asphalt"},
+    "w750019484b": {"_ln": 3, "_li": 3, "_wt": 9}, "w970097385": {"_ln": 3, "_li": 3, "_wt": 9},   # a turn lane before 10th St and Ponce
+}
+SPLIT_ID = {234900122: 91.7, 750019484: -60}   # cut in two this far along (negative: from the end); the second piece is id + "b"
+# A sidewalk redrawn as the shared path GT built in 2024 from the end of the track past Groseclose and the ISyE Annex to
+# Regents Dr (traced from the July 2024 phase plan, about 2 m): its line and width.
+PATH_ID = {1387780168: ([(-469.7, -152.7), (-467.5, -130), (-464.5, -110), (-459, -92.6), (-453.5, -72), (-451, -51.5),
+                         (-450, -30), (-451.8, -12), (-453.5, 5), (-456.3, 20.3), (-463.4, 31.7)], 4.5)}
 BIKE = ("lane", "track")   # painted or kerb-protected bike lanes inside the kerbs (separately mapped ones are their own ways)
 TURN = {"left", "right", "slight_left", "slight_right", "sharp_left", "sharp_right", "merge_to_left", "merge_to_right", "reverse"}
 
 
 def turn_only(v):
     return sum(1 for e in (v or "").split("|") if e and set(e.split(";")) <= TURN)
+
+
+def turn_code(v):
+    """OSM turn:lanes as one code a lane, left to right in the direction of travel: letters l t r (u reverse, m merge),
+    '-' unmarked: 'left|none|through;right' -> 'l|-|tr'."""
+    return "|".join("".join(sorted({"m" if "merge" in d else "u" if d == "reverse" else "l" if "left" in d else "r" if "right" in d else "t"
+                                    for d in e.split(";") if d not in ("", "none")})) or "-" for e in v.split("|"))
+
+
+def fit_codes(v, n, tw):
+    """Turn codes for the n lanes drawn. A block is only as wide as its through lanes, so a list can be longer: a through
+    lane goes first, then the two leftmost share a lane. tw: the centre turn lane takes a left-turn code of its own."""
+    c = v.split("|")
+    if tw and len(c) == n + 1 and c[0] == "l":
+        return v
+    while len(c) > n:
+        i = next((i for i, x in enumerate(c) if x in "-t"), None)
+        if i is not None and sum("t" in x or x == "-" for x in c) > 1:
+            c.pop(i)
+        else:
+            c[:2] = ["".join(sorted(set((c[0] + c[1]).replace("-", "t"))))]
+    return "|".join(["-"] * (n - len(c)) + c)
+
+
+assert fit_codes("lt|-|-|rt", 3, 0) == "lt|-|rt" and fit_codes("l|t", 1, 0) == "lt" and fit_codes("l|l|lt", 1, 0) == "lt" and fit_codes("t", 2, 0) == "-|t"
+
+
+# Every node two or more highway ways share (or one way passes twice) stays a vertex of each of them: ground.js, the
+# traffic graph and the stop bars find junctions by their common vertex, which simplify() deleted on straight streets.
+node_use = {}
+for key, e in ways.items():
+    if not isinstance(key, tuple) and "highway" in (e.get("tags") or {}):
+        for n in e["nodes"]:
+            node_use[n] = node_use.get(n, 0) + 1
+
+
+def simplify_road(ns):
+    """Simplified coordinates of a way's node ids, each piece between shared nodes on its own."""
+    ns = [n for n in ns if n in nodes]
+    cut = [0] + [i for i in range(1, len(ns) - 1) if node_use.get(ns[i], 0) > 1] + [len(ns) - 1]
+    out = [nodes[ns[0]]]
+    for a, b in zip(cut, cut[1:]):
+        out += list(LineString([nodes[n] for n in ns[a:b + 1]]).simplify(0.3).coords)[1:]
+    return out
 
 
 roads, areas, rails = [], [], []
@@ -444,9 +588,7 @@ for key, e in ways.items():
                     a["tg"] = t["surface"]
                 areas.append(a)
         continue
-    if t.get("oneway") == "-1":
-        c = c[::-1]
-    ls = LineString(c).simplify(0.3)
+    ls = LineString(simplify_road(e["nodes"][::-1] if t.get("oneway") == "-1" else e["nodes"]))
     rd = {"id": "w%d" % key, "k": hw, "p": [v for xy in ls.coords for v in (dm(xy[0]), dm(xy[1]))]}
     # Width: a measured width, the width tag, lanes x LANE_W (+ painted bike lanes and parallel parking), or the default.
     rd["_wt"] = WIDTH_ID.get(key) or num(t.get("width"))
@@ -454,30 +596,61 @@ for key, e in ways.items():
         rd["_wt"] = rd["_wt"] or 4.5     # GT's main walks are mapped as shared foot/bike ways
     if hw in VEHICLE:
         ln, ow = num(t.get("lanes")), t.get("oneway") in ("yes", "-1")
-        if ln and ls.length > 120 and hw not in WIDE:       # lanes counts the turn bay at the end; the block is only as wide as its through lanes
+        tf, tb = t.get("turn:lanes:forward") or ow and t.get("turn:lanes") or "", t.get("turn:lanes:backward") or ""
+        # lanes the other way: tagged, or what the forward side leaves over
+        nf = num(t.get("lanes:forward")) or (tf.count("|") + 1 if tf else 0)
+        nb = num(t.get("lanes:backward")) or (tb.count("|") + 1 if tb else 0)
+        lb, li = nb or (ln - nf if ln and nf else 0), ln
+        if ln and hw not in WIDE:        # lanes counts the turn bay at the end
             tl = sum(turn_only(t.get(k)) for k in ("turn:lanes", "turn:lanes:forward", "turn:lanes:backward"))
             if tl < ln:                  # all turn lanes (a ramp splitting left|right): the whole way is that wide
-                ln = max(ln - tl, 1 if ow else 2)
+                li = max(ln - tl, 1 if ow else 2)
+                if ls.length > 120:      # a whole block is only as wide as its through lanes
+                    ln, lb = li, lb - turn_only(tb)
         rd["_ln"] = int(ln) if ln and ln > 0 else None
-        cw = lambda sd: t.get("cycleway:" + sd) or t.get("cycleway:both") or (t.get("cycleway") == "lane" and (sd == "right" or not ow) and "lane")
-        pk = lambda sd: next((t[k] for k in ("parking:" + sd, "parking:both", "parking:lane:" + sd, "parking:lane:both") if t.get(k)), "")
+        rd["_li"] = int(li) if li and li > 0 else None    # what an untagged neighbour inherits: never the turn bay
+        cw = lambda sd: t.get("cycleway:" + sd) or t.get("cycleway:both") or (sd == "right" or not ow) and t.get("cycleway")
+        pk = lambda sd: next((t[k] for k in ("parking:" + sd, "parking:both", "parking:lane:" + sd, "parking:lane:both", "parking:lanes:" + sd, "parking:lanes:both") if t.get(k)), "")
         bl = (cw("left") in BIKE) + 2 * (cw("right") in BIKE)
-        pp = (pk("left") in ("parallel", "yes", "lane")) + 2 * (pk("right") in ("parallel", "yes", "lane"))
+        pp = PARK_ID.get(key, (pk("left") in ("parallel", "yes", "lane")) + 2 * (pk("right") in ("parallel", "yes", "lane")))
         if hw in WIDE:                   # the Connector and its ramps keep their widths (trench.js carves by them)
             bl = pp = 0
         if bl:
             rd["bl"] = bl
         if pp:
             rd["pk"] = pp
+        # ct: bike lane behind a kerb, posts or parking; cb: buffered; cs: sharrows; pd: diagonal parking (bits: 1 left, 2 right)
+        for k, l, r in (("ct", cw("left") == "track", cw("right") == "track"), ("cs", cw("left") == "shared_lane", cw("right") == "shared_lane"),
+                        ("cb", *("yes" in (t.get("cycleway:%s:buffer" % sd), t.get("cycleway:both:buffer")) for sd in ("left", "right"))),
+                        ("pd", pk("left") == "diagonal", pk("right") == "diagonal")):
+            if l or r:
+                rd[k] = l + 2 * r
         if not any(k.startswith("cycleway") for k in t) and hw in ("primary", "secondary", "tertiary"):
             rd["_cw"] = 1                # bike lanes unknown: continue the neighbours'
-        if num(t.get("lanes:backward")) and not ow and rd["_ln"]:
-            rd["lb"] = min(int(num(t["lanes:backward"])), rd["_ln"] - 1)
+        if lb and not ow and (rd["_ln"] or 0) > 1:
+            rd["lb"] = int(min(max(lb, 1), rd["_ln"] - 1))
+        if tf:
+            rd["tl"] = turn_code(tf)     # the OSM tags, so a long block's codes can list more lanes than ln (its turn bay)
+        if tb and not ow:
+            rd["tb"] = turn_code(tb)
+        if t.get("lanes:both_ways") or t.get("turn:lanes:both_ways"):
+            rd["tw"] = 1                 # a two-way left-turn lane in the middle
+            rd.pop("lb", None)
+        elif hw in ("trunk", "primary", "secondary") and not ow and not lb and (rd["_ln"] or 0) % 2 and rd["_ln"] > 1:
+            rd["tw"] = 1                 # an arterial tagged with an odd count and no split: Ponce de Leon, 10th St by Piedmont Park
+        if "designated" in t.get("bus:lanes", ""):
+            rd["bu"] = sum(1 << i for i, v in enumerate(t["bus:lanes"].split("|")) if v == "designated")   # bus-only lanes, bit 0 = leftmost
+        if num(t.get("maxspeed")):
+            rd["ms"] = int(num(t["maxspeed"]))      # mph
     if t.get("footway") == "crossing":
         cm = t.get("crossing:markings") or ("no" if t.get("crossing") == "unmarked" else None)
         if cm:
             rd["cm"] = cm
-    for src, dst in (("name", "n"), ("surface", "s"), ("footway", "fw")):
+        if t.get("crossing") == "traffic_signals" or t.get("crossing:signals") == "yes":
+            rd["xs"] = 1
+        if t.get("crossing:island") == "yes":
+            rd["ci"] = 1
+    for src, dst in (("name", "n"), ("surface", "s"), ("footway", "fw"), ("traffic_calming", "tc")):
         if t.get(src):
             rd[dst] = t[src]
     if t.get("bridge") and t["bridge"] != "no":
@@ -490,7 +663,27 @@ for key, e in ways.items():
         rd["ln"] = int(num(t["lanes"]))
     if t.get("oneway") in ("yes", "-1"):
         rd["ow"] = 1
-    roads.append(rd)
+    if key in PATH_ID:
+        line, w = PATH_ID[key]
+        assert rd["p"][-2:] == [dm(v) for v in line[0]], key     # it still starts at the crossing
+        rd.update(p=[dm(v) for xy in line for v in xy], k="cycleway", s="concrete", _wt=w)
+        rd.pop("fw", None)
+    pieces = [rd]
+    if key in SPLIT_ID:
+        d = SPLIT_ID[key] % ls.length
+        cs = list(ls.coords)
+        i = next(i for i in range(1, len(cs)) if ls.project(Point(cs[i])) >= d - 0.5)
+        at = cs[i] if abs(ls.project(Point(cs[i])) - d) < 0.5 else ls.interpolate(d).coords[0]
+        a, b = cs[:i] + [at], [at] + [c for c in cs[i:] if c != at]
+        flat = lambda c: [v for xy in c for v in (dm(xy[0]), dm(xy[1]))]
+        rd["p"] = flat(a)
+        pieces.append({**rd, "id": rd["id"] + "b", "p": flat(b)})
+    for q in pieces:
+        for k, v in STREET_ID.get(q["id"], {}).items():
+            q[k] = v
+            if not v:
+                del q[k]
+        roads.append(q)
 
 # A way with no lanes tag takes the lane count of a same-named way it continues (the narrowest such neighbour), and one
 # with no cycleway tags the bike lanes both its same-named neighbours have, so a street does not jump in width where
@@ -511,36 +704,39 @@ for _ in range(6):
         for k in ((rd["p"][0], rd["p"][1]), (rd["p"][-2], rd["p"][-1])):
             same = [o for o in ends.get(k, []) if o is not rd and o.get("n") == rd["n"]]
             split = ow and any(o.get("ow") for o in same)
-            nb += [(o["_ln"] + 1) // 2 if split and not o.get("ow") else o["_ln"] for o in same if o["_ln"]]
+            nb += [(o["_li"] + 1) // 2 if split and not o.get("ow") else o["_li"] for o in same if o["_li"]]
         if nb:
             got.append((rd, max(1 if ow else 2, min(nb))))
     for rd, ln in got:
-        rd["_ln"] = ln
+        rd["_ln"] = rd["_li"] = ln
+plen = lambda p: sum(math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) for i in range(0, len(p) - 2, 2)) / 10
 for _ in range(6):
     got = []
     for rd in (r for r in roads if r.get("_cw") == 1 and r.get("n")):
-        nb = [o for k in ((rd["p"][0], rd["p"][1]), (rd["p"][-2], rd["p"][-1])) for o in ends.get(k, [])
-              if o is not rd and o.get("n") == rd["n"] and o.get("_cw") != 1]
-        if nb:
+        nb = [[o for o in ends.get(k, []) if o is not rd and o.get("n") == rd["n"] and o.get("_cw") != 1]
+              for k in ((rd["p"][0], rd["p"][1]), (rd["p"][-2], rd["p"][-1]))]
+        # known at one end only: no further than 150 m from the tagged piece (one 52 m piece gave Peachtree St 1.5 km)
+        d = min((o.get("_cd", 0) for o in nb[0] + nb[1]), default=1e9) + plen(rd["p"])
+        if nb[0] and nb[1] or d <= 150:
             bl = 3
-            for o in nb:
+            for o in nb[0] + nb[1]:
                 bl &= o.get("bl", 0)
-            got.append((rd, bl))
-    for rd, bl in got:
-        rd["_cw"] = 2
+            got.append((rd, bl, d))
+    for rd, bl, d in got:
+        rd["_cw"], rd["_cd"] = 2, d
         if bl and not rd.get("ow"):
             rd["bl"] = bl
 for rd in roads:
     ln, wt, hw = rd.pop("_ln", None), rd.pop("_wt"), rd["k"]
-    rd.pop("_cw", None)
-    x = BIKE_W * bin(rd.get("bl", 0)).count("1") + PARK_W * bin(rd.get("pk", 0)).count("1")
+    for k in ("_li", "_cw", "_cd"):
+        rd.pop(k, None)
+    x = BIKE_W * bin(rd.get("bl", 0)).count("1") + PARK_W * bin(rd.get("pk", 0)).count("1") + CY_W[rd.get("cy", 0)]
     if ln:
         rd["ln"] = ln
     w = wt or (ln * (3.3 if hw in WIDE else LANE_W) + 1.0 + x if ln else WIDTH.get(hw, 4.0) + x)
     rd["w"] = dm(w)
 # A short piece between two same-named pieces (a turn bay, a parking or bike tag change) keeps their kerb line: the
 # narrower neighbour's width. Its lane count stays, so the markings still show the bay. Not the Connector (trench.js).
-plen = lambda p: sum(math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) for i in range(0, len(p) - 2, 2)) / 10
 wends = {}
 for rd in roads:
     if rd["k"] in VEHICLE and rd.get("n"):
@@ -553,11 +749,24 @@ for rd in roads:
     nb = [[o["w"] for o in wends.get(k, []) if o is not rd and o.get("n") == rd["n"] and bool(o.get("ow")) == bool(rd.get("ow"))]
           for k in ((rd["p"][0], rd["p"][1]), (rd["p"][-2], rd["p"][-1]))]
     w = min(nb[0] + nb[1]) if nb[0] and nb[1] else rd["w"]
-    x = BIKE_W * bin(rd.get("bl", 0)).count("1") + PARK_W * bin(rd.get("pk", 0)).count("1")
+    x = BIKE_W * bin(rd.get("bl", 0)).count("1") + PARK_W * bin(rd.get("pk", 0)).count("1") + CY_W[rd.get("cy", 0)]
     if w != rd["w"] and 2.6 <= (w / 10 - 1.0 - x) / (rd.get("ln") or 1) <= 5.0:   # its lanes stay 2.6-5 m wide
         got.append((rd, w))
 for rd, w in got:
     rd["w"] = w
+for rd in roads:
+    n, tw = rd.get("ln", 0), rd.get("tw")
+    nb = 0 if rd.get("ow") else (n - 1) // 2 if tw else rd.get("lb") or n // 2
+    for k, m in (("tl", (n - 1) // 2 if tw else n - nb), ("tb", nb)):
+        if k in rd and m:
+            rd[k] = fit_codes(rd[k], m, tw)
+pts = {}
+for rd in roads:
+    if int(rd["id"][1:].rstrip("b")) not in PATH_ID:
+        pts.setdefault(rd["id"].rstrip("b"), set()).update(zip(rd["p"][::2], rd["p"][1::2]))
+for key, e in ways.items():
+    for n in e["nodes"] if "w%s" % (key,) in pts else ():
+        assert node_use[n] < 2 or n not in nodes or (dm(nodes[n][0]), dm(nodes[n][1])) in pts["w%d" % key], "way %s lost shared node %d" % (key, n)
 print("roads", len(roads), "kerb-matched", len(got), "rails", len(rails))
 roads += rails     # after the street passes above, so no lane or kerb rule ever sees a track
 
@@ -684,13 +893,46 @@ for key, e in ways.items():
         pois.append({"n": nm, "k": kk, "x": dm(x), "z": dm(z), "src": "n%d" % nid})
 print("trees", len(trees) // 2, "pois", len(pois), "props", len(props), "barriers", len(barriers))
 
+# Stop and yield signs, and bus stops (osm_street.json). d: compass heading of the traffic a sign faces, from its
+# direction tag, a one-way street, or else the way to the nearer junction; a: all-way stop. Bus stops: s shelter, b bench.
+stops, bus_stops = [], []
+on_way = {}
+for key, e in ways.items():
+    t = e.get("tags") or {}
+    if not isinstance(key, tuple) and t.get("highway") in VEHICLE:
+        for i, n in enumerate(e["nodes"]):
+            on_way.setdefault(n, []).append((e, i, t))
+for e in load("osm_street.json"):
+    t, (x, z) = e["tags"], proj(e["lat"], e["lon"])
+    if t["highway"] == "bus_stop":
+        bus_stops.append({"x": dm(x), "z": dm(z), **({"n": t["name"]} if t.get("name") else {}),
+                          **{k: 1 for k, v in (("s", "shelter"), ("b", "bench")) if t.get(v) == "yes"}})
+        continue
+    if e["id"] not in on_way:
+        continue
+    w, i, wt = on_way[e["id"]][0]
+    ns = w["nodes"]
+    c = [proj(e["lat"], e["lon"]) if n == e["id"] else nodes[n] for n in ns]
+    def to_junction(step):        # metres along the way to the next node another street shares
+        d, j = 0, i
+        while 0 <= j + step < len(ns):
+            d, j = d + math.dist(c[j], c[j + step]), j + step
+            if len(on_way[ns[j]]) > 1:
+                return d
+        return 1e9
+    step = {"forward": 1, "backward": -1}.get(t.get("direction")) or {"yes": 1, "-1": -1}.get(wt.get("oneway")) or (1 if to_junction(1) <= to_junction(-1) else -1)
+    a, b = (c[i], c[i + step]) if 0 <= i + step < len(ns) else (c[i - step], c[i])
+    stops.append({"x": dm(x), "z": dm(z), "d": round(math.degrees(math.atan2(b[0] - a[0], a[1] - b[1]))) % 360, "w": "w%d" % w["id"],
+                  **({"a": 1} if t.get("stop") == "all" else {}), **({"y": 1} if t["highway"] == "give_way" else {})})
+print("stop signs", len(stops), "bus stops", len(bus_stops))
+
 # ------------------------------------------------------------------ write
 world = {
     "v": 1, "origin": [LAT0, LON0], "terrain": GRID, "h0": H0,
     "core": [round(cx0, 1), round(cz0, 1), round(cx1, 1), round(cz1, 1)],
     "outer": [round(v, 1) for v in (proj(OUTER[0], OUTER[1])[0], proj(OUTER[2], OUTER[3])[1], proj(OUTER[2], OUTER[3])[0], proj(OUTER[0], OUTER[1])[1])],
     "buildings": buildings, "roads": roads, "areas": areas, "trees": trees, "pois": pois, "props": props,
-    "barriers": barriers, "campus": campus_rings,
+    "barriers": barriers, "stops": stops, "busstops": bus_stops, "campus": campus_rings,
 }
 if sys.argv[1:] == ["world"]:
     import shutil

@@ -74,6 +74,21 @@ out body;
 >;
 out skel qt;"""
 
+# Street furniture the core query leaves out: stop and give-way signs, bus stops (shelter, bench tags) over the core.
+Q_STREET = """[out:json][timeout:120];
+node["highway"~"^(stop|give_way|bus_stop)$"]({b});
+out body;"""
+
+# Building parts over the outer box, with the outlines they stand in: without them a tower whose height sits on its
+# parts (Georgia Power, the Omni, the Starling) fell back to a default box outside the core.
+Q_PARTS = """[out:json][timeout:300][maxsize:1073741824];
+(way["building:part"]({b}); relation["building:part"]({b});)->.p;
+node(w.p)->.n;
+(.p; way["building"](bn.n); relation["building"](bw););
+out body;
+>;
+out skel qt;"""
+
 
 def overpass(query, out):
     """Cached in `out`, with the query text beside it in `out`.q: a changed query (a bigger CORE or OUTER box) refetches.
@@ -171,3 +186,5 @@ if __name__ == "__main__":
     if "osm" in what:
         overpass(Q_CORE.format(b=bb(CORE)), os.path.join(RAW, "osm_core.json"))
         overpass(Q_OUTER.format(b=bb(OUTER)), os.path.join(RAW, "osm_outer.json"))
+        overpass(Q_STREET.format(b=bb(CORE)), os.path.join(RAW, "osm_street.json"))
+        overpass(Q_PARTS.format(b=bb(OUTER)), os.path.join(RAW, "osm_parts.json"))

@@ -6,6 +6,7 @@
 // - Georgia-Pacific: pink granite sawtooth, four tiers falling east (baked data only had a 50 m stub).
 // - Marriott Marquis: white lens-plan slab flaring at the base (no sign: the real one is a script logo).
 // - Hyatt Regency: cream slab with the Polaris saucer and its blue dome, Radius cylinder beside it.
+// - The dark masses: State of Georgia Building, Equitable, 101 Marietta Street (plain boxes, no signs).
 // - SkyView Atlanta: the 61 m Ferris wheel, LEDs cycling at night.
 // Geometry kit and facade material are shared with skyline.js.
 import { K, kit, rect, circle, ccw, scaleR } from './skyline.js';
@@ -31,6 +32,7 @@ export const meta = {
     'w479134200', 'w479134201', 'w479134202', 'w479134203', 'w479134204',   // Georgia-Pacific
     'w39448231', 'w536787107',                                      // Marriott Marquis
     'w40808010', 'w39448958', 'w536754033', 'w40808009', 'w39448226',       // Hyatt Regency
+    'w262879645', 'w1389861153', 'w345615605',                      // 101 Marietta, Equitable, State of Georgia Building
     'w1292668916',                                                  // SkyView Atlanta
   ],
   keepNames: true,
@@ -183,9 +185,10 @@ export async function build(ctx) {
     const pr = ring('w40808010'), slab = ccw(HYATT_SLAB), intl = ccw(HYATT_INTL);
     const yb = seat(pr || slab);
     if (pr) { style(K.STONE, '#C9C2B4', 0.12); box(pr, yb, Y(8)); poly(pr, Y(8), yb, 'hyatt-podium'); }
-    style(K.BAND, '#D8D0C2', 0.21); walls(slab, yb, Y(90));
+    const y8 = pr ? Y(8) : yb;   // the towers share the podium's walls, so they start on its roof
+    style(K.BAND, '#D8D0C2', 0.21); walls(slab, y8, Y(90));
     style(K.ROOF, '#A9A69F'); cap(slab, Y(90));
-    style(K.BAND, '#D3CBBD', 0.37); walls(intl, yb, Y(100));
+    style(K.BAND, '#D3CBBD', 0.37); walls(intl, y8, Y(100));
     style(K.ROOF, '#A9A69F'); cap(intl, Y(100));
     const rad = circle(984.5, 1492.8, 10.3, 20);
     style(K.GLASS, '#2F3A45', 0.58); walls(rad, yb, Y(98));
@@ -204,6 +207,20 @@ export async function build(ctx) {
       pr2 = r2; py = Y(h);
     }
     poly(slab, Y(90), yb, 'hyatt-slab'); poly(intl, Y(100), yb, 'hyatt-intl'); poly(rad, Y(98), yb, 'hyatt-radius');
+  }
+
+  // ============================================================ the dark towers: State of Georgia, Equitable, 101 Marietta
+  {
+    const o = k.ring('w345615605'), g = o && scaleR(o, 1.01);   // 0.2 m clear of the neighbour it shares a wall line with
+    if (g && k.blocks('skyline_downtown', 'w345615605', [[g, null, 169.5, K.GLASS, '#2B2F31']])) { style(K.PLAIN, '#C9CCCC'); k.ribs(g, 3, 0.45, Y(6), Y(169.5)); }
+    const r = k.ring('w1389861153');
+    if (r) k.blocks('skyline_downtown', 'w1389861153', [[r, null, 131, K.BAND, '#26292B'], [scaleR(r, 1.04), 131, 138.1, K.PLAIN, '#17191A']]);
+    const m = k.ring('w262879645');
+    if (m && k.blocks('skyline_downtown', 'w262879645', [[m, null, 140, K.GLASS, '#2A3A42']])) {
+      // two light tubes drawing a large V on the top of the broad north-east face
+      const a = [470.8, 1931.0], b = [510.8, 1976.6], p = (t, y) => [a[0] + (b[0] - a[0]) * t + 0.3, Y(y), a[1] + (b[1] - a[1]) * t - 0.25];
+      style(K.LIT, '#E8EEF0', 1.2); beam(p(0.3, 139.5), p(0.64, 118), 0.5); beam(p(0.64, 118), p(0.98, 139.5), 0.5);
+    }
   }
 
   // ============================================================ SkyView Atlanta (61 m wheel, plane along 42 deg)
