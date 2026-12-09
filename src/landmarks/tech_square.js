@@ -37,9 +37,13 @@ const YEL = '#D4B57C', PREC = '#D2CBC6', NAVY = '#1F2B45', GREEN = '#214A33', SL
 const HOTEL = [755, -147, 705.4, -147, 705.8, -185, 735.7, -184.5, 736, -207.9, 705.9, -208.4, 706.1, -228.6, 765, -227.2, 765.1, -225.7, 775.2, -225.7, 774.2, -174.8, 755.5, -175.5];
 const TOWER = [706.1, -228.6, 765, -227.2, 765.1, -225.7, 775.2, -225.7, 775.11, -221.2, 774.2, -174.8, 755.5, -175.5, 755.9, -207.6, 736, -207.92, 705.9, -208.4];
 const CONF = [705.4, -147, 705.8, -185, 735.7, -184.5, 736, -207.9, 755.9, -207.6, 755.5, -175.5, 755, -147];
-const GLC = [670, -141.3, 670, -142.3, 674.3, -142.2, 672.8, -153, 666.1, -153, 666.1, -161.3, 663.3, -161.3, 664, -223.3, 657.6, -223.6, 657.6, -224.2, 649.3, -229.2, 676, -228.61, 699.1, -228.1, 698.8, -209.2, 696.4, -209.2, 695.8, -188.6, 706, -188.4, 705.3, -140.7];
-const SAIL = [649.3, -229.2, 676, -228.61, 676, -216, 664, -216, 664, -223.3, 657.6, -223.6, 657.6, -224.2];
-const SAIL_ROOF = [645.6, -231.6, 676.8, -229.5, 676.8, -215.4, 663.4, -215.4, 663.4, -222.7, 657.0, -223.0, 656.4, -223.6];
+// OSM's NW corner juts ~15 m west of the Williams St face in a wedge (the blade roof traced from above). The real
+// building has no such wing: in photos (c04; GLC info kit p.2) the sail's west glass runs flush into the brick Williams
+// facade, so the ring is cut back to that facade line (x 664) and the corner is left to the footway.
+const GLC = [670, -141.3, 670, -142.3, 674.3, -142.2, 672.8, -153, 666.1, -153, 666.1, -161.3, 663.3, -161.3, 663.87, -216, 664, -228.88, 676, -228.61, 699.1, -228.1, 698.8, -209.2, 696.4, -209.2, 695.8, -188.6, 706, -188.4, 705.3, -140.7];
+// The glass sail above the 6 m soffit: a near-square glass box on the NW corner, about 12 x 12.6 m, flush with both faces.
+const SAIL = [664, -228.88, 676, -228.61, 676, -216, 664, -216];
+const SAIL_ROOF = [662.6, -230.3, 676.8, -229.5, 676.8, -215.4, 662.6, -215.4];
 const BN = [835.7, -166.7, 833.7, -166.8, 833.6, -163.8, 831.1, -162.3, 831.6, -161.4, 827.3, -159.2, 824.4, -159.3, 820.9, -157.5, 821, -161.2, 817.8, -161.2, 817.7, -154.2, 806.9, -154.4, 806.9, -153.6, 802.3, -153.6, 803.5, -218.2, 805.3, -218.1, 805.4, -224.2, 814, -224.1, 814, -225.3, 833.8, -224.9, 833.6, -216.7, 836.5, -217.2, 836.4, -212.4, 835.5, -212.4, 835.5, -210.6, 836.4, -210.6, 836.19, -197.5];
 const SCH = [878.2, -210.6, 878.3, -206.8, 880.9, -206.9, 880.8, -209.3, 881.7, -209.4, 883, -173, 912.3, -170.3, 911.8, -143.5, 807, -145.4, 807.5, -151.2, 806.4, -151.3, 806.4, -152.8, 802.3, -152.8, 802.3, -153.6, 806.9, -153.6, 806.9, -154.4, 817.7, -154.2, 817.8, -161.2, 821, -161.2, 820.9, -157.5, 824.4, -159.3, 827.3, -159.2, 831.6, -161.4, 831.1, -162.3, 833.6, -163.8, 833.7, -166.8, 837.4, -166.6, 837.4, -168, 870.6, -167.4, 872, -197.6, 840.9, -196.6, 840.9, -198.2, 841.4, -198.3, 840, -217.1, 840.6, -217.2, 840.4, -220.6, 841.3, -220.7, 841.1, -224.8, 879.4, -224.1, 879.2, -210.7];
 const EDB = [759.3, -125.2, 759.4, -126.7, 770.2, -126.6, 770.3, -129.3, 773.8, -129.1, 772.5, -94.9, 773.1, -89.7, 772.6, -63.8, 769.9, -63.8, 769.8, -61.1, 758.2, -61.4, 758.3, -62.6, 753.3, -63.2, 754.8, -125.4];
@@ -343,22 +347,22 @@ export async function build(ctx) {
   });
   style(ROOF, '#8E8C86', [0, sd(), 0, 0]); hpoly(GLC, Y(HB[2] - 0.05));
   HBk = HB[2]; bname = 'glc'; roofBoxes([[rect(678, 692, -200, -186), 2.4], [rect(668, 680, -175, -165), 2.0]]);
-  // The sail: green-grey fritted glass wedge from a white soffit at 6 m, rising to the tip at 5th St, blade roof.
-  const sr = (x) => Y(22.6 + (5.0 * (676 - x)) / 26.7);
+  // The sail: green-grey fritted glass over a white soffit at 6 m, squared off at its west face toward the bridge, under
+  // a white blade roof that sweeps up toward the 5th & Williams corner.
+  const sr = (x) => Y(22.6 + (5.0 * (676 - x)) / 12);
   glassS('#76805A', 1.5, 3.8, 1);
   // On 5th St the glass reaches down to the soffit only at the prow; further east it starts over a two-storey brick base.
-  for (const [ax, az, bx, bz, y0] of [[649.3, -229.2, 660, -228.964, 6.2], [660, -228.964, 676, -228.61, 9.9], [664, -223.3, 657.6, -223.6, 6.2],
-    [657.6, -223.6, 657.6, -224.2, 6.2], [657.6, -224.2, 649.3, -229.2, 6.2]]) wall(ax, az, bx, bz, Y(y0), Y(y0), sr(ax), sr(bx));
-  style(BRICK, BRK_G, [2 / 255, sd(), 0, 0]); wall(660, -228.964, 676, -228.61, Y(6.0), Y(6.0), Y(9.9), Y(9.9), 10.703, 26.707);
-  for (const [ax, az, bx, bz] of [[676, -228.61, 676, -216], [676, -216, 664, -216], [664, -216, 664, -223.3]]) wall(ax, az, bx, bz, Y(21.9), Y(21.9), sr(ax), sr(bx));
-  style(PLAIN, '#ECEBE6');
-  for (const [ax, az, bx, bz] of [[649.3, -229.2, 660.3, -228.96], [657.6, -224.2, 649.3, -229.2], [664, -223.3, 657.6, -223.6]]) {
+  for (const [ax, az, bx, bz, y0] of [[664, -228.88, 670, -228.745, 6.2], [670, -228.745, 676, -228.61, 9.9], [664, -216, 664, -228.88, 6.2]]) wall(ax, az, bx, bz, Y(y0), Y(y0), sr(ax), sr(bx));
+  style(BRICK, BRK_G, [2 / 255, sd(), 0, 0]); wall(670, -228.745, 676, -228.61, Y(6.0), Y(6.0), Y(9.9), Y(9.9), 6, 12);
+  for (const [ax, az, bx, bz] of [[676, -228.61, 676, -216], [676, -216, 664, -216]]) wall(ax, az, bx, bz, Y(21.9), Y(21.9), sr(ax), sr(bx));
+  style(PLAIN, '#ECEBE6');   // white band at the foot of the glass
+  for (const [ax, az, bx, bz] of [[664, -228.88, 670.3, -228.74], [664, -216, 664, -228.88]]) {
     const len = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / len, tz = (bz - az) / len;
     obox((ax + bx) / 2 + tz * 0.3, (az + bz) / 2 - tx * 0.3, tx, tz, len / 2 + 0.35, 0.36, Y(5.4), Y(6.5));
   }
-  const kk = 5.0 / 26.7, nl = Math.hypot(kk, 1);
+  const kk = 5.0 / 12, nl = Math.hypot(kk, 1);
   style(PLAIN, '#E6E6E1');
-  const blade = (x) => sr(x) + 0.4 + 2.4 * Math.max(0, Math.min(1, (664 - x) / 18.4)) ** 1.5;   // the prow thickens up
+  const blade = (x) => sr(x) + 0.4 + 1.6 * Math.max(0, Math.min(1, (670 - x) / 7.4)) ** 1.5;   // the blade sweeps up toward the corner
   spolyF(SAIL_ROOF, blade);
   style(PLAIN, '#5E5850'); spoly(SAIL_ROOF, (x) => sr(x) - 0.5, [-kk / nl, -1 / nl, 0]);
   style(PLAIN, '#E6E6E1');
@@ -369,6 +373,7 @@ export async function build(ctx) {
   glassS('#56646C', 1.4, 3.8, 0.5); wall(663.55, -194, 663.6, -204, Y(6.4), Y(6.4), Y(21.2), Y(21.2));   // glazed bay, west face
   solid(GLC, Y(HB[2]), ybG - 2, 'glc');
   solid(SAIL, sr(664), Y(HB[2] - 0.5), 'glc-sail', false);
+  pave(650, 663.8, -229.4, -222.6, 0.12, '#9C6550');   // brick corner plaza where OSM's wedge was
 
   // ================================================================== Barnes & Noble (w179047236) and Scheller (w42706834)
   {
@@ -527,7 +532,7 @@ export async function build(ctx) {
 
   // ================================================================== street furniture
   // Gold wayfinding pylons with a navy panel.
-  for (const [x, z, tx, tz] of [[768, -230.8, 0, 1], [800.2, -228, 1, 0], [654, -232.6, 0, 1], [778.2, -110, 1, 0]]) {
+  for (const [x, z, tx, tz] of [[768, -230.8, 0, 1], [800.2, -228, 1, 0], [684, -231, 0, 1], [778.2, -110, 1, 0]]) {
     const g = H(x, z);
     style(PLAIN, '#D18A22'); obox(x, z, tx, tz, 0.35, 0.17, g - 0.3, g + 4.0);
     style(PLAIN, '#283E67', [0.12, 0, 0, 0]); obox(x, z, tx, tz, 0.27, 0.19, g + 1.0, g + 3.6);
@@ -572,7 +577,7 @@ export async function build(ctx) {
   // Plazas and structures the street trees must keep clear of (the two 5th St forecourts keep both lanterns in view).
   for (const r of [rect(755.6, 777.6, -175.4, -135), rect(835.6, 872.2, -197.9, -167.2), rect(833.7, 841.4, -224.9, -197.7), rect(901, 916, -229.5, -218),
     rect(883, 891.5, -211.5, -170.5), rect(764.6, 775.6, -227.2, -225.6), rect(645, 677, -232, -228.5),
-    rect(760, 777, -238.5, -227.2), rect(799, 814.5, -238.5, -224.2), rect(653.2, 654.8, -233.8, -231.4), rect(777, 779.4, -110.8, -109.2)]) ctx.treeless.push(F(r));
+    rect(760, 777, -238.5, -227.2), rect(799, 814.5, -238.5, -224.2), rect(653.2, 654.8, -233.8, -231.4), rect(777, 779.4, -110.8, -109.2), rect(650, 664, -229.4, -222.6)]) ctx.treeless.push(F(r));
   return group;
 }
 

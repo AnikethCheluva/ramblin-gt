@@ -69,7 +69,7 @@ export async function init(ctx) {
     }
   }
   // The street that runs along (tx, tz) at (x, z): out = [lane centre right of its centreline, half width, nearest
-  // centreline point x, z]. False if there is none within 9 m.
+  // centreline point x, z, half width to the kerb lane's usable edge]. False if there is none within 9 m.
   function laneOf(x, z, tx, tz, out) {
     let best = 9 + 6, br = null, fw = true;
     const ci = Math.floor(x / RC), cj = Math.floor(z / RC);
@@ -89,12 +89,14 @@ export async function init(ctx) {
     // Travel lanes sit between the bike (1.5 m) and parking (2.2 m) lanes, bits 1 left / 2 right of the way, as ground.js
     // paints them (and npcs.js drives them); the bus takes the kerb-side travel lane, and on lanes too narrow for it keeps
     // its body 0.15 m clear of the painted centre line (over the bike or parking lane) so oncoming traffic can pass.
-    const h = br.width / 2, pk = br.park || 0, bk = br.bike || 0;
-    const e0 = -h + (bk & 1 ? 1.5 : 0) + (pk & 1 ? 2.2 : 0), e1 = h - (bk & 2 ? 1.5 : 0) - (pk & 2 ? 2.2 : 0), W = e1 - e0;
+    // A cycle track along a kerb (ground.js CYCLE_TRACK: the 5th Street Bridge's south side) takes CT_W off that side.
+    const h = br.width / 2, pk = br.park || 0, bk = br.bike || 0, ct = ctx.ground?.CYCLE_TRACK?.[br.id] || 0, ctw = ctx.ground?.CT_W || 0;
+    const e0 = -h + (bk & 1 ? 1.5 : 0) + (pk & 1 ? 2.2 : 0) + (ct & 1 ? ctw : 0), e1 = h - (bk & 2 ? 1.5 : 0) - (pk & 2 ? 2.2 : 0) - (ct & 2 ? ctw : 0), W = e1 - e0;
     const n = br.oneway ? br.lanes || Math.max(1, Math.round(W / 3.4)) : Math.max(2, br.lanes || 2 * Math.round(W / 7)), w = W / n;
     out[0] = fw ? e1 - w / 2 : -e0 - w / 2;   // centre of the kerb travel lane, right of travel
     if (!br.oneway) { const uc = br.lanesBack ? e0 + w * Math.min(br.lanesBack, n - 1) : (e0 + e1) / 2; out[0] = Math.max(out[0], (fw ? uc : -uc) + 1.45); }
     out[1] = h;
+    out[4] = h - (ct & (fw ? 2 : 1) ? ctw : 0);   // the kerb a bus may pull to: never into a cycle track on its right
     return true;
   }
 
@@ -121,7 +123,7 @@ export async function init(ctx) {
   }
 
   // ---------------------------------------------------------------- routes: lane samples, stops, timetable
-  const routes = [], tmp = [0, 0, 0, 0];
+  const routes = [], tmp = [0, 0, 0, 0, 0];
   const offMap = (x, z) => x < T.x0 + 20 || x > T.xMax - 20 || z < T.z0 + 20 || z > T.zMax - 20;
   ROUTES.forEach((def, ri) => {
     const raw = DATA[def.key];
@@ -266,7 +268,7 @@ export async function init(ctx) {
       const k = st.k, a = (k + NL - 2) % NL, b = (k + 2) % NL, l = Math.hypot(LX[b] - LX[a], LZ[b] - LZ[a]) || 1, tx = (LX[b] - LX[a]) / l, tz = (LZ[b] - LZ[a]) / l;
       st.pull = 0;
       if (LH[k] || !laneOf(LX[k], LZ[k], tx, tz, tmp)) continue;
-      let p = clamp(tmp[1] - hwB - 0.15 - ((LX[k] - tmp[2]) * -tz + (LZ[k] - tmp[3]) * tx), 0, 3.5);
+      let p = clamp(tmp[4] - hwB - 0.15 - ((LX[k] - tmp[2]) * -tz + (LZ[k] - tmp[3]) * tx), 0, 3.5);
       while (p > 0.2 && !clear(k, LY[k], tx, tz, p)) p -= 0.25;
       st.pull = p > 0.2 ? p : 0;
       st.dy = st.pull ? surf(LX[k] - tz * st.pull, LZ[k] + tx * st.pull) - surf(LX[k], LZ[k]) : 0;   // kerb-side camber

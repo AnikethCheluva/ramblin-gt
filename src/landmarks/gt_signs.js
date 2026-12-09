@@ -63,8 +63,8 @@ export async function build(ctx) {
     return (p, n) => { const w = r(p); return [[w[0] + c[0], w[1] + c[1], w[2] + c[2]], r(n)]; };
   };
 
-  // ---- George Tower crowns (scheller_tower.js puts white stand-in panels here: x 803.2-808.7, y 85.4-92.4).
-  // A dark glass-tone plate (wider than the letters) covers each panel 4 cm proud; cream letters with gold returns sit on it.
+  // ---- George Tower crowns (x 803.2-808.7, y 85.4-92.4 on the north and south glass faces).
+  // A dark glass-tone plate (wider than the letters) sits 4 cm proud of the glass; cream letters with gold returns sit on it.
   for (const [z, h] of [[-276.21, Math.PI], [-297.79, 0]]) {
     xf = flat([806.2, 88.91, z], h);
     letters(4.8, 0.35, cream, 0.1, 0, null);

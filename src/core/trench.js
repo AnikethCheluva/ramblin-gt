@@ -12,11 +12,20 @@
 // Floor y (game metres) along z for the southbound carriageway; NB adds the split level south of North Ave.
 const PROFILE = [
   [-1440, -21.5], [-1330, -23.0], [-1200, -16.5], [-1000, -9.0], [-880, -5.8], [-760, -7.9], [-620, -5.4],
-  [-520, -1.2], [-450, 0.2], [-360, -0.4], [-250, -0.7], [-150, 0.6], [-50, 1.8], [30, 2.8], [130, 2.6],
-  [230, 2.8], [300, 4.3], [372, 5.3], [450, 4.0], [560, 4.2], [680, 4.4],
+  [-520, -1.2], [-450, 0.2], [-360, -0.4], [-250, -0.7], [-200, -0.4],
+  // 5th St to North Ave: no deck in between, so the floor follows the lidar road level (just under the DEM minimum
+  // under the lanes: +1.5 at z -150, +3.3 at -50, +5.7 around z 100-200). [-200, -0.4] holds the floor under the 5th
+  // St deck's south edge (z -212) where it was, for 5.6 m or more under its girders. The dip at z 270-330 keeps the
+  // floor under the North Ave bridge (z 355-395) where it was (within 2 cm), so its clearance does not change.
+  [-150, 1.8], [-50, 3.3], [30, 4.3], [100, 5.7], [200, 5.8], [270, 4.6], [330, 4.6], [372, 5.3],
+  [450, 4.0], [560, 4.2], [680, 4.4],
 ];
 export const TRENCH = { z0: -1440, z1: 660, x0: 440, x1: 900 };
-const split = (z) => 3.3 * ss(250, 420, z) * (1 - ss(560, 640, z));
+// The NB lanes run higher than SB south of North Ave: about 1 m at North Ave, rising to 3.2 m at z 560 (the raw DEM
+// under the NB lanes: 5.9 at z 340, 6.2 at 380, 6.6 at 440, 7.0 at 500, 7.4 at 560). The old 3.3 m from z 420 sat
+// 1-1.6 m above the road there, so under the North Ave deck (where the DEM is smeared up to the slab) the NB entry
+// ramp was only lowered to that level and had 3.9 m under the girders.
+const split = (z) => (1 + 2.2 * ss(330, 560, z)) * ss(230, 300, z) * (1 - ss(560, 640, z));
 const ss = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 // Profile sampled every 5 m, linear between anchors, then box-smoothed (3 passes of +-30 m): no kinks, no bumps.
@@ -54,7 +63,7 @@ export function trenchWays(roads, scale = 0.1) {
     for (let i = 0; i < p.length; i += 2) if (p[i] > x0 && p[i] < x1 && p[i + 1] > z0 - 40 && p[i + 1] < z1 + 40) inside = true;
     if (!inside) continue;
     const n = p.length / 2, main = k === 'motorway', hw = (r.w !== undefined ? r.w * scale : r.width) / 2;
-    out.push({ id: r.id, ids: [r.id], main, nb: p[1] > p[n * 2 - 1], p, hw, e: main ? hw + 3 : Math.max(hw, 3) + 2, ha: 0, hb: 0, len: 0, cum: null });
+    out.push({ id: r.id, ids: [r.id], main, nb: p[1] > p[n * 2 - 1], tn: !!(r.tn ?? r.tunnel), p, hw, e: main ? hw + 3 : Math.max(hw, 3) + 2, ha: 0, hb: 0, len: 0, cum: null });
   }
   // Chain ramps that continue one another (exit 249D is three ways) so each climbs once, over its whole length.
   const links = out.filter((r) => !r.main);
@@ -77,6 +86,14 @@ export function trenchWays(roads, scale = 0.1) {
 // Paths along the rim may run over the wall tops; streets keep their ground.
 export const FOOT = new Set(['footway', 'path', 'cycleway', 'steps', 'pedestrian', 'track', 'bridleway', 'corridor']);
 const SLOPE = 0.55;   // grass bank rise per metre (about 29 degrees)
+// The paved shoulder ground.js lays past a motorway's OSM half width (ground's MOTORWAY.pad; the terrain is carved
+// before ground loads, so the value is repeated here).
+const PAD = 1.8;
+// Williams St runs on the rim right behind the NB wall, 2.3-3.3 m from the paved shoulder: closer than one 5 m grid
+// cell, so the grid cannot hold both level. North Ave's first metres east of its bridge (w311764292) sit right over
+// the outer edge of the NB entry ramp under the deck (x 691). These streets give way to the pavement (see the hold
+// rule below).
+const RIM_ST = new Set(['w62607076', 'w9269253', 'w311764292']);
 
 export function carveTrench(w, H) {
   const { x0, z0, dx, nx, nz } = w.terrain;
@@ -112,20 +129,81 @@ export function carveTrench(w, H) {
     r.bb = [Infinity, Infinity, -Infinity, -Infinity];
     for (let i = 0; i < p.length; i += 2) { r.bb[0] = Math.min(r.bb[0], p[i]); r.bb[1] = Math.min(r.bb[1], p[i + 1]); r.bb[2] = Math.max(r.bb[2], p[i]); r.bb[3] = Math.max(r.bb[3], p[i + 1]); }
   }
-  // Ramp ends: on the main line they start at its floor, elsewhere at the street they reach.
-  const mainFloor = (x, z) => {
-    for (const m of mains) if (near(m, x, z).d < m.e + 4) return floorAt(z, m.nb);
-    return null;
+  // Ramp ends: on the main line they start at its floor, elsewhere at the street they reach. A ramp that leaves or
+  // joins the main line runs inside its carriageway for a while (exit 249D is an exit-only lane for ~150 m): there it
+  // keeps the main floor, and it only climbs between s0 and s1, where its lanes are clear of every main carriageway.
+  const mainNear = (x, z) => mains.find((m) => near(m, x, z).d < m.e + 4) || null;
+  const pointAt = (r, s) => {
+    const p = r.p, c = r.cum;
+    let i = 0;
+    while (i < c.length - 2 && c[i + 1] < s) i++;
+    const u = Math.min(1, Math.max(0, (s - c[i]) / (c[i + 1] - c[i] || 1)));
+    return [p[i * 2] + (p[i * 2 + 2] - p[i * 2]) * u, p[i * 2 + 1] + (p[i * 2 + 3] - p[i * 2 + 1]) * u];
+  };
+  // Clear = the ramp's lanes are 1.5 m or more outside the main carriageway's paved shoulder, and not under a bridge
+  // (a ramp passing under a deck keeps the main floor there, so it has the main line's clearance: the NB entry under
+  // North Ave climbed into the deck's girders).
+  const decks = [];
+  for (const q of w.roads) {
+    if (!q.br || q.k === 'motorway' || q.k === 'motorway_link') continue;
+    const c = q.p, hwb = q.w * 0.05;
+    for (let i = 0; i < c.length - 2; i += 2) {
+      const ax = c[i] * 0.1, az = c[i + 1] * 0.1, bx = c[i + 2] * 0.1, bz = c[i + 3] * 0.1;
+      if (Math.max(ax, bx) > TRENCH.x0 - 50 && Math.min(ax, bx) < TRENCH.x1 + 50 && Math.max(az, bz) > TRENCH.z0 - 50 && Math.min(az, bz) < TRENCH.z1 + 50) decks.push(ax, az, bx - ax, bz - az, hwb);
+    }
+  }
+  const underDeck = (x, z, m) => {
+    for (let i = 0; i < decks.length; i += 5) {
+      const ax = decks[i], az = decks[i + 1], bx = decks[i + 2], bz = decks[i + 3], L2 = bx * bx + bz * bz || 1;
+      const u = Math.max(0, Math.min(1, ((x - ax) * bx + (z - az) * bz) / L2));
+      if (Math.hypot(ax + bx * u - x, az + bz * u - z) < decks[i + 4] + m) return true;
+    }
+    return false;
+  };
+  const clear = (r, s) => {
+    const [x, z] = pointAt(r, s);
+    return mains.every((m) => near(m, x, z).d > m.hw + PAD + r.hw + 1.5) && !underDeck(x, z, r.hw + 1);
   };
   for (const r of ways) if (!r.main) {
     const p = r.p, n = p.length / 2;
-    const ea = mainFloor(p[0], p[1]), eb = mainFloor(p[n * 2 - 2], p[n * 2 - 1]);
-    r.ha = Math.min(hAt(p[0], p[1]), ea ?? Infinity);
-    r.hb = Math.min(hAt(p[n * 2 - 2], p[n * 2 - 1]), eb ?? Infinity);
-    r.skip = ea === null && eb === null;   // street-level ramp that never meets the main line: leave it
+    r.ma = mainNear(p[0], p[1]); r.mb = mainNear(p[n * 2 - 2], p[n * 2 - 1]);
+    r.skip = !r.ma && !r.mb;   // street-level ramp that never meets the main line: leave it
+    r.s0 = 0; r.s1 = r.len;
+    if (r.ma) while (r.s0 < r.len && !clear(r, r.s0)) r.s0 += 2;
+    if (r.mb) while (r.s1 > r.s0 && !clear(r, r.s1)) r.s1 -= 2;
+    if (r.s1 - r.s0 < 20) { r.s0 = 0; r.s1 = r.len; }   // never clear of the main line: climb over the whole length
+    const [xa, za] = pointAt(r, r.s0), [xb, zb] = pointAt(r, r.s1);
+    r.ha = Math.min(hAt(xa, za), r.ma ? floorAt(za, r.ma.nb) : Infinity);
+    r.hb = Math.min(hAt(xb, zb), r.mb ? floorAt(zb, r.mb.nb) : Infinity);
   }
+  const free = ways.filter((r) => r.skip);   // kept only for their beds under decks (the last pass below)
   for (let i = ways.length - 1; i >= 0; i--) if (ways[i].skip) ways.splice(i, 1);
-  const target = (r, z, s) => (r.main ? floorAt(z, r.nb) : r.ha + (r.hb - r.ha) * ss(0, r.len, s));
+  // Under a street deck the bare-earth lidar has no road: it interpolates across the hole from the abutment slopes, so
+  // a ramp there humped up toward the girders (the SB collector under 14th St: -17.0 under the deck between -19.9 and
+  // -18.7 either side, 3 m clear). Each ramp's bed under a deck is graded straight between the ground 4 m past the
+  // deck's edges along it (cap, every 2 m of s; Infinity elsewhere).
+  for (const r of [...ways, ...free]) {
+    if (r.main) continue;
+    const n = Math.ceil(r.len / 2) + 1, cap = new Float32Array(n).fill(Infinity);
+    let a = -1;
+    for (let i = 0; i <= n; i++) {
+      const u = i < n && underDeck(...pointAt(r, i * 2), r.hw);
+      if (u && a < 0) a = i;
+      if (!u && a >= 0) {
+        const sa = Math.max(0, a * 2 - 4), sb = Math.min(r.len, i * 2 + 2), ya = hAt(...pointAt(r, sa)), yb = hAt(...pointAt(r, sb));
+        for (let k = a; k < i; k++) cap[k] = ya + ((yb - ya) * (k * 2 - sa)) / (sb - sa || 1);
+        a = -1;
+      }
+    }
+    if (cap.some(Number.isFinite)) r.cap = cap;
+  }
+  const target = (r, z, s) => {
+    if (r.main) return floorAt(z, r.nb);
+    if (s < r.s0) return floorAt(z, r.ma.nb);
+    if (s > r.s1) return floorAt(z, r.mb.nb);
+    const T = r.ha + (r.hb - r.ha) * ss(r.s0, r.s1, s);
+    return r.cap ? Math.min(T, r.cap[Math.min(r.cap.length - 1, Math.round(s / 2))]) : T;
+  };
 
   // Per vertex: the way it belongs to (smallest d - e), its floor target, and whether it is inside the road zone.
   const I0 = Math.max(1, Math.floor((TRENCH.x0 - x0) / dx)), I1 = Math.min(nx - 2, Math.ceil((TRENCH.x1 - x0) / dx));
@@ -183,27 +261,41 @@ export function carveTrench(w, H) {
   };
 
   // Streets along the rim: the wall line may come close to them, but they keep their ground (no carving beside the
-  // lanes under a street ribbon). Marked as a vertex mask, half width + 0.5 m. Bridge ends too, footbridges included
-  // (from 3 m outside each end to 2 m in): the abutments keep their height, so no slot opens between
-  // a street and its deck; mid-span stays carved (lane clearance).
-  const smask = new Uint8Array(W * R), tIds = new Set(ways.flatMap((r) => r.ids));
+  // lanes under a street ribbon). Marked as a vertex mask (1), half width + 0.5 m. Bridge ends too (2), footbridges
+  // included (from 3 m outside each end to 2 m in): the abutments keep their height, so no slot opens between
+  // a street and its deck; mid-span stays carved (lane clearance). A wider band (3), half width + 3 m, holds the vertex
+  // one grid cell further out where the main line is well clear of it: with only 0.5 m, a vertex 4 m from Williams
+  // St was dropped to the floor and the street's edge sagged into the trench along every triangle that reached it.
+  const smask = new Uint8Array(W * R), tIds = new Set(ways.flatMap((r) => r.ids)), rimSt = new Uint8Array(W * R);
+  // A street that ends at a bridge gets no round cap at that end: the bridge's own end mask covers it (and may give way
+  // beside the main line), where the cap reached over the motorway's shoulder (10th St's west approach).
+  const bEnds = [];
+  for (const r of w.roads) if (r.br && r.p.length >= 4 && r.p[0] > bx0w - 4000 && r.p[0] < bx1w + 4000 && r.p[1] > bz0w - 4000 && r.p[1] < bz1w + 4000) bEnds.push(r.p[0], r.p[1], r.p[r.p.length - 2], r.p[r.p.length - 1]);
+  const atBridge = (x, z) => { for (let i = 0; i < bEnds.length; i += 2) if (Math.abs(bEnds[i] - x) < 10 && Math.abs(bEnds[i + 1] - z) < 10) return true; return false; };
   for (const r of w.roads) {
     if (r.tn || r.k === 'motorway' || r.k === 'motorway_link' || (FOOT.has(r.k) && !r.br) || tIds.has(r.id)) continue;
-    const q = r.p, n = q.length, hw = r.w * 0.05 + 0.5;
+    const q = r.p, n = q.length, hw = r.w * 0.05 + 0.5, hr = r.br ? hw : hw + 2.5;
     if (q[0] < bx0w - 4000 || q[0] > bx1w + 4000 || q[1] < bz0w - 4000 || q[1] > bz1w + 4000) continue;
     const segs = [];
-    if (!r.br) for (let s0 = 0; s0 < n - 2; s0 += 2) segs.push([q[s0], q[s0 + 1], q[s0 + 2], q[s0 + 3]]);
+    if (!r.br) {
+      const capA = !atBridge(q[0], q[1]), capB = !atBridge(q[n - 2], q[n - 1]);
+      for (let s0 = 0; s0 < n - 2; s0 += 2) segs.push([q[s0], q[s0 + 1], q[s0 + 2], q[s0 + 3], s0 > 0 || capA, s0 < n - 4 || capB]);
+    }
     else if (n >= 4) for (const [a, b] of [[0, 2], [n - 2, n - 4]]) {
       const L = Math.hypot(q[b] - q[a], q[b + 1] - q[a + 1]) || 1, ux = (q[b] - q[a]) / L, uz = (q[b + 1] - q[a + 1]) / L;
       segs.push([q[a] - ux * 30, q[a + 1] - uz * 30, q[a] + ux * 20, q[a + 1] + uz * 20]);
     }
     for (const sg of segs) {
       const ax = sg[0] * 0.1, az = sg[1] * 0.1, bx = sg[2] * 0.1 - ax, bz = sg[3] * 0.1 - az, L2 = bx * bx + bz * bz || 1;
-      const i0 = Math.max(I0, Math.ceil((Math.min(ax, ax + bx) - hw - x0) / dx)), i1 = Math.min(I1, Math.floor((Math.max(ax, ax + bx) + hw - x0) / dx));
-      const j0 = Math.max(J0, Math.ceil((Math.min(az, az + bz) - hw - z0) / dx)), j1 = Math.min(J1, Math.floor((Math.max(az, az + bz) + hw - z0) / dx));
+      const i0 = Math.max(I0, Math.ceil((Math.min(ax, ax + bx) - hr - x0) / dx)), i1 = Math.min(I1, Math.floor((Math.max(ax, ax + bx) + hr - x0) / dx));
+      const j0 = Math.max(J0, Math.ceil((Math.min(az, az + bz) - hr - z0) / dx)), j1 = Math.min(J1, Math.floor((Math.max(az, az + bz) + hr - z0) / dx));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-        const x = x0 + i * dx, z = z0 + j * dx, u = Math.max(0, Math.min(1, ((x - ax) * bx + (z - az) * bz) / L2));
-        if (Math.hypot(ax + bx * u - x, az + bz * u - z) < hw) smask[(j - J0) * W + (i - I0)] = 1;
+        const x = x0 + i * dx, z = z0 + j * dx, u0 = ((x - ax) * bx + (z - az) * bz) / L2, u = Math.max(0, Math.min(1, u0));
+        if ((u0 < 0 && sg[4] === false) || (u0 > 1 && sg[5] === false)) continue;
+        const d = Math.hypot(ax + bx * u - x, az + bz * u - z), v = d < hw ? (r.br ? 2 : 1) : d < hr ? 3 : 0;
+        const m = (j - J0) * W + (i - I0);
+        if (v && (!smask[m] || v < smask[m])) smask[m] = v;   // 1 wins over 2 over 3
+        if (v && v !== 2 && RIM_ST.has(r.id)) rimSt[m] = 1;
       }
     }
   }
@@ -265,10 +357,49 @@ export function carveTrench(w, H) {
     if (core) y = T;
     else if (bank[q] && ex[q] < 20) y = T + ex[q] * SLOPE;
     if (y === Infinity) continue;
-    const k = j * nx + i, cut = (H0[k] - y) * taper;
-    if (cut <= 0.01 || (smask[q] && ex[q] > 0) || underBuilding(x, z)) continue;
+    // A street beside a tunnel way (the motorway under the 5th St plaza lid) runs on the lid, not on this ground: its
+    // mask does not hold the vertex up, so the floor stays flat out to the abutment walls. Only a grid row or more
+    // inside the tunnel's ends, though: past them (Williams St north of the lid) the street is on the ground again and
+    // has to stay up. Nor does a bridge end within
+    // 2.3 m of a way's zone (10th St's west abutment held the SB shoulder 3-4 m up its bank, North Ave's east abutment
+    // the edge of the NB entry ramp under it; the end of North Ave's street just west of its deck held the SB
+    // shoulder 6 m up, so a street's own mask gives way there too beside a main line), nor
+    // the wide street band within the paved shoulder plus 1 m (any closer and the triangle from the held vertex to the
+    // carved one inside it tilts the shoulder: there the street's edge has to sag instead).
+    // Nor a vertex of a RIM_ST street that shares a triangle with a vertex on a way's paved width, where holding
+    // it would tilt the edge of that pavement up by more than 0.3 m (north of the 5th St deck: up to 2.4 m into the
+    // wall). The shoulder wins; the connector landmark carries the street's sagging edge on a slab.
+    const k = j * nx + i, cut = (H0[k] - y) * taper, wq = ways[wi[q]], sm = smask[q];
+    const lid = wq.tn && z > wq.bb[1] + dx && z < wq.bb[3] - dx;
+    let paved = false;
+    if (rimSt[q]) for (const [a, b] of NB6) {
+      const kq = q + b * W + a, wk = wi[kq];
+      if (wk < 0) continue;
+      const din = ways[wk].hw + (ways[wk].main ? PAD : 0) - ways[wk].e - ex[kq];   // how far inside the pavement
+      if (din > 0 && (din / Math.max(1, ex[q] - ex[kq])) * (H0[k] - tgt[kq]) > 0.3) paved = true;
+    }
+    const held = sm && ex[q] > 0 && !lid && !paved && !((sm === 2 || (sm === 1 && wq.main)) && ex[q] < PAD + 0.5) && !(sm === 3 && ex[q] < PAD + 1);
+    if (cut <= 0.01 || held || underBuilding(x, z)) continue;
     H[k] = H0[k] - cut;
     changed++;
+  }
+  // Ramps that never meet the main line (the SB collector beside it from 17th St to 10th St) are otherwise left on the
+  // DEM: only their beds under decks are graded, within half width + 1 m of the centreline, eased out over 4 m.
+  for (const r of free) {
+    if (!r.cap) continue;
+    const p = r.p;
+    for (let s0 = 0; s0 < p.length - 2; s0 += 2) {
+      const ax = p[s0], az = p[s0 + 1], bx = p[s0 + 2] - ax, bz = p[s0 + 3] - az, L2 = bx * bx + bz * bz || 1, L = Math.sqrt(L2), c0 = r.cum[s0 / 2], R0 = r.hw + 5;
+      const i0 = Math.max(I0, Math.floor((Math.min(ax, ax + bx) - R0 - x0) / dx)), i1 = Math.min(I1, Math.ceil((Math.max(ax, ax + bx) + R0 - x0) / dx));
+      const j0 = Math.max(J0, Math.floor((Math.min(az, az + bz) - R0 - z0) / dx)), j1 = Math.min(J1, Math.ceil((Math.max(az, az + bz) + R0 - z0) / dx));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const x = x0 + i * dx, z = z0 + j * dx, u = Math.max(0, Math.min(1, ((x - ax) * bx + (z - az) * bz) / L2));
+        const d = Math.hypot(ax + bx * u - x, az + bz * u - z), c = r.cap[Math.min(r.cap.length - 1, Math.round((c0 + u * L) / 2))];
+        const e = Math.min(1, (R0 - d) / 4), k = j * nx + i;
+        if (e <= 0 || !Number.isFinite(c) || H[k] <= c || underBuilding(x, z)) continue;
+        H[k] -= e * (H[k] - c);
+      }
+    }
   }
   if (typeof window !== 'undefined') window.__trench = { ms: performance.now() - t0, changed };
 }
