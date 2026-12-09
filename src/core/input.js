@@ -7,9 +7,12 @@ export const KEYMAP = {
   KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left',
   KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump',
   KeyC: 'down', KeyQ: 'interact', KeyE: 'inventory', KeyB: 'transform', KeyF: 'fire', KeyM: 'map',
-  Tab: 'scan', KeyT: 'scan', Escape: 'menu', KeyH: 'horn', KeyR: 'reset', KeyV: 'camera', KeyG: 'ability',
-  KeyX: 'ability2', Digit1: 'slot1', Digit2: 'slot2', Digit3: 'slot3',
+  Tab: 'scan', KeyT: 'scan', Escape: 'menu', KeyH: 'horn', KeyR: 'reset', KeyG: 'ability',
+  KeyJ: 'logbook', Digit1: 'slot1', Digit2: 'slot2', Digit3: 'slot3',
 };
+
+// With state.arrowLook (ui.js: on foot and as Buzz) the arrows turn the view instead, so the mouse is not needed.
+const ARROWS = { ArrowLeft: 'lookLeft', ArrowRight: 'lookRight', ArrowUp: 'lookUp', ArrowDown: 'lookDown' };
 
 export function createInput(canvas) {
   const held = new Set(), queued = new Set(), now = new Set();
@@ -21,6 +24,7 @@ export function createInput(canvas) {
     locked: false,
     sensitivity: 1,
     invertY: false,
+    arrowLook: false,
   };
 
   const down = (a) => { if (!held.has(a)) queued.add(a); held.add(a); };
@@ -33,16 +37,16 @@ export function createInput(canvas) {
   addEventListener('pointercancel', releasePointer, true);
 
   addEventListener('keydown', (e) => {
-    const a = KEYMAP[e.code];
+    const a = (state.arrowLook && ARROWS[e.code]) || KEYMAP[e.code];
     if (!a) return;
     const t = e.target;
     if (t && (t.isContentEditable || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !/^(range|checkbox|radio|button|submit|color)$/.test(t.type)))) return;   // typing text is not playing; sliders still let Esc close menus
-    if (!state.enabled && a !== 'menu' && a !== 'map' && a !== 'inventory') return;   // menus keep Tab / Space / arrows
+    if (!state.enabled && a !== 'menu' && a !== 'map' && a !== 'inventory' && a !== 'logbook') return;   // menus keep Tab / Space / arrows
     if (a === 'scan' || a === 'jump' || e.code.startsWith('Arrow')) e.preventDefault();
     if (e.repeat) return;
     down(a);
   });
-  addEventListener('keyup', (e) => { const a = KEYMAP[e.code]; if (a) up(a); });
+  addEventListener('keyup', (e) => { const a = held.has(ARROWS[e.code]) ? ARROWS[e.code] : KEYMAP[e.code]; if (a) up(a); });
   addEventListener('blur', () => held.clear());
 
   // Mouse.
@@ -142,7 +146,14 @@ export function createInput(canvas) {
   }
   const showButton = (action, on) => { const b = buttons.get(action); if (b) b.style.display = on ? '' : 'none'; };
 
+  let last = 0;
   function update() {
+    const t = performance.now(), dt = Math.min(0.05, (t - last) / 1000) * state.sensitivity;
+    last = t;
+    if (state.arrowLook && state.enabled) {   // about 110 degrees a second sideways, 60 up and down
+      look.dx += ((held.has('lookRight') ? 1 : 0) - (held.has('lookLeft') ? 1 : 0)) * 800 * dt;
+      look.dy += ((held.has('lookDown') ? 1 : 0) - (held.has('lookUp') ? 1 : 0)) * 450 * dt * (state.invertY ? -1 : 1);
+    }
     now.clear();
     for (const a of queued) now.add(a);
     queued.clear();
@@ -160,6 +171,7 @@ export function createInput(canvas) {
     state, move, look, KEYMAP, setButtons, showButton, update, endFrame,
     held: (a) => state.enabled && (held.has(a) || (a === 'sprint' && stick.sprint)),
     pressed: (a) => now.has(a),
+    press: (a) => queued.add(a),   // as if its key had been tapped (the UI's Walk slot lands Buzz)
     get zoom() { return zoom; },
     requestLock() { if (!state.touch && document.pointerLockElement !== canvas) canvas.requestPointerLock?.()?.catch?.(() => {}); },
     exitLock() { if (document.pointerLockElement) document.exitPointerLock(); },

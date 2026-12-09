@@ -308,6 +308,8 @@ CAMPUS_H = {
     "w42872649": (22, 6), "w42796800": (22, 6), "w42796745": (19, 5), "w42796835": (19, 5), "w42872682": (19, 4),         # Love, ES&T, Petit, Marcus, MaRC: laboratory storeys run taller
     "w42872689": (19, 4), "w88636657": (19, 4), "w43332682": (16.5, 4), "w42706129": (12.5, 3),                           # MRDC, Boggs, Whitaker, Pettit
     "w42706662": (13, 3), "w42726049": (13, 3), "w42725969": (13, 3), "w951519945": (13, 3), "w42726125": (11.5, 3),      # taller Greek houses: Sigma Nu, Theta Chi, Alpha Gamma Delta, Alpha Phi, Psi Upsilon
+    "w42706710": (12, 2), "w42706705": (12, 2), "w1258398253": (12.5, 3), "w42706800": (9.6, 2), "w42830641": (8.8, 2),   # Carnegie, Bradley, Veterans Resource Center (no row of its own), WCF, Chapin
+    "w179213909": (9.9, 2), "w43330604": (10.4, 2), "w43330608": (10.4, 2), "w269845589": (11.5, 2), "w269845591": (11.5, 2), "w269845748": (11.5, 2),   # Facilities Annex, the 10th St chiller plant and its towers
 }
 
 

@@ -25,7 +25,7 @@ try {
     args: ['--no-sandbox', '--use-gl=angle', '--use-angle=vulkan', '--enable-features=Vulkan', '--enable-gpu', '--ignore-gpu-blocklist'] });
   const page = await browser.newPage({ viewport: { width: 960, height: 540 }, deviceScaleFactor: 1 });
   await page.goto('http://localhost:5193/?play&q=low&multiplayerServer=http%3A%2F%2Flocalhost%3A28675');
-  await page.waitForFunction(() => window.rb?.ready && document.querySelector('[data-status]')?.textContent === 'Connected', null, { timeout: 120000 });
+  await page.waitForFunction(() => window.rb?.ready && document.querySelector('[data-status]')?.textContent === 'Online', null, { timeout: 120000 });
   await page.evaluate(() => { window.rb.ctx.setQuality('low', false); window.rb.ctx.clock.hour = 16.5; window.rb.ctx.clock.paused = true; window.rb.tp(0, 0, 90); });
 
   async function sample(label) {

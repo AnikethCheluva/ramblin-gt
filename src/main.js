@@ -32,8 +32,15 @@ const MODULES = [
   ['team_vehicles', () => import('./modules/team_vehicles.js')],
   ['stingers', () => import('./modules/stingers.js')],
   ['buzz', () => import('./modules/buzz.js')],
+  ['games', () => import('./modules/games.js')],   // before every game: they register with ctx.games
   ['dining_wars', () => import('./modules/dining_wars.js')],
   ['traditions', () => import('./modules/traditions.js')],
+  ['field_goal', () => import('./modules/field_goal.js')],
+  ['hoops', () => import('./modules/hoops.js')],
+  ['autocross', () => import('./modules/autocross.js')],
+  ['late_for_class', () => import('./modules/late_for_class.js')],
+  ['pi_mile', () => import('./modules/pi_mile.js')],
+  ['parade', () => import('./modules/parade.js')],
 ];
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
@@ -242,7 +249,7 @@ async function main() {
   const maybeYield = async () => { if (performance.now() - lastYield > 50) { await new Promise((r) => setTimeout(r, 0)); lastYield = performance.now(); } };
   for (const [name] of MODULES) {
     step++;
-    boot.set(0.76 + (0.2 * step) / MODULES.length, boot.say[name] || `Building ${name.replace('_', ' ')}`);
+    boot.set(0.76 + (0.2 * step) / MODULES.length, boot.say[name] || `Building ${name.replaceAll('_', ' ')}`);
     if (!enabled(name)) continue;
     if (name === 'landmarks') {
       for (const { key, mod } of lms) {

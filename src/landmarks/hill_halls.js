@@ -142,7 +142,7 @@ function lyman(h) {
   h.solid(rect(c - 2.2, c + 2.2, z1 + 0.35, z1 + 1.9), LOW, F, S.lime); h.solid(rect(c - 2.2, c + 2.2, z1 + 1.9, z1 + 2.3), LOW, F - 0.2, S.lime);
   // the older laboratory wing behind
   const s = rect(288.4, 301.9, 167.5, z0);
-  h.prism(s, LOW, B - 0.6, S.stem, F - 4.5); h.collide(s, B, LOW);
+  h.prism(s, LOW, B - 0.6, S.stem, F - 4.5); h.collide(s, B - 0.6, LOW);
   h.gable([[288, 167.1], [302.3, 167.1], [302.3, z0 + 2], [288, z0 + 2]], B - 0.6, 3.4, S.slate, S.red);
 }
 
@@ -193,7 +193,7 @@ function guggenheim(ctx, h) {
     h.plate(...side.s(x - 0.65, x + 0.65, z), 0, 1.3, Y + 1.3, Y + 2.3, S.dormer, 0.12);
     h.gable([[x + 1.1, z + 0.2], [x - 1.1, z + 0.2], [x - 1.1, z - 3], [x + 1.1, z - 3]], Y + 2.4, 0.7, S.slate, S.lime);
   }
-  h.collide(rect(x0, x1, z0, z1), Y + 2, LOW);
+  h.collide(rect(x0, x1, z0, z1), Y + 0.1, LOW);
   for (const [a, b] of [[[x1 + 0.05, z0], [x1 + 0.05, z1 - 0.3]], [[x0 - 0.05, z1 - 0.3], [x0 - 0.05, z0]]]) cope(h, a, b, Y + 0.3, 4.4, 0.55, S.lime);
   // stone door case with an arched door, up a short flight from North Avenue
   h.slab(...front, L / 2 - 2, L / 2 + 2, LOW, F + 5, 0, 0.5, S.lime); h.slab(...front, L / 2 - 2.2, L / 2 + 2.2, F + 5, F + 5.5, 0, 0.75, S.lime);
@@ -231,11 +231,11 @@ function coon(h) {
 
   // long shop wing on Cherry Street, the arched shop to the west, a flat-roofed block and infill between them
   const G = 16.2, W = G + 8.6, w = rect(139.9, 153.5, 162.2, z0);
-  h.prism(w, LOW, W, S.shop, G); h.collide(w, W + 1, LOW);
+  h.prism(w, LOW, W, S.shop, G); h.collide(w, W, LOW);
   h.slab(...side.e(153.5, 162.2, z0), 0, z0 - 162.2, LOW, G + 0.3, 0, 0.12, S.lime); h.slab(...side.e(153.5, 162.2, z0), 0, z0 - 162.2, W - 0.5, W, 0, 0.3, S.lime);
   h.gable([[139.5, 161.9], [153.9, 161.9], [153.9, z0], [139.5, z0]], W, 3, S.slate, S.coon);
   const A = 11.4, AY = A + 7.2, a = rect(116.2, 129.8, 174.6, 226);
-  h.prism(a, LOW, AY, S.shopArch, A); h.collide(a, AY + 1, LOW);
+  h.prism(a, LOW, AY, S.shopArch, A); h.collide(a, AY, LOW);
   h.gable([[115.8, 174.2], [130.2, 174.2], [130.2, 226], [115.8, 226]], AY, 2.8, S.slate, S.coon);
   h.solid(rect(121.2, 124.8, 180, 220), AY + 1.6, AY + 3.6, S.grey);
   h.block(rect(116.1, x0 + 0.4, 226, z1), LOW, 22, S.coonA, { v0: 13.2, ...CAP });

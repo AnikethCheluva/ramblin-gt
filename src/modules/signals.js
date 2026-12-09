@@ -846,16 +846,16 @@ void lamp(float mk, vec3 c, bool on, inout vec3 A, inout vec3 E, float K) {
     emissive += E;
   }`,
   });
-  // The merged geometry is drawn as one mesh per ~800 m cell (all sharing its vertex buffers, each with its own index
+  // The merged geometry is drawn as one mesh per 1.6 km cell (all sharing its vertex buffers, each with its own index
   // and bounding sphere), so the main and shadow passes skip the cells out of their view.
-  const CELL = 800;
+  const CELL = 1600;   // (the few signals west of -CELL go with their neighbours)
   const group = new THREE.Group();
   let tris = 0;
   function place(geo) {
     for (const m of [...group.children]) { ctx.uncastShadow(m); group.remove(m); m.geometry.dispose(); }   // a quality change
     const idx = geo.index.array, pos = geo.attributes.position.array, cells = new Map();
     for (let t = 0; t < idx.length; t += 3) {
-      const v = idx[t] * 3, k = Math.floor(pos[v] / CELL) * 4096 + Math.floor(pos[v + 2] / CELL);
+      const v = idx[t] * 3, k = Math.max(-1, Math.floor(pos[v] / CELL)) * 4096 + Math.floor(pos[v + 2] / CELL);
       let c = cells.get(k);
       if (!c) cells.set(k, (c = []));
       c.push(idx[t], idx[t + 1], idx[t + 2]);

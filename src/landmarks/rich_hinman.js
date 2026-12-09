@@ -74,7 +74,7 @@ function hinman(ctx, h) {
 
   // the high bay: brick, a band of windows under the eaves on both long sides, the vault
   const bay = rect(X0, X1, Z0, Z1);
-  h.prism(bay, W - 0.2, E, S.hin); h.facade(...side.e(X1, -9.6, Z1), LOW, W, S.hin); h.collide(bay, E + RISE, LOW);
+  h.prism(bay, W - 0.2, E, S.hin); h.facade(...side.e(X1, -9.6, Z1), LOW, W, S.hin); h.collide(bay, E, LOW);
   for (const [a, b] of [side.n(X0 + 1, X1 - 1, Z0), side.s(X0 + 1, X1 - 1, Z1)]) {
     h.plate(a, b, 0, X1 - X0 - 2, 15.6, 18.6, S.clere, 0.12);
     h.slab(a, b, 0, X1 - X0 - 2, 15.4, 15.6, 0, 0.25, S.stone);

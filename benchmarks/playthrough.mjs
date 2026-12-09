@@ -46,7 +46,7 @@ try {
     page.on('pageerror', (error) => errors.push('player ' + (index + 1) + ': ' + error.message));
     await page.goto('http://localhost:5194/?play&q=low&multiplayerServer=http%3A%2F%2Flocalhost%3A28679');
     try {
-      await page.waitForFunction(() => window.rb?.ready && document.querySelector('[data-status]')?.textContent === 'Connected', null, { timeout: 180000 });
+      await page.waitForFunction(() => window.rb?.ready && document.querySelector('[data-status]')?.textContent === 'Online', null, { timeout: 180000 });
     } catch (error) {
       const details = await page.evaluate(() => ({ ready: window.rb?.ready, fatal: window.rb?.fatal,
         status: document.querySelector('[data-status]')?.textContent, boot: document.querySelector('#boot-msg')?.textContent,
@@ -79,7 +79,7 @@ try {
     .filter((child) => child.name === 'remote-player').map((child) => child.userData.playerId).sort());
   await sockets[1].close({ code: 4010, reason: 'Simulated connection interruption' });
   await pages[1].waitForFunction(() => window.__observedReconnect &&
-    document.querySelector('[data-status]').textContent === 'Connected', null, { timeout: 30000 });
+    document.querySelector('[data-status]').textContent === 'Online', null, { timeout: 30000 });
   const idsAfter = await pages[0].evaluate(() => window.rb.ctx.scene.children
     .filter((child) => child.name === 'remote-player').map((child) => child.userData.playerId).sort());
   assert.deepEqual(idsAfter, idsBefore);
@@ -116,7 +116,7 @@ try {
       position: window.rb.ctx.avatar.pos.toArray(),
     }))));
     for (const [index, state] of states.entries()) {
-      assert.equal(state.status, 'Connected');
+      assert.equal(state.status, 'Online');
       assert.equal(state.gameState, 'play');
       assert.equal(state.contextLost, false);
       assert.ok(state.frame > previousFrames[index], 'player frames should advance');

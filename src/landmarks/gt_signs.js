@@ -8,6 +8,7 @@ export const meta = {
   key: 'gt_signs',
   name: 'GT signs',
   osmIds: [],
+  minor: true,   // signs on many buildings: no landmark stop of their own
   anchor: [806, -276],
   facts: [
     'Lit GT marks crown George Tower, CODA and the Fanning Center',

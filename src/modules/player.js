@@ -485,7 +485,6 @@ bool chOn(float code, vec4 s0, float s4) {
   });
 
   function walkUpdate(dt) {
-    if (input.pressed('reset')) { toSpawn(); return; }
     const m = input.move, mag = Math.min(1, Math.hypot(m.x, m.y));
     const sy = Math.sin(A.camYaw), cy = Math.cos(A.camYaw);
     const wx = sy * m.y + cy * m.x, wz = -cy * m.y + sy * m.x;            // camera-relative wish direction
@@ -591,7 +590,6 @@ bool chOn(float code, vec4 s0, float s4) {
       bike.position.copy(A.pos); bike.rotation.set(0, -A.yaw, 0);
       Object.assign(A.cam, { dist: 4.5, height: 1.5, fov: 65, shoulder: 0, follow: true });
       ctx.emit('ui:buttons', { owner: 'bike', buttons: [{ action: 'slot1', label: 'GET OFF' }, { action: 'sprint', label: 'BOOST' }] });
-      ctx.ui.toast('Rocket Bike: move to ride, Shift to boost, 1 to dismount', 4000);
     },
     exit() { bike.visible = false; bikeSpeed = 0; A.vel.set(0, 0, 0); ctx.emit('ui:buttons', { owner: 'bike', buttons: [] }); },
     update(dt) {
@@ -652,7 +650,7 @@ bool chOn(float code, vec4 s0, float s4) {
 
   function drive(dt, orbit) {
     const C = A.cam, ease = (r) => (rig.snap ? 1 : 1 - Math.exp(-r * dt));
-    if (orbit) A.camYaw += dt * 0.12;
+    if (orbit) A.camYaw += ctx.ui.reducedMotion ? 0 : dt * 0.12;
     else {
       const L = input.look;
       if (L.dx || L.dy) { A.camYaw += L.dx * SENS; A.camPitch -= L.dy * SENS; rig.idle = 0; } else rig.idle += dt;

@@ -24,13 +24,25 @@ const IMPORTANT = new Map([
   ['stamps_field', 'Stamps Field'], ['ece', 'Van Leer (ECE)'], ['nav', 'Nav'], ['west_village', 'Willage'],
   ['exhibition_hall', ''],
 ]);
+// Where 'Travel' and a waypoint to each of them put you: [x, z, heading in degrees, y to look for the
+// ground from (where a deck or a roof is overhead)]. Open ground with nothing within
+// 3 m, facing the place; at the front door where the building can be entered.
+const ARRIVE = {
+  tech_tower: [243.5, 263.5, 0], tech_green: [1.7, -45, 181], culc: [71.2, 55, 0, 5], crosland_pg: [166.9, 13.5, 180], student_center: [-114.5, 72, 270],
+  campanile: [-79.3, 47.9, 3], wreck_home: [-43.8, 140.4, 293], crc: [-529.3, -88.4, 274, 19.6], klaus: [75.7, -253.5, 0], skiles: [98.7, 85.3, 178],
+  bobby_dodd: [502, 238.6, 270], mccamish: [474.8, -645.8, 292], russ_chandler: [333.8, -343.4, 0], ferst_center: [-173.9, -8.7, 8], kendeda: [-182.3, -451.2, 267],
+  scc: [-824.2, -1286.6, 358], coda: [851.1, -58, 24], scheller_tower: [878.9, -246.9, 331], brittain: [534.6, 244.5, 92], freshman_hill: [288, 77.5, 90],
+  stamps_field: [-591.1, -195.8, 3], ece: [16.9, -111.2, 342], nav: [540.5, 385.2, 127], west_village: [-675.3, -547.2, 198], exhibition_hall: [-321.5, -35.1, 225],
+};
+const OPEN = ['tech_green', 'tech_tower', 'student_center'];   // can be travelled to from the start
+const ROOMS = [['tech_tower', 'Tech Tower'], ['culc', 'Clough Commons'], ['student_center', 'Student Center'], ['library', 'Price Gilbert Library', 'crosland_pg'], ['klaus', 'Klaus Building'], ['crc', 'CRC']];   // landmarks/interiors.js
 // Full-map pin colours (Okabe-Ito sky blue and reddish purple: they stay apart for colour-blind players, and each kind
 // also has its own shape).
 const PIN = { collect: '#56B4E9', game: '#CC79A7' };
 const ACTIONS = [
   [['forward', 'left', 'back', 'right'], 'Move'], [['sprint'], 'Sprint'], [['jump'], 'Jump'], [['down'], 'Descend (Buzz)'],
-  [['interact'], 'Interact'], [['inventory'], 'Inventory'], [['transform'], 'Become Buzz'], [['fire'], 'Throw / fire'], [['ability'], 'Ability'],
-  [['horn'], 'Horn'], [['reset'], 'Reset'], [['map'], 'Campus map'],
+  [['interact'], 'Interact'], [['inventory'], 'Inventory'], [['logbook'], 'Logbook'], [['transform'], 'Become Buzz'], [['fire'], 'Throw food / Sting'], [['ability'], 'Swarm (Buzz)'],
+  [['horn'], 'Horn'], [['reset'], 'Hold: back to start (tap in vehicles)'], [['map'], 'Campus map'],
   [['scan'], 'Tech Scan'], [['menu'], 'Pause'],
 ];
 const KEYNAME = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: 'Left', ArrowRight: 'Right', ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl', Escape: 'Esc' };
@@ -77,12 +89,14 @@ const MARKUP = `
   <div class="rb-scanbar"></div>
   <div class="rb-panels"></div>
   <div class="rb-mini rb-panel" title="Campus map (M)"><canvas></canvas><div class="rb-mini-cap"><span><span class="rb-k">M</span> <b>MAP</b></span><span class="rb-mini-r"></span></div></div>
-  <div class="rb-prompt rb-panel"><span class="rb-key">Q</span><span class="rb-prompt-t"></span></div>
+  <div class="rb-prompt rb-panel" role="status"><span class="rb-key">Q</span><span class="rb-prompt-t"></span></div>
   <div class="rb-hotbar" role="toolbar" aria-label="Transport"><div class="rb-hb-name" aria-hidden="true"></div><div class="rb-hb-row"></div></div>
+  <div class="rb-strip"></div>
   <div class="rb-hint">CLICK TO LOOK AROUND</div>
 </div>
 <div class="rb-banner"><div class="rb-bn-k"></div><div class="rb-bn-row"><i></i><div class="rb-bn-t"></div><i></i></div><div class="rb-bn-s"></div></div>
-<div class="rb-toasts"></div>
+<div class="rb-toasts" role="status"></div>
+<div class="rb-sr" aria-live="polite"></div>
 <div class="rb-title">
   <div class="rb-scrim"></div><div class="rb-hexfield"></div>
   <div class="rb-t-main">
@@ -90,11 +104,12 @@ const MARKUP = `
     <h1 class="rb-wordmark" aria-label="RAMBLIN'">RAMBLIN<svg class="rb-sting" viewBox="-2 -1 18 32" aria-hidden="true"><use href="#rb-sting"/></svg></h1>
     <div class="rb-t-sub">a walkable Georgia Tech</div>
     <div class="rb-menuwrap"><div class="rb-menu rb-panel" data-menu="title">
-      <button class="rb-mi" data-act="play"><span class="rb-mi-i">01</span>Play</button>
-      <button class="rb-mi" data-act="customize"><span class="rb-mi-i">02</span>Customize</button>
-      <button class="rb-mi" data-act="settings"><span class="rb-mi-i">03</span>Settings</button>
-      <button class="rb-mi" data-act="controls"><span class="rb-mi-i">04</span>Controls</button>
-      <button class="rb-mi" data-act="credits"><span class="rb-mi-i">05</span>Credits</button>
+      <button class="rb-mi" data-act="play"><span class="rb-mi-i"></span><span class="rb-mi-t">Play</span><span class="rb-mi-x"></span></button>
+      <button class="rb-mi" data-act="restart" hidden><span class="rb-mi-i"></span>Start at Tech Green</button>
+      <button class="rb-mi" data-act="customize"><span class="rb-mi-i"></span>Customize</button>
+      <button class="rb-mi" data-act="settings"><span class="rb-mi-i"></span>Settings</button>
+      <button class="rb-mi" data-act="controls"><span class="rb-mi-i"></span>Controls</button>
+      <button class="rb-mi" data-act="credits"><span class="rb-mi-i"></span>Credits</button>
     </div><div class="rb-orbit" aria-hidden="true"></div></div>
   </div>
   <div class="rb-tele rb-panel">
@@ -113,16 +128,20 @@ const MARKUP = `
       <i class="rb-perch" style="left:60%"><i class="rb-bee" style="--s:27px;transform:rotate(-14deg);--tt:5.2s;--dt:-1.1s"></i></i>
       <i class="rb-perch" style="left:74%"><i class="rb-bee" style="--s:22px;transform:rotate(192deg);--tt:6.1s;--dt:-3.7s"></i></i>
       <i class="rb-perch" style="left:87%"><i class="rb-bee" style="--s:25px;transform:rotate(-172deg);--tt:4.7s;--dt:-2.2s"></i></i>
-      <button class="rb-mi" data-act="resume"><span class="rb-mi-i">01</span>Resume</button>
-      <button class="rb-mi" data-act="customize"><span class="rb-mi-i">02</span>Customize</button>
-      <button class="rb-mi" data-act="settings"><span class="rb-mi-i">03</span>Settings</button>
-      <button class="rb-mi" data-act="controls"><span class="rb-mi-i">04</span>Controls</button>
-      <button class="rb-mi" data-act="quit"><span class="rb-mi-i">05</span>Quit to title</button>
+      <button class="rb-mi" data-act="resume"><span class="rb-mi-i"></span>Resume</button>
+      <button class="rb-mi" data-act="log"><span class="rb-mi-i"></span>Logbook<span class="rb-mi-x"></span></button>
+      <button class="rb-mi" data-act="stop"><span class="rb-mi-i"></span><span class="rb-mi-t"></span></button>
+      <button class="rb-mi" data-act="noguide"><span class="rb-mi-i"></span>Skip the field guide</button>
+      <button class="rb-mi" data-act="customize"><span class="rb-mi-i"></span>Customize</button>
+      <button class="rb-mi" data-act="settings"><span class="rb-mi-i"></span>Settings</button>
+      <button class="rb-mi" data-act="controls"><span class="rb-mi-i"></span>Controls</button>
+      <button class="rb-mi" data-act="unstuck"><span class="rb-mi-i"></span>Back to Tech Green</button>
+      <button class="rb-mi" data-act="quit"><span class="rb-mi-i"></span>Quit to title</button>
     </div>
   </div>
 </div>
-<div class="rb-sheet rb-panel">
-  <div class="rb-sheet-head"><div><div class="rb-k rb-sheet-k"></div><h2 class="rb-h2 rb-sheet-t"></h2></div><button class="rb-btn" data-act="back">Back</button></div>
+<div class="rb-sheet rb-panel" role="dialog" aria-labelledby="rb-sheet-t">
+  <div class="rb-sheet-head"><div><div class="rb-k rb-sheet-k"></div><h2 class="rb-h2 rb-sheet-t" id="rb-sheet-t"></h2></div><button class="rb-btn" data-act="back">Back</button></div>
   <div class="rb-sheet-body"></div>
 </div>
 <div class="rb-editor">
@@ -133,8 +152,8 @@ const MARKUP = `
   </div>
   <div class="rb-ed-hint rb-k">Drag to turn · Esc when done</div>
 </div>
-<div class="rb-map">
-  <canvas class="rb-map-c"></canvas>
+<div class="rb-map" role="dialog" aria-label="Campus map">
+  <canvas class="rb-map-c" tabindex="0" aria-label="Campus map. Arrow keys pan, plus and minus zoom, Enter picks the place under the cross."></canvas>
   <div class="rb-map-head rb-panel">
     <div><div class="rb-k"><i class="rb-hexi"></i>Campus map</div><div class="rb-map-cur"></div></div>
     <div class="rb-map-btns"><button data-z="in" title="Zoom in">+</button><button data-z="out" title="Zoom out">−</button><button data-z="me" title="Centre on you">ME</button><button data-z="close" title="Close (M)">CLOSE</button></div>
@@ -144,9 +163,17 @@ const MARKUP = `
     <div><i style="--c:${MAP_COL.landmark}"></i>Landmark building</div><div><i style="--c:${MAP_COL.greek}"></i>Greek house</div>
     <div><i style="--c:${MAP_COL.campusBld}"></i>Georgia Tech building</div><div><i style="--c:${MAP_COL.campus}" class="l"></i>Campus boundary</div>
   </div>
-  <div class="rb-map-tip">Drag to pan · wheel or pinch to zoom · tap to pin</div>
+  <div class="rb-map-tip"></div>
+  <div class="rb-map-card rb-panel" hidden><div class="rb-k"></div><button class="rb-x" data-card="close" aria-label="Close">✕</button><h2></h2><p></p><div class="rb-map-d"></div>
+    <div class="rb-map-go"><button class="rb-btn rb-btn-p" data-card="pin"></button><button class="rb-btn" data-card="travel">Travel</button></div></div>
 </div>
-<div class="rb-inv">
+<div class="rb-log rb-inv">
+  <div class="rb-inv-box rb-panel" role="dialog" aria-modal="true" aria-label="Logbook">
+    <div class="rb-inv-head"><div><div class="rb-k"><i class="rb-hexi"></i>Record</div><h2 class="rb-h2">Logbook</h2></div><b class="rb-inv-n"></b><button class="rb-btn" data-log="close">Close</button></div>
+    <div class="rb-log-b"></div>
+  </div>
+</div>
+<div class="rb-inv rb-gar">
   <div class="rb-inv-box rb-panel" role="dialog" aria-modal="true" aria-label="Inventory">
     <div class="rb-inv-head"><div><div class="rb-k"><i class="rb-hexi"></i>Garage</div><h2 class="rb-h2">Inventory</h2></div><b class="rb-inv-n"></b><button class="rb-btn" data-inv="close">Close</button></div>
     <div class="rb-inv-grid"></div>
@@ -155,7 +182,16 @@ const MARKUP = `
     <div class="rb-inv-info" aria-live="polite"></div>
   </div>
 </div>
-<div class="rb-modal"><div class="rb-modal-box rb-panel"><div class="rb-k"><i class="rb-hexi"></i>Decision</div><h2 class="rb-h2 rb-modal-t"></h2><div class="rb-menu rb-modal-m"></div></div></div>
+<div class="rb-res">
+  <div class="rb-res-box rb-panel" role="dialog" aria-labelledby="rb-res-t">
+    <div class="rb-k"><i class="rb-hexi"></i><span class="rb-res-k"></span></div>
+    <div class="rb-res-top"><div><h2 class="rb-res-t" id="rb-res-t"></h2><div class="rb-res-v"></div></div><div class="rb-res-m"><i></i><b></b></div></div>
+    <div class="rb-res-n"></div>
+    <dl class="rb-res-l"></dl>
+    <div class="rb-res-act"></div>
+  </div>
+</div>
+<div class="rb-modal"><div class="rb-modal-box rb-panel" role="dialog" aria-modal="true" aria-labelledby="rb-modal-t"><div class="rb-k"><i class="rb-hexi"></i>Decision</div><h2 class="rb-h2 rb-modal-t" id="rb-modal-t"></h2><div class="rb-menu rb-modal-m"></div></div></div>
 `;
 
 function loadCss() {
@@ -222,6 +258,7 @@ export async function init(ctx) {
   host.appendChild(root);
   const $ = (s) => root.querySelector(s);
   const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; if (parent) parent.appendChild(e); return e; };
+  const live = $('.rb-sr');   // read out: banners, what Tech Scan sees
   const setText = (e, s) => { if (e._t !== s) { e._t = s; e.textContent = s; } };
   const touch = () => ctx.isTouch || input.state.touch;
   const phoneish = () => matchMedia('(max-width: 760px), (max-height: 520px)').matches;
@@ -251,15 +288,33 @@ export async function init(ctx) {
   });
 
   // ---------------------------------------------------------------- settings (persisted)
-  const S = Object.assign({ speed: 'normal', sens: 1, invertY: false, volume: 0.8 }, ctx.save.get('settings', null) || {});
+  const S = Object.assign({ speed: 'normal', sens: 1, invertY: false, volume: 0.8, hud: 'auto', compact: false, arrows: 'look', motion: 'system' }, ctx.save.get('settings', null) || {});
   function applySettings() {
     input.state.sensitivity = +S.sens || 1;
     input.state.invertY = !!S.invertY;
     ctx.audio.setVolume(clamp(+S.volume, 0, 1));
     ctx.clock.paused = S.speed === 'paused';
     ctx.clock.speed = SPEEDS[S.speed] || SPEEDS.normal;
+    root.classList.toggle('rb-rm', reduced());
+    arrowMode(ctx.avatar.mode);
   }
+  const rmq = matchMedia('(prefers-reduced-motion: reduce)'), reduced = () => S.motion === 'reduced' || (S.motion !== 'full' && rmq.matches);
+  const arrowMode = (mode) => { input.state.arrowLook = S.arrows !== 'move' && (mode === 'walk' || mode === 'buzz'); };   // vehicles steer with them
+  rmq.addEventListener('change', applySettings);
+  ctx.on('modeChange', ({ to }) => arrowMode(to));
   applySettings();
+  // HUD size: --ui on the root, 1 to 1.5 (style.js zooms the HUD boxes and menus by it). Never so big that the top row
+  // (readout, compass, panels) runs into itself or the pause menu leaves the screen; touch keeps 1.
+  let miniSized = false, orbitKey = '', uiK = 1;
+  function applyHud() {
+    const z = touch() ? 1 : clamp(S.hud === 'auto' ? Math.min(vh / 864, vw / 1280, 1.5) : +S.hud || 1, 1, Math.max(1, Math.min(vw / 960, vh / 540)));
+    uiK = z;
+    root.style.setProperty('--ui', z.toFixed(3));
+    root.classList.toggle('rb-compact', !!S.compact);
+    miniSized = false;
+    if (ctx.state === 'title') requestAnimationFrame(buildOrbit);
+  }
+  applyHud();
   const saveSettings = () => ctx.save.set('settings', S);
 
   // ---------------------------------------------------------------- places, map art
@@ -271,6 +326,10 @@ export async function init(ctx) {
     // The rockets marker keeps one object for the whole game, so recolouring it once makes the minimap and the
     // waypoint use the collectible colour too.
     const yj = ctx.markers.get('yjsp'); if (yj) yj.color = PIN.collect;
+    restoreSpot();
+    const pin = ctx.save.get('pin', null);
+    if (pin && !ctx.params.has('snap') && Number.isFinite(pin.x) && Number.isFinite(pin.z)) setPin(pin);
+    if (ctx.state === 'title') titleMenu();
   });
   let lmReady = false;
   function ensureLandmarks() {
@@ -289,13 +348,16 @@ export async function init(ctx) {
   let pausedAt = -1, forceBanner = true, mapReturn = 'play', modal = null;
   let editorFrom = 'title';
   const focusFirst = (sel) => { if (touch()) return; const b = root.querySelector(sel); if (b) b.focus({ preventScroll: true }); };
+  const typing = () => !!document.activeElement?.matches('input, textarea, .rb-mp *');   // a name, or anywhere in the chat
   const updateHint = () => root.classList.toggle('rb-unlocked', ctx.state === 'play' && !touch() && !input.state.locked && !overlay);
-  document.addEventListener('pointerlockchange', updateHint);
+  // The results card frees the mouse while the world keeps running: main.js (which listens after this one) must not pause.
+  document.addEventListener('pointerlockchange', (e) => { if (res) { if (document.pointerLockElement) closeResults(null); else e.stopImmediatePropagation(); } updateHint(); });   // clicking the view again closes it
 
   ctx.on('state', ({ from, to }) => {
     ensureLandmarks();
     root.dataset.state = to;
     if (to === 'pause') pausedAt = ctx.frame;
+    if (from === 'play') closeResults(null);
     if (to !== 'pause' && overlay) { if (overlay === 'map') fm.close(); if (overlay === 'inv') invReset(); overlay = null; delete root.dataset.overlay; }
     if (to === 'play') {
       closeSheet(false);
@@ -304,15 +366,93 @@ export async function init(ctx) {
       if (from === 'title' || from === 'loading' || from === 'editor') forceBanner = true;
       miniSized = false;
     } else if (scan.on) setScan(false);
-    if (to === 'title') { closeSheet(false); teleDirty = true; buildOrbit(); focusFirst('[data-menu="title"] .rb-mi'); }
-    if (to === 'pause' && !overlay) { pauseTick(); focusFirst('[data-menu="pause"] .rb-mi'); }
+    if (from === 'play') { noteSpot(); saveSpot(); }
+    if (to === 'title') { closeSheet(false); titleMenu(); teleDirty = true; buildOrbit(); focusFirst('[data-menu="title"] .rb-mi'); }
+    if (to === 'pause' && !overlay) { pauseMenu(); pauseTick(); focusFirst('[data-menu="pause"] .rb-mi'); }
     if (to === 'editor') enterEditor(from);
     updateHint();
   });
 
+  // Menu rows come and go (Quit <activity>, Continue ...): number the visible ones.
+  function numberMenu(name) {
+    root.querySelectorAll(`[data-menu="${name}"] .rb-mi:not([hidden]) .rb-mi-i`).forEach((e, i) => setText(e, pad2(i + 1)));
+  }
+  const row = (act) => $(`.rb-mi[data-act="${act}"]`);
+  function pauseMenu() {
+    const a = ctx.activity, stop = row('stop');
+    stop.hidden = !a;
+    if (a) setText(stop.querySelector('.rb-mi-t'), ctx.inside ? `Leave ${ctx.inside.name}` : `Quit ${a.name}`);
+    row('unstuck').hidden = !!a || !canTravel();
+    row('noguide').hidden = !guideOn();
+    const t = logTotal(logRows());
+    setText(row('log').querySelector('.rb-mi-x'), `${t[0]}/${t[1]}`);
+    numberMenu('pause');
+  }
+  function titleMenu() {
+    const at = resumePlace();
+    setText($('[data-act="play"] .rb-mi-t'), at ? 'Continue' : 'Play');
+    setText($('[data-act="play"] .rb-mi-x'), at || '');
+    row('restart').hidden = !at;
+    numberMenu('title');
+  }
+
+  // ---------------------------------------------------------------- the player's place: travel with a fade, hold R for
+  // Tech Green, and the last spot outdoors kept in the save 'pos' for 'Continue' on the title
+  const GREEN = { x: 0, z: 0, yaw: Math.PI / 2 };
+  const canTravel = () => ctx.avatar.mode === 'walk' || ctx.avatar.mode === 'rocket-bike' || ctx.avatar.mode === 'buzz';
+  function teleport(x, z, yaw, y) {
+    const A = ctx.avatar;
+    A.pos.set(x, ctx.collide.groundAt(x, z, y), z); A.vel.set(0, 0, 0);
+    A.yaw = A.camYaw = yaw; A.camPitch = -0.15;
+    ctx.emit('teleport', { x, z });
+  }
+  let fadeEl = null;
+  function travel(x, z, yaw, then, y) {
+    if (fadeEl) return;
+    const f = fadeEl = el('div', 'rb-fade', root);
+    f.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, fill: 'forwards' });
+    setTimeout(() => {
+      teleport(x, z, yaw, y);
+      then();
+      f.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' }).onfinish = () => { f.remove(); fadeEl = null; };
+    }, 230);
+  }
+  const toGreen = () => travel(GREEN.x, GREEN.z, GREEN.yaw, () => { forceBanner = true; ctx.ui.toast('Back at Tech Green'); });
+  let holdR = 0;   // seconds R has been held; -1 once it has worked, until R is let go
+  function resetHold(dt) {   // per frame in play; vehicles and the trike keep their own tap reset
+    if (!input.held('reset') || !canTravel()) { if (holdR > 0) showPrompt(); holdR = 0; return; }
+    if (holdR < 0) return;
+    if (!holdR && (!ctx.activity || ctx.inside)) showPrompt('Hold · return to Tech Green', 'R', true);
+    holdR += dt;
+    if (holdR < 0.8) return;
+    holdR = -1;
+    showPrompt();
+    if (ctx.activity && !ctx.inside) ctx.ui.toast(`Quit ${ctx.activity.name} from the pause menu first`); else toGreen();
+  }
+  let spot = null;   // the last place to stand outdoors: indoors this is the door you came through
+  function noteSpot() {
+    const A = ctx.avatar, p = A.pos;
+    if (A.mode === 'walk' && A.grounded && !ctx.inside) spot = { x: +p.x.toFixed(1), y: +p.y.toFixed(1), z: +p.z.toFixed(1), yaw: +A.camYaw.toFixed(2) };
+  }
+  const saveSpot = () => { if (spot) ctx.save.set('pos', spot); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveSpot(); });
+  function resumePlace() {   // the name of where 'Continue' would put you, '' at Tech Green
+    const p = ctx.avatar.pos;
+    if (Math.hypot(p.x - GREEN.x, p.z - GREEN.z) < 40) return '';
+    places.query(p.x, p.z);
+    return places.best >= 0 ? places.list[places.best].name : 'Atlanta';
+  }
+  function restoreSpot() {   // once the world is built; never when the address says where to start
+    const s = ctx.save.get('pos', null), T = ctx.terrain, P = ctx.params;
+    if (!s || ['spawn', 'snap', 'play', 'cam', 'inside'].some((k) => P.has(k)) || ![s.x, s.y, s.z, s.yaw].every(Number.isFinite)) return;
+    if (s.x < T.x0 + 20 || s.x > T.xMax - 20 || s.z < T.z0 + 20 || s.z > T.zMax - 20) return;
+    _v.set(s.x, ctx.collide.groundAt(s.x, s.z, s.y + 0.6), s.z);
+    ctx.collide.resolve(_v, 0.35, 1.75);
+    teleport(_v.x, _v.z, s.yaw, _v.y + 0.6);
+  }
+
   // The title's lazy swarm: bees on ellipses around the menu (outside its corners on desktop; under its glass anyway),
   // built once from the menu's size, CSS-animated, stopped by display:none outside the title.
-  let orbitKey = '';
   function buildOrbit() {
     const box = $('.rb-orbit'), menu = $('[data-menu="title"]');
     const phone = phoneish(), w = menu.offsetWidth || 300, h = menu.offsetHeight || 240, key = `${phone}|${w}|${h}`;
@@ -444,7 +584,8 @@ export async function init(ctx) {
       return v ? `<button type="button" class="rb-slot" data-transport="${id}" data-name="${v.name}" aria-label="${v.name}, key ${k}" aria-pressed="false"><i>${k}</i>${v.icon}</button>`
         : `<span class="rb-slot empty" aria-hidden="true"><i>${k}</i></span>`;
     }).join('')
-      + `<button type="button" class="rb-hb-gar" data-act="inv" title="Inventory (E): arrange the hotbar" aria-label="Inventory, ${have} of ${it.size} owned"><span class="rb-k"><span class="rb-gar-key">E · </span>Garage</span><b>${have}/${it.size}</b></button>`;
+      + `<button type="button" class="rb-hb-gar" data-act="inv" title="Inventory (E): arrange the hotbar" aria-label="Inventory, ${have} of ${it.size} owned"><span class="rb-k"><span class="rb-gar-key">E · </span>Garage</span><b>${have}/${it.size}</b></button>`
+      + '<button type="button" class="rb-hb-gar rb-hb-log" data-act="log" title="Logbook (J)" aria-label="Logbook"><span class="rb-k">J</span><b>LOG</b></button>';
     updateHotbar(ctx.avatar.mode, false);
   }
   function updateHotbar(mode, announce = true) {
@@ -476,6 +617,10 @@ export async function init(ctx) {
   const nameOff = () => showName(hbRow.querySelector('[aria-pressed="true"]'), 700);
   hbRow.addEventListener('pointerleave', nameOff);
   hbRow.addEventListener('focusout', nameOff);
+  const trapTab = (e, box) => {   // keep Tab inside an open dialog
+    const f = [...box.querySelectorAll('button, input, summary, a[href], [tabindex="0"]')].filter((b) => b.offsetParent && !b.disabled), a = f[0], z = f[f.length - 1], at = document.activeElement;
+    if (e.shiftKey ? at === a || !box.contains(at) : at === z || !box.contains(at)) { e.preventDefault(); (e.shiftKey ? z : a)?.focus(); }
+  };
   // Digits pick slots in play. Capture on window and stop the event there: the core input maps 1-3 to slot1-3 and
   // player.js toggles the bike on slot1, which would double the switch (slot1 stays on the touch BIKE / GET OFF buttons).
   addEventListener('keydown', (e) => {
@@ -494,12 +639,13 @@ export async function init(ctx) {
     if (ctx.state !== 'play') return;
     let current = ctx.avatar.mode;
     if (target === current) return;
-    if (ctx.activity) { ctx.ui.toast('Finish your activity before changing transport.'); return; }
+    if (ctx.activity && !ctx.activity.allow?.includes(target)) { ctx.ui.toast(ctx.inside ? 'Step outside first' : `Finish ${ctx.activity.name} first`); return; }
     if (target.startsWith('rocket:')) { ctx.rockets?.pick(target.slice(7)); return; }   // YJSP rockets: stand it up here and board
     if (current.startsWith('rocket:')) { if (!ctx.rockets?.getOut() || target === 'walk') return; current = ctx.avatar.mode; }   // only on the pad
     if (target.startsWith('veh:')) { ctx.teamVehicles?.pick(target.slice(4)); return; }   // SCC garage: summon and drive
+    if (current === 'buzz' && target === 'walk') return input.press('transform');   // same as B: land, then change back
     if (current !== 'walk' && current !== 'rocket-bike' && !current.startsWith('veh:')) {
-      ctx.ui.toast(current === 'buzz' ? 'Press B to land and return to walking.' : 'Leave your current vehicle first.');
+      ctx.ui.toast(current !== 'buzz' ? 'Leave your current vehicle first.' : touch() ? 'Tap WALK to land first.' : 'Press B to land and return to walking.');
       return;
     }
     if (target === 'walk' && current.startsWith('veh:') && ctx.teamVehicles?.getOut) { ctx.teamVehicles.getOut(); return; }   // pull over first
@@ -508,7 +654,11 @@ export async function init(ctx) {
     if (target === 'wreck' || target === 'trike') {
       const interaction = ctx.interact.current;
       if (interaction && interaction.id === (target === 'wreck' ? 'wreck' : 'trad:trike')) interaction.use(ctx);
-      else ctx.ui.toast(target === 'wreck' ? 'Walk to the Wreck to drive it.' : 'Walk to the trike to ride it.');
+      else {
+        const t = target === 'wreck' ? ctx.wreck?.pos : ctx.traditions?.state().trike;
+        if (t) setPin({ x: t.x ?? t[0], z: t.z ?? t[2], label: target === 'wreck' ? "Ramblin' Wreck" : 'Trike' });
+        ctx.ui.toast(`Walk to the ${target === 'wreck' ? 'Wreck to drive' : 'trike to ride'} it. Waypoint set.`);
+      }
       return;
     }
     if (ctx.avatar.modes.has(target)) ctx.avatar.setMode(target);
@@ -519,7 +669,7 @@ export async function init(ctx) {
   // Hover or focus a cell and press 1-0 to put it in that slot. Shift-click sends to the first empty slot / clears a slot;
   // right-click, a long press or Delete clears one. Walk never leaves the bar. Pointer Events only, so mouse and touch
   // behave the same; Tab and Enter cover keyboard-only play. The world pauses underneath, as under the map.
-  const inv = { el: $('.rb-inv'), grid: $('.rb-inv-grid'), bar: $('.rb-inv-bar'), info: $('.rb-inv-info'), n: $('.rb-inv-n'),
+  const inv = { el: $('.rb-gar'), grid: $('.rb-inv-grid'), bar: $('.rb-inv-bar'), info: $('.rb-inv-info'), n: $('.rb-gar .rb-inv-n'),
     held: null, hover: null, drag: null, lp: 0, done: false, ghost: null };
   const GROUPS = ['Transport', 'SCC team cars', 'YJSP rockets'];
   const cellAt = (t) => t?.closest?.('[data-inv-item], [data-inv-slot]') || null;
@@ -670,27 +820,115 @@ export async function init(ctx) {
   addEventListener('keydown', (e) => {
     if (overlay !== 'inv') return;
     inv.done = false;   // a key press is never the click that ends a drag or long press
-    if (e.code === 'Tab') {   // keep Tab inside the dialog
-      const f = [...inv.el.querySelectorAll('button')], a = f[0], z = f[f.length - 1];
-      if (e.shiftKey ? document.activeElement === a || !inv.el.contains(document.activeElement) : document.activeElement === z) { e.preventDefault(); (e.shiftKey ? z : a).focus(); }
-      return;
-    }
+    if (e.code === 'Tab') return trapTab(e, inv.el);
     if (e.code !== 'Delete' && e.code !== 'Backspace') return;
     const c = invTarget();
     if (c && slotOf(c) >= 0) { e.preventDefault(); clearSlot(slotOf(c)); }
   });
 
+  // ---------------------------------------------------------------- logbook (J): everything there is to do, and what is done
+  // Rows are read from what each module already keeps; only rooms entered and landmarks visited are saved here ('log').
+  const logEl = $('.rb-log'), log = { inside: [], seen: [], ...ctx.save.get('log', null) };
+  let logRet = 'play', logDone = null;
+  const markLog = (list, key) => { if (!log[list].includes(key)) { log[list].push(key); ctx.save.set('log', log); } };
+  ctx.on('interiors:enter', ({ key }) => markLog('inside', key));
+  const lmName = (k) => IMPORTANT.get(k) || ctx.landmarks.get(k)?.meta.name || pretty(k);
+  const at = (k) => { const a = ARRIVE[k] || ctx.landmarks.get(k)?.meta.anchor; return a && { x: a[0], z: a[1], name: lmName(k), lm: k }; };
+  const medalName = (id) => ['', 'Bronze', 'Silver', 'Gold'][ctx.games.get(id).medal];
+  // '' until there is a result: 0 classes is none. old: the Steal the T record from before its route changed.
+  const gameBest = (g) => {
+    const s = ctx.games.get(g.id);
+    if (g.lowerIsBetter ? s.best == null : !(s.best > 0)) return s.old == null ? '' : `Old rules ${ctx.games.fmt(s.old)}`;
+    return g.unit === 's' ? ctx.games.fmt(s.best) : `${s.best}${g.unit ? ` ${g.unit}` : ''}`;
+  };
+  function logRows() {   // [section, [{ t, n, of, v, at, names }]]: n of `of` done
+    const V = ctx.teamVehicles, R = ctx.rockets, T = ctx.traditions, ts = T?.state?.().save, G = ctx.games?.list?.() || [];
+    const set = (t, n, of, place) => ({ t, n, of, v: `${n}/${of}`, at: place }), one = (t, done, v, place) => ({ t, n: done ? 1 : 0, of: 1, v, at: place });
+    const collect = [];
+    if (V?.list) collect.push(set('SCC team cars', V.got.size, V.list.length, at('scc')));
+    if (R?.list) { const p = gamePins().find((q) => q.kind === 'rockets'); collect.push(set('YJSP rockets', R.got.size, R.list.length, p)); }
+    if (ts) collect.push(set('Burdell signatures', ts.burdell.length, T.burdell.spots.length, gamePins().find((q) => q.kind === 'burdell')));
+    const games = G.map((g) => { const b = [medalName(g.id), gameBest(g)].filter(Boolean).join(' · '); return one(g.title, !!b, b || (ctx.games.get(g.id).plays ? 'Played' : 'Not played'), { x: g.x, z: g.z, name: g.title }); });
+    const trad = ts ? [one('Penny for Sideways', ts.pennies > 0, ts.pennies > 0 ? 'Done' : 'By Tech Tower', at('tech_tower')), one('Late-night taco', ts.tacos > 0, ts.tacos > 0 ? 'Done' : 'Taco Bell', at('student_center'))] : [];
+    const rooms = ROOMS.map(([k, t, lm = k]) => { const d = log.inside.includes(k); return one(t, d, d ? 'Been inside' : 'Not yet', at(lm)); });
+    const keys = [...IMPORTANT.keys()], seen = keys.filter((k) => log.seen.includes(k));
+    return [['Collect', collect], ['Games', games], ['Traditions', trad], ['Go inside', rooms],
+      ['Campus landmarks', [{ ...set('Visited', seen.length, keys.length), names: keys.map((k) => [lmName(k), log.seen.includes(k), k]) }]]].filter(([, r]) => r.length);
+  }
+  const logTotal = (secs) => secs.reduce((s, [, rows]) => rows.reduce(([a, b], r) => [a + r.n, b + r.of], s), [0, 0]);
+  function logCheck() {   // every 2 s in play: a row completed since the last look gets a toast
+    const p = ctx.avatar.pos;   // the front door counts too: some outlines stop short of it (Bobby Dodd, the ballpark)
+    if (!ctx.inside) for (const k in ARRIVE) if (Math.hypot(p.x - ARRIVE[k][0], p.z - ARRIVE[k][1]) < 15) markLog('seen', k);
+    const secs = logRows(), now = new Set(secs.flatMap(([, rows]) => rows.filter((r) => r.n >= r.of).map((r) => r.t)));
+    if (logDone && (ctx.activity || res)) return;   // not over a game; it waits for the next look
+    if (logDone) for (const t of now) if (!logDone.has(t)) { const [a, b] = logTotal(secs); ctx.ui.toast(`${t} · logged ${a}/${b}`, 3500); }
+    logDone = now;
+  }
+  function renderLog() {
+    const secs = logRows(), body = $('.rb-log-b'), [a, b] = logTotal(secs);
+    body.textContent = '';
+    setText($('.rb-log .rb-inv-n'), `${a}/${b}`);
+    const show = (p, parent) => { const m = el('button', 'rb-btn', parent, 'Map'); m.setAttribute('aria-label', `Show ${p.name} on the map`); m.onclick = () => { closeLog(false); openMap(p, logRet); }; };
+    for (const [title, rows] of secs) {
+      el('div', 'rb-k', body, title);
+      for (const r of rows) {
+        const d = el(r.names ? 'details' : 'div', 'rb-log-row', body), top = r.names ? el('summary', null, d) : d;
+        el('i', r.n >= r.of ? 'on' : '', top).setAttribute('aria-hidden', 'true');
+        el('span', null, top, r.t);
+        el('b', r.n ? 'on' : '', top, r.v);
+        if (r.at) show(r.at, d);
+        if (r.names) for (const [t, on, k] of r.names) { const w = el('div', 'rb-log-row sub', d); el('i', on ? 'on' : '', w).setAttribute('aria-hidden', 'true'); el('span', null, w, t); el('b', on ? 'on' : '', w, on ? 'Visited' : 'Not yet'); show(at(k), w); }
+      }
+    }
+  }
+  function openLog() {
+    if (overlay || modal || sheetName || (ctx.state !== 'play' && ctx.state !== 'pause')) return;
+    logRet = ctx.state;
+    overlay = 'log'; root.dataset.overlay = 'log';
+    ctx.setState('pause');
+    renderLog(); sfx.open(); updateHint();
+    logEl.scrollTop = 0;
+    focusFirst('[data-log="close"]');
+  }
+  function closeLog(back = true) {
+    if (overlay !== 'log') return;
+    overlay = null; delete root.dataset.overlay;
+    if (!back) return;   // on to the map
+    sfx.back();
+    if (logRet === 'play') { ctx.setState('play'); input.requestLock(); } else if (!touch()) row('log').focus({ preventScroll: true });
+    updateHint();
+  }
+  logEl.addEventListener('click', (e) => { if (e.target === logEl || e.target.closest('[data-log="close"]')) closeLog(); });
+  addEventListener('keydown', (e) => {
+    if (e.code !== 'Tab') return;
+    const box = modal ? $('.rb-modal-box') : sheetName ? $('.rb-sheet') : overlay === 'log' ? logEl : overlay === 'map' ? $('.rb-map') : ctx.state === 'pause' && !overlay ? $('[data-menu="pause"]') : null;
+    if (box) trapTab(e, box);
+  });
+
+  function stopActivity() { const a = ctx.activity; if (a) try { a.stop(); } catch (err) { ctx.report('ui quit', err); } }
   root.addEventListener('click', (e) => {
     const b = e.target.closest('[data-act]');
     if (!b || !root.contains(b)) return;
     const act = b.dataset.act;
     if (act === 'inv') return openInv();
+    if (act === 'log') return openLog();
+    if (act === 'noguide') { sfx.back(); guideEnd(); if (ctx.state === 'pause') { pauseMenu(); focusFirst('[data-menu="pause"] .rb-mi'); } return; }
+    if (act === 'replay') {
+      clearTimeout(guideT); guideT = walked = 0;
+      Object.assign(guide, { step: 0, done: false }); ctx.save.set('guide', guide);
+      sfx.select(); setText(b, ctx.state === 'pause' ? 'Starts when you resume' : 'Starts when you play'); setText(live, b.textContent);
+      if (ctx.state === 'pause') pauseMenu();   // its Skip row is back
+      return;
+    }
     if (act === 'play' && ctx.state === 'title') return wipeToPlay();
+    if (act === 'restart') { if (!canTravel()) ctx.avatar.setMode('walk'); teleport(GREEN.x, GREEN.z, GREEN.yaw); return wipeToPlay(); }   // a car stays where it was
+    if (act === 'stop') { stopActivity(); return startPlay(); }
+    if (act === 'unstuck') { startPlay(); return toGreen(); }
     if (act === 'play' || act === 'resume') return startPlay();
     if (act === 'settings' || act === 'controls' || act === 'credits') { if (sheetName === act) return closeSheet(); sfx.select(); return openSheet(act, b.classList.contains('rb-mi') ? b : null); }
     if (act === 'back') return closeSheet();
     if (act === 'customize') { sfx.select(); closeSheet(false); editorFrom = ctx.state === 'pause' ? 'pause' : 'title'; return ctx.setState('editor'); }
-    if (act === 'quit') { sfx.back(); return ctx.setState('title'); }
+    if (act === 'quit') { sfx.back(); if (!ctx.inside) stopActivity(); return ctx.setState('title'); }   // a game ends here; a visit indoors goes on with Continue
     if (act === 'done') return editorDone();
     if (act === 'random') return editorRandom();
   });
@@ -722,12 +960,14 @@ export async function init(ctx) {
     bn.t.textContent = String(title ?? '');
     const n = bn.t.textContent.length;
     if (n > 20) bn.el.dataset.len = 'l'; else if (n > 12) bn.el.dataset.len = 'm'; else delete bn.el.dataset.len;
-    bn.s.textContent = String(sub ?? '');
+    const s = String(sub ?? ''), max = phoneish() ? 44 : 999;
+    bn.s.textContent = s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
+    setText(live, `${bn.t.textContent}. ${bn.s.textContent}`);
     bn.anim?.cancel();
     bn.el.style.opacity = 1;
     bn.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 450, easing: 'cubic-bezier(.2,.7,.2,1)' });
     bn.box = bn.el.getBoundingClientRect(); bn.until = now + ms + 500;   // waypoint labels keep off it (wpFrame)
-    bn.t.animate(matchMedia('(prefers-reduced-motion: reduce)').matches ? [{ opacity: 0 }, { opacity: 1 }]
+    bn.t.animate(reduced() ? [{ opacity: 0 }, { opacity: 1 }]
       : [{ transform: 'scaleX(1.12)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 700, easing: 'cubic-bezier(.2,.7,.2,1)' });
     for (const r of bn.el.querySelectorAll('.rb-bn-row i')) r.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 650, easing: 'cubic-bezier(.2,.7,.2,1)' });
     clearTimeout(bn.timer);
@@ -737,8 +977,16 @@ export async function init(ctx) {
     }, ms);
     sfx.banner();
   }
-  const toastsBox = $('.rb-toasts'), promptEl = $('.rb-prompt'), promptT = $('.rb-prompt-t'), panelsBox = $('.rb-panels');
+  const toastsBox = $('.rb-toasts'), promptEl = $('.rb-prompt'), promptT = $('.rb-prompt-t'), promptK = $('.rb-prompt .rb-key'), panelsBox = $('.rb-panels');
+  // The prompt slot: the nearest interaction, or (with text) a key being held, whose cell fills up.
+  function showPrompt(text, key = 'Q', hold = false) {
+    text ??= ctx.interact.current?.label;
+    if (text) { setText(promptT, String(text)); setText(promptK, key); }
+    promptEl.classList.toggle('show', !!text);
+    promptEl.classList.toggle('hold', hold);
+  }
   const panels = new Map();
+  Object.defineProperty(ctx.ui, 'reducedMotion', { get: reduced });   // player.js: the pause camera holds still
   Object.assign(ctx.ui, {
     hasMenus: true,
     banner(title, sub = '', ms = 3500) { showBanner(title, sub, ms, '', false); },
@@ -749,13 +997,11 @@ export async function init(ctx) {
       setTimeout(() => { const a = t.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300 }); a.onfinish = () => t.remove(); }, ms);
       sfx.tick();
     },
-    prompt(text) {
-      if (text) { setText(promptT, String(text)); promptEl.classList.add('show'); } else promptEl.classList.remove('show');
-    },
+    prompt(text) { if (!(holdR > 0)) showPrompt(text || ''); },
     panel(id, html, className) {
       let p = panels.get(id);
-      if (html == null) { if (p) { p.el.remove(); panels.delete(id); } return; }
-      if (!p) { p = { el: el('div', 'rb-hp rb-panel', panelsBox), html: null, cls: '' }; panels.set(id, p); }
+      if (html == null) { if (p) { p.el.remove(); panels.delete(id); root.classList.toggle('rb-haspanel', panels.size > 0); } return; }
+      if (!p) { p = { el: el('div', 'rb-hp rb-panel', panelsBox), html: null, cls: '' }; panels.set(id, p); root.classList.add('rb-haspanel'); }
       const cls = className ? String(className) : '';
       if (p.cls !== cls) { p.cls = cls; p.el.className = `rb-hp rb-panel${cls ? ` ${cls}` : ''}`; }
       if (p.html !== html) { p.html = html; p.el.innerHTML = html; }
@@ -793,6 +1039,128 @@ export async function init(ctx) {
     }
     md.resolve(v ?? null);
   }
+
+  // ---------------------------------------------------------------- first run: the field guide, five things to try
+  // (save 'guide'), one at a time at the top right. Free roam only. Each is done by doing it.
+  const guide = { step: 0, done: false, ...ctx.save.get('guide', null) };
+  const guideOn = () => !guide.done && (!ctx.params.has('snap') || ctx.params.get('guide') === '1');
+  const cap = (...k) => k.map((c) => `<span class="rb-cap">${c}</span>`).join('');
+  const GUIDE = [   // [keyboard, why, touch, why]
+    [`${cap('W', 'A', 'S', 'D')} move, mouse to look`, `Hold ${cap('Shift')} to run`, 'Left thumb moves', 'Push past the ring to run. Drag on the right to look.'],
+    [`${cap('T')} Tech Scan`, 'Names the buildings in view', 'Tap SCAN', 'Names the buildings in view'],
+    [`${cap('M')} campus map`, 'Click any place to set a waypoint', 'Tap MAP', 'Tap any place to set a waypoint'],
+    [`${cap('B')} become Buzz`, `${cap('Space')} climbs, ${cap('B')} again lands`, 'Tap BUZZ', 'UP climbs, WALK lands'],
+    [`${cap('Q')} use doors, cars and signs`, 'Try Clough Commons: follow the waypoint', 'Tap USE when it lights up', 'Try Clough Commons: follow the waypoint'],
+  ];
+  let walked = 0, walkX = NaN, walkZ = NaN, guideT = 0;
+  function guideDo(step) {   // the player did it: the cell fills, then the next one
+    if (guide.step !== step || guideT || !guideOn() || ctx.activity) return;
+    guideT = setTimeout(() => {
+      guideT = 0;
+      if (guide.done) return;
+      if (++guide.step >= GUIDE.length) { guideEnd(); ctx.ui.toast(touch() ? 'Guide complete. Your logbook is in the pause menu.' : 'Guide complete. Press J for your logbook.', 4000); return; }
+      ctx.save.set('guide', guide);
+      if (guide.step === 4) setPin({ x: 71.2, z: 52, label: 'Clough Commons' });
+      guideTick();
+    }, 600);
+    sfx.select(); guideTick();
+  }
+  function guideEnd() { guide.done = true; ctx.save.set('guide', guide); ctx.ui.panel('guide', null); }
+  function guideTick() {   // 4 Hz in play
+    if (guide.done) return;
+    const p = ctx.avatar.pos, d = Math.hypot(p.x - walkX, p.z - walkZ);
+    walkX = p.x; walkZ = p.z;
+    if (d < 10) walked += d;   // not a teleport
+    if (walked > 12) guideDo(0);
+    if (ctx.avatar.mode === 'buzz') guideDo(3);
+    if (!guideOn() || ctx.activity) return ctx.ui.panel('guide', null);
+    const g = GUIDE[guide.step], t = touch();
+    ctx.ui.panel('guide', `<div class="rb-k"><i class="rb-hexi"></i>Field guide ${guide.step + 1}/${GUIDE.length}</div><div class="a">${g[t ? 2 : 0]}</div><div class="w">${g[t ? 3 : 1]}</div><div class="s">${t ? 'II, then Skip the field guide' : 'Esc, then Skip the field guide'}</div>`, `rb-guide${guideT ? ' ok' : ''}`);
+  }
+  // The key strip over the hotbar: a mode's keys, 8 s, the first three times you enter it (save 'hints'). Keyboard only.
+  const strip = $('.rb-strip'), hints = ctx.save.get('hints', null) || {};
+  let stripT = 0;
+  const STRIP = { buzz: () => 'Space up · C down · Shift fast · F sting · G swarm · B walk', wreck: () => 'W/S drive · Space drift · H horn · Q get out', 'rocket-bike': () => `Shift boost · ${(bar.indexOf('walk') + 1) % 10} get off` };
+  ctx.on('modeChange', ({ to }) => {
+    const k = to.startsWith('veh:') ? 'wreck' : to;
+    clearTimeout(stripT);
+    strip.classList.remove('on');
+    if (!STRIP[k] || touch() || ctx.state !== 'play' || (hints[k] || 0) >= 3) return;
+    hints[k] = (hints[k] || 0) + 1; ctx.save.set('hints', hints);
+    setText(strip, STRIP[k]());
+    strip.classList.add('on');
+    stripT = setTimeout(() => strip.classList.remove('on'), 8000);
+  });
+
+  // ---------------------------------------------------------------- results card (end of a game). The world keeps running
+  // under it: Play again / Done, Esc, 20 s without the mouse on it, walking away or starting another game closes it.
+  const MEDALS = ['', 'Bronze', 'Silver', 'Gold'];
+  let res = null;
+  const resEl = $('.rb-res'), resBox = $('.rb-res-box');
+  ctx.ui.results = ({ kicker, title, value, lines, medal = 0, best, next, again = true, map } = {}) => new Promise((resolve) => {
+    closeResults(null);
+    const A = ctx.avatar;
+    setText($('.rb-res-k'), kicker || 'Result');
+    setText($('.rb-res-t'), String(title ?? ''));
+    setText($('.rb-res-v'), value == null ? '' : String(value));
+    resBox.dataset.medal = MEDALS[medal] ? medal : 0;
+    setText($('.rb-res-m b'), MEDALS[medal] || '');
+    const n = $('.rb-res-n');
+    n.textContent = '';
+    if (best === true) el('b', null, n, 'New best');
+    else if (best) el('span', null, n, `Best ${best}`);
+    if (next) el('span', null, n, String(next));
+    const dl = $('.rb-res-l');
+    dl.textContent = '';
+    for (const l of (lines || []).slice(0, 4)) { const d = el('div', l.hi ? 'hi' : '', dl); el('dt', null, d, String(l.k)); el('dd', null, d, String(l.v)); }
+    const act = $('.rb-res-act');
+    act.textContent = '';
+    const btn = (cls, text, fn) => { const b = el('button', `rb-btn${cls}`, act, text); b.type = 'button'; b.onclick = fn; return b; };
+    const first = again ? btn(' rb-btn-p', typeof again === 'string' ? again : 'Play again', () => { sfx.select(); closeResults('again'); }) : null;
+    if (map) btn('', 'Map', () => { closeResults(null); openMap(map); });
+    const done = btn('', 'Done', () => { sfx.back(); closeResults(null); });
+    res = { resolve, main: first || done, act: ctx.activity, t: 0, at: performance.now(), x: A.pos.x, z: A.pos.z, lock: input.state.locked };
+    root.dataset.results = '1';
+    input.exitLock();
+    updateHint();
+    sfx.open();
+    if (!touch() && !typing()) (first || done).focus({ preventScroll: true });
+  });
+  function closeResults(v) {
+    const r = res;
+    if (!r) return;
+    res = null;
+    delete root.dataset.results;
+    if (resEl.contains(document.activeElement)) { document.activeElement.blur(); ctx.canvas.focus?.({ preventScroll: true }); }
+    if (ctx.state === 'play' && r.lock && !typing()) input.requestLock();
+    updateHint();
+    r.resolve(v);
+  }
+  function resultsTick(dt) {   // 4 Hz
+    const p = ctx.avatar.pos, v = ctx.avatar.vel;
+    if (ctx.activity && ctx.activity !== res.act) return closeResults(null);   // the next game has begun
+    if (!resBox.matches(':hover')) res.t += dt;
+    if (res.t > (touch() ? 60 : 20)) return closeResults(null);
+    if (!res.still) { res.x = p.x; res.z = p.z; res.still = res.t > 1 && Math.hypot(v.x, v.z) < 0.5; return; }   // running or coasting on over the line is not walking away: that starts from where you stop
+    if (Math.hypot(p.x - res.x, p.z - res.z) > (ctx.avatar.mode === 'walk' ? 6 : 40)) closeResults(null);
+  }
+  // The game still has the keyboard: only Esc (close), Tab (between the buttons) and Enter (the main button, wherever the
+  // focus is) are the card's, and none of them while you type in the chat.
+  addEventListener('keydown', (e) => {
+    const enter = e.code === 'Enter' || e.code === 'NumpadEnter';
+    if (e.code === 'Space' && res && !modal && resBox.contains(document.activeElement)) {   // the kick and shoot key presses the focused button, but a late kick does not
+      e.stopPropagation(); e.preventDefault();
+      if (!e.repeat && performance.now() - res.at > 1000) document.activeElement.click?.();
+      return;
+    }
+    if (!res || modal || typing() || (e.code !== 'Escape' && e.code !== 'Tab' && !enter)) return;
+    if (enter && document.activeElement?.tagName === 'BUTTON') return;   // the browser presses it
+    e.stopPropagation(); e.preventDefault();
+    if (enter) { if (!e.repeat) res.main.click(); return; }
+    if (e.code === 'Escape') { sfx.back(); closeResults(null); return; }
+    const b = [...resBox.querySelectorAll('button')], i = b.indexOf(document.activeElement);
+    b[(i + (e.shiftKey ? -1 : 1) + b.length) % b.length].focus({ preventScroll: true });
+  }, true);
 
   // ---------------------------------------------------------------- touch buttons (merged from every module)
   const owners = new Map();
@@ -849,6 +1217,18 @@ export async function init(ctx) {
     if (!S.length) return;
     fly.t += dt;
     const cur = S[fly.i];
+    if (reduced()) {   // one still view per stop, changed under a fade (the page behind the canvas is navy)
+      orbit(cur, fly.a0, camera.position);
+      camera.position.y = Math.max(camera.position.y, ctx.heightAt(camera.position.x, camera.position.z) + 24);
+      camera.lookAt(_l.set(cur.x, cur.ly, cur.z));
+      fly.tin = 0;
+      if (fly.t > DWELL && S.length > 1) {
+        fly.t = -0.2;
+        ctx.canvas.animate([{ opacity: 1 }, { opacity: 0 }, { opacity: 1 }], 400);
+        setTimeout(() => { fly.i = (fly.i + 1) % S.length; fly.prev = null; teleDirty = true; }, 200);
+      }
+      return;
+    }
     if (fly.prev && fly.t < fly.tin) {
       const e = ss(fly.t / fly.tin);
       orbit(fly.prev, fly.pa0 + ORBIT_W * (fly.pt0 + fly.t), _p).lerp(orbit(cur, fly.a0 + ORBIT_W * fly.t, _q), e);
@@ -919,6 +1299,9 @@ export async function init(ctx) {
   const endDrag = (e) => { if (e.pointerId === ed.drag) ed.drag = null; };
   edLayer.addEventListener('pointerup', endDrag); edLayer.addEventListener('pointercancel', endDrag);
 
+  const COLORS = { '#003057': 'Navy', '#B3A369': 'Tech Gold', '#F2F2EE': 'White', '#8E9194': 'Gray', '#EAAA00': 'Buzz Gold', '#26282B': 'Black',
+    '#1F1813': 'Black', '#3B2519': 'Dark brown', '#6B4229': 'Brown', '#9B4F2B': 'Auburn', '#D5B06E': 'Blond', '#A9A9A6': 'Silver',
+    '#C3B091': 'Khaki', '#41597C': 'Denim', '#1E2D44': 'Dark navy', '#2B2C2F': 'Black', '#7F8387': 'Gray', '#E9E6DC': 'Cream' };
   let edCats = [], edLook = null;
   function normalizeLook(src) {
     if (!src || typeof src !== 'object') return [];
@@ -955,7 +1338,10 @@ export async function init(ctx) {
       const box = el('div', 'rb-ed-opts', row);
       cat.btns = cat.options.map((o) => {
         const b = el('button', o.color ? 'rb-sw' : 'rb-chip', box, o.color ? null : o.label);
-        if (o.color) { b.style.setProperty('--c', o.color); b.title = o.label; b.setAttribute('aria-label', `${cat.label}: ${o.label}`); }
+        if (o.color) {
+          o.label = cat.key === 'skin' ? `Tone ${cat.options.indexOf(o) + 1} of ${cat.options.length}` : COLORS[o.color.toUpperCase()] || o.label;
+          b.style.setProperty('--c', o.color); b.title = o.label; b.setAttribute('aria-label', `${cat.label}: ${o.label}`);
+        }
         b.onclick = () => { edLook[cat.key] = o.value; applyLook(); sfx.tick(); };
         return b;
       });
@@ -965,7 +1351,7 @@ export async function init(ctx) {
   function markLook() {
     for (const cat of edCats) {
       let label = '';
-      cat.options.forEach((o, i) => { const on = same(edLook[cat.key], o.value); cat.btns[i].classList.toggle('on', on); if (on) label = o.color ? '' : o.label; });
+      cat.options.forEach((o, i) => { const on = same(edLook[cat.key], o.value); cat.btns[i].classList.toggle('on', on); cat.btns[i].setAttribute('aria-pressed', String(on)); if (on) label = o.label; });
       cat.val.textContent = label;
     }
   }
@@ -984,17 +1370,34 @@ export async function init(ctx) {
   function buildSettings(body) {
     body.innerHTML = `
       <section><div class="rb-k">Graphics quality</div>
-        <div class="rb-seg" data-set="quality"><button data-v="low">Low</button><button data-v="medium">Medium</button><button data-v="high">High</button><button data-v="auto">Auto</button></div>
+        <div class="rb-seg" role="group" aria-label="Graphics quality" data-set="quality"><button data-v="low">Low</button><button data-v="medium">Medium</button><button data-v="high">High</button><button data-v="auto">Auto</button></div>
         <div class="rb-note rb-q-note"></div></section>
       <section><div class="rb-k">Time of day <b class="rb-hour-v"></b></div>
-        <input class="rb-range" type="range" data-set="hour" min="0" max="24" step="0.05">
-        <div class="rb-seg" data-set="speed"><button data-v="paused">Paused</button><button data-v="slow">Slow</button><button data-v="normal">Normal</button><button data-v="fast">Fast</button></div>
-        <div class="rb-note">Normal: one game hour every three minutes. 10 October, Eastern Daylight Time.</div></section>
+        <input class="rb-range" type="range" aria-label="Time of day" data-set="hour" min="0" max="24" step="0.05">
+        <div class="rb-seg" role="group" aria-label="Speed of time" data-set="speed"><button data-v="paused">Paused</button><button data-v="slow">Slow</button><button data-v="normal">Normal</button><button data-v="fast">Fast</button></div>
+        <div class="rb-note rb-time-note"></div></section>
       <section><div class="rb-k">Look sensitivity <b class="rb-sens-v"></b></div>
-        <input class="rb-range" type="range" data-set="sens" min="0.2" max="3" step="0.05">
-        <label class="rb-check"><input type="checkbox" data-set="invertY"> Invert vertical look</label></section>
+        <input class="rb-range" type="range" aria-label="Look sensitivity" data-set="sens" min="0.2" max="3" step="0.05">
+        <label class="rb-check"><input type="checkbox" data-set="invertY"> Invert vertical look</label>
+        <div class="rb-k rb-keyonly" style="margin-top:14px">Arrow keys</div>
+        <div class="rb-seg rb-keyonly" role="group" aria-label="Arrow keys" data-set="arrows"><button data-v="look">Look</button><button data-v="move">Move</button></div>
+        <div class="rb-note rb-keyonly">On foot and as Buzz. Vehicles always steer with them.</div></section>
+      <section><div class="rb-k">Motion</div>
+        <div class="rb-seg" role="group" aria-label="Motion" data-set="motion"><button data-v="system">System</button><button data-v="reduced">Reduced</button><button data-v="full">Full</button></div></section>
       <section><div class="rb-k">Volume <b class="rb-vol-v"></b></div>
-        <input class="rb-range" type="range" data-set="volume" min="0" max="1" step="0.01"></section>`;
+        <input class="rb-range" type="range" aria-label="Volume" data-set="volume" min="0" max="1" step="0.01"></section>
+      <section><div class="rb-k rb-keyonly">HUD size</div>
+        <div class="rb-seg rb-keyonly" role="group" aria-label="HUD size" data-set="hud"><button data-v="auto">Auto</button><button data-v="1">100 %</button><button data-v="1.25">125 %</button><button data-v="1.5">150 %</button></div>
+        <div class="rb-k" style="margin-top:14px">HUD detail</div>
+        <div class="rb-seg" role="group" aria-label="HUD detail" data-set="compact"><button data-v="full">Full</button><button data-v="compact">Compact</button></div></section>
+      ${ctx.multiplayer ? '<section><div class="rb-k">Your name</div><input class="rb-text" data-name maxlength="20" autocomplete="off" aria-label="Your name"><div class="rb-note">Other players see it above your head and in the chat.</div></section>' : ''}
+      <section><button class="rb-btn" data-act="replay">Replay the field guide</button></section>`;
+    const nm = body.querySelector('[data-name]');
+    if (nm) {
+      nm.value = ctx.multiplayer.name;
+      nm.onchange = () => { nm.value = ctx.multiplayer.setName(nm.value); };
+      nm.onkeydown = (e) => { if (/^(Escape|Enter|NumpadEnter)$/.test(e.code)) { e.stopPropagation(); nm.blur(); } };   // saves; the next Esc closes the sheet
+    }
     const set = (k) => body.querySelector(`[data-set="${k}"]`);
     set('hour').value = ctx.clock.hour; set('sens').value = S.sens; set('volume').value = S.volume; set('invertY').checked = !!S.invertY;
     body.querySelectorAll('.rb-range').forEach(fillRange);
@@ -1010,6 +1413,9 @@ export async function init(ctx) {
     const k = b.parentElement.dataset.set, v = b.dataset.v;
     if (k === 'quality') { if (v === 'auto') ctx.setQuality(ctx.isTouch ? 'medium' : 'high', true); else ctx.setQuality(v, false); }
     if (k === 'speed') { S.speed = v; applySettings(); saveSettings(); }
+    if (k === 'arrows' || k === 'motion') { S[k] = v; applySettings(); saveSettings(); }
+    if (k === 'hud') { S.hud = v; applyHud(); saveSettings(); }
+    if (k === 'compact') { S.compact = v === 'compact'; applyHud(); saveSettings(); }
     sfx.tick();
     settingsTick();
   });
@@ -1025,16 +1431,20 @@ export async function init(ctx) {
     settingsTick();
   });
   sheetBody.addEventListener('change', (e) => { if (e.target.dataset.set === 'volume') sfx.tick(); });
-  function fillRange(i) { i.style.setProperty('--p', `${(((+i.value - +i.min) / (+i.max - +i.min)) * 100).toFixed(1)}%`); }
+  function fillRange(i) {
+    i.setAttribute('aria-valuetext', i.dataset.set === 'hour' ? clockStr() : i.dataset.set === 'sens' ? `${(+i.value).toFixed(2)} times` : `${Math.round(i.value * 100)} %`);
+    i.style.setProperty('--p', `${(((+i.value - +i.min) / (+i.max - +i.min)) * 100).toFixed(1)}%`); }
   let emaMs = 16;
   function settingsTick() {
     const body = $('.rb-sheet-body');
     if (sheetName !== 'settings') return;
     const q = ctx.quality, cur = q.auto ? 'auto' : q.name;
-    body.querySelectorAll('[data-set="quality"] button').forEach((b) => b.classList.toggle('on', b.dataset.v === cur));
-    body.querySelectorAll('[data-set="speed"] button').forEach((b) => b.classList.toggle('on', b.dataset.v === S.speed));
+    const now = { quality: cur, speed: S.speed, hud: String(S.hud), compact: S.compact ? 'compact' : 'full', arrows: S.arrows, motion: S.motion };
+    for (const b of body.querySelectorAll('.rb-seg button')) { const on = now[b.parentElement.dataset.set] === b.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
     setText(body.querySelector('.rb-q-note'), `${q.auto ? `Auto steers resolution from frame times (${q.name}). ` : ''}Frame ${emaMs.toFixed(1)} ms · ${ctx.renderer.getPixelRatio().toFixed(2)}x pixels`);
-    const hr = body.querySelector('[data-set="hour"]');
+    const hr = body.querySelector('[data-set="hour"]'), shared = document.documentElement.classList.contains('rb-mp-time');
+    for (const e of [hr, ...body.querySelectorAll('[data-set="speed"] button')]) e.disabled = shared;
+    setText(body.querySelector('.rb-time-note'), shared ? 'Time is shared while you are online. Everyone sees the same sky.' : 'Normal: one game hour every three minutes. 10 October, Eastern Daylight Time.');
     if (!hourDrag && Math.abs(+hr.value - ctx.clock.hour) > 0.02) { hr.value = ctx.clock.hour; fillRange(hr); }
     setText(body.querySelector('.rb-hour-v'), clockStr());
     setText(body.querySelector('.rb-sens-v'), `${(+S.sens).toFixed(2)}x`);
@@ -1045,14 +1455,14 @@ export async function init(ctx) {
     const keys = (acts) => {
       const cs = codes(acts);
       const names = [...new Set(cs.filter((c) => !c.startsWith('Arrow') || acts[0] !== 'forward').map((c) => KEYNAME[c] || (c.startsWith('Key') ? c.slice(3) : c.startsWith('Digit') ? c.slice(5) : c)))];
-      if (acts[0] === 'forward' && cs.some((c) => c.startsWith('Arrow'))) names.push('Arrows');
+      if (acts[0] === 'forward' && S.arrows === 'move') names.push('Arrows');
       if (acts[0] === 'fire') names.push('Click');
       if (acts[0] === 'ability') names.push('Right click');
       return names.map((n) => `<span class="rb-cap">${n}</span>`).join('');
     };
     const rows = ACTIONS.filter(([a]) => codes(a).length).map(([a, label]) => `<tr><td>${label}</td><td>${keys(a)}</td></tr>`).join('');
     const kb = `
-      <section><div class="rb-k">Keyboard and mouse</div><table class="rb-keys"><tr><td>Look</td><td><span class="rb-cap">Mouse</span></td></tr>${rows}<tr><td>Transport hotbar</td><td><span class="rb-cap">1</span> to <span class="rb-cap">0</span></td></tr></table>
+      <section><div class="rb-k">Keyboard and mouse</div><table class="rb-keys"><tr><td>Look</td><td><span class="rb-cap">Mouse</span>${S.arrows === 'move' ? '' : '<span class="rb-cap">Arrows</span>'}</td></tr>${rows}<tr><td>Transport hotbar</td><td><span class="rb-cap">1</span> to <span class="rb-cap">0</span></td></tr></table>
         <div class="rb-note">Click the view to capture the mouse. Esc releases it and pauses. In the inventory, drag items onto the hotbar, or hover one and press a number.</div></section>`;
     const tc = `
       <section><div class="rb-k">Touch</div><table class="rb-keys">
@@ -1098,7 +1508,7 @@ export async function init(ctx) {
     const [best, l1, l2] = placeLines();
     setText(ro.em, best && best.letters ? best.letters : '');
     setText(ro.name, l1);
-    setText(ro.sub, l2);
+    setText(ro.sub, l2.length > 30 ? l2.split(/[,;:·]/)[0].trim() : l2);   // the first clause: the line has room for about 30
     const imp = places.imp >= 0 ? places.list[places.imp] : null, now = performance.now();
     if (imp && (forceBanner || (places.imp !== lastImp && !(lastPX === lastPX && places.contains(imp, lastPX, lastPZ))))) {
       const recent = now - (shownAt.get(imp) ?? -1e9) < 45000 || (imp.name === lastBanner && now - lastBannerAt < 45000);
@@ -1107,6 +1517,7 @@ export async function init(ctx) {
         shownAt.set(imp, now); lastBanner = imp.name; lastBannerAt = now;
       }
     }
+    if (imp && IMPORTANT.has(imp.lm) && !ctx.inside) markLog('seen', imp.lm);
     forceBanner = false;
     lastImp = places.imp; lastPX = A.pos.x; lastPZ = A.pos.z;
   }
@@ -1117,7 +1528,7 @@ export async function init(ctx) {
     setText(ro.coords, coordStr(A.pos.x, A.pos.z));
     const deg = Math.round((((hdg * 180) / Math.PI) % 360 + 360) % 360) % 360;
     setText(cmp.hdg, `${String(deg).padStart(3, '0')}°`);
-    setText(ro.tele,`HDG ${String(deg).padStart(3, '0')}° ${CARD[Math.round(deg / 45) % 8]}  ELEV ${Math.round(ELEV0 + (ctx.inside ? ctx.heightAt(A.pos.x, A.pos.z) : A.pos.y))} m  ${A.vel.length().toFixed(1)} m/s`);
+    setText(ro.tele,`ELEV ${Math.round(ELEV0 + (ctx.inside ? ctx.heightAt(A.pos.x, A.pos.z) : A.pos.y))} m · ${A.vel.length().toFixed(1)} m/s · ${CARD[Math.round(deg / 45) % 8]}`);
   }
   function pauseTick() {
     const A = ctx.avatar;
@@ -1156,11 +1567,10 @@ export async function init(ctx) {
   // ---------------------------------------------------------------- minimap
   const miniEl = $('.rb-mini'), miniC = miniEl.querySelector('canvas'), miniG = miniC.getContext('2d'), miniR = $('.rb-mini-r');
   const mini = { size: 176, x: NaN, z: NaN, h: NaN, yaw: NaN, r: 140, rr: 0, n: 0 };
-  let miniSized = false;
   miniEl.addEventListener('click', () => { if (ctx.state === 'play') openMap(); });
   function miniFrame() {
     if (!miniSized) {
-      const css = miniC.clientWidth || 176;
+      const css = miniC.getBoundingClientRect().width || 176;
       mini.size = Math.round(css * Math.min(2, devicePixelRatio || 1));
       miniC.width = miniC.height = mini.size;
       miniSized = true; mini.x = NaN;
@@ -1181,20 +1591,87 @@ export async function init(ctx) {
     open() {
       fm.vx = ctx.avatar.pos.x; fm.vz = ctx.avatar.pos.z; fm.s = touch() ? 0.7 : 0.95;
       fm.resize(); fm.labels = buildLabels(); fm.pins = gamePins(); fm.dirty = true;   // the world is paused while the map is open
+      fm.kb = false; pick(null);
       setText(fm.cur, coordStr(fm.vx, fm.vz));
-      $('.rb-map-tip').textContent = touch() ? 'Drag to pan · pinch to zoom · tap to pin' : 'Drag to pan · wheel to zoom · click to pin';
+      $('.rb-map-tip').textContent = touch() ? 'Drag to pan · pinch to zoom · tap a place' : 'Drag or arrows to pan · wheel or + - to zoom · click a place';
       fm.hud = [...root.querySelectorAll('.rb-map-head, .rb-map-legend, .rb-map-tip')].map((e) => { const b = e.getBoundingClientRect(); return [b.left - 4, b.top - 4, b.right + 4, b.bottom + 4]; });
     },
     close() { fm.ptrs.clear(); },
     resize() { fm.W = vw; fm.H = vh; fm.dpr = Math.min(2, devicePixelRatio || 1); fm.c.width = Math.round(vw * fm.dpr); fm.c.height = Math.round(vh * fm.dpr); fm.dirty = true; },
   };
   fm.g = fm.c.getContext('2d');
-  function openMap() {
+  function openMap(target, back = ctx.state) {   // target { x, z, name }: centre on it with its card open
     if (overlay || modal) return;
-    mapReturn = ctx.state;
+    guideDo(2);
+    mapReturn = back;
     overlay = 'map'; root.dataset.overlay = 'map';
     if (ctx.state === 'play') ctx.setState('pause');
     fm.open(); sfx.open(); updateHint();
+    focusFirst('[data-z="close"]');
+    if (!target) return;
+    fm.s = Math.max(fm.s, 1.2);
+    fm.vx = target.x - (phoneish() && vw > vh ? vw / 4 / fm.s : 0); fm.vz = target.z;   // landscape phones: right of the card
+    const near = fmItems().filter((q) => (target.lm ? q.lm === target.lm : Math.hypot(q.x - target.x, q.z - target.z) < 25)).sort((a, b) => (b.name === target.name) - (a.name === target.name))[0];
+    pick(near || { x: target.x, z: target.z, name: target.name || 'Place', kind: 'Place', text: '' });
+  }
+  // What the map can select: gold labels, pins and live markers. Everything else goes through places.query (pickAt).
+  function fmItems() {
+    const L = [];
+    for (const l of fm.labels) if (l.f === 'l') L.push({ x: l.x, z: l.z, name: ctx.landmarks.get(l.k)?.meta.name || l.t, lm: l.k, kind: 'Landmark', text: ctx.landmarks.get(l.k)?.meta.facts?.[0] || '' });
+    for (const p of fm.pins) L.push({ x: p.x, z: p.z, name: p.title || p.t, kind: p.cat === 'game' ? 'Minigame' : 'Collectible', text: p.text || '' });
+    for (const [k, m] of ctx.markers) if (k !== 'ui:pin' && !pinned(k)) L.push({ x: m.x, z: m.z, name: String(m.label || 'Marker'), kind: 'Place', text: '' });
+    return L;
+  }
+  function pickAt(cx, cy) {
+    const s = fm.s, wx = fm.vx + (cx - fm.W / 2) / s, wz = fm.vz + (cy - fm.H / 2) / s;
+    let best = null, bd = touch() ? 26 : 18;
+    for (const q of fmItems()) { const d = Math.hypot(q.x - wx, q.z - wz) * s; if (d < bd) { bd = d; best = q; } }
+    if (!best) {
+      places.query(wx, wz);
+      const p = places.best >= 0 && places.list[places.best].kind !== 'campus' ? places.list[places.best] : null;
+      if (p && IMPORTANT.has(p.lm)) best = fmItems().find((q) => q.lm === p.lm);
+      const big = p && Math.min(p.maxx - p.minx, p.maxz - p.minz) > 120;   // a district or a park: the spot you clicked, not its middle
+      best ||= p ? { x: big ? wx : p.cx, z: big ? wz : p.cz, name: p.name, kind: 'Place', text: p.facts?.[0] || p.sub || '', r: big ? 0 : Math.min(p.maxx - p.minx, p.maxz - p.minz) / 2 + 8 }
+        : { x: wx, z: wz, name: 'Dropped pin', label: 'Waypoint', kind: 'Place', text: coordStr(wx, wz) };
+    }
+    sfx.tick(); pick(best);
+  }
+  // The place card: what is selected, how far, and what you can do about it.
+  const card = $('.rb-map-card'), cardPin = card.querySelector('[data-card="pin"]'), cardGo = card.querySelector('[data-card="travel"]');
+  const goal = (q) => { const a = ARRIVE[q.lm]; return { x: a ? a[0] : q.x, z: a ? a[1] : q.z }; };   // where its waypoint goes
+  const pinIsAt = (q) => { const m = ctx.markers.get('ui:pin'), g = goal(q); return !!m && Math.hypot(m.x - g.x, m.z - g.z) < 2; };
+  function pick(q) {
+    fm.sel = q; fm.dirty = true;
+    card.hidden = !q;
+    $('.rb-map').classList.toggle('sel', !!q);
+    if (!q) return;
+    const A = ctx.avatar, g = goal(q);
+    setText(card.querySelector('.rb-k'), q.kind); setText(card.querySelector('h2'), q.name); setText(card.querySelector('p'), q.text || '');
+    setText(card.querySelector('.rb-map-d'), `${fmtDist(Math.hypot(g.x - A.pos.x, g.z - A.pos.z))} from you`);
+    setText(cardPin, pinIsAt(q) ? 'Clear waypoint' : 'Set waypoint');
+    cardGo.hidden = !ARRIVE[q.lm];
+    const no = cardGo.hidden ? '' : ctx.activity && !ctx.inside ? `Finish ${ctx.activity.name} first` : ctx.inside ? 'Step outside first' : A.mode !== 'walk' && A.mode !== 'rocket-bike' ? 'Land or get out first'
+      : !OPEN.includes(q.lm) && !log.seen.includes(q.lm) ? 'Visit once to travel here' : '';
+    cardGo.disabled = !!no;
+    setText(cardGo, no || 'Travel');
+  }
+  card.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-card]'), q = fm.sel;
+    if (!b || !q) return;
+    if (b.dataset.card === 'close') { sfx.back(); pick(null); if (!touch()) fm.c.focus({ preventScroll: true }); return; }
+    if (b.dataset.card === 'pin') { sfx.tick(); setPin(pinIsAt(q) ? null : { ...goal(q), label: q.label || q.name, r: ARRIVE[q.lm] ? 0 : q.r }); return pick(q); }
+    const [x, z, deg, y] = ARRIVE[q.lm];
+    mapReturn = 'play';
+    closeMap();
+    if (pinIsAt(q)) setPin(null);
+    travel(x, z, (deg * Math.PI) / 180, () => showBanner(q.name, q.text, 3800, 'Landmark', false), y);
+  });
+  // The one waypoint of the player's own, marker 'ui:pin', kept in the save 'pin'.
+  function setPin(p) {
+    if (!p) { ctx.markers.delete('ui:pin'); ctx.save.set('pin', null); return; }
+    const t = String(p.label || 'Waypoint'), label = t.length > 24 ? `${t.slice(0, 23).trimEnd()}…` : t;
+    ctx.markers.set('ui:pin', { x: p.x, z: p.z, label, color: '#EAAA00', kind: 'pin', r: +p.r || 0 });
+    ctx.save.set('pin', { x: p.x, z: p.z, label, r: +p.r || 0 });
   }
   function closeMap() {
     if (overlay !== 'map') return;
@@ -1218,7 +1695,7 @@ export async function init(ctx) {
     // Gold pins: the important landmarks, at their anchors.
     for (const [k, t] of IMPORTANT) {
       const m = ctx.landmarks.get(k)?.meta, a = m?.anchor;
-      if (a) L.push({ x: a[0], z: a[1], t: t || m.name || k, pri: 2, min: 0, f: 'l' });
+      if (a) L.push({ x: a[0], z: a[1], t: t || m.name || k, pri: 2, min: 0, f: 'l', k });
     }
     return L.sort((a, b) => a.pri - b.pri);
   }
@@ -1226,34 +1703,41 @@ export async function init(ctx) {
   // Every source is optional (modules may be missing or switched off with ?only=).
   function gamePins() {
     const P = [], R = ctx.rockets, V = ctx.teamVehicles, T = ctx.traditions, tState = T?.state?.();
-    const group = (pts, t) => {   // one pin at the middle of a cluster, labelled with how many are left
+    const group = (pts, t, kind, title, text) => {   // one pin at the middle of a cluster, labelled with how many are left
       if (!pts.length) return;
       let x = 0, z = 0;
       for (const p of pts) { x += p.x; z += p.z; }
-      P.push({ x: x / pts.length, z: z / pts.length, t, cat: 'collect' });
+      P.push({ x: x / pts.length, z: z / pts.length, t, cat: 'collect', kind, title, text, name: title });
     };
     if (R?.list) {
       const left = R.list.filter((r) => !R.got.has(r.id)).map((r) => R.state(r.id)?.a?.plaque).filter(Boolean);
-      group(left, `YJSP rockets ${left.length}/${R.list.length}`);
+      group(left, `YJSP rockets ${left.length}/${R.list.length}`, 'rockets', 'YJSP rockets', `${R.got.size}/${R.list.length} found. Read the plaques outside Montgomery Knight.`);
     }
     if (V?.list) {
       const left = V.list.filter((d) => !V.got.has(d.key)).map((d) => V.state(d.key)?.pos).filter(Boolean);
-      group(left, `SCC cars ${left.length}/${V.list.length}`);
+      group(left, `SCC cars ${left.length}/${V.list.length}`, 'cars', 'SCC team cars', `${V.got.size}/${V.list.length} found. Walk up to a car to add it to your garage.`);
     }
     const signed = new Set(tState?.save?.burdell || []);
-    (T?.burdell?.spots || []).forEach((s, i) => { if (!signed.has(i) && s.pos) P.push({ x: s.pos.x, z: s.pos.z, t: '', cat: 'collect' }); });
+    (T?.burdell?.spots || []).forEach((s, i) => { if (!signed.has(i) && s.pos) P.push({ x: s.pos.x, z: s.pos.z, t: 'Burdell', min: 1.5, cat: 'collect', kind: 'burdell', title: 'Burdell signature', name: 'Burdell signature', text: `Sign the register here. ${signed.size}/${T.burdell.spots.length} found.` }); });
+    // Games: what is registered with ctx.games, and the older ones that are not.
+    const reg = ctx.games?.list?.() || [], has = (id) => reg.some((g) => g.id === id);
+    for (const g of reg) {
+      const b = [gameBest(g), medalName(g.id)].filter(Boolean).join(' · '), text = [g.hint, /^\d/.test(b) ? `Best ${b}` : b].filter(Boolean).join('. ');
+      for (const q of [{ x: g.x, z: g.z, pin: g.pin || g.title }, ...(g.pins || [])]) if (Number.isFinite(q.x)) P.push({ x: q.x, z: q.z, t: q.pin || g.title, cat: 'game', title: g.title, text });
+    }
     const game = (xz, t) => { if (xz) P.push({ x: xz[0], z: xz[1], t, cat: 'game' }); };
     const at = (a) => a?.pos && [a.pos.x, a.pos.z];
-    if (ctx.dining) {
+    if (ctx.dining && !has('dining')) {
       game(at(ctx.anchors.nav) || [514, 395], 'Dining Wars · Nav');
       game(at(ctx.anchors.willage) || [-673, -545.5], 'Dining Wars · Willage');
     }
     if (T) {
-      game(tState?.cake0, 'Freshman Cake Race');
-      game(tState?.grid, 'Mini 500');
+      if (!has('cake')) game(tState?.cake0, 'Freshman Cake Race');
+      if (!has('mini')) game(tState?.grid, 'Mini 500');
       // Steal the T sits 14 m out from the tower's pin, so the purple circle does not hide the gold one.
       const t = at(ctx.anchors.techTowerT), a = ctx.landmarks.get('tech_tower')?.meta.anchor;
-      if (t && a) { const d = Math.hypot(t[0] - a[0], t[1] - a[1]) || 1; game([a[0] + (t[0] - a[0]) / d * 14, a[1] + (t[1] - a[1]) / d * 14], 'Steal the T'); }
+      if (has('stealT')) { /* its own pin */ }
+      else if (t && a) { const d = Math.hypot(t[0] - a[0], t[1] - a[1]) || 1; game([a[0] + (t[0] - a[0]) / d * 14, a[1] + (t[1] - a[1]) / d * 14], 'Steal the T'); }
       else game(t, 'Steal the T');
     }
     return P;
@@ -1261,7 +1745,8 @@ export async function init(ctx) {
   ctx.ui.mapPins = gamePins;   // debug / tests: what the full map pins right now
   // Markers the static pins already show (the full map skips them; the minimap and waypoints keep them).
   const PINNED = new Set(['yjsp', 'scc', 'trad:cake', 'trad:mini', 'trad:t', 'dining:join-nav', 'dining:join-willage']);
-  const FONTS = { d: '700 13px "RB Mono", ui-monospace, monospace', l: '700 12px "RB Mono", ui-monospace, monospace', a: '500 11px "RB Mono", ui-monospace, monospace', g: '700 12px "RB Mono", ui-monospace, monospace', b: '500 10.5px "RB Mono", ui-monospace, monospace', m: '700 11.5px "RB Mono", ui-monospace, monospace' };
+  const pinned = (k) => PINNED.has(k) || k.startsWith('game:');
+  const FONTS = { d: '700 13px "RB Mono", ui-monospace, monospace', l: '700 12px "RB Mono", ui-monospace, monospace', a: '500 12px "RB Mono", ui-monospace, monospace', g: '700 12px "RB Mono", ui-monospace, monospace', b: '500 12px "RB Mono", ui-monospace, monospace', m: '700 12px "RB Mono", ui-monospace, monospace' };
   const FILL = { d: '#ffffff', l: '#ffffff', a: 'rgba(255,255,255,.8)', g: '#ffffff', b: 'rgba(255,255,255,.66)', m: '#ffffff' };
   function fmDraw() {
     const { g, s, dpr, W, H } = fm, ox = fm.vx - W / 2 / s, oz = fm.vz - H / 2 / s;
@@ -1287,6 +1772,11 @@ export async function init(ctx) {
     g.beginPath(); g.moveTo(bx, by - 5); g.lineTo(bx, by); g.lineTo(bx + bw, by); g.lineTo(bx + bw, by - 5); g.stroke();
     g.font = FONTS.b; g.fillStyle = '#ffffff'; g.fillText(fmtDist(nice), bx + bw / 2, by - 10);
     placed.push([bx - 6, by - 20, bx + bw + 6, by + 4]);
+    // A pin's name above it, else below, beside it, or off a corner (Mini 500 sits between Freshman Hill's name and a rocket).
+    const name = (x, y, t, f, o) => {
+      g.font = FONTS[f]; const hw = g.measureText(t).width / 2 + 4;
+      for (const [ox, oy] of [[0, -o], [0, o + 1], [o + hw - 4, 0], [4 - o - hw, 0], [hw - 6, o + 1], [6 - hw, o + 1], [hw - 6, -o], [6 - hw, -o]]) if (label(x + ox, y, t, f, oy)) break;
+    };
     // You.
     const A = ctx.avatar, px = (A.pos.x - ox) * s, pz = (A.pos.z - oz) * s;
     g.save(); g.translate(px, pz); g.rotate(hdg);
@@ -1294,18 +1784,18 @@ export async function init(ctx) {
     g.fillStyle = '#EAAA00'; g.strokeStyle = '#001c36'; g.lineWidth = 2; g.fill(); g.stroke(); g.restore();
     free(px - 12, pz - 12, px + 12, pz + 12);
     label(px, pz, 'YOU', 'm', 20);
-    // Important landmarks first, so their gold pins and names win over markers and game pins.
-    for (const l of fm.labels) {
-      if (l.f !== 'l') continue;
-      const x = (l.x - ox) * s, y = (l.z - oz) * s;
+    // Names keep off every pin. Important landmarks first, so their names win over markers and game pins.
+    const gold = fm.labels.filter((l) => l.f === 'l');
+    for (const [list, r] of [[gold, 5], [fm.pins || [], 7]]) for (const p of list) { const x = (p.x - ox) * s, y = (p.z - oz) * s; placed.push([x - r, y - r, x + r, y + r]); }
+    for (const l of gold) {
+      const x = (l.x - ox) * s, y = (l.z - oz) * s, d = Math.hypot(x - px, y - pz);
       if (x < -60 || y < -20 || x > W + 60 || y > H + 20) continue;
-      free(x - 5, y - 5, x + 5, y + 5);
       g.fillStyle = '#EAAA00'; g.strokeStyle = '#001a33'; g.lineWidth = 1; hexPath(g, x, y, 6); g.fill(); g.stroke();
-      label(x, y, l.t, 'l', -13);
+      name(x, y, l.t, 'l', d < 14 ? 20 + d : 13);   // clear of your own arrow
     }
     // Markers, then places by priority.
     for (const [k, m] of ctx.markers) {
-      if (PINNED.has(k)) continue;
+      if (pinned(k)) continue;
       const x = (m.x - ox) * s, y = (m.z - oz) * s;
       if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
       g.fillStyle = markerColor(m.color); g.strokeStyle = '#001a33'; g.lineWidth = 1.5;
@@ -1322,12 +1812,7 @@ export async function init(ctx) {
       else { g.fillStyle = PIN.game; g.arc(x, y, 6, 0, Math.PI * 2); }
       g.fill(); g.stroke();
       if (p.cat === 'game') { g.fillStyle = '#001a33'; g.beginPath(); g.arc(x, y, 2, 0, Math.PI * 2); g.fill(); }
-      free(x - 7, y - 7, x + 7, y + 7);
-      // above the pin, else below it, beside it, or off a corner (Mini 500 sits between Freshman Hill's name and a rocket)
-      if (p.t) {
-        g.font = FONTS.m; const hw = g.measureText(p.t).width / 2 + 4;
-        for (const [ox, oy] of [[0, -16], [0, 17], [12 + hw, 0], [-12 - hw, 0], [hw - 6, 17], [6 - hw, 17], [hw - 6, -16], [6 - hw, -16]]) if (label(x + ox, y, p.t, 'm', oy)) break;
-      }
+      if (p.t && !(s < p.min)) name(x, y, p.t, 'm', 16);
     }
     for (const l of fm.labels) {
       if (s < l.min) continue;
@@ -1335,6 +1820,13 @@ export async function init(ctx) {
       if (x < -60 || y < -20 || x > W + 60 || y > H + 20) continue;
       if (l.f === 'l') continue;
       label(x, y, l.f === 'g' && s > 2.2 ? l.t2 : l.t, l.f);
+    }
+    if (fm.sel) {
+      const x = (fm.sel.x - ox) * s, y = (fm.sel.z - oz) * s;
+      for (const [w, c] of [[5, '#001a33'], [2.5, '#ffffff']]) { g.lineWidth = w; g.strokeStyle = c; hexPath(g, x, y, 15); g.stroke(); }
+    }
+    if (fm.kb) for (const [w, c] of [[5, '#001a33'], [2, '#EAAA00']]) {   // the keyboard's cross
+      g.lineWidth = w; g.strokeStyle = c; g.beginPath(); g.moveTo(W / 2 - 6, H / 2); g.lineTo(W / 2 + 6, H / 2); g.moveTo(W / 2, H / 2 - 6); g.lineTo(W / 2, H / 2 + 6); g.stroke();
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
   }
@@ -1369,14 +1861,22 @@ export async function init(ctx) {
   const fmUp = (e) => {
     fm.ptrs.delete(e.pointerId);
     const d = fm.down;
-    if (e.type === 'pointerup' && d && !d.moved && performance.now() - d.t < 450) {
-      const wx = fm.vx + (e.clientX - fm.W / 2) / fm.s, wz = fm.vz + (e.clientY - fm.H / 2) / fm.s, pin = ctx.markers.get('ui:pin');
-      if (pin && Math.hypot(pin.x - wx, pin.z - wz) * fm.s < 14) ctx.markers.delete('ui:pin');
-      else ctx.markers.set('ui:pin', { x: wx, z: wz, label: 'Pin', color: '#EAAA00', kind: 'pin' });
-      sfx.tick(); fm.dirty = true;
-    }
+    if (e.type === 'pointerup' && d && !d.moved && performance.now() - d.t < 450) { fm.kb = false; pickAt(e.clientX, e.clientY); }
     fm.down = null;
   };
+  // Arrows or WASD pan, + and - zoom, Enter picks the place under the cross.
+  addEventListener('keydown', (e) => {
+    if (overlay !== 'map' || modal || e.ctrlKey || e.metaKey || e.altKey) return;
+    const pan = { ArrowLeft: [-80, 0], KeyA: [-80, 0], ArrowRight: [80, 0], KeyD: [80, 0], ArrowUp: [0, -80], KeyW: [0, -80], ArrowDown: [0, 80], KeyS: [0, 80] }[e.code];
+    if (e.key === '+' || e.key === '=' || e.key === '-') zoomAt(fm.W / 2, fm.H / 2, e.key === '-' ? 1 / 1.3 : 1.3);
+    else if (pan) {
+      fm.vx = clamp(fm.vx + pan[0] / fm.s, ctx.terrain.x0, ctx.terrain.xMax); fm.vz = clamp(fm.vz + pan[1] / fm.s, ctx.terrain.z0, ctx.terrain.zMax);
+      fm.kb = fm.dirty = true;
+      fm.c.focus({ preventScroll: true });
+      setText(fm.cur, coordStr(fm.vx, fm.vz));
+    } else if (e.code === 'Enter' && document.activeElement === fm.c) { pickAt(fm.W / 2, fm.H / 2); cardPin.focus({ preventScroll: true }); } else return;
+    e.preventDefault();
+  });
   fm.c.addEventListener('pointerup', fmUp); fm.c.addEventListener('pointercancel', fmUp);
   $('.rb-map-btns').addEventListener('click', (e) => {
     const z = e.target.closest('[data-z]')?.dataset.z;
@@ -1389,7 +1889,8 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- Tech Scan (Tab / T)
   const arBox = $('.rb-ar'), sweep = $('.rb-sweep'), scanBar = $('.rb-scanbar');
-  const scan = { on: false, cands: [], slots: [], order: [], hud: [], max: 6 };
+  const scan = { on: false, cands: [], slots: [], order: [], hud: [], max: 6, at: 0, top: 0, said: '' };
+  const WIND = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
   for (let i = 0; i < 8; i++) {
     const r = el('div', 'rb-st', arBox), ln = el('div', 'ln', r), card = el('div', 'card rb-panel', r);
     const nm = el('div', 'nm', card), mt = el('div', 'mt', card), fx = el('div', 'fx', card);
@@ -1398,10 +1899,11 @@ export async function init(ctx) {
   // HUD boxes the cards keep clear of, measured when the scan opens (one layout read).
   function scanHud() {
     scan.hud.length = 0;
-    for (const e of document.querySelectorAll('.rb-readout, .rb-compass, .rb-mini, .rb-scanbar, .rb-hp, .rb-prompt.show, .rb-tbtn, .rb-hint, #credit')) {
+    for (const e of document.querySelectorAll('.rb-readout, .rb-compass, .rb-mini, .rb-scanbar, .rb-hp, .rb-prompt.show, .rb-hotbar, .rb-mp, .rb-tbtn, .rb-hint, #credit')) {
       const b = e.getBoundingClientRect();
       if (b.width && b.height) scan.hud.push(b.left - 6, b.top - 6, b.right + 6, b.bottom + 6);
     }
+    scan.top = (scanBar.offsetHeight && scanBar.getBoundingClientRect().bottom) + 14;
   }
   function buildScanTargets() {
     scan.cands = [];
@@ -1414,7 +1916,8 @@ export async function init(ctx) {
         let x0 = p.minx, x1 = p.maxx, z0 = p.minz, z1 = p.maxz, gy = ctx.heightAt(p.cx, p.cz), y0 = gy, y1 = gy + 22;
         if (L && L.group) {
           _box.setFromObject(L.group);
-          if (!_box.isEmpty() && _box.max.x - _box.min.x < 500 && _box.max.z - _box.min.z < 500) ({ x: x0, y: y0, z: z0 } = _box.min, { x: x1, y: y1, z: z1 } = _box.max);
+          if (!_box.isEmpty() && (_box.max.x - _box.min.x > 500 || _box.max.z - _box.min.z > 500)) continue;   // a skyline, a highway: nothing to frame
+          if (!_box.isEmpty()) ({ x: x0, y: y0, z: z0 } = _box.min, { x: x1, y: y1, z: z1 } = _box.max);
         } else if (p.type === 'circles') { x0 += 15; x1 -= 15; z0 += 15; z1 -= 15; y1 = gy + 4; }
         scan.cands.push({ p, x0, x1, z0, z1, y0, y1, lm: true });
       }
@@ -1427,6 +1930,8 @@ export async function init(ctx) {
     if (on) {
       clearTimeout(bn.timer); bn.anim?.cancel(); bn.el.style.opacity = 0; bn.until = 0;
       scan.max = Math.min(vw, vh) < 560 ? 4 : 6;
+      scan.at = performance.now(); scan.said = '';
+      guideDo(1);
       scanSelect();
       scanHud();
       sweep.animate([{ transform: 'translateY(0)', opacity: 0.9 }, { transform: `translateY(${vh}px)`, opacity: 0.2 }], { duration: 700, easing: 'cubic-bezier(.3,.1,.3,1)' });
@@ -1436,12 +1941,25 @@ export async function init(ctx) {
       sfx.scanOff();
     }
   }
+  // Behind other buildings: rays to the top centre and the two nearest top corners all stop well short of it.
+  function scanHidden(t) {
+    const c = camera.position, y = t.y1 - 1, half = Math.hypot(t.x1 - t.x0, t.z1 - t.z0) / 2;
+    const nx = Math.abs(t.x0 - c.x) < Math.abs(t.x1 - c.x) ? t.x0 : t.x1, nz = Math.abs(t.z0 - c.z) < Math.abs(t.z1 - c.z) ? t.z0 : t.z1;
+    for (const [x, z, own] of [[(t.x0 + t.x1) / 2, (t.z0 + t.z1) / 2, half], [nx, t.z0 + t.z1 - nz, 3], [t.x0 + t.x1 - nx, nz, 3]]) {   // own: what its own walls may stop
+      const d = Math.hypot(x - c.x, z - c.z);
+      if (ctx.collide.segmentHit(c.x, c.y, c.z, x, y, z) * d >= d - own - 5) return false;
+    }
+    return true;
+  }
   function scanSelect() {
+    if (touch() && performance.now() - scan.at > 20000) return setScan(false);   // the cards cover a phone's view
     const cx = camera.position.x, cz = camera.position.z;
     camera.getWorldDirection(_dir);
     const picks = [];
     for (const t of scan.cands) {
       const mx = (t.x0 + t.x1) / 2, mz = (t.z0 + t.z1) / 2, dx = mx - cx, dz = mz - cz, d = Math.hypot(dx, dz), R = t.lm ? 420 : 250;
+      t.here = cx > t.x0 && cx < t.x1 && cz > t.z0 && cz < t.z1;
+      if (t.here) { t.d = d; t.score = d - 1e4; picks.push(t); continue; }   // around you: a card under the bar, no brackets
       if (d > R || dx * _dir.x + dz * _dir.z < -20) continue;
       _v.set(mx, (t.y0 + t.y1) / 2, mz).project(camera);
       if (_v.z > 1 || Math.abs(_v.x) > 1.05 || Math.abs(_v.y) > 1.1) continue;
@@ -1449,7 +1967,13 @@ export async function init(ctx) {
       picks.push(t);
     }
     picks.sort((a, b) => a.score - b.score);
-    picks.length = Math.min(picks.length, scan.max);
+    let n = 0, tried = 0;
+    for (const t of picks) {
+      if (n === scan.max || tried === 12) break;
+      if (t.here ? n : (tried++, scanHidden(t))) continue;   // one 'here' only: the nearest
+      picks[n++] = t;
+    }
+    picks.length = n;
     // Keep targets in the slot they already have, so cards do not jump.
     for (const s of scan.slots) if (s.t && !picks.includes(s.t)) { s.t = null; s.on = false; s.r.classList.remove('on'); }
     for (const t of picks) {
@@ -1468,12 +1992,19 @@ export async function init(ctx) {
     for (const s of scan.slots) {
       if (!s.t) continue;
       const t = s.t, h = Math.max(0, t.y1 - t.y0);
-      setText(s.mt, [t.p.kind === 'landmark' ? 'Landmark' : t.p.sub, fmtDist(t.d), h > 3 ? `${Math.round(h)} m tall` : ''].filter(Boolean).join(' · '));
+      s.r.classList.toggle('here', t.here);
+      setText(s.mt, t.here ? 'You are here' : [t.p.kind === 'landmark' ? 'Landmark' : t.p.sub, fmtDist(t.d), h > 3 ? `${Math.round(h)} m tall` : ''].filter(Boolean).join(' · '));
     }
     // Card sizes for the layout (one layout read per tick), most important target placed first.
     for (const s of scan.slots) if (s.t && s.on) { s.w = s.card.offsetWidth; s.h = s.card.offsetHeight; }
     scan.order = scan.slots.filter((s) => s.t).sort((a, b) => a.t.score - b.t.score);
-    setText(scanBar, `TECH SCAN · ${picks.length} IN VIEW · RANGE 250 M`);
+    const shown = scan.order.filter((s) => s.on && !s.nocard).length;
+    setText(scanBar, `TECH SCAN · ${shown} PLACE${shown === 1 ? '' : 'S'} · T TO CLOSE`);
+    const names = picks.map((t) => t.p.name).sort().join();
+    if (names !== scan.said) {
+      scan.said = names;
+      setText(live, `In view: ${picks.map((t) => (t.here ? `${t.p.name}, you are here` : `${t.p.name}, ${fmtDist(t.d)} ${WIND[(Math.round(Math.atan2((t.x0 + t.x1) / 2 - cx, cz - (t.z0 + t.z1) / 2) / (Math.PI / 4)) + 8) % 8]}`)).join('; ') || 'nothing'}`);
+    }
   }
   // Greedy card layout: each card tries the four spots around its bracket's top edge, then slides; HUD and earlier
   // cards are obstacles. A card with no free spot hides (its bracket stays).
@@ -1489,6 +2020,15 @@ export async function init(ctx) {
     for (const s of scan.order) {
       const t = s.t;
       if (!t) continue;
+      if (t.here) {
+        if (!s.w) { s.w = s.card.offsetWidth; s.h = s.card.offsetHeight; }
+        const x = (vw - s.w) / 2;
+        let y = scan.top;
+        while (y < vh / 2 && !free(x, y, x + s.w, y + s.h)) y += 12;
+        take(x - 4, y - 4, x + s.w + 4, y + s.h + 4);
+        tf(s.card, x, y);
+        continue;
+      }
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, behind = 0;
       for (let k = 0; k < 8; k++) {
         _v.set(k & 1 ? t.x1 : t.x0, k & 2 ? t.y1 : t.y0, k & 4 ? t.z1 : t.z0).applyMatrix4(camera.matrixWorldInverse);
@@ -1529,37 +2069,52 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- waypoints (ctx.markers in the view)
   const wp = { slots: [] };
+  const IDLE = new Set(['wreck', 'yjsp', 'scc', 'stingers:stop', 'beltline:trailhead', 'trad:hint']);   // free-roam hints: off during a game
   for (let i = 0; i < 8; i++) {
-    const r = el('div', 'rb-wp', arBox);
+    const r = el('div', 'rb-wp mute', arBox);
+    r.style.zIndex = 8 - i;   // the cell whose label shows lies on top
     el('div', 'd', r);
     const l = el('div', 'l', r), ln = el('b', null, l), ld = el('span', null, l);
-    wp.slots.push({ r, ln, ld, m: null, gy: 0, on: false, right: false });
+    wp.slots.push({ r, l, ln, ld, m: null, gy: 0, on: false, right: false, n: '', w: 0, shown: false, x0: 0, x1: 0, y: 0 });   // w: the label's width, x0 x1 y: where it is
   }
   function wpSelect() {
-    const A = ctx.avatar, list = [];
-    for (const m of ctx.inside ? [] : ctx.markers.values()) {   // outdoor waypoints make no sense indoors
+    const A = ctx.avatar, list = [], mine = ctx.inside ? null : ctx.markers.get('ui:pin');
+    if (mine) {   // the player's own waypoint: first, with a time, and gone on arrival
+      const d = Math.hypot(mine.x - A.pos.x, mine.z - A.pos.z);
+      if (d <= Math.max(A.mode === 'walk' || A.mode === 'rocket-bike' || A.mode === 'trike' ? 12 : 30, mine.r || 0)) { setPin(null); sfx.select(); ctx.ui.toast(`Arrived: ${mine.label}`); }
+      else list.push([d, mine]);
+    }
+    for (const [k, m] of ctx.inside ? [] : ctx.markers) {   // outdoor waypoints make no sense indoors
+      if (k === 'ui:pin' || (ctx.activity && IDLE.has(k)) || (mine && Math.hypot(m.x - mine.x, m.z - mine.z) < 5)) continue;   // your waypoint names that spot already
       const d = Math.hypot(m.x - A.pos.x, m.z - A.pos.z);
       if (!(d > m.range)) list.push([d, m]);   // optional range (m): no screen waypoint beyond it; the minimap still shows it
     }
-    list.sort((a, b) => a[0] - b[0]);
+    const own = ctx.activity ? -1 : 1;   // your waypoint first, but a game's targets win over it
+    list.sort((a, b) => ((b[1] === mine) - (a[1] === mine)) * own || a[0] - b[0]);
+    const pace = Math.max(Math.hypot(A.vel.x, A.vel.z), 3.6);
     wp.slots.forEach((s, i) => {
       const [d, m] = list[i] || [0, null];
       if (m !== s.m) { s.m = m; if (m) { s.gy = m.y ?? ctx.heightAt(m.x, m.z); s.r.style.setProperty('--c', markerColor(m.color)); } }
-      if (m) { setText(s.ln, String(m.label || '')); setText(s.ld, fmtDist(d)); }
-      if (!m && s.on) { s.on = false; s.r.classList.remove('on'); }
+      if (m) { setText(s.ln, String(m.label || '')); setText(s.ld, m === mine && vw > 500 ? `${fmtDist(d)} · ${d < pace * 60 ? '<1' : Math.round(d / pace / 60)} min` : fmtDist(d)); }
+      if (!m && s.on) { s.on = s.shown = false; s.r.className = 'rb-wp mute'; s.right = false; }
+      const n = m ? `${s.ln._t.length} ${s.ld._t.length} ${uiK} ${vw}` : '';   // one fixed-width font: only these change the width
+      if (n !== s.n) { s.n = n; s.w = 0; }
     });
   }
   let wpAvoid = [], wpAvoidAt = -1e9;   // HUD boxes edge pins step around (minimap, touch buttons), re-measured every 0.5 s
+  const wpHits = (s, hh, b) => s.x0 < b.right && s.x1 > b.left && s.y + hh > b.top && s.y - hh < b.bottom;
   function wpFrame() {
-    const placed = [];   // edge pins that kept their label this frame (slots run nearest first)
     const now = performance.now(), bnOn = now < (bn.until || 0);
     if (now - wpAvoidAt > 500) {
       wpAvoidAt = now;
-      wpAvoid = [...document.querySelectorAll('.rb-mini, .rb-tbtn, .rb-readout, .rb-hotbar, .rb-mp')].map((e) => e.getBoundingClientRect()).filter((b) => b.width && b.height);
+      wpAvoid = [...document.querySelectorAll('.rb-mini, .rb-tbtn, .rb-readout, .rb-hotbar, .rb-hb-gar, .rb-mp-bar, .rb-mp [data-chat], .rb-hp, .rb-gquit, .rb-prompt.show, .rb-res-box')].map((e) => e.getBoundingClientRect()).filter((b) => b.width && b.height);
     }
     for (const s of wp.slots) {
       const m = s.m;
       if (!m) continue;
+      if (!s.on) { s.on = true; s.r.classList.add('on'); }
+      if (!s.w) s.w = s.l.getBoundingClientRect().width;
+      const lw = s.w + 13 * uiK, first = s === wp.slots[0];
       _v.set(m.x, s.gy + 3, m.z).applyMatrix4(camera.matrixWorldInverse);
       const behind = _v.z > -0.5;
       let x, y, edge = behind;
@@ -1575,27 +2130,30 @@ export async function init(ctx) {
         if (behind && Math.abs(dx) < 1e-3) dx = 1e-3;
         const k = Math.min((vw / 2 - 34) / Math.max(Math.abs(dx), 1e-6), (vh / 2 - 34) / Math.max(Math.abs(dy), 1e-6));
         x = vw / 2 + dx * k; y = vh / 2 + dy * k;
-        for (const b of wpAvoid) if (x > b.left - 16 && x < b.right + 16 && y > b.top - 26 && y < b.bottom + 26) y = b.top > vh / 2 ? b.top - 26 : b.bottom + 26;
+        // Step over HUD boxes; the first pin with its whole label, so your own waypoint keeps its name.
+        const l = first && x > vw / 2 ? lw : 16, r = first && x <= vw / 2 ? lw : 16;
+        for (const b of wpAvoid) if (x + r > b.left && x - l < b.right && y > b.top - 26 && y < b.bottom + 26) y = b.top > vh / 2 ? b.top - 26 : b.bottom + 26;
       }
-      if (!s.on) { s.on = true; s.r.classList.add('on'); }
       s.r.classList.toggle('edge', edge);
-      const right = x > vw - 200;
-      const inBn = bnOn && y > bn.box.top - 12 && y < bn.box.bottom + 12 && (right ? x - 160 : x) < bn.box.right && (right ? x : x + 160) > bn.box.left;
-      const lx0 = right ? x - 160 : x, lx1 = right ? x : x + 160;   // label over a HUD panel: hide the label, keep the cell
-      const inHud = wpAvoid.some((b) => y > b.top - 12 && y < b.bottom + 12 && lx0 < b.right && lx1 > b.left);
-      const mute = scan.on || inBn || inHud || (edge && placed.some(([px, py]) => Math.abs(px - x) < 120 && Math.abs(py - y) < 16));
-      if (edge && !mute) placed.push([x, y]);
-      s.r.classList.toggle('mute', mute);
+      // The label goes right of its cell, or left where it does not fit. Over a HUD box, the banner or the label of an
+      // earlier slot (they run nearest first) it hides and only the cell stays.
+      const right = x + lw > vw - 4 && x > vw / 2, gap = s.shown ? 0 : 6;   // gap: no flicker at the limit
+      s.x0 = (right ? x - lw : x) - gap; s.x1 = (right ? x : x + lw) + gap; s.y = y;
+      const hh = 10 * uiK + gap;
+      let mute = scan.on || (bnOn && wpHits(s, hh, bn.box));
+      for (const b of wpAvoid) mute ||= wpHits(s, hh, b);
+      for (const o of wp.slots) { if (o === s) break; mute ||= o.shown && s.x0 < o.x1 && s.x1 > o.x0 && Math.abs(y - o.y) < hh + 10 * uiK; }
+      if (mute === s.shown) { s.shown = !mute; s.r.classList.toggle('mute', mute); }
       if (right !== s.right) { s.right = right; s.r.classList.toggle('right', right); }
       s.r.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
     }
   }
 
   // ---------------------------------------------------------------- frame hooks
-  ctx.on('resize', ({ w, h }) => { vw = w; vh = h; miniSized = false; if (overlay === 'map') fm.resize(); if (scan.on) scanHud(); });
+  ctx.on('resize', ({ w, h }) => { vw = w; vh = h; applyHud(); if (overlay === 'map') fm.resize(); if (scan.on) scanHud(); });
   // Per-frame overlays run in a rAF callback queued from update(). The core's loop queues its own next frame before it
   // calls update(), so in the next animation frame this runs right after the core has rendered: overlays match it.
-  let tick = 0, queued = false, frameErr = false;
+  let tick = 0, saveT = 0, logT = 0, queued = false, frameErr = false;
   function postFrame() {
     queued = false;
     try {
@@ -1612,18 +2170,26 @@ export async function init(ctx) {
     if (!queued) { queued = true; requestAnimationFrame(postFrame); }
     emaMs = emaMs * 0.95 + Math.min(100, dt * 1000) * 0.05;
     if (input.pressed('menu') && ctx.frame > pausedAt) {
-      if (modal) { sfx.back(); closeModal(null); } else if (overlay === 'map') closeMap();
+      if (modal) { sfx.back(); closeModal(null); } else if (overlay === 'map') closeMap(); else if (overlay === 'log') closeLog();
       else if (overlay === 'inv') { if (inv.held || inv.drag) { invReset(); renderInv(); } else closeInv(); }   // Esc drops a held item first
       else if (sheetName) closeSheet(); else if (ctx.state === 'editor') editorDone(); else if (ctx.state === 'pause') startPlay();
     }
     if (input.pressed('inventory') && !modal) { if (overlay === 'inv') closeInv(); else if (ctx.state === 'play' && !overlay) openInv(); }
+    if (input.pressed('logbook') && !modal) { if (overlay === 'log') closeLog(); else openLog(); }
     if (input.pressed('map') && !modal) { if (overlay === 'map') closeMap(); else if (ctx.state === 'play' || (ctx.state === 'pause' && !sheetName)) openMap(); }
     if (ctx.state === 'play' && input.pressed('scan')) setScan(!scan.on);
+    if (ctx.state === 'play') {
+      resetHold(dt);
+      if (ctx.interact.current && input.pressed('interact')) guideDo(4);
+      if ((saveT += dt) > 10) { saveT = 0; saveSpot(); }
+      if ((logT += dt) > 2) { logT = 0; logCheck(); }
+    }
     tick += dt;
     if (tick >= 0.25) {
+      const el4 = tick;
       tick = 0;
       const st = ctx.state;
-      if (st === 'play') { placeTick(); readoutTick(); wpSelect(); if (scan.on) scanSelect(); } else if (st === 'title') teleTick();
+      if (st === 'play') { noteSpot(); placeTick(); readoutTick(); wpSelect(); guideTick(); if (scan.on) scanSelect(); if (res) resultsTick(el4); } else if (st === 'title') teleTick();
       if (sheetName === 'settings') settingsTick();
     }
   }

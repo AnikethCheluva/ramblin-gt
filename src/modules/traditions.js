@@ -1,24 +1,27 @@
 // Traditions (DESIGN.md mechanics 4 and 5; research/buzz_traditions.md, research/tech_tower.md, research/tech_square.md).
-//   - The Holland steam whistle blows at :55 of every game hour: a three-tone chime and a steam plume on the roof.
-//   - Steal the T (as Buzz): lift the east T off Tech Tower, dodge the searchlights, plant it at midfield, Bobby Dodd.
+//   - The Holland steam whistle blows at :55 of every game hour from 7:55 to 17:55: a three-tone chime and a steam plume.
+//   - Steal the T (as Buzz): lift the east T off Tech Tower, carry it past three photo stops with the searchlights after
+//     you (walls hide you from them), then plant it at midfield, Bobby Dodd.
 //   - The Freshman Cake Race: a timed run on foot along the 2025 route against five RAT-capped freshmen.
-//   - The Mini 500: 3 laps around Peters Parking Deck on a tiny trike (avatar mode 'trike'), one pit stop.
+//   - The Mini 500: 3 laps around Peters Parking Deck on a tiny trike (avatar mode 'trike') against four others, one pit
+//     stop, the seated rule. All three run on ctx.games (games.js): activity, countdown, results card, saved bests.
 //   - George P. Burdell's 12 hidden signatures, a penny on Sideways' grave for luck, a late-night taco for speed.
-// Draw calls: the merged static mesh and the trike always; gate arches, particles and searchlights only while in use.
+// Draw calls: the merged static mesh and the trike always; gate arches, particles, searchlights and the rival trikes
+// (one instanced draw, built at the first race) only while in use.
 // Runners and the trike rider are ctx.characters (player.js's one instanced call). CPU: state().ms, a running average.
-// API: ctx.traditions = { whistle(), startCakeRace(), startMini500(), stealT(), collect(i), state(), burdell: { spots, found() } }
+// API: ctx.traditions = { whistle(), startCakeRace(), startMini500(), stealT(), collect(i), state(), burdell: { spots, found() },
+//   setGates([[x, z, yaw, radius, Color, flat?], ...]) (up to 8 arches or half rings; [] hides them), confetti(x, y, z, n) }
 // Events: 'traditions:whistle' {hour}, 'traditions:done' {name, time, best}, 'traditions:burdell' {found, total}.
 // Listens: 'teleport' (trike speed), 'buzz:drop' (changing back at midfield plants the T).
 export async function init(ctx) {
-  const { THREE, look, input, ui, audio } = ctx, A = ctx.avatar, col = ctx.collide, hAt = ctx.heightAt;
+  const { THREE, look, input, ui, audio, games: G } = ctx, { fmt, path, at, teleport } = G, A = ctx.avatar, col = ctx.collide, hAt = ctx.heightAt;
   const { lin, linV, GT } = look;
   const PI = Math.PI, TAU = PI * 2;
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const wrap = (a) => a - TAU * Math.floor((a + PI) / TAU);
   const rnd = (s) => (Math.random() * 2 - 1) * s;
-  const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
   const heading = (ax, az, bx, bz) => Math.atan2(bx - ax, -(bz - az));
-  const S = { cake: null, mini: null, miniLap: null, tBest: null, tCount: 0, burdell: [], pennies: 0, tacos: 0, ...ctx.save.get('traditions', {}) };
+  const S = { lap500: null, tCount: 0, burdell: [], pennies: 0, tacos: 0, ...ctx.save.get('traditions', {}) };
   const store = () => ctx.save.set('traditions', S);
   const root = ctx.addLayer('traditions', new THREE.Group());
   const C = { gold: lin(GT.buzz), white: lin('#FFFFFF'), navy: lin(GT.navy), burdell: lin('#BBE6F2'), steam: lin('#E2E6E9'), copper: lin('#B8774A'), dim: lin('#8FA3B8') };
@@ -32,29 +35,13 @@ export async function init(ctx) {
     [356.3, -137.7], [372.8, -134], [385.9, -129.9], [400, -124.2], [413.6, -117.1], [424.1, -110.7], [436.5, -101.7], [443.5, -95],
     [465.8, -71.5], [482.2, -55.3], [485.3, -53.6], [495.5, -53.3, 'Techwood Drive'], [495.6, -37.1], [494.6, 73.1],
     [494.6, 83.1, 'Bobby Dodd Way'], [440.6, 83.1], [424.5, 83.9], [413.9, 83.8, 'Freshman Hill'], [333.1, 82.9], [279.4, 82.3],
-    [223.4, 81.5], [171.5, 81.8, 'Cherry Street'], [170.4, 165], [175, 195], [189.3, 208.9, 'Harrison Square']], 34);
+    [223.4, 81.5], [171.5, 81.8, 'Cherry Street'], [170.4, 165], [173.5, 198, '', 5], [189.3, 208.9, 'Harrison Square', 14]], 34);
   // Mini 500: a closed 610 m loop around Peters Parking Deck: Fowler, 4th, Brittain Drive, Bobby Dodd Way.
   const MINI = path([[333.4, 78.5, 'Start'], [333.6, 76.4], [327.7, 51], [312.8, -10.2], [294.4, -81.2, 'Fowler bend'],
     [281.1, -134.7, 'Fowler & 4th'], [287, -136.2], [310.4, -139.5], [322.9, -140.3], [340.6, -140.1], [356.3, -137.7],
     [372.8, -134, '4th & Brittain'], [371.5, -127.6], [373.5, -116.8], [381.9, -92.4], [388.6, -60.9], [390.5, -44.7],
     [391.2, -13.5, 'Brittain Drive'], [393.5, 6.9], [398.6, 26.4], [412.7, 66.3], [414.2, 74.2], [413.9, 83.7, 'Bobby Dodd Way'],
-    [333.1, 82.9], [333.4, 78.5]], 30);
-  function path(pts, gap) {
-    const L = [0];
-    for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-    const gates = [0];   // checkpoints: named corners plus a point every `gap` metres or so
-    for (let i = 1; i < pts.length; i++) if (pts[i][2] || i === pts.length - 1 || L[i] - L[gates[gates.length - 1]] >= gap) gates.push(i);
-    if (pts[pts.length - 1][0] === pts[0][0] && pts[pts.length - 1][1] === pts[0][1]) gates.pop();   // closed loop: the start is the finish
-    return { pts, L, len: L[L.length - 1], gates: gates.map((i) => ({ i, x: pts[i][0], z: pts[i][1], s: L[i], name: pts[i][2] || '' })) };
-  }
-  function at(P, s, o) {   // point and unit direction at distance s along a path
-    s = clamp(s, 0, P.len);
-    let lo = 0, hi = P.L.length - 1;
-    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (P.L[mid] <= s) lo = mid; else hi = mid; }
-    const a = P.pts[lo], b = P.pts[hi], l = P.L[hi] - P.L[lo] || 1, t = (s - P.L[lo]) / l;
-    o.x = a[0] + (b[0] - a[0]) * t; o.z = a[1] + (b[1] - a[1]) * t; o.dx = (b[0] - a[0]) / l; o.dz = (b[1] - a[1]) / l;
-    return o;
-  }
+    [333.1, 82.9], [333.4, 78.5]], 30, 10);
   const gateYaw = (P, k) => { const g = P.gates[k], o = at(P, Math.min(g.s + 3, P.len - 0.01), {}); return Math.atan2(o.dx, -o.dz); };
 
   // ---------------------------------------------------------------- atlas: signature, banners, pit box (canvas, no files)
@@ -151,6 +138,7 @@ export async function init(ctx) {
   gantry(C0.x, C0.z, cakeYaw, 9.4, UV_CAKE);
   decal(C0.x, C0.z, cakeYaw, 7.4, 0.9, 4, [0, 0, 12, 2]);
   for (const s of [-1, 1]) for (const b of [2.6, 5.2, 7.8]) fence(C0.x + cr[0] * s * 4.3 - cf[0] * b, C0.z + cr[1] * s * 4.3 - cf[1] * b, cakeYaw, 2.4);
+  for (let z = 186.4; z < 196; z += 2.75) fence(177, z, 0, 2.75);   // the last corner goes south of the Three Pioneers wall (x 178-188, z 186.5-193)
   const CAKE_START = { x: C0.x - cf[0] * 1.6, z: C0.z - cf[1] * 1.6, yaw: cakeYaw };
   // Mini 500 start / finish (Fowler at Bobby Dodd Way), the grid, the check-in and the pit box on the deck side.
   const M0 = MINI.gates[0], miniYaw = gateYaw(MINI, 0), mf = [Math.sin(miniYaw), -Math.cos(miniYaw)], mr = [Math.cos(miniYaw), Math.sin(miniYaw)];
@@ -256,8 +244,8 @@ export async function init(ctx) {
   // ---------------------------------------------------------------- gate arches and the midfield ring (instanced)
   const gates = new THREE.InstancedMesh(new THREE.TorusGeometry(1, 0.05, 6, 32, PI), look.litMaterial({
     fragmentMain: 'emissive = vColor * (0.7 + 0.9 * uNight) * (0.8 + 0.2 * sin(uTime * 5.0));',
-  }), 6);
-  for (let i = 0; i < 6; i++) gates.setColorAt(i, C.gold);
+  }), 8);
+  for (let i = 0; i < 8; i++) gates.setColorAt(i, C.gold);
   gates.count = 0; gates.frustumCulled = false; gates.visible = false; gates.name = 'traditions:gates';
   root.add(gates);
   function setGates(list) {   // [x, z, yaw, radius, colour, flat]
@@ -365,14 +353,17 @@ export async function init(ctx) {
   }), 3);
   beams.frustumCulled = false; beams.visible = false; beams.name = 'traditions:searchlights';
   root.add(beams);
-  // campus police searchlights on the service drives south of Tech Tower and by the stadium (checked clear of buildings)
-  const LIGHTS = [[226, 300], [290, 289], [335, 314]].map(([x, z], i) => ({ sx: x, sy: hAt(x, z) + 0.9, sz: z, ax: x, ay: 0, az: z, ph: i * 2.1 }));
+  // Where campus police can put a searchlight: the drives south of Tech Tower and by the stadium, and the lawns around
+  // the photo stops (checked clear of buildings and trunks). Three beams move between them.
+  const LAMPS = [[226, 300], [290, 289], [335, 314], [372, 180], [-30, 150], [-95, 122], [-60, 5], [25, -30], [30, 28]].map(([x, z]) => [x, col.groundAt(x, z) + 0.9, z]);
+  const BEAM_R = 100;   // how far a light can see
+  const LIGHTS = [[3, 0], [4, 0], [4, 0.8]].map(([v, lead], i) => ({ spot: null, next: 0, age: 0, ax: 0, ay: 0, az: 0, v, lead, ph: i * 2.1 }));
 
   // ---------------------------------------------------------------- the trike (one mesh; fork and wheels move in the shader)
   const R_F = 0.36, R_R = 0.2, WB = 0.85, SEAT = 0.62;
   const uTk = { value: new THREE.Vector4() };   // steer, front wheel spin, rear wheel spin, pit flip 0..1
-  const tkVertex = {
-    vertexPars: 'attribute vec2 aK; uniform vec4 uTk; vec2 rot2(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }',
+  const tkV = (decl) => ({   // 'uniform' for the player's trike, 'attribute' for the rivals' (one per instance)
+    vertexPars: `attribute vec2 aK; ${decl} vec4 uTk; vec2 rot2(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }`,
     vertexMain: `
       if (aK.x > 2.5) {
         transformed.zy = rot2(transformed.zy - vec2(0.0, ${R_R}), uTk.z) + vec2(0.0, ${R_R}); objectNormal.zy = rot2(objectNormal.zy, uTk.z);
@@ -382,8 +373,8 @@ export async function init(ctx) {
         transformed.xz = rot2(transformed.xz - vec2(0.0, ${-WB}), a) + vec2(0.0, ${-WB}); objectNormal.xz = rot2(objectNormal.xz, a);
         transformed.y += sin(uTk.w * 3.14159) * 0.28;
       }`,
-    uniforms: { uTk },
-  };
+  });
+  const tkVertex = { ...tkV('uniform'), uniforms: { uTk } };
   const trikeMesh = new THREE.Mesh(trikeGeometry(), look.litMaterial({ vertexColors: true, ...tkVertex }));
   trikeMesh.name = 'traditions:trike';
   const trike = { group: new THREE.Group(), yaw: GRID.yaw };
@@ -450,9 +441,9 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- sound (synthesised)
   const sfx = {
-    beep(f = 660, dur = 0.14) { audio.tone({ type: 'square', f, dur, gain: 0.06, attack: 0.005 }); },
-    gate() { audio.tone({ type: 'sine', f: 880, f1: 1320, dur: 0.14, gain: 0.07, attack: 0.005 }); },
-    fanfare() { [523, 659, 784, 1047].forEach((f, i) => audio.tone({ type: 'triangle', f, dur: 0.34, gain: 0.08, attack: 0.01, at: i * 0.12 })); },
+    ...G.sfx,
+    shutter() { for (const at of [0, 0.07]) audio.noise({ dur: 0.04, gain: 0.1, filter: 'highpass', f: 2600, attack: 0.002, at }); },
+    ref() { for (const at of [0, 0.16]) audio.tone({ type: 'square', f: 2300, f1: 2500, dur: at ? 0.3 : 0.1, gain: 0.035, attack: 0.01, at }); },   // the judge's whistle
     bell() { for (const at of [0, 0.17]) { audio.tone({ type: 'sine', f: 2350, dur: 0.45, gain: 0.06, attack: 0.002, at }); audio.tone({ type: 'sine', f: 3140, dur: 0.3, gain: 0.03, attack: 0.002, at }); } },
     bump() { audio.noise({ dur: 0.12, gain: 0.12, filter: 'lowpass', f: 420, attack: 0.003 }); },
     scribble() {
@@ -463,10 +454,6 @@ export async function init(ctx) {
     crunch() {
       for (let i = 0; i < 3; i++) audio.noise({ dur: 0.07, gain: 0.1, filter: 'lowpass', f: 2200, attack: 0.003, at: i * 0.12 });
       audio.tone({ type: 'triangle', f: 440, f1: 880, dur: 0.4, gain: 0.05, attack: 0.02, at: 0.4 });
-    },
-    cheer() {
-      audio.noise({ dur: 2.6, gain: 0.07, filter: 'bandpass', f: 1100, q: 0.6, attack: 0.25 });
-      for (let i = 0; i < 5; i++) audio.tone({ type: 'triangle', f: 500 + Math.random() * 300, f1: 900 + Math.random() * 400, dur: 0.5, gain: 0.02, attack: 0.05, at: Math.random() * 1.2 });
     },
     siren(dur = 5) {
       const ac = audio.ac;
@@ -504,30 +491,12 @@ export async function init(ctx) {
     },
   };
 
-  // ---------------------------------------------------------------- shared helpers: activity, markers, panels
-  async function claim(name, stop) {
-    const cur = ctx.activity;
-    if (cur && cur.name !== name) {
-      const ok = await ui.choose(`Quit ${cur.name}?`, [{ label: `Quit and start ${name}`, value: true }]);
-      if (!ok) return false;
-      try { cur.stop(); } catch (e) { ctx.report('traditions', e); }
-      if (ctx.activity === cur) ctx.activity = null;
-    }
-    ctx.activity = { name, stop };
-    return true;
-  }
-  const release = (name) => { if (ctx.activity && ctx.activity.name === name) ctx.activity = null; };
+  // ---------------------------------------------------------------- markers, touch buttons, gates
   const mark = (id, x, z, label, color = GT.buzz, y) => {
     const k = `trad:${id}`, o = ctx.markers.get(k);
     if (!o || o.x !== x || o.z !== z || o.label !== label) ctx.markers.set(k, { x, z, y, label, color, kind: 'pin' });
   };
   const unmark = (...ids) => ids.forEach((id) => ctx.markers.delete(`trad:${id}`));
-  function teleport(x, z, yaw) {
-    A.pos.set(x, col.groundAt(x, z, hAt(x, z) + 1), z);
-    A.vel.set(0, 0, 0);
-    A.yaw = A.camYaw = yaw;
-    ctx.emit('teleport', { x, z });
-  }
   const touch = () => ctx.isTouch || input.state.touch;
   // touch buttons change once the finger lifts (or after 0.5 s): a button rebuilt or moved under a finger loses its
   // pointerup, so its action stays held and the next tap of it is lost. update() flushes the queue.
@@ -547,31 +516,21 @@ export async function init(ctx) {
     const g = P.gates[next % P.gates.length];
     mark('next', g.x, g.z, P === MINI && next % P.gates.length === 0 ? 'Finish line' : g.name || 'Checkpoint');
   }
-  function countdown(o, dt) {   // the title for a second, then 3-2-1-GO with the race instructions kept underneath; true while counting
-    if (o.count <= 0) return false;
-    const before = Math.ceil(o.count);
-    o.count -= dt;
-    const now = Math.ceil(o.count);
-    if (now !== before && now <= 3) {
-      if (now > 0) { ui.banner(String(now), o.sub, 1100); sfx.beep(660); } else { ui.banner('GO!', o.sub, 1500); sfx.beep(1320, 0.3); }
-    }
-    return o.count > 0;
-  }
 
   // ---------------------------------------------------------------- 1. the steam whistle
   const wh = { t: 99, acc: 0, lastH: -1, lastT: -1e9 };
-  function blow() {
+  function blow(tick) {   // tick: the clock's own, with the time in the toast; races blow it as well
     sfx.whistle(Math.hypot(A.pos.x - STEAM_AT.x, A.pos.y - STEAM_AT.y, A.pos.z - STEAM_AT.z));
     wh.t = 0; wh.acc = 0;
     const H = Math.floor(ctx.clock.hour);
-    ui.toast(`Steam whistle · ${H % 12 || 12}:55 ${H < 12 ? 'AM' : 'PM'}`, 3200);
+    if (tick === true) ui.toast(`Steam whistle · ${H % 12 || 12}:55 ${H < 12 ? 'AM' : 'PM'}`, 3200);
     ctx.emit('traditions:whistle', { hour: ctx.clock.hour });
   }
   function whistleTick(dt) {
     const c = ctx.clock, d = c.hour - c.prevHour;
     if (d > 0 && d < 0.02 && ctx.state === 'play' && c.prevHour % 1 < 55 / 60 && c.hour % 1 >= 55 / 60) {   // the clock flowed past :55
       const H = Math.floor(c.hour);   // a jump (settings, rb.hour) never counts, and never twice in the same hour
-      if (H !== wh.lastH || (ctx.time - wh.lastT) * c.speed > 12) { wh.lastH = H; wh.lastT = ctx.time; blow(); }
+      if (H >= 7 && H <= 17 && (H !== wh.lastH || (ctx.time - wh.lastT) * c.speed > 12)) { wh.lastH = H; wh.lastT = ctx.time; blow(true); }   // the class-change blasts: 7:55 to 17:55
     }
     if (wh.t < 5) {   // the plume: a dense puff stream for the length of the blast
       wh.t += dt; wh.acc += dt * 14;
@@ -586,13 +545,17 @@ export async function init(ctx) {
   // ---------------------------------------------------------------- 2. Steal the T (as Buzz)
   const MID = new THREE.Vector3(414, 0, 239);   // midfield, Bobby Dodd Stadium
   MID.y = col.groundAt(MID.x, MID.z);
-  const heist = { on: false, t: 0, heat: 0, chase: 0, clone: null, orig: null, back: 0, gaveUp: false, px: 0, pz: 0, py: 0, pv: 0, seen: false, cue: 0 };
+  // The getaway: Buzz is slow with the T (ctx.activity.maxSpeed), the beams never give up, and the T has to pose for
+  // three photos (any order) before midfield takes it. Tower, Wreck garage, Campanile, Tech Green, midfield: about 1 km.
+  const T_SPEED = 9.6, SHOT_R = 12, SHOT_T = 1.5, SHOT_H = 45, CALM = 3, DOOR = [242.2, 258.05];
+  const heist = { on: false, t: 0, heat: 0, calm: 0, lit: 0, clone: null, orig: null, back: 0, seen: false, cue: 0, shots: [] };
+  const SHOTS = [['Wreck garage', -58.5, 134.2], ['Campanile', -78.9, 39.3], ['Tech Green', 0, 0]].map(([name, x, z]) => ({ name, x, z }));
   const tAnchor = () => { const a = ctx.anchors.techTowerT; return a && a.object ? a : null; };
   const FAR = new THREE.Vector3(1e6, 0, 1e6);
   async function stealT() {
     const a = tAnchor(), B = ctx.buzz;
     if (heist.on || heist.back > 0 || !a || !a.object.visible || !B || A.mode !== 'buzz' || B.carrying) return false;
-    if (!(await claim('Steal the T', () => endHeist('stop')))) return false;
+    if (!(await G.claim('Steal the T', () => endHeist('stop'), { maxSpeed: T_SPEED }))) return false;
     const clone = a.object.clone();
     clone.name = 'traditions:T'; clone.visible = true;
     a.object.updateWorldMatrix(true, false);
@@ -600,13 +563,18 @@ export async function init(ctx) {
     ctx.castShadow(clone);
     a.object.visible = false;
     B.carry(clone);
-    Object.assign(heist, { on: true, t: 0, heat: 0, chase: 35, clone, orig: a.object, gaveUp: false, px: A.pos.x, py: A.pos.y, pz: A.pos.z, pv: 0, seen: false, cue: 0 });
-    for (const L of LIGHTS) { L.ax = a.pos.x + rnd(30); L.ay = a.pos.y - 12; L.az = a.pos.z + rnd(30); }
+    Object.assign(heist, { on: true, t: 0, heat: 0, calm: CALM, lit: 0, clone, orig: a.object, seen: false, cue: 0, shots: SHOTS.map(() => 0) });
+    for (const L of LIGHTS) { L.spot = null; L.next = 0; L.tx = L.ty = L.tz = undefined; }
     sfx.siren(6);
-    ui.banner('THE T IS YOURS', 'Fly it to midfield at Bobby Dodd. Stay out of the searchlights.', 3800);
-    mark('drop', MID.x, MID.z, 'Midfield · plant the T', GT.buzz, MID.y);
-    setGates([[MID.x, MID.z, 0, 9, C.gold, true], [MID.x, MID.z, PI, 9, C.gold, true]]);
+    ui.banner('THE T IS YOURS', 'Three photo stops, then midfield. Walls hide you from the lights.', 3800);
+    heistMarks();
     return true;
+  }
+  function heistMarks() {   // the photo stops still to do, then midfield
+    const left = SHOTS.filter((o, i) => { const todo = heist.shots[i] < SHOT_T; if (todo) mark(`shot${i}`, o.x, o.z, `Photo · ${o.name}`, '#BBE6F2'); else unmark(`shot${i}`); return todo; });
+    if (!left.length) mark('drop', MID.x, MID.z, 'Midfield · plant the T', GT.buzz, MID.y);
+    setGates((left.length ? left : [MID]).flatMap((o) => [0, PI].map((yaw) => [o.x, o.z, yaw, left.length ? SHOT_R : 9, left.length ? C.burdell : C.gold, true])));
+    heist.left = left.length;
   }
   function restoreT() {   // our copy leaves the world, the real T is back on the tower
     const c = heist.clone;
@@ -614,95 +582,133 @@ export async function init(ctx) {
     if (heist.orig) heist.orig.visible = true;
     heist.orig = null; heist.back = 0;
   }
+  const HEIST_OUT = { busted: ['Busted', 'Campus police kept the lights on you.'], lost: ['The T slipped away', 'You let go of it before midfield.'] };
+  const TODAY = { k: 'Today', v: 'Banned: the climb is dangerous' };   // research/tech_tower.md, the 1999 ban
   function endHeist(why) {
     if (!heist.on) return;
     heist.on = false;
-    if (why !== 'done' && ctx.buzz?.carrying) { try { ctx.buzz.drop(); } catch (e) { ctx.report('traditions', e); } }   // only ours while the heist runs
-    release('Steal the T');
+    let o = null;
+    if (why !== 'done' && ctx.buzz?.carrying) { try { o = ctx.buzz.drop(); } catch (e) { ctx.report('traditions', e); } }   // only ours while the heist runs
+    G.release();
     beams.visible = false;
-    setGates([]); unmark('drop');
+    setGates([]); unmark('drop', 'shot0', 'shot1', 'shot2');
     ui.panel('trad:race', null);
-    if (why !== 'done') restoreT();
-    if (why === 'busted') { ui.banner('BUSTED', 'Campus police lit you up. The T goes back on Tech Tower.', 4200); sfx.siren(2.5); }
-    else if (why === 'lost') ui.toast('The T slipped away. Facilities put it back.', 3600);
+    if (why === 'busted' && o) { placeT(o, o.position.x, o.position.z); heist.back = 5; sfx.siren(2.5); }   // it lies where you dropped it, then goes home
+    else if (why !== 'done') restoreT();
+    const out = HEIST_OUT[why];
+    if (out) G.finish({ id: 'stealT', title: out[0], lines: [{ k: 'Why', v: out[1] }, { k: 'Photos', v: `${SHOTS.length - heist.left} of ${SHOTS.length}` }, TODAY], retry: againT });
   }
+  function placeT(o, x, z) {
+    root.add(o);
+    o.position.set(x, col.groundAt(x, z, o.position.y) + 0.66, z);
+    o.rotation.set(0, PI / 2, 0);   // at midfield it faces the west stands
+    o.scale.set(1, 1, 1);
+    o.visible = true;
+  }
+  // To the tower's east T as Buzz: the prompt at the tower door, and Retry.
+  function toT() {
+    const a = tAnchor();
+    if (!a) return false;
+    if (A.mode !== 'buzz') A.setMode('buzz');
+    if (A.mode !== 'buzz') { ui.toast('Change back to walking first, then become Buzz.'); return false; }
+    restoreT();
+    const f = a.face ?? PI / 2;
+    teleport(a.pos.x + Math.sin(f) * 4, a.pos.z - Math.cos(f) * 4, f + PI, a.pos.y - 1.2);   // in front of the letter, looking at it
+    return true;
+  }
+  const againT = () => { if (toT()) stealT(); };
   function deliver() {
+    if (heist.calm < CALM) { ui.toast('Lose the lights first.', 1800); sfx.beep(330, 0.2); return; }
     const B = ctx.buzz;
     let o = null;
     try { o = B && B.carrying ? B.drop() : null; } catch (e) { ctx.report('traditions', e); }
     o = o || heist.clone;
     if (!o) return;
     heist.clone = o;
-    root.add(o);
-    o.position.set(MID.x, MID.y + 0.66, MID.z);
-    o.rotation.set(0, PI / 2, 0);   // stands facing the west stands
-    o.scale.set(1, 1, 1);
-    o.visible = true;
-    const time = heist.t, best = S.tBest == null || time < S.tBest;
-    S.tCount++;
-    if (best) S.tBest = +time.toFixed(2);
-    store();
+    placeT(o, MID.x, MID.z);
+    const time = heist.t;
+    S.tCount++; store();
     endHeist('done');
     heist.back = 45;   // it goes back on the tower after a while
     confetti(MID.x, MID.y + 1.5, MID.z, 90);
     sfx.fanfare(); sfx.cheer();
-    ui.banner('T STOLEN', `Planted at midfield in ${fmt(time)}${best ? ' · New record' : ` · Record ${fmt(S.tBest)}`} · Heist #${S.tCount}`, 5200);
-    ctx.emit('traditions:done', { name: 'Steal the T', time, best: S.tBest });
+    G.finish({
+      id: 'stealT', title: 'Planted at midfield', value: time, retry: againT,
+      lines: [{ k: 'Heist', v: `No. ${S.tCount}` }, { k: 'In the lights', v: `${heist.lit.toFixed(1)} s` }, TODAY],
+    });
+    ctx.emit('traditions:done', { name: 'Steal the T', time, best: G.get('stealT').best });
   }
   // changing back from Buzz sets the load down: at midfield that plants it; anywhere else heistTick calls it lost next frame
-  ctx.on('buzz:drop', (e) => { if (heist.on && e.auto && e.object === heist.clone && Math.hypot(A.pos.x - MID.x, A.pos.z - MID.z) < 16) deliver(); });
+  ctx.on('buzz:drop', (e) => { if (heist.on && e.auto && e.object === heist.clone && !heist.left && Math.hypot(A.pos.x - MID.x, A.pos.z - MID.z) < 16) deliver(); });
+  ctx.on('teleport', () => { if (heist.on) endHeist('lost'); });   // no shortcuts with the T
   function heistTick(dt) {
     if (!heist.on) return;
     heist.t += dt;
-    const B = ctx.buzz, p = A.pos;
+    const B = ctx.buzz, p = A.pos, v = A.vel;
     if (A.mode !== 'buzz' || !B || !B.carrying) { endHeist('lost'); return; }
-    const sp = Math.hypot(p.x - heist.px, p.y - heist.py, p.z - heist.pz) / Math.max(dt, 1e-3);
-    heist.pv += (Math.min(sp, 60) - heist.pv) * Math.min(1, dt * 4);
-    heist.px = p.x; heist.py = p.y; heist.pz = p.z;
-    heist.chase -= dt;
+    if (heist.left) SHOTS.forEach((o, i) => {   // hover in the ring until the shutter clicks
+      if (heist.shots[i] >= SHOT_T || Math.hypot(p.x - o.x, p.z - o.z) > SHOT_R || p.y - hAt(o.x, o.z) > SHOT_H) return;
+      if ((heist.shots[i] += dt) < SHOT_T) return;
+      sfx.shutter(); _p.set(p.x, p.y + 1, p.z); sparkle(_p, C.white, 14, 1.2);
+      heistMarks();
+      ui.toast(heist.left ? `${o.name}: got it. ${heist.left} to go.` : 'All three photos. To midfield!', 2200);
+    });
+    // Each beam follows the light nearest to Buzz that no other beam uses, hunts him with a lag (the third one aims
+    // ahead of him, so straight lines get caught), and loses him behind walls.
     let lit = false;
-    if (heist.chase > 0) {
-      for (let i = 0; i < LIGHTS.length; i++) {   // each beam hunts Buzz with a lag that grows with his speed: keep moving
-        const L = LIGHTS[i];
-        const tx = p.x + Math.sin(ctx.time * 0.7 + L.ph) * 4, ty = p.y + 0.8, tz = p.z + Math.cos(ctx.time * 0.6 + L.ph) * 4;
-        const dx = tx - L.ax, dy = ty - L.ay, dz = tz - L.az, d = Math.hypot(dx, dy, dz), step = (5 + 0.45 * heist.pv + 0.25 * d) * dt;
-        if (d > step) { L.ax += (dx / d) * step; L.ay += (dy / d) * step; L.az += (dz / d) * step; } else { L.ax = tx; L.ay = ty; L.az = tz; }
-        _d.set(L.ax - L.sx, L.ay - L.sy, L.az - L.sz);
-        const len = _d.length() + 30;
-        _d.normalize();
-        beams.setMatrixAt(i, _m.compose(_p.set(L.sx, L.sy, L.sz), _q.setFromUnitVectors(UP, _d), _s.set(1, len, 1)));
-        const px = p.x - L.sx, py = p.y + 0.5 - L.sy, pz = p.z - L.sz, t = px * _d.x + py * _d.y + pz * _d.z;
-        if (t > 0 && t < len) {
-          const r = BR0 + (BR1 * t) / len, ex = px - _d.x * t, ey = py - _d.y * t, ez = pz - _d.z * t;
-          if (ex * ex + ey * ey + ez * ez < r * r) lit = true;
-        }
+    for (let i = 0; i < LIGHTS.length; i++) {
+      const L = LIGHTS[i];
+      if ((L.next -= dt) <= 0 || !L.spot) {
+        L.next = 0.7;
+        let best = L.spot, bd = best ? Math.hypot(best[0] - p.x, best[2] - p.z) - 40 : Infinity;
+        for (const q of LAMPS) if (q !== L.spot && q !== LIGHTS[(i + 1) % 3].spot && q !== LIGHTS[(i + 2) % 3].spot) { const d = Math.hypot(q[0] - p.x, q[2] - p.z); if (d < bd) { bd = d; best = q; } }
+        if (best !== L.spot) { L.spot = best; L.age = 0; L.ax = (best[0] + p.x) / 2 + rnd(25); L.ay = p.y + 10; L.az = (best[2] + p.z) / 2 + rnd(25); }
       }
-      beams.instanceMatrix.needsUpdate = true;
-    } else if (!heist.gaveUp) { heist.gaveUp = true; ui.toast('The searchlights gave up. Get the T to midfield!', 3200); }
-    const fade = clamp(Math.min(heist.t - 0.8, heist.chase) / 1.2, 0, 1), seen = lit && fade > 0.5;
+      const [sx, sy, sz] = L.spot;
+      L.age += dt;
+      const see = Math.hypot(p.x - sx, p.z - sz) < BEAM_R && col.segmentHit(sx, sy, sz, p.x, p.y + 0.8, p.z) >= 1;
+      const w = see ? 10 * Math.abs(Math.sin(heist.t * 0.5 + L.ph)) : 14, lead = see ? L.lead : 0;   // it wavers on and off him; hidden, it sweeps wide around the last place it looked
+      if (see) { L.tx = p.x + v.x * lead; L.ty = p.y + 0.8; L.tz = p.z + v.z * lead; }
+      const dx = (L.tx ?? L.ax) + Math.sin(ctx.time * 0.7 + L.ph) * w - L.ax, dy = (L.ty ?? L.ay) - L.ay, dz = (L.tz ?? L.az) + Math.cos(ctx.time * 0.6 + L.ph) * w - L.az;
+      const d = Math.hypot(dx, dy, dz) || 1, step = Math.min(d, (L.v + 0.25 * d) * dt) / d;
+      L.ax += dx * step; L.ay += dy * step; L.az += dz * step;
+      _d.set(L.ax - sx, L.ay - sy, L.az - sz);
+      const len = (_d.length() + 30) * clamp(L.age / 0.8, 0.01, 1);   // a light that has just come on shoots its beam up
+      _d.normalize();
+      beams.setMatrixAt(i, _m.compose(_p.set(sx, sy, sz), _q.setFromUnitVectors(UP, _d), _s.set(1, len, 1)));
+      const px = p.x - sx, py = p.y + 0.5 - sy, pz = p.z - sz, t = px * _d.x + py * _d.y + pz * _d.z;
+      if (see && t > 0 && t < len) {
+        const r = BR0 + (BR1 * t) / len, ex = px - _d.x * t, ey = py - _d.y * t, ez = pz - _d.z * t;
+        if (ex * ex + ey * ey + ez * ez < r * r) lit = true;
+      }
+    }
+    beams.instanceMatrix.needsUpdate = true;
+    const fade = clamp((heist.t - 0.8) / 1.2, 0, 1), seen = lit && fade > 0.5;
     uBeamK.value = fade * (0.12 + 0.33 * ctx.U.uNight.value);
     beams.visible = fade > 0;
-    if (seen && !heist.seen && heist.t > heist.cue) { heist.cue = heist.t + 3; sfx.beep(440, 0.25); ui.toast('Spotted! Keep moving.', 1400); }
+    if (seen) heist.lit += dt;
+    if (seen && !heist.seen && heist.t > heist.cue) { heist.cue = heist.t + 5; sfx.beep(440, 0.25); ui.toast('Spotted! Weave, or get behind a wall.', 1600); }
     heist.seen = seen;
-    heist.heat = clamp(heist.heat + (seen ? dt / 2.2 : -dt / 5), 0, 1);
+    heist.heat = clamp(heist.heat + (seen ? dt / 3 : -dt / 5), 0, 1);
+    heist.calm = heist.heat < 0.15 ? heist.calm + dt : 0;
     if (heist.heat >= 1) endHeist('busted');
   }
 
   // ---------------------------------------------------------------- 3. the Freshman Cake Race
   const hillA = CAKE.gates.findIndex((g) => g.name === 'Freshman Hill'), hillB = CAKE.gates.findIndex((g) => g.name === 'Cherry Street');
   const sHillA = CAKE.gates[hillA].s, sHillB = CAKE.gates[hillB].s, HILL = 0.88;
-  const IDEAL = CAKE.len / 6 + ((sHillB - sHillA) / 6) * (1 / HILL - 1);   // flat-out sprint, hill included
-  const cake = { on: false, count: 0, t: 0, next: 1, runners: [], endT: 0, npcDone: 0 };
+  // a flat-out sprint along the centreline, hill included, takes about 175 s; the gates let you cut corners and Gold needs it
+  const cake = { on: false, t: 0, next: 1, runners: [], endT: 0, npcDone: 0 };
   const _o = {}, _o2 = {};
   async function startCakeRace() {
     if (cake.on || mini.on) return false;
     if (A.mode !== 'walk') { ui.toast('The Cake Race is on foot.'); return false; }
-    if (!(await claim('Freshman Cake Race', () => endCake('stop')))) return false;
+    if (!(await G.claim('Freshman Cake Race', () => endCake('stop'), { timed: true }))) return false;
     clearRunners();
     teleport(CAKE_START.x, CAKE_START.z, CAKE_START.yaw);
     const sub = touch() ? 'Push the stick past the ring to sprint.' : 'Fowler & 6th to Harrison Square, up Freshman Hill. Hold Shift to sprint.';   // short on a phone: the banner is 92vw there and runs under the side panels
-    Object.assign(cake, { on: true, count: 4.2, t: 0, next: 1, npcDone: 0, endT: 0, sub });
-    buttons('traditions:cake', [{ action: 'transform', hidden: true }]);   // no BUZZ button beside JUMP: one mis-tap would disqualify
+    Object.assign(cake, { on: true, t: 0, next: 1, npcDone: 0, endT: 0 });
+    buttons('traditions:cake', [{ action: 'transform', hidden: true }, { action: 'slot1', hidden: true }]);   // no BUZZ or BIKE beside JUMP: one mis-tap would disqualify
     if (ctx.characters) {
       // the leader finishes in 170-179 s (its pace varies a little): a clean, corner-cutting sprint (about 168 s) wins narrowly
       [[-1.3, 0, 6.1], [1.3, 0, 5.95], [-2.6, 0.3, 5.3], [2.6, 0.3, 5.0], [3.9, 0.6, 4.7]].forEach(([lane, back, v], i) => {
@@ -715,31 +721,34 @@ export async function init(ctx) {
     const fin = CAKE.gates[CAKE.gates.length - 1];
     mark('finish', fin.x, fin.z, 'Cake Race finish', GT.gold);
     ui.banner('FRESHMAN CAKE RACE', sub, 3600);
+    G.countdown(4.2, null, sub);
     return true;
   }
+  const againCake = () => { if (A.mode !== 'walk') A.setMode('walk'); startCakeRace(); };   // disqualified on something else
+  const CAKE_OUT = { dq: ['Disqualified', 'The Cake Race is on foot only.'], lost: ['Off the route', 'You left the course.'] };
   function endCake(why) {
     if (!cake.on) return;
-    cake.on = false; cake.count = 0;
+    cake.on = false;
     buttons('traditions:cake', []);
-    release('Freshman Cake Race');
+    G.release();
     A.buffs?.delete('trad:hill');
     setGates([]); unmark('next', 'finish');
     ui.panel('trad:race', null);
     if (why === 'done') cake.endT = 12; else clearRunners();
-    if (why === 'dq') ui.toast('Cake Race: on foot only. Disqualified.', 3600);
-    if (why === 'lost') ui.toast('You left the route. Cake Race abandoned.', 3600);
+    const out = CAKE_OUT[why];
+    if (out) G.finish({ id: 'cake', title: out[0], lines: [{ k: 'Why', v: out[1] }, { k: 'Checkpoint', v: `${cake.next} of ${CAKE.gates.length - 1}` }], retry: againCake });
   }
   function clearRunners() { for (const r of cake.runners) r.c.dispose(); cake.runners.length = 0; }
   function cakeTick(dt) {
     if (!cake.on) return;
     if (A.mode !== 'walk') { endCake('dq'); return; }
-    if (countdown(cake, dt)) { A.pos.x = CAKE_START.x; A.pos.z = CAKE_START.z; A.vel.set(0, 0, 0); return; }
+    if (G.counting > 0) { A.pos.x = CAKE_START.x; A.pos.z = CAKE_START.z; A.vel.set(0, 0, 0); return; }
     cake.t += dt;
     const P = CAKE, g = P.gates[cake.next], d = Math.hypot(A.pos.x - g.x, A.pos.z - g.z), last = cake.next === P.gates.length - 1;
     const onHill = cake.next > hillA && cake.next <= hillB;
     if (onHill && A.buffs && !A.buffs.has('trad:hill')) A.buffs.set('trad:hill', { speedMul: HILL });
     if (!onHill) A.buffs?.delete('trad:hill');
-    if (d < (last ? 14 : 11)) {
+    if (d < g.r) {
       if (last) { finishCake(); return; }
       cake.next++;
       sfx.gate();
@@ -751,22 +760,21 @@ export async function init(ctx) {
     }
   }
   function finishCake() {
-    const time = cake.t, best = S.cake == null || time < S.cake, place = 1 + cake.runners.filter((r) => r.done).length;
-    if (best) S.cake = +time.toFixed(2);
-    store();
-    const medal = time <= IDEAL * 0.99 ? 'Gold' : time <= IDEAL * 1.09 ? 'Silver' : time <= IDEAL * 1.25 ? 'Bronze' : '';   // gates let you cut corners: Gold needs it
+    const time = cake.t, n = cake.runners.length + 1, place = 1 + cake.runners.filter((r) => r.done).length;
     endCake('done');
     const fin = CAKE.gates[CAKE.gates.length - 1];
     confetti(fin.x, hAt(fin.x, fin.z) + 2.5, fin.z);
     sfx.fanfare();
-    ui.banner(`CAKE RACE · ${fmt(time)}`, `${ordinal(place)} of ${cake.runners.length + 1}${medal ? ` · ${medal} time` : ''}${best ? ' · New best' : ` · Best ${fmt(S.cake)}`}`, 5200);
-    ui.toast(place === 1 ? 'You won the cake! (And a cupcake.)' : 'Every finisher gets a cupcake.', 4200);
-    ctx.emit('traditions:done', { name: 'Freshman Cake Race', time, best: S.cake, place, medal });
+    const { medal } = G.finish({
+      id: 'cake', title: `${ordinal(place)} of ${n}`, value: time, retry: againCake,
+      lines: [{ k: 'Pace', v: `${(CAKE.len / time).toFixed(1)} m/s` }, { k: 'Prize', v: place === 1 ? 'The cake, and a cupcake' : 'A cupcake, like every finisher' }],
+    });
+    ctx.emit('traditions:done', { name: 'Freshman Cake Race', time, best: G.get('cake').best, place, medal });
   }
   const ordinal = (n) => `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10 < 4 ? n % 10 : 0]}`;
   function runnersTick(dt) {
     if (cake.endT > 0 && (cake.endT -= dt) <= 0) { clearRunners(); return; }
-    const going = !cake.on || cake.count <= 0;
+    const going = !cake.on || G.counting <= 0;
     for (const r of cake.runners) {
       let v = 0;
       if (going && !r.done && ctx.state === 'play') {
@@ -793,8 +801,10 @@ export async function init(ctx) {
   // ---------------------------------------------------------------- 4. the Mini 500 and the trike
   const VMAX = 7.6, ACC = 3.6, LAT = 7.0, PIT_HOLD = 2.4;
   const perf = { ms: 0, acc: 0 };
-  const K = { v: 0, steer: 0, steerIn: 0, crank: 0, spinR: 0, tip: 0, spill: 0, side: 1, roll: 0, pitch: 0, pit: 0, arm: false };
-  const mini = { on: false, count: 0, t: 0, lap: 1, next: 1, lapT0: 0, laps: [], pitted: false, last: 0 };
+  const K = { v: 0, steer: 0, steerIn: 0, crank: 0, spinR: 0, tip: 0, spill: 0, side: 1, roll: 0, pitch: 0, pit: 0, arm: false, up: 0, sit: 0 };
+  // Seated rule: up to STAND seconds standing at a time (it comes back while you sit); longer is a warning, the 4th disqualifies.
+  const STAND = 1.5, WARNINGS = 4;
+  const mini = { on: false, t: 0, lap: 1, next: 1, lapT0: 0, laps: [], pitted: false, warn: 0, rank: 5, endT: 0 };
   let rider = null, swapFrame = -1;   // no getting off and back on with the same key press
   const TRIKE_CAM = { dist: 3.4, height: 1.1, fov: 62, shoulder: 0, follow: true };
   ctx.on('teleport', () => { K.v = 0; });
@@ -806,8 +816,8 @@ export async function init(ctx) {
       A.vel.set(0, 0, 0); A.grounded = true;
       if (!rider && ctx.characters) rider = ctx.characters.make(A.look);
       if (rider) { rider.setLook(A.look || rider.look); trike.group.add(rider.object); rider.object.visible = true; }
-      buttons('traditions', [{ action: 'jump', hidden: true }, { action: 'horn', label: 'BELL' }, { action: 'reset', label: 'RESET' }]);
-      if (!mini.on) ui.toast(`Trike: ${touch() ? 'stick to pedal and steer, BELL, USE to get off' : 'W pedal, A/D steer, Shift stand, H bell, Q get off'}`, 3800);   // a race start has its banner
+      buttons('traditions', [{ action: 'jump', label: 'STAND' }, { action: 'horn', label: 'BELL' }, { action: 'reset', label: 'RESET' }]);
+      if (!mini.on) ui.toast(`Trike: ${touch() ? 'stick to pedal and steer, STAND for speed, USE to get off' : 'W pedal, A/D steer, Shift stand, H bell, Q get off'}`, 3800);   // a race start has its banner
     },
     exit() {
       swapFrame = ctx.frame;
@@ -832,7 +842,7 @@ export async function init(ctx) {
   }
   function resetTrike() {
     K.v = 0; K.tip = 0; K.spill = 0;
-    if (mini.on && mini.count <= 0) {   // back to the last checkpoint, facing the next one
+    if (mini.on && G.counting <= 0) {   // back to the last checkpoint, facing the next one
       const n = MINI.gates.length, a = MINI.gates[(mini.next - 1 + n) % n], b = MINI.gates[mini.next % n];
       teleport(a.x, a.z, heading(a.x, a.z, b.x, b.z));
     }
@@ -850,7 +860,7 @@ export async function init(ctx) {
     const sq = Math.hypot(m.x, m.y) / (Math.max(Math.abs(m.x), Math.abs(m.y)) || 1), mx = m.x * sq, my = m.y * sq;
     if (input.pressed('horn')) sfx.bell();
     if (input.pressed('reset')) resetTrike();
-    const counting = mini.on && mini.count > 0;
+    const counting = mini.on && G.counting > 0;
     if (input.pressed('interact') && !ctx.interact.current) {
       if (!mini.on) { A.setMode('walk'); return; }
       askQuit();
@@ -867,7 +877,15 @@ export async function init(ctx) {
     const frozen = counting || K.spill > 0 || K.pit > 0;
     buffMul = 1;
     if (A.buffs) A.buffs.forEach(addBuff);   // forEach: no iterator garbage every frame
-    const stand = !frozen && input.held('sprint'), pedal = frozen ? 0 : Math.max(0, my), brake = frozen ? 0 : Math.max(0, -my);
+    K.sit -= dt;
+    // touch: the STAND button only. The stick counts as sprint past its ring, and a thumb pushed right up would disqualify you.
+    const stand = !frozen && K.sit <= 0 && (input.held('jump') || (!touch() && input.held('sprint'))), pedal = frozen ? 0 : Math.max(0, my), brake = frozen ? 0 : Math.max(0, -my);
+    K.up = stand && mini.on ? K.up + dt : Math.max(0, K.up - dt * 1.5);
+    if (K.up > STAND) {
+      K.up = 0; K.sit = 1; mini.warn++;
+      sfx.ref();
+      if (mini.warn < WARNINGS) ui.toast(`Let go of ${touch() ? 'STAND' : 'Shift'}! Warning ${mini.warn} of ${WARNINGS}.`, 2600);
+    }
     const fx = Math.sin(A.yaw), fz = -Math.cos(A.yaw);
     // pedals on the front wheel: power comes in pulses twice a turn, and every push twists the bars
     const vmax = VMAX * (stand ? 1.15 : 1) * buffMul;
@@ -908,53 +926,132 @@ export async function init(ctx) {
     trike.group.rotation.set(K.pitch, -A.yaw, K.roll);
     trike.yaw = A.yaw;
     uTk.value.set(K.steer, K.crank, K.spinR, mini.pitted ? 0 : clamp(K.pit / PIT_HOLD, 0, 1));
-    if (rider) {   // a crouched student, legs turning with the cranks
-      rider.update(dt, Math.abs(K.v) > 0.15 ? 1 : 0, false);
-      rider.phase = (((K.crank / TAU) % 1) + 1) % 1;
-      rider.landT = 0; rider.landK = stand ? 0.7 : 1.45;
-      rider.object.position.set(0, SEAT + 0.03 - rider.pelvisY, -0.08);
+    if (rider) seat(rider, dt, K.v, K.crank, stand);
+  }
+  // Four rivals: the trike geometry in one instanced draw (built at the first race, hidden after it) and a character each.
+  // They follow the course at [lane offset m (clear of the parked cars from 1.7 m right), lap seconds], pit on lap 2 and roll on past the line when they finish.
+  const RIVALS = [[-2.4, 92], [-1.1, 96], [0.2, 101], [1.5, 107]], LAPS = 3, PIT_S = 32;
+  const rivals = [];
+  let rivalMesh = null;
+  function makeRivals() {
+    clearRivals();
+    if (!ctx.characters) return;
+    if (!rivalMesh) {
+      const g = new THREE.BufferGeometry();
+      for (const [k, a] of Object.entries(trikeMesh.geometry.attributes)) g.setAttribute(k, a);
+      g.setAttribute('uTk', new THREE.InstancedBufferAttribute(new Float32Array(RIVALS.length * 4), 4).setUsage(THREE.DynamicDrawUsage));
+      rivalMesh = new THREE.InstancedMesh(g, look.litMaterial({ vertexColors: true, ...tkV('attribute') }), RIVALS.length);
+      rivalMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      rivalMesh.frustumCulled = false; rivalMesh.name = 'traditions:rivals';
+      root.add(rivalMesh);
+      ctx.castShadow(rivalMesh, look.depthMaterial(tkV('attribute')));
     }
+    RIVALS.forEach(([lane, lap], i) => {
+      const c = ctx.characters.make(ctx.characters.randomLook()), g = new THREE.Group();
+      g.rotation.order = 'YXZ'; g.add(c.object); root.add(g);
+      rivals.push({ c, g, lane, at: lane, v: MINI.len / (lap * (1 + rnd(0.03))), s: i === 1 || i === 2 ? -0.5 : -3, cur: 0, pit: -1, hit: 0, crank: i * 1.3, t: 0, x: NaN, z: 0, y: 0, yaw: GRID.yaw });
+    });
+    rivalMesh.visible = true;
+  }
+  function clearRivals() {
+    for (const r of rivals) { r.c.dispose(); r.g.removeFromParent(); }
+    rivals.length = 0;
+    if (rivalMesh) rivalMesh.visible = false;
+  }
+  function rivalsTick(dt) {
+    if (mini.endT > 0 && (mini.endT -= dt) <= 0) { clearRivals(); return; }
+    const tk = rivalMesh.geometry.attributes.uTk, going = ctx.state === 'play' && !(mini.on && G.counting > 0), p = A.pos;
+    if (!going && ctx.state !== 'play') return;
+    for (let i = 0; i < rivals.length; i++) {
+      const r = rivals[i];
+      let v = 0;
+      if (going) {
+        const pitAt = MINI.len + PIT_S + 4.5 + i * 1.7;   // on lap 2, one ahead of the other, clear of your box
+        if (r.pit < 0 && r.s >= pitAt) r.pit = 4;
+        const stop = r.pit > 0 || (r.pit < 0 && r.s > pitAt - 4);
+        r.cur += clamp((r.pit > 0 ? 0 : stop ? 2.5 : r.s > MINI.len * LAPS ? 3 : r.v) - r.cur, -6 * dt, 3 * dt);
+        if (r.pit > 0) r.pit = Math.max(0, r.pit - dt);
+        v = r.cur;
+        r.s += v * dt;
+        if (r.s < MINI.len * LAPS) r.t = mini.t;
+        const lane = r.pit > 0 || Math.abs(r.s - pitAt) < 9 ? 2.6 : r.lane;
+        r.at += clamp(lane - r.at, -1.6 * dt, 1.6 * dt);
+      }
+      at(MINI, ((r.s % MINI.len) + MINI.len) % MINI.len, _o);
+      const tx = _o.x - _o.dz * r.at, tz = _o.z + _o.dx * r.at, k = Number.isNaN(r.x) ? 1 : 1 - Math.exp(-8 * dt), ox = r.x, oz = r.z;
+      if (k === 1) { r.x = tx; r.z = tz; r.y = hAt(tx, tz); } else { r.x += (tx - r.x) * k; r.z += (tz - r.z) * k; }
+      if (v > 0.5) r.yaw = wrap(r.yaw + wrap(Math.atan2(r.x - ox, oz - r.z) - r.yaw) * (1 - Math.exp(-10 * dt)));
+      r.y = col.groundAt(r.x, r.z, r.y + 0.5);
+      // bumping one costs you speed; either way you do not ride through it
+      r.hit -= dt;
+      const dx = p.x - r.x, dz = p.z - r.z, d = Math.hypot(dx, dz);
+      if (A.mode === 'trike' && d < 0.95 && d > 1e-3 && Math.abs(p.y - r.y) < 1.5) {
+        p.x += (dx / d) * (0.95 - d); p.z += (dz / d) * (0.95 - d);
+        if (r.hit <= 0 && mini.on && going) { r.hit = 1.2; K.v *= 0.6; sfx.bump(); }
+      }
+      const fx = Math.sin(r.yaw), fz = -Math.cos(r.yaw);
+      r.crank = (r.crank + (v / R_F) * dt) % (TAU * 64);
+      r.g.position.set(r.x, r.y, r.z);
+      r.g.rotation.set(Math.atan2(col.groundAt(r.x + fx * 0.6, r.z + fz * 0.6, r.y + 0.5) - col.groundAt(r.x - fx * 0.4, r.z - fz * 0.4, r.y + 0.5), 1), -r.yaw, v * 0.006 * Math.sin(r.crank));
+      rivalMesh.setMatrixAt(i, _m.compose(r.g.position, r.g.quaternion, _s.set(1, 1, 1)));
+      tk.setXYZW(i, 0.05 * Math.sin(r.crank), r.crank, (r.crank * R_F) / R_R, r.pit > 0 ? 1 - r.pit / 4 : 0);
+      seat(r.c, dt, v, r.crank, false);
+    }
+    rivalMesh.instanceMatrix.needsUpdate = true; tk.needsUpdate = true;
+  }
+  function seat(c, dt, v, crank, stand) {   // a crouched student, legs turning with the cranks
+    c.update(dt, Math.abs(v) > 0.15 ? 1 : 0, false);
+    c.phase = (((crank / TAU) % 1) + 1) % 1;
+    c.landT = 0; c.landK = stand ? 0.7 : 1.45;
+    c.object.position.set(0, SEAT + 0.03 - c.pelvisY, -0.08);
   }
   async function startMini500() {
     if (mini.on || cake.on) return false;
     if (A.mode !== 'walk' && A.mode !== 'trike') { ui.toast('Walk to the Mini 500 check-in to race.'); return false; }
-    if (!(await claim('Mini 500', () => endMini('stop')))) return false;
-    const sub = touch() ? '3 laps. One pit stop: hold USE in the pit box.' : '3 laps of Peters Parking Deck. One pit stop: hold Q in the pit box.';
-    Object.assign(mini, { on: true, count: 4.2, t: 0, lap: 1, next: 1, lapT0: 0, laps: [], pitted: false, sub });
+    if (!(await G.claim('Mini 500', () => { endMini('stop'); A.setMode('walk'); }, { timed: true }))) return false;
+    const sub = touch() ? 'STAND is fast: 1.5 s at most. Pit once.' : '3 laps, one pit stop: hold Q in the box. Shift stands, 1.5 s at most.';
+    Object.assign(mini, { on: true, t: 0, lap: 1, next: 1, lapT0: 0, laps: [], pitted: false, warn: 0, rank: 5, endT: 0 });
     if (A.mode !== 'trike') { trike.group.position.set(GRID.x, 0, GRID.z); mount(); }
     teleport(GRID.x, GRID.z, GRID.yaw);
-    Object.assign(K, { v: 0, tip: 0, spill: 0, pit: 0 });
+    Object.assign(K, { v: 0, tip: 0, spill: 0, pit: 0, up: 0, sit: 0 });
+    makeRivals();
     showGates(MINI, 1, 0);
     mark('pit', PIT.x, PIT.z, 'Pit box', '#F2C230');
     ui.banner('MINI 500', sub, 3600);
+    G.countdown(4.2, null, sub);
     return true;
   }
-  function askQuit() {   // Q with no prompt mid-race (touch: the far 'Quit the Mini 500' prompt)
+  function askQuit() {   // Q with no prompt mid-race
     if (!mini.pitted && Math.hypot(A.pos.x - PIT.x, A.pos.z - PIT.z) < 12) { ui.toast(`Pit stop: stop in the box and hold ${touch() ? 'USE' : 'Q'}.`, 2600); return; }   // just short of the box is no quit
-    ui.choose('Quit the Mini 500?', [{ label: 'Quit the race', value: true }]).then((ok) => { if (ok && mini.on) { endMini('stop'); A.setMode('walk'); } });
+    ui.choose('Quit the Mini 500?', [{ label: 'Quit the race', value: true }]).then((ok) => { if (ok && mini.on) ctx.activity.stop(); });
   }
+  const MINI_OUT = { dq: ['Disqualified', 'You left the trike.'], seat: ['Disqualified', 'Out of the seat: 4th warning.'], lost: ['Off the course', 'You left the loop.'] };
   function endMini(why) {
     if (!mini.on) return;
-    mini.on = false; mini.count = 0;
-    release('Mini 500');
+    mini.on = false;
+    G.release();
     setGates([]); unmark('next', 'pit');
     ui.panel('trad:race', null);
-    if (why === 'dq') ui.toast('Mini 500: you left the trike. Disqualified.', 3600);
-    if (why === 'lost') ui.toast('You left the course. Mini 500 abandoned.', 3600);
+    if (why === 'stop') clearRivals(); else mini.endT = 15;
+    const out = MINI_OUT[why];
+    if (out) G.finish({ id: 'mini', title: out[0], lines: [{ k: 'Why', v: out[1] }, { k: 'Lap', v: `${mini.lap} of ${LAPS}` }], retry: startMini500 });
   }
   function miniTick(dt) {
-    if (!mini.on) return;
-    if (countdown(mini, dt)) return;
+    if (!mini.on || G.counting > 0) return;
     mini.t += dt;
+    if (mini.warn >= WARNINGS) { endMini('seat'); return; }
     const n = MINI.gates.length, g = MINI.gates[mini.next % n], d = Math.hypot(A.pos.x - g.x, A.pos.z - g.z);
-    if (d < 10) {
+    const mine = (mini.lap - 1) * MINI.len + (mini.next % n ? g.s : MINI.len) - d;
+    mini.rank = 1;
+    for (let i = 0; i < rivals.length; i++) if (rivals[i].s > mine) mini.rank++;
+    if (d < g.r) {
       if (mini.next % n === 0) {   // across the line: a lap
         const lt = mini.t - mini.lapT0;
         mini.laps.push(lt); mini.lapT0 = mini.t;
-        if (mini.lap >= 3) { finishMini(); return; }
+        if (mini.lap >= LAPS) { finishMini(); return; }
         mini.lap++; mini.next = 1;
         sfx.fanfare();
-        ui.toast(`Lap ${mini.laps.length}: ${fmt(lt)}${mini.lap === 3 ? ' · Final lap!' : ''}${mini.pitted ? '' : ' · Pit stop still to do'}`, 2600);
+        ui.toast(`Lap ${mini.laps.length}: ${fmt(lt)}${mini.lap === LAPS ? ' · Final lap!' : ''}${mini.pitted ? '' : ' · Pit stop still to do'}`, 2600);
       } else { mini.next++; sfx.gate(); }
       showGates(MINI, mini.next, 0);
     } else {
@@ -963,15 +1060,18 @@ export async function init(ctx) {
     }
   }
   function finishMini() {
-    const pen = mini.pitted ? 0 : 20, time = mini.t + pen, lapBest = Math.min(...mini.laps), best = S.mini == null || time < S.mini;
-    if (best) S.mini = +time.toFixed(2);
-    if (S.miniLap == null || lapBest < S.miniLap) S.miniLap = +lapBest.toFixed(2);
+    const pen = mini.pitted ? 0 : 20, time = mini.t + pen, lapBest = Math.min(...mini.laps);
+    const place = 1 + rivals.filter((r) => (r.s >= MINI.len * LAPS ? r.t : r.t + (MINI.len * LAPS - r.s) / r.v) < time).length;   // the +20 s counts for the place too
+    if (S.lap500 == null || lapBest < S.lap500) S.lap500 = +lapBest.toFixed(2);   // `miniLap` in old saves is from before the seated rule
     store();
     endMini('done');
     confetti(M0.x, hAt(M0.x, M0.z) + 3, M0.z);
     sfx.fanfare(); sfx.cheer();
-    ui.banner(`MINI 500 · ${fmt(time)}`, `${pen ? 'No pit stop: +20 s · ' : ''}Best lap ${fmt(lapBest)}${best ? ' · New record' : ` · Record ${fmt(S.mini)}`}`, 5200);
-    ctx.emit('traditions:done', { name: 'Mini 500', time, best: S.mini, lapBest });
+    G.finish({
+      id: 'mini', title: `${ordinal(place)} of ${rivals.length + 1}`, value: time, retry: startMini500, medal: place === 1 ? 3 : undefined,   // the winner gets gold at any time
+      lines: [{ k: 'Best lap', v: `${fmt(lapBest)} (record ${fmt(S.lap500)})` }, { k: 'Pit stop', v: pen ? 'skipped, +20 s' : 'yes' }, { k: 'Warnings', v: `${mini.warn} of ${WARNINGS}` }],
+    });
+    ctx.emit('traditions:done', { name: 'Mini 500', time, best: G.get('mini').best, lapBest });
   }
 
   // ---------------------------------------------------------------- 5-7. Burdell, Sideways' penny, the late-night taco
@@ -996,7 +1096,7 @@ export async function init(ctx) {
     _p.set(g.x, ty + 0.15, g.z);
     sparkle(_p, C.gold, 10, 0.3, T);   // the glints wait for the penny to land
     sfx.clink(T);
-    A.buffs?.set('luck', { speedMul: 1.08, until: ctx.time + 90, luck: true });
+    A.buffs?.set('luck', G.perk(1.08, 90));
     ui.toast("A penny for Sideways, campus dog 1945-47. Lucky for 90 s: Burdell's trail glints.", 4200);
   }
   const TACO_FALLBACK = new THREE.Vector3(765.5, hAt(765.5, -626) + 1, -626);   // 930 Spring St storefront (research)
@@ -1007,7 +1107,7 @@ export async function init(ctx) {
     if (h >= 5 && h < 9) { ui.toast('Taco Bell opens at 9 AM.', 2400); return; }
     if (b && b.until > ctx.time) { ui.toast('Still full. Run it off first.', 2200); return; }
     const L = late(), mul = L ? 1.5 : 1.35, secs = L ? 90 : 60;
-    A.buffs?.set('taco', { speedMul: mul, until: ctx.time + secs });
+    A.buffs?.set('taco', G.perk(mul, secs));
     S.tacos++; store();
     sfx.crunch();
     _p.set(A.pos.x, A.pos.y + 1.2, A.pos.z);
@@ -1020,24 +1120,39 @@ export async function init(ctx) {
   const CAKE_E = new THREE.Vector3(CAKE_START.x - cf[0] * 2.5, 0, CAKE_START.z - cf[1] * 2.5);
   CAKE_E.y = hAt(CAKE_E.x, CAKE_E.z);
   const I = ctx.interact;
-  I.add({ id: 'trad:cake', pos: CAKE_E, r: 6, label: 'Start the Freshman Cake Race', when: () => walking() && !cake.on && !mini.on, use: () => startCakeRace() });
-  I.add({ id: 'trad:mini', pos: CHECKIN, r: 3.4, label: 'Mini 500: race 3 laps', when: () => (walking() || A.mode === 'trike') && !mini.on && !cake.on, use: () => startMini500() });
+  G.register({
+    id: 'cake', key: 'trad:cake', title: 'Freshman Cake Race', x: CAKE_E.x, z: CAKE_E.z, range: 300, unit: 's', lowerIsBetter: true,
+    medals: { gold: 173.3, silver: 190.9, bronze: 218.9 }, hint: 'On foot at the banner, Fowler & 6th',
+  });
+  G.register({
+    id: 'mini', key: 'trad:mini', title: 'Mini 500', x: CHECKIN.x, z: CHECKIN.z, range: 300, unit: 's', lowerIsBetter: true,
+    medals: { gold: 285, silver: 300, bronze: 325 }, hint: 'Trike check-in, Fowler & Bobby Dodd Way', when: () => walking() || A.mode === 'trike',
+  });
+  G.register({
+    id: 'stealT', title: 'Steal the T', x: 247.9, z: 256.4, unit: 's', lowerIsBetter: true,
+    medals: { gold: 112, silver: 125, bronze: 150 }, hint: 'As Buzz on Tech Tower, or from its front door',
+  });
+  I.add({ id: 'trad:cake', pos: CAKE_E, r: 6, get label() { return `Cake Race · ${G.targets('cake')}`; }, when: () => walking() && !cake.on && !mini.on, use: () => startCakeRace() });
+  I.add({ id: 'trad:mini', pos: CHECKIN, r: 3.4, get label() { return `Mini 500 · ${G.targets('mini')}`; }, when: () => (walking() || A.mode === 'trike') && !mini.on && !cake.on, use: () => startMini500() });
   I.add({ id: 'trad:trike', pos: trike.group.position, r: 2.4, label: 'Ride the trike', when: () => walking() && !ctx.activity && trike.group.position.distanceTo(CHECKIN) > 4, use: mount });
-  I.add({ id: 'trad:pit', pos: PIT, r: 3.4, label: 'Hold to reverse the front wheel', when: () => mini.on && !mini.pitted && A.mode === 'trike' && mini.count <= 0, use: () => {} });
+  I.add({ id: 'trad:pit', pos: PIT, r: 6, label: 'Hold to reverse the front wheel', when: () => mini.on && !mini.pitted && A.mode === 'trike' && G.counting <= 0, use: () => {} });
   // touch shows USE only with a prompt: getting off is the farthest prompt, so any real one nearby wins
   const OFF = { x: 0, y: undefined, z: 0 };
   const offPos = () => { OFF.x = A.pos.x + 30; OFF.z = A.pos.z; return OFF; };
   I.add({ id: 'trad:getoff', get pos() { return offPos(); }, r: 31, label: 'Get off the trike', when: () => A.mode === 'trike' && !mini.on && touch(), use: () => A.setMode('walk') });
-  // also during the countdown: USE stays put under the finger that started the race (a vanishing button loses its pointerup)
-  I.add({ id: 'trad:quit', get pos() { return offPos(); }, r: 31, label: 'Quit the Mini 500', when: () => A.mode === 'trike' && mini.on && touch(), use: askQuit });
   I.add({
     id: 'trad:stealT', get pos() { return tAnchor()?.pos || FAR; }, r: 8, label: 'Steal the T',
     when: () => A.mode === 'buzz' && !!ctx.buzz && !ctx.buzz.carrying && !heist.on && heist.back <= 0 && !!tAnchor()?.object.visible, use: () => stealT(),
   });
+  // on foot at the tower door: the farthest prompt again, so the door's own wins beside it
+  I.add({
+    id: 'trad:toT', get pos() { return offPos(); }, r: 31, label: 'Become Buzz to steal the T',
+    when: () => walking() && !ctx.activity && !!ctx.buzz && heist.back <= 0 && Math.hypot(A.pos.x - DOOR[0], A.pos.z - DOOR[1]) < 25 && !!tAnchor()?.object.visible, use: toT,
+  });
   const MIDP = new THREE.Vector3();   // follows Buzz's height: the prompt needs only the 16 m radius, like the change-back plant
   I.add({
     id: 'trad:tDrop', get pos() { return MIDP.set(MID.x, Math.min(A.pos.y, MID.y + 120), MID.z); }, r: 16, label: 'Plant the T at midfield',
-    when: () => heist.on && A.mode === 'buzz' && !!ctx.buzz?.carrying, use: deliver,
+    when: () => heist.on && !heist.left && A.mode === 'buzz' && !!ctx.buzz?.carrying, use: deliver,
   });
   SPOTS.forEach((s, i) => I.add({
     id: `trad:burdell${i}`, pos: s.pos, r: s.t === 'roof' ? 4 : 2.6, label: 'Sign the register',
@@ -1051,26 +1166,30 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- HUD panels and markers (a few times a second)
   const bar = (k, c) => `<div style="height:4px;margin-top:4px;background:rgba(255,255,255,.18)"><div style="height:100%;width:${Math.round(k * 100)}%;background:${c}"></div></div>`;
+  const bestRow = (id) => { const b = G.get(id).best; return b == null ? '' : `<div class="rb-k">Best ${fmt(b)}</div>`; };
+  const big = (k, t) => `<div class="rb-k">${k}</div><b style="font-size:22px">${t}</b>`;
+  const hexes = (n, of) => Array.from({ length: of }, (_, i) => `<i class="rb-hexi" style="width:12px;height:13.8px;margin:0 4px 0 0;background:${i < n ? '#FF6B5A' : 'rgba(255,255,255,.25)'}"></i>`).join('');
   function hud() {
-    if (cake.on && cake.count <= 0) {
+    if (G.counting > 0) return;
+    if (cake.on) {
       const g = CAKE.gates[cake.next];
-      ui.panel('trad:race', `<div class="rb-k">Freshman Cake Race</div><b style="font-size:22px">${fmt(cake.t)}</b><div>Checkpoint ${cake.next}/${CAKE.gates.length - 1}${g.name ? ` · ${g.name}` : ''}</div>${S.cake != null ? `<div class="rb-k">Best ${fmt(S.cake)}</div>` : ''}`);
-    } else if (mini.on && mini.count <= 0) {
-      ui.panel('trad:race', `<div class="rb-k">Mini 500 · Lap ${mini.lap}/3</div><b style="font-size:22px">${fmt(mini.t)}</b><div>Lap ${fmt(mini.t - mini.lapT0)}${mini.laps.length ? ` · Last ${fmt(mini.laps[mini.laps.length - 1])}` : ''}</div><div>${mini.pitted ? 'Pit stop done' : K.pit > 0 ? `Reversing wheel ${Math.round((K.pit / PIT_HOLD) * 100)}%` : 'Pit stop: to do'}</div>${K.pit > 0 ? bar(K.pit / PIT_HOLD, '#F2C230') : ''}${S.mini != null ? `<div class="rb-k">Record ${fmt(S.mini)}</div>` : ''}`);
+      ui.panel('trad:race', `${big('Freshman Cake Race', fmt(cake.t))}<div>Checkpoint ${cake.next}/${CAKE.gates.length - 1}${g.name ? ` · ${g.name}` : ''}</div>${bestRow('cake')}`);
+    } else if (mini.on) {
+      ui.panel('trad:race', `${big(`Mini 500 · Lap ${mini.lap}/${LAPS}`, `${fmt(mini.t)} <span style="float:right;margin-left:8px">P${mini.rank}<span style="opacity:.6;font-size:14px"> of ${rivals.length + 1}</span></span>`)}
+<div>${mini.pitted ? 'Pit stop done' : K.pit > 0 ? `Reversing wheel ${Math.round((K.pit / PIT_HOLD) * 100)}%` : 'Pit stop: to do'}</div>${K.pit > 0 ? bar(K.pit / PIT_HOLD, '#F2C230') : ''}
+<div style="margin-top:4px">${hexes(mini.warn, WARNINGS)}Seat</div>${bar(K.sit > 0 ? 1 : K.up / STAND, K.sit > 0 || K.up > 1 ? '#FF6B5A' : GT.buzz)}${bestRow('mini')}`);
     } else if (heist.on) {
-      ui.panel('trad:race', `<div class="rb-k">Steal the T</div><b style="font-size:22px">${fmt(heist.t)}</b><div>${heist.seen ? 'Spotted! Keep moving' : heist.chase > 0 ? `Searchlights ${Math.ceil(heist.chase)} s` : 'Searchlights gone'}</div>${bar(heist.heat, heist.seen || heist.heat > 0.6 ? '#FF6B5A' : GT.buzz)}`);
+      const where = heist.left ? SHOTS.map((o, i) => `<div style="opacity:${heist.shots[i] >= SHOT_T ? 0.6 : 1}">${heist.shots[i] >= SHOT_T ? '✓' : '◇'} ${o.name}</div>${heist.shots[i] > 0 && heist.shots[i] < SHOT_T ? bar(heist.shots[i] / SHOT_T, '#BBE6F2') : ''}`).join('') : heist.calm < CALM ? '<div>Lose the lights first</div>' : '<div>Plant it at midfield</div>';
+      ui.panel('trad:race', `${big('Steal the T', fmt(heist.t))}${where}<div style="margin-top:4px">${heist.seen ? 'Spotted! Weave or hide' : 'Out of the lights'}</div>${bar(heist.heat, heist.seen || heist.heat > 0.6 ? '#FF6B5A' : GT.buzz)}${bestRow('stealT')}`);
     }
   }
   function slow() {
     const p = A.pos, free = !ctx.activity;
     const near = (x, z, r) => Math.hypot(p.x - x, p.z - z) < r;
-    if (free && walking() && near(CAKE_E.x, CAKE_E.z, 300)) mark('cake', CAKE_E.x, CAKE_E.z, 'Freshman Cake Race', GT.gold); else unmark('cake');
-    if (free && (walking() || A.mode === 'trike') && near(CHECKIN.x, CHECKIN.z, 300)) mark('mini', CHECKIN.x, CHECKIN.z, 'Mini 500', GT.gold); else unmark('mini');
     const a = tAnchor();
-    if (free && A.mode === 'buzz' && a && a.object.visible && heist.back <= 0) mark('t', a.pos.x, a.pos.z, 'Steal the T', GT.buzz, a.pos.y - 3); else unmark('t');
+    if (free && a && a.object.visible && heist.back <= 0 && (A.mode === 'buzz' || (walking() && near(a.pos.x, a.pos.z, 300)))) mark('t', a.pos.x, a.pos.z, 'Steal the T', GT.buzz, a.pos.y - 3); else unmark('t');
     const tb = taco();
     if (free && walking() && near(tb.x, tb.z, 250)) mark('taco', tb.x, tb.z, late() ? 'Late-night taco' : 'Taco Bell', '#9B59B6'); else unmark('taco');
-    if (I.current?.id === 'trad:taco') ui.prompt(I.current.label);   // interact shows a label once; this one follows the clock
     // Sideways' luck points at the nearest signature still unsigned
     const luck = A.buffs?.get('luck');
     let best = null, bd = Infinity;
@@ -1081,7 +1200,7 @@ export async function init(ctx) {
     }
     if (best) mark('hint', best.pos.x, best.pos.z, 'Burdell?', '#BBE6F2', best.pos.y - 3); else unmark('hint');
     const rows = [];
-    for (const [k, name] of [['taco', 'Taco boost'], ['luck', "Sideways' luck"]]) {
+    if (!ctx.activity?.timed) for (const [k, name] of [['taco', 'Taco boost'], ['luck', "Sideways' luck"]]) {
       const b = A.buffs?.get(k);
       if (b && b.until > ctx.time) rows.push(`<div>${name} · ${Math.ceil(b.until - ctx.time)} s</div>`);
     }
@@ -1095,6 +1214,7 @@ export async function init(ctx) {
     whistleTick(dt);
     if (ctx.state === 'play') { cakeTick(dt); miniTick(dt); heistTick(dt); }
     if (cake.runners.length) runnersTick(dt);
+    if (rivals.length) rivalsTick(dt);
     if (heist.back > 0 && (heist.back -= dt) <= 0) { restoreT(); if (Math.hypot(A.pos.x - MID.x, A.pos.z - MID.z) < 250) ui.toast('Facilities took the T back to Tech Tower.', 3000); }
     if (btnQ.size && (ctx.time - btnT > 0.5 || (!input.held('interact') && !input.held('transform')))) { btnQ.forEach((list, owner) => ctx.emit('ui:buttons', { owner, buttons: list })); btnQ.clear(); }
     if (fxDirty) { for (const b of fxAttr) b.needsUpdate = true; fxDirty = false; }
@@ -1105,7 +1225,7 @@ export async function init(ctx) {
   }
 
   ctx.traditions = {
-    whistle: blow, startCakeRace, startMini500, stealT, collect,
+    whistle: () => blow(), startCakeRace, startMini500, stealT, collect, setGates, confetti,
     // Other players' trikes (multiplayer): own uniforms, the same geometry; userData.seat = [pelvis height, z] for the rider.
     makeTrike() {
       const m = trikeMesh.material.clone();
@@ -1116,9 +1236,9 @@ export async function init(ctx) {
     },
     burdell: { spots: SPOTS, found: () => S.burdell.length },
     state: () => ({
-      cake: { on: cake.on, count: cake.count, t: cake.t, next: cake.next, gates: CAKE.gates.length, len: CAKE.len, ideal: IDEAL, runners: cake.runners.map((r) => +r.s.toFixed(1)) },
-      mini: { on: mini.on, count: mini.count, t: mini.t, lap: mini.lap, next: mini.next, gates: MINI.gates.length, len: MINI.len, pitted: mini.pitted, laps: mini.laps.slice(), v: K.v, pit: K.pit, spill: K.spill },
-      heist: { on: heist.on, t: heist.t, heat: heist.heat, chase: heist.chase, back: heist.back }, ms: perf.ms,
+      cake: { on: cake.on, count: cake.on ? G.counting : 0, t: cake.t, next: cake.next, gates: CAKE.gates.length, len: CAKE.len, runners: cake.runners.map((r) => +r.s.toFixed(1)) },
+      mini: { on: mini.on, count: mini.on ? G.counting : 0, t: mini.t, lap: mini.lap, next: mini.next, gates: MINI.gates.length, len: MINI.len, pitted: mini.pitted, laps: mini.laps.slice(), v: K.v, pit: K.pit, spill: K.spill, warn: mini.warn, rank: mini.rank, rivals: rivals.map((r) => +r.s.toFixed(1)) },
+      heist: { on: heist.on, t: heist.t, heat: heist.heat, seen: heist.seen, calm: heist.calm, left: heist.left, shots: heist.shots.slice(), lit: heist.lit, back: heist.back }, ms: perf.ms,
       whistle: { t: wh.t }, save: { ...S, burdell: S.burdell.slice() }, pit: [PIT.x, PIT.z], grid: [GRID.x, GRID.z, GRID.yaw], cake0: [CAKE_E.x, CAKE_E.z], trike: trike.group.position.toArray(),
     }),
   };

@@ -374,7 +374,7 @@ export async function build(ctx) {
     ctx.treeless.push(W(rect(Math.min(s0, s1) - 1, Math.max(s0, s1), t0 - 1, t1 + 1)));
   }
   bridge(-32.0, TEN[0], -14.0, -11.0, hL(-32, -12.5) + 0.05, L3, 'ramp');          // from the Fowler sidewalk
-  bridge(-27.0, BBS[0], 59.5, 62.5, Math.max(hL(-27, 61) + 0.05, L3 - 0.6), L3, 'bank');   // from the bank, the notch
+  bridge(-31.2, BBS[0], 59.5, 62.5, Math.max(hL(-31.2, 61) + 0.05, L3 - 0.6), L3, 'bank');   // from the bank, the notch
 
   // Brittain stair (OSM steps w1279366457): up from the sidewalk to a landing, then north along the wall to L3.
   // Flights of boxes standing on the ground; every tread is a walkable collider.
