@@ -42,6 +42,10 @@ const VEH_SHAPE = {
 };
 const VEH = { wreckracing: ['coupe', '#14284B', '#B3A369'], solar: ['flat', '#F4F4F0', '#14284B'], hytech: ['formula', '#0E0E10', '#C9A85C'],
   gtm: ['formula', '#1A1A1C', '#C8A24A'], baja: ['buggy', '#8E8068', '#C8582A'], ecocar: ['suv', '#8E9396', '#3BB3AC'], kart: ['kart', '#141414', '#B3A369'] };
+// YJSP rockets (rockets.js): a side view tilted into a climb, in each rocket's livery [body, nose, fins, band].
+const RKT = { goldilox: ['#1A2238', '#3B3E44', '#8E9399', '#EDEDEA'], darcy2: ['#F2F2EE', '#A9ADB2', '#151515', '#151515'],
+  vespula: ['#1E1F22', '#17181A', '#1C1D20', '#2FAE4A'], felicette: ['#F4F4F1', '#1C1C1E', '#1C1C1E', '#E2B33C'] };
+const RKT_ICON = ([b, n, f, k]) => SV(`<g transform="rotate(38 16 16)"><path d="M14.5 25.5L16 31L17.5 25.5Z" fill="#EAAA00"/><path d="M13.5 19L9.5 26H13.5ZM18.5 19L22.5 26H18.5Z" fill="${f}" stroke="#F9F6E5" stroke-opacity=".55" stroke-width=".8"/><path d="M13.5 9.5H18.5V26H13.5Z" fill="${b}" stroke="#F9F6E5" stroke-opacity=".7" stroke-width=".9"/><path d="M13.5 13H18.5V15H13.5Z" fill="${k}"/><path d="M13.5 9.5Q16 1 18.5 9.5Z" fill="${n}" stroke="#F9F6E5" stroke-opacity=".7" stroke-width=".9"/></g>`);
 const BASE_SLOTS = [['walk', 'Walk'], ['rocket-bike', 'Rocket bike'], ['buzz', 'Buzz'], ['wreck', 'Ramblin\' Wreck'], ['trike', 'Trike']];
 
 const MARKUP = `
@@ -374,8 +378,11 @@ export async function init(ctx) {
   function renderHotbar() {
     const tv = ctx.teamVehicles, list = BASE_SLOTS.map(([m, n]) => [m, n, ICON[m]]);
     if (tv) for (const d of tv.list) if (tv.got.has(d.key)) { const [k, a, b] = VEH[d.key] || ['coupe', '#B3A369', '#F9F6E5']; list.push([`veh:${d.key}`, `${d.team} ${d.short}`, SV(VEH_SHAPE[k](a, b))]); }
+    const rk = ctx.rockets;
+    if (rk) for (const r of rk.list) if (rk.got.has(r.id)) list.push([`rocket:${r.id}`, `YJSP ${r.name}`, RKT_ICON(RKT[r.id] || RKT.darcy2)]);
+    const have = (tv ? tv.got.size : 0) + (rk ? rk.got.size : 0), all = (tv ? tv.list.length : 0) + (rk ? rk.list.length : 0);
     hbRow.innerHTML = list.map(([m, n, icon], i) => `<button type="button" class="rb-slot" data-transport="${m}" data-name="${n}" aria-label="${n}${i < 10 ? `, key ${(i + 1) % 10}` : ''}" aria-pressed="false">${i < 10 ? `<i>${(i + 1) % 10}</i>` : ''}${icon}</button>`).join('')
-      + (tv ? `<span class="rb-hb-gar" title="Collect team cars at the Student Competition Center"><span class="rb-k">Garage</span><b>${tv.got.size}/${tv.list.length}</b></span>` : '');
+      + (all ? `<span class="rb-hb-gar" title="Collect team cars at the Student Competition Center and YJSP rockets outside Montgomery Knight"><span class="rb-k">Garage</span><b>${have}/${all}</b></span>` : '');
     updateHotbar(ctx.avatar.mode, false);
   }
   function updateHotbar(mode, announce = true) {
@@ -388,6 +395,7 @@ export async function init(ctx) {
   renderHotbar();
   ctx.on('ready', renderHotbar);   // team_vehicles loads after this module
   ctx.on('teamVehicles:collect', renderHotbar);
+  ctx.on('rockets:collect', renderHotbar);
   ctx.on('modeChange', ({ to }) => updateHotbar(to));
   hbRow.addEventListener('click', (e) => { const b = e.target.closest('[data-transport]'); if (!b) return; if (e.detail) b.blur(); selectTransport(b.dataset.transport); });   // blur: Space must jump, not re-press
   hbRow.addEventListener('pointerover', (e) => { const b = e.target.closest('[data-transport]'); if (b) showName(b); });
@@ -409,9 +417,11 @@ export async function init(ctx) {
 
   function selectTransport(target) {
     if (ctx.state !== 'play') return;
-    const current = ctx.avatar.mode;
+    let current = ctx.avatar.mode;
     if (target === current) return;
     if (ctx.activity) { ctx.ui.toast('Finish your activity before changing transport.'); return; }
+    if (target.startsWith('rocket:')) { ctx.rockets?.pick(target.slice(7)); return; }   // YJSP rockets: stand it up here and board
+    if (current.startsWith('rocket:')) { if (!ctx.rockets?.getOut() || target === 'walk') return; current = ctx.avatar.mode; }   // only on the pad
     if (target.startsWith('veh:')) { ctx.teamVehicles?.pick(target.slice(4)); return; }   // SCC garage: summon and drive
     if (current !== 'walk' && current !== 'rocket-bike' && !current.startsWith('veh:')) {
       ctx.ui.toast(current === 'buzz' ? 'Press B to land and return to walking.' : 'Leave your current vehicle first.');
@@ -806,8 +816,17 @@ export async function init(ctx) {
       <section><div class="rb-k">Touch</div><table class="rb-keys">
         <tr><td>Move</td><td>Left thumb, anywhere on the left</td></tr><tr><td>Sprint</td><td>Push past the ring</td></tr>
         <tr><td>Look</td><td>Drag on the right</td></tr><tr><td>Zoom</td><td>Pinch</td></tr>
-        <tr><td>Actions</td><td>Hex buttons, bottom right</td></tr><tr><td>Map, scan, pause</td><td>Top right</td></tr></table></section>`;
-    body.innerHTML = touch() ? tc + kb : kb + tc;
+        <tr><td>Actions</td><td>Hex buttons, bottom right</td></tr><tr><td>Map, scan, pause</td><td>Top right</td></tr>
+        <tr><td>YJSP rocket</td><td>THRUST burns, the stick steers, CHUTE / EXIT</td></tr></table></section>`;
+    const rk = `
+      <section><div class="rb-k">YJSP rockets</div><table class="rb-keys">
+        <tr><td>Collect</td><td><span class="rb-cap">E</span> at a plaque outside Montgomery Knight</td></tr>
+        <tr><td>Burn the engine</td><td><span class="rb-cap">Space</span><span class="rb-cap">Shift</span></td></tr>
+        <tr><td>Nose over / pull up</td><td><span class="rb-cap">W</span><span class="rb-cap">S</span></td></tr>
+        <tr><td>Turn</td><td><span class="rb-cap">A</span><span class="rb-cap">D</span></td></tr>
+        <tr><td>Parachute</td><td><span class="rb-cap">E</span><span class="rb-cap">C</span></td></tr><tr><td>Get out (on the ground)</td><td><span class="rb-cap">E</span></td></tr></table>
+        <div class="rb-note">Fuel only burns with the engine on. Empty, it coasts and falls; the parachute opens near the ground. It refuels after landing.</div></section>`;
+    body.innerHTML = touch() ? tc + kb + rk : kb + rk + tc;
   }
   function buildCredits(body) {
     body.innerHTML = `<div class="rb-credits"><section>
@@ -904,7 +923,7 @@ export async function init(ctx) {
       miniC.width = miniC.height = mini.size;
       miniSized = true; mini.x = NaN;
     }
-    const A = ctx.avatar, target = A.mode === 'buzz' ? 420 : A.mode === 'wreck' ? 240 : 140;
+    const A = ctx.avatar, target = A.mode === 'buzz' || A.mode.startsWith('rocket:') ? 420 : A.mode === 'wreck' ? 240 : 140;
     mini.r += (target - mini.r) * 0.06;
     const has = ctx.markers.size > 0;
     if (Math.abs(A.pos.x - mini.x) < 0.25 && Math.abs(A.pos.z - mini.z) < 0.25 && Math.abs(hdg - mini.h) < 0.003 && Math.abs(A.yaw - mini.yaw) < 0.01

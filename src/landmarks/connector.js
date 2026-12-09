@@ -266,13 +266,18 @@ export async function build(ctx) {
 
   // ---------------------------------------------------------------- retaining walls
   const STEP = 4;
+  // West edge of the SB lanes from the 5th St bridge to Bobby Dodd Way: the land beside the road is level with it or
+  // lower (GT surface lot ER51, the 249D exit ramp on its embankment), so there is no wall. Samples there that get no
+  // wall are kept in `opens` and become a free-standing Jersey barrier with a black right-of-way fence behind it (below).
+  const OPEN_Z0 = -175, OPEN_Z1 = 238, opens = [], sbEnds = [];
   for (const r of ways) {
     for (const side of [1, -1]) {
-      const all = [];
+      const all = [], cand = [], sbW = r.main && !r.nb && side > 0;
       const flush = () => all.push(null);
       const n = Math.max(2, Math.ceil(r.len / STEP) + 1);
       for (let i = 0; i < n; i++) {
         const s = (r.len * i) / (n - 1), c = at(r, s), nx = -c.tz * side, nz = c.tx * side;
+        if (sbW && c.z > OPEN_Z0 && c.z < OPEN_Z1) cand[i] = { r, s, cx: c.x, cz: c.z, nx, nz };
         let o = r.e, Tmax = 8, between = false;
         // Another carriageway or ramp right beside this one: the wall stands halfway between their edges and is as
         // thick as the gap (a ramp climbing beside the main line, exit 249D, the NB entries south of North Ave).
@@ -367,11 +372,14 @@ export async function build(ctx) {
       let run = [];
       for (const q of [...all, null]) {
         if (q) { run.push(q); continue; }
-        if (run.length > 2) emitRun(r, side, run);
+        if (run.length > 2) { emitRun(r, side, run); if (sbW) sbEnds.push(run[0], run[run.length - 1]); }
         run = [];
       }
+      // samples in the open stretch that did not end up in a wall
+      cand.forEach((q, i) => { if (q && !(all[i] && all[i].emitted)) opens.push(q); });
     }
   }
+  openEdge();
 
   function emitRun(r, side, run) {
     // Even out the coping (the rim under it wanders with the 5 m grid): a 3-sample max, a 9-sample mean, kept under
@@ -418,8 +426,9 @@ export async function build(ctx) {
     const om = run.map((q, i) => { let t = 0, k = 0; for (let j = Math.max(0, i - 2); j <= Math.min(run.length - 1, i + 2); j++) { t += omin[j]; k++; } return t / k; });
     run.forEach((q, i) => { if (!q.between) { q.x = q.cx + q.nx * om[i]; q.z = q.cz + q.nz * om[i]; } });
     const mse = (z) => z < -1120;
-    // West side of the SB lanes from 3rd Street to south of North Ave: black picket fence (p14, p15); else chain-link.
-    const picket = (q) => !r.nb && r.main && side > 0 && q.z > 80 && q.z < 480;
+    // West side of the SB lanes from the 5th St bridge to south of North Ave: black picket fence (p14, p15, and the
+    // 2020 Commons photo of the exit 249D gantry); else chain-link.
+    const picket = (q) => !r.nb && r.main && side > 0 && q.z > OPEN_Z0 && q.z < 480;
     for (let i = 0; i < run.length - 1; i++) {
       // quads below are wound for the right-hand side; swapping the ends winds them for the left
       const [a, b] = side > 0 ? [run[i], run[i + 1]] : [run[i + 1], run[i]];
@@ -472,12 +481,168 @@ export async function build(ctx) {
       const a = [p0[0], p0[1], p0[2]], b = [p1[0], p1[1], p1[2]], c2 = [p1[0], q.top + 0.04, p1[2]], d = [p0[0], q.top + 0.06, p0[2]];
       if (sg > 0) quad(G, a, b, c2, d, col.wall, [PLAIN]); else quad(G, b, a, d, c2, col.wall, [PLAIN]);
     }
-    for (const q of run) tops.push(q);
+    for (const q of run) { tops.push(q); q.emitted = true; }
     // trees stay off the wall tops
     const L = [], R2 = [];
     for (const q of run) { L.push(q.x - q.nx * 1, q.z - q.nz * 1); R2.unshift(q.x + q.nx * (q.T + 2), q.z + q.nz * (q.T + 2)); }
     for (let i = 0; i < R2.length; i += 2) L.push(R2[i], R2[i + 1]);
     treeless.push(fl(L));
+  }
+
+  // The open stretch west of the SB lanes (OPEN_Z0..OPEN_Z1): a Jersey barrier just outside the paved shoulder, or
+  // outside the 249D ramp where it runs beside or inside the SB pavement, and a black picket right-of-way fence 2 m
+  // behind it on the ground. It carries on from the end of the wall run at the 5th St bridge without a gap.
+  function openEdge() {
+    // the ramps as single OSM ways: ground.js paves each with its own width (the 249D chain carries the widest, 7.6 m)
+    const links = ctx.world.roads.filter((w) => w.kind === 'motorway_link' && trenchIds.has(w.id));
+    const nearPt = (p, x, z) => {
+      let best = [1e9, 0, 0];
+      for (let i = 0; i < p.length - 2; i += 2) {
+        const ax = p[i], az = p[i + 1], bx = p[i + 2] - ax, bz = p[i + 3] - az, L2 = bx * bx + bz * bz || 1;
+        const u = Math.max(0, Math.min(1, ((x - ax) * bx + (z - az) * bz) / L2)), qx = ax + bx * u, qz = az + bz * u, dd = Math.hypot(qx - x, qz - z);
+        if (dd < best[0]) best = [dd, qx, qz];
+      }
+      return best;
+    };
+    // the ramps running beside a centreline point on this side (nearest point square across, not one of their ends
+    // ahead or behind): [centre offset along the normal, width]
+    const beside = (q) => {
+      const out = [];
+      for (const w of links) {
+        const [dd, mx, mz] = nearPt(w.pts, q.cx, q.cz);
+        if (dd > 40) continue;
+        const sc = (mx - q.cx) * q.nx + (mz - q.cz) * q.nz, along = (mx - q.cx) * q.nz - (mz - q.cz) * q.nx;
+        if (sc > 0 && Math.abs(along) < 2) out.push([sc, w.width]);
+      }
+      return out;
+    };
+    opens.sort((a, b) => a.cz - b.cz);
+    const pts = [];
+    for (const q of opens) {
+      const last = pts[pts.length - 1];
+      if (last && Math.hypot(q.cx - last.cx, q.cz - last.cz) < 1) continue;   // the shared end of two SB ways
+      // the barrier's road-side foot 0.1 m past the paved shoulder, and 0.3 m past the edge of a ramp on this side
+      let req = q.r.hw + padOf(q.r);
+      for (const [sc, w] of beside(q)) req = Math.max(req, sc + w / 2 + 0.3);
+      pts.push({ ...q, o: req + 0.72 });
+    }
+    // The face line never comes in closer than required, and steps out or in at most 1 in 12 (the SB pavement narrows
+    // by 1.65 m where the exit lane leaves at the 249D gore, z -100).
+    const d = [0];
+    for (let i = 1; i < pts.length; i++) d.push(d[i - 1] + Math.hypot(pts[i].cx - pts[i - 1].cx, pts[i].cz - pts[i - 1].cz));
+    // A wall run ending just past either end pins the line too, so the barrier carries on straight out of its foot.
+    const pins = pts.map((p, i) => ({ d: d[i], o: p.o }));
+    for (const [p, dp, sg] of pts.length ? [[pts[0], 0, -1], [pts[pts.length - 1], d[d.length - 1], 1]] : []) {
+      const x = p.cx + p.nx * p.o, z = p.cz + p.nz * p.o;
+      for (const e of sbEnds) {
+        if (e.between || Math.hypot(e.x - x, e.z - z) > 12) continue;
+        // along the road (tangent (nz, -nx) on this side) and across it
+        const de = (e.x - p.cx) * p.nz - (e.z - p.cz) * p.nx, oe = (e.x - p.cx) * p.nx + (e.z - p.cz) * p.nz;
+        if (de * sg > 0) pins.push({ d: dp + de, o: oe });
+      }
+    }
+    const oS = pts.map((_, i) => Math.max(...pins.map((p) => p.o - Math.abs(d[i] - p.d) / 12)));
+    // barrier face points (x, z), barrier base y (the road beside it), fence foot (fx, fz, fy)
+    const FH = 1.9;
+    // The fence stands 2 m behind the barrier, closer (down to 0.8 m) where a street runs right behind (Williams St
+    // beside the 249D ramp), and not at all where even that is within about 0.5 m of the street. The barrier stops where its middle would
+    // be on a street (the ramp meets Williams St).
+    const P = pts.map((p, i) => {
+      const o = oS[i], x = p.cx + p.nx * o, z = p.cz + p.nz * o;
+      const fo = [2, 1.4, 0.8].find((k) => !blocked(x + p.nx * k, z + p.nz * k) && !blocked(x + p.nx * (k + 0.5), z + p.nz * (k + 0.5))), fx = x + p.nx * (fo ?? 2), fz = z + p.nz * (fo ?? 2);
+      const fy = H(fx, fz) - 0.15;
+      return { x, z, nx: p.nx, nz: p.nz, s: d[i], y: H(x - p.nx * 0.62, z - p.nz * 0.62), fx, fz, fy, ft: fy + 0.15 + FH, ok: !blocked(x - p.nx * 0.3, z - p.nz * 0.3), fok: fo !== undefined };
+    });
+    // runs: consecutive samples no more than 2.5 steps apart, none on a street
+    const runs = [];
+    let cur = [];
+    for (const q of [...P, null]) {
+      if (q && q.ok && (!cur.length || Math.hypot(q.x - cur[cur.length - 1].x, q.z - cur[cur.length - 1].z) < STEP * 2.5)) { cur.push(q); continue; }
+      if (cur.length > 1) runs.push(cur);
+      cur = q && q.ok ? [q] : [];
+    }
+    // The gore south of North Ave: the 249D ramp climbs beside the SB lanes and stands 1-2.5 m over their edge across
+    // a 5 m grass slope, until the wall between them starts (z ~240). A Jersey barrier on the ramp's inner edge, facing
+    // the ramp, from where the drop passes 0.6 m on, carried to the start of that wall. Its samples use the reversed
+    // normal (the barrier's road side toward the ramp), and run north to south so the quads face the ramp.
+    const gore = (q) => {
+      const e = Math.min(...beside(q).map(([sc, w]) => sc - w / 2));   // the ramp's inner edge
+      if (!(e < 40)) return null;
+      const x = q.cx + q.nx * (e - 0.72), z = q.cz + q.nz * (e - 0.72);
+      return { x, z, nx: -q.nx, nz: -q.nz, s: 0, y: H(q.cx + q.nx * e, q.cz + q.nz * e), fok: false, gore: true, e };
+    };
+    let gr = [];
+    for (const q of pts) {
+      const g = q.cz > 140 ? gore(q) : null, w0 = q.r.hw + padOf(q.r);
+      if (g && g.e > w0 + 2 && g.y - H(q.cx + q.nx * (w0 + 0.3), q.cz + q.nz * (w0 + 0.3)) > 0.6) { gr.push(g); continue; }
+      if (gr.length > 1) runs.push(gr.reverse());
+      gr = [];
+    }
+    if (gr.length) {
+      // on to the first sample of the between-wall just north
+      const l = gr[gr.length - 1];
+      const e = sbEnds.find((w) => w.between && w.cz > l.z && Math.hypot(w.x - l.x, w.z - l.z) < 12), g = e && gore(e);
+      if (g) gr.push(g);
+      if (gr.length > 1) runs.push(gr.reverse());
+    }
+    for (const run of runs) {
+      // join a wall run ending close by: start (or end) at its last face point, the fence at its coping fence
+      if (!run[0].gore) for (const [q, at0] of [[run[0], true], [run[run.length - 1], false]]) {
+        let best = null, bd = 9;
+        for (const e of sbEnds) { if (e.between) continue; const dd = Math.hypot(e.x - q.x, e.z - q.z); if (dd < bd) { bd = dd; best = e; } }
+        if (!best) continue;
+        // the fence there runs from the ground (the bank beside the wall's end) up to its height over the coping
+        const fx = best.x + best.nx * 0.25, fz = best.z + best.nz * 0.25;
+        const j = { x: best.x, z: best.z, nx: best.nx, nz: best.nz, s: q.s + (at0 ? -bd : bd), y: best.yf, fx, fz, fy: Math.min(best.top + 0.06, H(fx, fz) - 0.15), ft: best.top + 0.06 + FH, fok: true };
+        if (at0) run.unshift(j); else run.push(j);
+      }
+      const L = [], R2 = [];
+      for (let i = 0; i < run.length - 1; i++) {
+        const a = run[i], b = run[i + 1];
+        const A = (q, o, y) => [q.x + q.nx * o, y, q.z + q.nz * o];
+        const ja = a.y + 0.03, jb = b.y + 0.03;
+        // Jersey barrier (as at the wall foot) and its back face, down into the ground behind it
+        quad(G, A(b, -0.62, jb - 0.3), A(a, -0.62, ja - 0.3), A(a, -0.5, ja + 0.33), A(b, -0.5, jb + 0.33), col.barrier, [BARRIER]);
+        quad(G, A(b, -0.5, jb + 0.33), A(a, -0.5, ja + 0.33), A(a, -0.16, ja + 0.81), A(b, -0.16, jb + 0.81), col.barrier, [BARRIER]);
+        quad(G, A(b, -0.16, jb + 0.81), A(a, -0.16, ja + 0.81), A(a, 0.02, ja + 0.81), A(b, 0.02, jb + 0.81), col.barrier, [BARRIER]);
+        const ba = Math.min(ja, H(a.x + a.nx * 0.02, a.z + a.nz * 0.02)) - 0.3, bb = Math.min(jb, H(b.x + b.nx * 0.02, b.z + b.nz * 0.02)) - 0.3;
+        quad(G, A(a, 0.02, ba), A(b, 0.02, bb), A(b, 0.02, jb + 0.81), A(a, 0.02, ja + 0.81), col.barrier, [BARRIER]);
+        coll.addPolygon(fl([a.x - a.nx * 0.65, a.z - a.nz * 0.65, b.x - b.nx * 0.65, b.z - b.nz * 0.65, b.x + b.nx * 0.02, b.z + b.nz * 0.02, a.x + a.nx * 0.02, a.z + a.nz * 0.02]),
+          { top: Math.max(ja, jb) + 0.81, bottom: Math.min(ba, bb) - 0.5, id: 'connector:barrier', walkable: false });
+        // fence: posts every 2.6 m in the shader, its foot a little into the ground
+        if (a.fok && b.fok && Math.hypot(b.fx - a.fx, b.fz - a.fz) < STEP * 3) {
+          // v is the height under the top (FH at the top), so the rails stay level where the panel is taller
+          quad(F, [b.fx, b.fy, b.fz], [a.fx, a.fy, a.fz], [a.fx, a.ft, a.fz], [b.fx, b.ft, b.fz], col.picket, [PICKET, 0, 0, FH], [b.s, FH - b.ft + b.fy, a.s, FH - a.ft + a.fy, a.s, FH, b.s, FH]);
+          const tx = b.fx - a.fx, tz = b.fz - a.fz, tl = Math.hypot(tx, tz) || 1, ux = (-tz / tl) * 0.12, uz = (tx / tl) * 0.12;
+          coll.addPolygon(fl([a.fx - ux, a.fz - uz, b.fx - ux, b.fz - uz, b.fx + ux, b.fz + uz, a.fx + ux, a.fz + uz]),
+            { top: Math.max(a.ft, b.ft), bottom: Math.min(a.fy, b.fy) - 0.3, id: 'connector:fence', walkable: false });
+        }
+        nWalls++;
+      }
+      // no trees on the barrier or the fence line
+      for (const q of run) { L.push(q.x - q.nx * 1, q.z - q.nz * 1); R2.unshift(q.x + q.nx * 3, q.z + q.nz * 3); }
+      for (let i = 0; i < R2.length; i += 2) L.push(R2[i], R2[i + 1]);
+      treeless.push(fl(L));
+    }
+    // The Third Street Tunnel (OSM w144417823), a footway under the Connector that Georgia Tech closed in 2008: the
+    // campus path ends at its west portal, just in front of the fence. A concrete headwall with the dark opening and a
+    // locked black gate; the tunnel itself is not modelled.
+    for (const t of ctx.world.roads) {
+      if (!t.tunnel || !FOOT.has(t.kind)) continue;
+      const p = t.pts, n = p.length;
+      for (const [ex, ez, ox, oz] of [[p[0], p[1], p[2], p[3]], [p[n - 2], p[n - 1], p[n - 4], p[n - 3]]]) {
+        if (!P.some((q) => q.fok && Math.hypot(q.fx - ex, q.fz - ez) < 6)) continue;
+        const ul = Math.hypot(ex - ox, ez - oz) || 1, ux = (ex - ox) / ul, uz = (ez - oz) / ul, y = H(ex, ez), yT = y + 2.9;
+        // (b out of the portal, a across it)
+        const Q = (a, b, yy) => [ex + ux * b - uz * a, yy, ez + uz * b + ux * a];
+        box(G, ex - ux * 0.2, ez - uz * 0.2, 0.2, 2, y - 0.6, yT, Math.atan2(uz, ux), col.wall);
+        quad(G, Q(1.3, 0.01, y - 0.05), Q(-1.3, 0.01, y - 0.05), Q(-1.3, 0.01, y + 2.5), Q(1.3, 0.01, y + 2.5), col.vms, [PLAIN]);
+        quad(F, Q(1.3, 0.12, y - 0.05), Q(-1.3, 0.12, y - 0.05), Q(-1.3, 0.12, y + 2.45), Q(1.3, 0.12, y + 2.45), col.picket, [PICKET, 0, 0, 2.5], [0, 0, 2.6, 0, 2.6, 2.5, 0, 2.5]);
+        const ring = [Q(2, 0.2, 0), Q(-2, 0.2, 0), Q(-2, -0.4, 0), Q(2, -0.4, 0)];
+        coll.addPolygon(fl(ring.flatMap((v) => [v[0], v[2]])), { top: yT, bottom: y - 1, id: 'connector:portal', walkable: false });
+        treeless.push(fl([Q(3, 1, 0), Q(-3, 1, 0), Q(-3, -1, 0), Q(3, -1, 0)].flatMap((v) => [v[0], v[2]])));
+      }
+    }
   }
 
   // ---------------------------------------------------------------- median: barrier or split-level wall, lights

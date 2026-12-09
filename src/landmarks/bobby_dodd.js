@@ -12,6 +12,8 @@
 //   navy and gold pattern, plain GT text, no sponsor marks), and Wardlaw's curved brick front and stair on North Ave;
 // - the Fanning Center (2026) in the north-east corner: brick and cast stone with tall recessed windows, the glass
 //   lantern with GEORGIA TECH under a deep timber-soffit roof.
+// - the north-west corner on the Freshman Hill side: Gate 4 with the white hairpin ramp to the 200 level and Gate 5
+//   in the brick-pier and iron fence line from the north wing to the west stands (both open, walk-through).
 // The field (lines procedural, end-zone letters and numbers from a small canvas) is its own mesh and material; the
 // rest is one merged mesh with one material whose surface kinds are painted in the fragment shader. No logos.
 // The DEM blurs the bowl banks: the floor mesh follows the terrain grid at max(field, ground + 7 cm), the west field
@@ -33,7 +35,7 @@ export const meta = {
 
 // Surface kinds painted by the shader.
 const PLAIN = 0, BRICK = 1, GLASS = 2, TREAD = 3, RISER = 4, CONC = 5, UNDER = 6, SCREEN = 7, SIGN = 8, FLOOD = 9,
-  LED = 10, STONE = 11, RAIL = 12, ROH = 13, LAMP = 14;
+  LED = 10, STONE = 11, RAIL = 12, ROH = 13, LAMP = 14, MESH = 15;
 const UP = [0, 1, 0], DOWN = [0, -1, 0];
 const T01 = [[0, 0], [0, 0], [1, 0], [1, 0]];      // quad uv: x = 0 on the first edge, 1 on the opposite one
 // Datums (world y, metres) and the field frame.
@@ -44,6 +46,7 @@ const NU_F = 158.0, NU_B = 114.8, NU_E = 436.8;     // north upper deck: front, 
 const WROOF = 15.4;                                 // Wardlaw parapet
 const SANS = '"Helvetica Neue", Helvetica, Arial, sans-serif';
 const SLAB = 'Rockwell, "Roboto Slab", "Clarendon", Georgia, serif';
+const SERIF = '"Times New Roman", Times, Georgia, serif';   // lining figures (Georgia's old-style 5 drops)
 
 // West end of the north stand: the diagonal wing whose back face looks south-west (OSM corners).
 const xwN = (z) => (z >= 134.7 ? 369.6 + (z - 173) * (38.1 / 38.3) : z >= 124.6 ? 331.5 + (134.7 - z) * (10.3 / 10.1) : 341.8 + (124.6 - z) * (26 / 10.7));
@@ -59,6 +62,7 @@ export async function build(ctx) {
     frame: C('#1C1F24'), fbrick: C('#82443A'), fstone: C('#D9CDB4'), fframe: C('#2B2E30'), soffit: C('#C08A55'),
     post: C('#D9B83A'), block: C('#C9C2B0'), dark: C('#24272B'), roof: C('#B9B9B4'), cap: C('#3A3F47'),
     bronze: C('#4A4036'), signNavy: C('#0E2747'), lamp: C('#F2D9A8'), precast: C('#D6D6D0'), alley: C('#8D8C87'),
+    gateBr: C('#4B3A2C'), gateHdr: C('#5A4332'), leaf: C('#2E3033'), iron: C('#1F2022'), signGold: C('#D9C48E'),
   };
   const G = geoBuilder();
   const CL = [];                                    // colliders, registered at the end
@@ -397,6 +401,229 @@ export async function build(ctx) {
     addC(rect(x0, z0, x0 + 7.5, z1), 24.4, yb - 1, 'northTower');
   }
 
+  // ---- north-west corner, the Freshman Hill side: Gate 4 with its ramp to the 200 level, and Gate 5.
+  // Positions from the 2026 stadium map (Gate 4 at the north end of the west stands next to the ramp, Gate 5 at the
+  // tip of the north stands) and an aerial (the white hairpin ramp at x 338-345, z 152-173, a fence line ~4 m east
+  // of it from the north wing to the west stands). The look follows the Knoll (Gate 2) and Reeder (Gate 3) gates on
+  // the west side: dark-brown steel posts and header with the name in cream serif capitals, gold "GATE n" and
+  // "NO RE-ENTRY" boards on top, folding expanded-metal leaves; the fixed runs are black iron pickets between brick
+  // piers with cast-stone caps, as at the Anclien Gate (Gate 10). Both gates stand open, leaves folded back against
+  // the posts. The real headers carry donor names that could not be confirmed, so they read "GATE 4" / "GATE 5".
+  {
+    const lo = (x0, z0, x1, z1) => hStat(x0, z0, x1, z1, 0.3).lo - 0.3;
+    const hi = (x0, z0, x1, z1) => hStat(x0, z0, x1, z1, 0.3).hi;
+    // one expanded-metal leaf, 5 cm thick, centred on the segment a-b
+    const leaf = (ax, az, bx, bz, y0, y1) => {
+      const L = Math.hypot(bx - ax, bz - az), nx = ((bz - az) / L) * 0.025, nz = (-(bx - ax) / L) * 0.025;
+      const p = (x, z, s, y) => [x + nx * s, y, z + nz * s];
+      G.poly([p(ax, az, 1, y0), p(bx, bz, 1, y0), p(bx, bz, 1, y1), p(ax, az, 1, y1)], [nx, 0, nz], col.leaf, MESH, L, y1 - y0, 0, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+      G.poly([p(bx, bz, -1, y0), p(ax, az, -1, y0), p(ax, az, -1, y1), p(bx, bz, -1, y1)], [-nx, 0, -nz], col.leaf, MESH, L, y1 - y0, 0, [[1, 0], [0, 0], [0, 1], [1, 1]]);
+      G.poly([p(ax, az, 1, y1), p(bx, bz, 1, y1), p(bx, bz, -1, y1), p(ax, az, -1, y1)], UP, col.leaf, PLAIN);
+      G.poly([p(ax, az, 1, y0), p(bx, bz, 1, y0), p(bx, bz, -1, y0), p(ax, az, -1, y0)], DOWN, col.leaf, PLAIN);
+      G.poly([p(bx, bz, 1, y0), p(bx, bz, -1, y0), p(bx, bz, -1, y1), p(bx, bz, 1, y1)], [bx - ax, 0, bz - az], col.leaf, PLAIN);
+    };
+    // A gate portal across a north-south line at x = xl, public side to the west. pa / pb: the posts' [z0, z1];
+    // ys: the threshold. The leaves are hinged at the posts' inner east corners and folded back to the east, in
+    // stacks against both posts, or all against the south post (southOnly) where the north side must stay clear.
+    const portal = (xl, pa, pb, ys, num, southOnly = false) => {
+      const yH0 = ys + 2.95, yH1 = ys + 3.55, za = pa[0], zb = pb[1];
+      for (const [z0, z1] of [pa, pb]) {
+        G.box(xl - 0.15, xl + 0.15, lo(xl - 0.15, z0, xl + 0.15, z1), yH0, z0, z1, col.gateBr, PLAIN, null);
+        addC(rect(xl - 0.15, z0, xl + 0.15, z1), yH1, ys - 1, 'gatePost', false);
+      }
+      G.box(xl - 0.2, xl + 0.2, yH0, yH1, za, zb, col.gateBr, PLAIN, col.gateBr, PLAIN);
+      G.hrect(xl - 0.2, xl + 0.2, za, zb, yH0, false, col.gateBr, PLAIN);
+      addC(rect(xl - 0.2, za, xl + 0.2, zb), yH1, yH0, 'gateHeader', false);
+      G.sign([xl - 0.23, za + 0.15], [xl - 0.23, zb - 0.15], yH0 + 0.08, yH1 - 0.08, atlasUV('hdr' + num), col.gateHdr, 1, 0.3, 0);
+      // light strips under the header (the gates are lit at night)
+      for (const x of [xl - 0.12, xl + 0.06]) {
+        G.box(x, x + 0.06, yH0 - 0.05, yH0, pa[1] + 0.2, pb[0] - 0.2, col.gateBr, PLAIN, null);
+        G.hrect(x, x + 0.06, pa[1] + 0.2, pb[0] - 0.2, yH0 - 0.05, false, col.lamp, LAMP);
+      }
+      // gold boards standing on the header
+      const L = zb - za;
+      [['gate', 'n' + num], ['no', 'reentry'], ['gate', 'n' + num]].forEach(([t, b], i) => {
+        const zc = za + L * (0.2 + 0.3 * i), y = yH1;
+        G.box(xl - 0.02, xl + 0.02, y, y + 0.62, zc - 0.3, zc + 0.3, col.signGold, PLAIN, col.signGold, PLAIN);
+        const tx = xl - 0.04, two = t === 'no';
+        G.sign([tx, zc - 0.26], [tx, zc + 0.26], y + (two ? 0.4 : 0.44), y + (two ? 0.55 : 0.57), atlasUV(t), col.signGold, 2, 0, 0);
+        G.sign([tx, zc - (two ? 0.28 : 0.2)], [tx, zc + (two ? 0.28 : 0.2)], y + (two ? 0.2 : 0.08), y + (two ? 0.33 : 0.41), atlasUV(b), col.signGold, 2, 0, 0);
+      });
+      // leaves: bi-fold pairs, folded back against the posts
+      const open = pb[0] - pa[1], n = Math.max(1, Math.round(open / 2)), w = open / (2 * n), yl0 = ys + 0.04, yl1 = ys + 2.45;
+      const nN = southOnly ? 0 : n, nS = southOnly ? 2 * n : n;
+      for (let i = 0; i < nN; i++) { const z = pa[1] + 0.025 + i * 0.05; leaf(xl + 0.15, z, xl + 0.15 + w, z, yl0, yl1); }
+      for (let i = 0; i < nS; i++) { const z = pb[0] - 0.025 - i * 0.05; leaf(xl + 0.15, z, xl + 0.15 + w, z, yl0, yl1); }
+      if (nN) addC(rect(xl + 0.15, pa[1], xl + 0.15 + w, pa[1] + 0.05 * nN), yl1, ys - 1, 'gateLeaf', false);
+      addC(rect(xl + 0.15, pb[0] - 0.05 * nS, xl + 0.15 + w, pb[0]), yl1, ys - 1, 'gateLeaf', false);
+    };
+
+    // -- Gate 5: the fence line from the north wing's diagonal face to the end wall of the west stands
+    const XG = 348.6, zF = 173.0 + ((XG - 369.6) * 38.3) / 38.1;   // where the line meets the diagonal face
+    const P5a = [160.3, 160.6], P5b = [166.7, 167.0];
+    const ys5 = hi(XG - 0.15, P5a[1], XG + 0.15, P5b[0]) + 0.04;
+    // a level concrete landing through the opening (the leaves swing over it)
+    const xP = XG + 2.3, zS = P5b[0];
+    G.box(XG - 0.15, xP, lo(XG - 0.15, P5a[1], xP, zS), ys5, P5a[1], zS, col.conc, CONC, col.concL, CONC, 0.4, 1.5);
+    addC(rect(XG - 0.15, P5a[1], xP, zS), ys5, ys5 - 2, 'gate5Landing');
+    // A guard rail (top and middle rail, posts) along a run of nosings [x, y] at z = zr, wherever a flank stands
+    // well above the ground beside it.
+    const guard = (pts, zr) => {
+      for (let k = 0; k + 1 < pts.length; k++) {
+        const [xa, ya] = pts[k], [xb, yb2] = pts[k + 1];
+        for (const h of [0.5, 1.0]) G.beam([xa, ya + h, zr], [xb, yb2 + h, zr], 0.05, 0.05, col.iron, PLAIN);
+        addC(rect(xa, zr - 0.04, xb, zr + 0.04), Math.max(ya, yb2) + 1.03, Math.min(ya, yb2) - 0.5, 'gate5Rail', false);
+      }
+      pts.forEach(([x, y], k) => { if (k % 3 === 0 || k === pts.length - 1) G.beam([x, y, zr], [x, y + 1.03, zr], 0.05, 0.05, col.iron, PLAIN); });
+    };
+    // Inside, the court falls about 6 m to the field-level corner of the north end zone, and it falls across the
+    // flight too (high against the north wing, low by the west stands). The flight runs down until it meets grade,
+    // with a landing after 15 risers. Where the bank stands above a tread on the north side, the tread is cut back and
+    // a stepped cheek wall holds the bank, so the treads narrow as the flight descends. The flanks are solid concrete
+    // down to the ground, with guard rails where they stand well above it.
+    const wingZ = (x) => 173.0 + ((x - 369.6) * 38.3) / 38.1;   // the north wing's diagonal face
+    // (the rails start clear of the folded leaves, which guard the first metre themselves)
+    const xR = XG + 1.3, railS = [[xR, ys5], [xP, ys5]], railsN = [[]];
+    if (ys5 - H(xP, P5a[1] - 0.1) > 0.4) railsN[0].push([xR, ys5], [xP, ys5]);
+    let zPrev = P5a[1];                                            // the cut line only ever moves south
+    for (let i = 1, x = xP; i <= 40; i++) {
+      const top = ys5 - i * 0.2, x1 = x + (i === 15 ? 1.4 : 0.32);
+      let zn = Math.max(zPrev, wingZ(x1) + 0.3);
+      while (zn < zS - 1.2 && hStat(x, zn, x1, zn, 0.1).hi > top - 0.03) zn += 0.1;
+      const g = hStat(x, zn, x1, zS, 0.25);
+      if (g.lo >= top - 0.15) break;                              // this tread would sit on the ground: grade reached
+      G.box(x, x1, g.lo - 0.3, top, zn, zS, col.conc, CONC, col.concL, CONC, 0.4, 1.5);
+      addC(rect(x, zn, x1, zS), top, g.lo - 0.3, 'gate5Step');
+      // cheek wall against the bank: 0.6 m above the tread, wide enough to cover the bank cut back since the last tread
+      const zc = Math.min(zPrev, zn - 0.25), ch = hStat(x, zc, x1, zn, 0.1);
+      if (ch.hi > top - 0.3) {
+        const ct = Math.max(top + 0.6, ch.hi + 0.15);
+        G.box(x, x1, ch.lo - 0.3, ct, zc, zn, col.conc, CONC, col.precast, CONC, 0.4, 1.5);
+        addC(rect(x, zc, x1, zn), ct, ch.lo - 0.3, 'gate5Cheek', false);
+      }
+      zPrev = zn;
+      // the rails follow the nosings (the treads' east edges); on the long landing, level from the pitch line on
+      const nose = x1 - x > 0.5 ? [[x + 0.32, top], [x1, top]] : [[x1, top]];
+      const runN = railsN[railsN.length - 1];
+      if (ch.hi <= top - 0.3 && top - ch.lo > 0.4) runN.push(...nose); else if (runN.length) railsN.push([]);
+      railS.push(...nose);
+      x = x1;
+    }
+    guard(railS, zS - 0.05);
+    for (const r of railsN) if (r.length > 2) guard(r, P5a[1] + 0.05);
+    // the public approach: the ground falls about 1.5 m across the 3.9 m between the ramp and the fence, so a paved
+    // flight comes down it to the landing (its treads sit on the bank)
+    for (let i = 1, x = XG - 0.15; i <= 10 && x - 0.44 > 344.95; i++, x -= 0.44) {
+      const top = ys5 + i * 0.21, g = hStat(x - 0.44, P5a[1], x, zS, 0.3);
+      if (g.lo >= top - 0.05) break;
+      G.box(x - 0.44, x, g.lo - 0.3, top, P5a[1], zS, col.conc, CONC, col.concL, CONC, 0.4, 1.5);
+      addC(rect(x - 0.44, P5a[1], x, zS), top, g.lo - 0.3, 'gate5Approach');
+    }
+    portal(XG, P5a, P5b, ys5, 5);
+    // brick piers and iron fence panels on a brick kerb; the end piers bury into the wing face and the stand wall
+    const piers = [[zF - 0.3, zF + 0.3], [155.9, 156.5], [159.7, 160.3], [167.0, 167.6], [169.7, 170.3], [172.45, 173.1]];
+    const panels = [[0, 1], [1, 2], [3, 4], [4, 5]];
+    const ptop = panels.map(([a, b]) => {
+      const z0 = piers[a][1], z1 = piers[b][0], yk = hi(XG - 0.15, z0, XG + 0.15, z1) + 0.35;
+      G.box(XG - 0.15, XG + 0.15, lo(XG - 0.15, z0, XG + 0.15, z1), yk, z0, z1, col.brick, BRICK, null);
+      G.box(XG - 0.18, XG + 0.18, yk, yk + 0.06, z0, z1, col.stone, STONE, col.stone, STONE);
+      // iron pickets (real bars, so the fence reads see-through) through a bottom and a top rail; a little heavier
+      // and wider spaced than real ones so they hold together at a distance instead of shimmering
+      for (const y of [yk + 0.2, yk + 1.82]) G.box(XG - 0.025, XG + 0.025, y, y + 0.06, z0, z1, col.iron, PLAIN, col.iron, PLAIN);
+      const nb = Math.round((z1 - z0) / 0.15);
+      for (let k = 1; k < nb; k++) { const z = z0 + ((z1 - z0) * k) / nb; G.box(XG - 0.018, XG + 0.018, yk + 0.06, yk + 1.96, z - 0.018, z + 0.018, col.iron, PLAIN, col.iron, PLAIN); }
+      addC(rect(XG - 0.18, z0, XG + 0.18, z1), yk + 1.96, yk - 2, 'gateFence', false);
+      return yk + 1.96;
+    });
+    piers.forEach(([z0, z1], i) => {
+      const yt = Math.max(...panels.map(([a, b], j) => (a === i || b === i ? ptop[j] : -Infinity)), ys5 + 2.2) + 0.3;
+      G.box(XG - 0.3, XG + 0.3, lo(XG - 0.3, z0, XG + 0.3, z1), yt, z0, z1, col.brick, BRICK, null);
+      G.box(XG - 0.36, XG + 0.36, yt, yt + 0.14, z0 - 0.06, z1 + 0.06, col.stone, STONE, col.stone, STONE);
+      addC(rect(XG - 0.36, z0 - 0.06, XG + 0.36, z1 + 0.06), yt + 0.14, yt - 4, 'gatePier', false);
+    });
+
+    // -- Gate 4 and the white hairpin ramp: in at the bottom landing (west lane), north to the turnaround, back
+    // south up the east lane to the doors in the west stands' end wall. 1:12 runs, 1.07 m parapets.
+    const xw0 = 338.1, xw1 = 338.4, xd0 = 341.2, xd1 = 341.6, xe0 = 344.4, xe1 = 344.7, zW = 173.0, zL = 169.4, zN = 155.5;
+    const RISE = 1.15, PAR = 1.07, cx = (xw0 + xe1) / 2, R0 = cx - xw1, R1 = cx - xw0;
+    const y0 = hi(xw1, zL, xd0, zW) + 0.06, yN = y0 + RISE, yT = y0 + 2 * RISE, yb = low(337, 151, 346, 173);
+    const yW = (z) => y0 + (RISE * (zL - z)) / (zL - zN), yE = (z) => yN + (RISE * (z - zN)) / (zL - zN);
+    const wc = col.precast, sc = col.concL;
+    // decks
+    G.poly([[xw1, y0, zL], [xd0, y0, zL], [xd0, yN, zN], [xw1, yN, zN]], UP, sc, CONC, 1.2, 1.4);
+    G.hrect(xw1, xd0, zL, zW, y0, true, sc, CONC, 1.2, 1.4);
+    G.poly([[xd1, yN, zN], [xe0, yN, zN], [xe0, yT, zL], [xd1, yT, zL]], UP, sc, CONC, 1.2, 1.4);
+    G.hrect(xd1, xe0, zL, zW, yT, true, sc, CONC, 1.2, 1.4);
+    const SEG = 8, arc = (r, i) => { const a = Math.PI + (i / SEG) * Math.PI; return [cx + Math.cos(a) * r, zN + Math.sin(a) * r]; };
+    const disc = [];
+    for (let i = 0; i <= SEG; i++) { const [x, z] = arc(R0, i); disc.push([x, yN, z]); }
+    G.poly(disc, UP, sc, CONC, 1.2, 1.4);
+    // a parapet wall along z with its top following top(z); faces: out (to -x if sgn < 0), in from deck(z)
+    const par = (xa, xb, za, zb, top, deck, sgn) => {
+      const xo = sgn < 0 ? xa : xb, xi = sgn < 0 ? xb : xa;
+      G.poly([[xo, yb, za], [xo, yb, zb], [xo, top(zb), zb], [xo, top(za), za]], [sgn, 0, 0], wc, CONC, 1.2, 2.4);
+      G.poly([[xi, deck(za), za], [xi, deck(zb), zb], [xi, top(zb), zb], [xi, top(za), za]], [-sgn, 0, 0], wc, CONC, 1.2, 2.4);
+      G.poly([[xa, top(za), za], [xb, top(za), za], [xb, top(zb), zb], [xa, top(zb), zb]], UP, col.whiteW, PLAIN);
+      for (let z = za; z < zb - 0.01; z += 1.0) {
+        const z1 = Math.min(zb, z + 1.0);
+        addC(rect(xa, z, xb, z1), Math.max(top(z), top(z1)), yb, 'rampWall', false);
+      }
+    };
+    par(xw0, xw1, zN, zL, (z) => yW(z) + PAR, yW, -1);
+    par(xe0, xe1, zN, zL, (z) => yE(z) + PAR, yE, 1);
+    par(xe0, xe1, zL, zW + 0.05, () => yT + PAR, () => yT, 1);
+    // the divider between the lanes: its top follows the higher (east) lane
+    const dTop = (z) => (z <= zL ? yE(z) : yT) + PAR;
+    for (const [za, zb, dw] of [[zN, zL, yW], [zL, zW + 0.05, () => y0]]) {
+      G.poly([[xd0, dw(za), za], [xd0, dw(zb), zb], [xd0, dTop(zb), zb], [xd0, dTop(za), za]], [-1, 0, 0], wc, CONC, 1.2, 2.4);
+      G.poly([[xd1, dTop(za) - PAR, za], [xd1, dTop(zb) - PAR, zb], [xd1, dTop(zb), zb], [xd1, dTop(za), za]], [1, 0, 0], wc, CONC, 1.2, 2.4);
+      G.poly([[xd0, dTop(za), za], [xd1, dTop(za), za], [xd1, dTop(zb), zb], [xd0, dTop(zb), zb]], UP, col.whiteW, PLAIN);
+      for (let z = za; z < zb - 0.01; z += 1.0) addC(rect(xd0, z, xd1, Math.min(zb, z + 1.0)), dTop(Math.min(zb, z + 1.0)), yb, 'rampWall', false);
+    }
+    G.poly([[xd0, yN, zN], [xd1, yN, zN], [xd1, yN + PAR, zN], [xd0, yN + PAR, zN]], [0, 0, -1], wc, CONC, 1.2, 2.4);
+    // the rounded north end
+    for (let i = 0; i < SEG; i++) {
+      const [ax, az] = arc(R1, i), [bx, bz] = arc(R1, i + 1), [cx0, cz0] = arc(R0, i), [dx, dz] = arc(R0, i + 1);
+      const am = Math.PI + ((i + 0.5) / SEG) * Math.PI, no = [Math.cos(am), 0, Math.sin(am)], ni = [-no[0], 0, -no[2]];
+      G.poly([[ax, yb, az], [bx, yb, bz], [bx, yN + PAR, bz], [ax, yN + PAR, az]], no, wc, CONC, 1.2, 2.4);
+      G.poly([[cx0, yN, cz0], [dx, yN, dz], [dx, yN + PAR, dz], [cx0, yN + PAR, cz0]], ni, wc, CONC, 1.2, 2.4);
+      G.poly([[ax, yN + PAR, az], [bx, yN + PAR, bz], [dx, yN + PAR, dz], [cx0, yN + PAR, cz0]], UP, col.whiteW, PLAIN);
+      addC([ax, az, bx, bz, dx, dz, cx0, cz0], yN + PAR, yb, 'rampWall', false);
+    }
+    // the bottom landing's open west edge, under Gate 4
+    G.poly([[xw1, yb, zW], [xw1, yb, zL], [xw1, y0, zL], [xw1, y0, zW]], [-1, 0, 0], wc, CONC, 1.2, 2.4);
+    // walkable colliders: lanes in 1 m strips, the landings and the turnaround
+    for (let z = zN; z < zL - 0.01; z += 1.0) {
+      const z1 = Math.min(zL, z + 1.0);
+      addC(rect(xw1, z, xd0, z1), yW((z + z1) / 2), yb, 'ramp');
+      addC(rect(xd1, z, xe0, z1), yE((z + z1) / 2), yb, 'ramp');
+    }
+    addC(rect(xw1, zL, xd0, zW), y0, yb, 'ramp');
+    addC(rect(xd1, zL, xe0, zW), yT, yb, 'ramp');
+    addC(disc.flatMap((p) => [p[0], p[2]]), yN, yb, 'ramp');
+    // the top doors in the end wall: black double doors in a dark-brown steel frame
+    G.poly([[341.95, yT, zW - 0.03], [344.05, yT, zW - 0.03], [344.05, yT + 2.4, zW - 0.03], [341.95, yT + 2.4, zW - 0.03]], [0, 0, -1], col.dark, PLAIN);
+    G.box(341.83, 341.95, yT, yT + 2.52, zW - 0.1, zW, col.gateBr, PLAIN, null);
+    G.box(344.05, 344.17, yT, yT + 2.52, zW - 0.1, zW, col.gateBr, PLAIN, null);
+    G.box(341.83, 344.17, yT + 2.4, yT + 2.52, zW - 0.1, zW, col.gateBr, PLAIN, col.gateBr, PLAIN);
+    G.box(342.6, 343.4, yT + 2.62, yT + 2.72, zW - 0.12, zW, col.gateBr, PLAIN, null);
+    G.hrect(342.6, 343.4, zW - 0.12, zW, yT + 2.62, false, col.lamp, LAMP);
+    // The walk outside Gate 4 lies 0.2-0.5 m below the landing, so a 1:20 concrete apron brings it up flush. Its west
+    // end runs into the foot of the hill, where the rising ground covers it.
+    {
+      const xa = 333.0, za = zL + 0.3, zb = zW - 0.45, ya = y0 - (xw1 - xa) / 20;
+      G.poly([[xa, ya, za], [xa, ya, zb], [xw1, y0, zb], [xw1, y0, za]], UP, sc, CONC, 1.2, 1.4);
+      G.poly([[xa, yb, za], [xw1, yb, za], [xw1, y0, za], [xa, ya, za]], [0, 0, -1], wc, CONC, 1.2, 2.4);
+      G.poly([[xa, yb, zb], [xw1, yb, zb], [xw1, y0, zb], [xa, ya, zb]], [0, 0, 1], wc, CONC, 1.2, 2.4);
+      for (let x = xa; x < xw1 - 0.01; x += 0.5) {
+        const x1 = Math.min(xw1, x + 0.5);
+        addC(rect(x, za, x1, zb), ya + (x1 - xa) / 20, yb, 'gate4Apron');
+      }
+    }
+    // Gate 4 across the landing's open west edge
+    portal((xw0 + xw1) / 2, [zL, zL + 0.3], [zW - 0.45, zW + 0.05], y0, 4, true);
+  }
+
   // ---- east: lower bowl (gold chairbacks between the 25-yard lines) with field-level tunnels
   const EL = { axis: 1, sgn: 1, at: (s, u) => [XE + s, u], u0: 181.0, u1: 301.6, aisle: 10.8, id: 'east' };
   {
@@ -718,11 +945,11 @@ export async function build(ctx) {
       G.hrect(462.5, 487.0, 103.0, 131.5, ly1, false, col.soffit, PLAIN);
       addC(rect(462.5, 103.0, 487.0, 131.5), 22.1, ly1 - 0.3, 'fanningRoof');
     }
-    // the corner forecourt (F01): light concrete slabs in a grid of red brick bands, laid on the ground; a cell is
-    // lifted when the ground at its centre bulges over its corners (the DEM folds here)
+    // the corner forecourt (F01): light concrete slabs in a grid of red brick bands, laid on the ground (data.js
+    // grades it to one plane, so every cell sits the same 6 cm over it)
     const cuts = (a, b) => { const e = []; for (let v = a; v < b - 0.1; v += 3.2) e.push([v, Math.min(v + 0.4, b), 1], [v + 0.4, Math.min(v + 3.2, b), 0]); return e.filter((c) => c[1] > c[0] + 0.05); };
     for (const [x0, x1, bx] of cuts(456.0, 484.5)) for (const [z0, z1, bz] of cuts(87.0, 106.0)) {
-      const h = [H(x0, z0), H(x1, z0), H(x1, z1), H(x0, z1)], up = 0.06 + Math.max(0, H((x0 + x1) / 2, (z0 + z1) / 2) - (h[0] + h[1] + h[2] + h[3]) / 4);
+      const h = [H(x0, z0), H(x1, z0), H(x1, z1), H(x0, z1)], up = 0.06;
       G.poly([[x0, h[0] + up, z0], [x1, h[1] + up, z0], [x1, h[2] + up, z1], [x0, h[3] + up, z1]], UP, bx || bz ? col.brickD : col.concL, bx || bz ? PLAIN : CONC, 100, 100);
     }
   }
@@ -865,6 +1092,7 @@ export async function build(ctx) {
     F(rect(435, 101, 489, 167)),
     F(rect(455, 86, 485, 106)),
     F(rect(474, 300, 488, 347)),
+    F(rect(332.5, 150.5, 362, 173)),   // the north-west gates, the Gate 4 ramp and apron, the Gate 5 flight
   );
   return group;
 }
@@ -882,6 +1110,14 @@ function atlasUV(key) {
     { key: 'wardlaw', text: 'WILLIAM C. WARDLAW JR. CENTER', aspect: 11.6 / 0.45, font: 'Georgia, "Times New Roman", serif', weight: 400 },
     { key: 'gt', text: 'GEORGIA TECH', aspect: 14.3 / 1.6, font: SLAB, weight: 700 },
     { key: 'tech', text: 'TECH', aspect: 2.7 / 0.58, font: SLAB, weight: 700, fill: 1.3 },   // big letters (D17)
+    // the north-west gates: name headers and the gold boards on top of them
+    { key: 'hdr4', text: 'GATE 4', aspect: 3.35 / 0.44, font: SERIF, weight: 700 },
+    { key: 'hdr5', text: 'GATE 5', aspect: 6.4 / 0.44, font: SERIF, weight: 700 },
+    { key: 'gate', text: 'GATE', aspect: 0.52 / 0.13, font: SANS, weight: 800 },
+    { key: 'n4', text: '4', aspect: 0.4 / 0.33, font: SANS, weight: 800, fill: 1.2 },
+    { key: 'n5', text: '5', aspect: 0.4 / 0.33, font: SANS, weight: 800, fill: 1.2 },
+    { key: 'no', text: 'NO', aspect: 0.52 / 0.15, font: SANS, weight: 800 },
+    { key: 'reentry', text: 'RE-ENTRY', aspect: 0.56 / 0.13, font: SANS, weight: 800 },
   ]);
   return ATLAS.uv[key];
 }
@@ -1319,10 +1555,24 @@ if (kind < 0.5) {
   albedo = mix(base * (0.95 + 0.05 * vnoise(P.xz)), uGold * 0.9, plate * lt);
   emissive += uGold * plate * lt * 0.3 * uNight;
   flood = 0.1;
-} else {
+} else if (kind < 14.5) {
   // ---------------- lamps and sconces
   albedo = base;
   glow = 1.6; glowC = vec3(1.0, 0.7, 0.4);
+} else {
+  // ---------------- expanded-metal gate leaves: a frame, a middle rail and a diamond mesh (vUv 0..1 across and up,
+  // vK.y and vK.z the leaf's width and height in metres); the mesh fades to its average when sub-pixel
+  vec2 q = vUv * vec2(vK.y, vK.z);
+  vec2 aq = max(fwidth(q), vec2(1e-4));
+  float fr = 1.0 - inside(q.x, 0.06, vK.y - 0.06, aq.x) * inside(q.y, 0.06, vK.z - 0.06, aq.y);
+  float mid = thin(abs(q.y - vK.z * 0.46), 0.035, aq.y);
+  vec2 d = vec2(q.x / 0.1 + q.y / 0.05, q.x / 0.1 - q.y / 0.05);
+  float ad = max(fwidth(d.x), 1e-4);
+  float strand = max(thin(gridD(d.x, 1.0), 0.16, ad), thin(gridD(d.y, 1.0), 0.16, ad));
+  strand = mix(0.55, strand, clamp(0.35 / ad - 0.5, 0.0, 1.0));
+  albedo = mix(mix(base, uConc * 0.55, 0.6), base * 0.8, strand);   // the gaps show the light paving behind
+  albedo = mix(albedo, base, max(fr, mid));
+  flood = 0.05;
 }
 emissive += glowC * glow * uNight + albedo * flood * uNight;
 `;

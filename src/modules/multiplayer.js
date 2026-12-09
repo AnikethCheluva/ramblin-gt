@@ -60,6 +60,7 @@ export async function init(ctx) {
         else if (mode === 'wreck') o = ctx.wreck?.makeVisual?.();
         else if (mode === 'trike') o = ctx.traditions?.makeTrike?.();
         else if (mode === 'rocket-bike' && ctx.characters.makeBikeMesh) { o = ctx.characters.makeBikeMesh(); o.userData.seat = [0.9, 0.15]; }
+        else if (mode.startsWith('veh:yjsp_')) o = ctx.rockets?.makeVisual?.(mode.slice(9));   // YJSP rockets (see pose below)
         else if (mode.startsWith('veh:')) o = ctx.teamVehicles?.makeVisual?.(mode.slice(4));
         if (o) {
           o.traverse((m) => m.layers.set(0));   // a clone keeps the shadow layer but is no registered caster: drawn there with its own material, a feedback loop
@@ -317,7 +318,10 @@ export async function init(ctx) {
       if (room && elapsed >= INTERVAL) {
         elapsed = 0;
         const a = ctx.avatar;
-        const pose = { x: a.pos.x, y: a.pos.y, z: a.pos.z, yaw: a.yaw, mode: a.mode };
+        // rocket modes go out as 'veh:yjsp_<id>', with '_c' while its parachute is out (the server accepts veh:<key>
+        // modes); y is the rocket's middle
+        const rk = a.mode.startsWith('rocket:') ? a.mode.slice(7) : null;
+        const pose = { x: a.pos.x, y: a.pos.y, z: a.pos.z, yaw: a.yaw, mode: rk ? 'veh:yjsp_' + rk + (ctx.rockets?.state(rk)?.phase === 'chute' ? '_c' : '') : a.mode };
         if (!lastSent || teleport || heartbeat >= 2 || Math.hypot(pose.x - lastSent.x, pose.y - lastSent.y, pose.z - lastSent.z) > 0.01 ||
             Math.abs(pose.yaw - lastSent.yaw) > 0.01 || pose.mode !== lastSent.mode) {
           room.send('pose', { ...pose, seq: ++sequence, teleport });
@@ -332,10 +336,16 @@ export async function init(ctx) {
         const object = peer.root;
         const sample = peer.sample;
         if (!peer.poses.sample(now, sample)) continue;
-        const distance = Math.hypot(sample.x - object.position.x, sample.y - object.position.y, sample.z - object.position.z);
+        const dx = sample.x - object.position.x, dy = sample.y - object.position.y, dz = sample.z - object.position.z;
+        const distance = Math.hypot(dx, dy, dz);
         object.position.set(sample.x, sample.y, sample.z);
         object.rotation.y = -sample.yaw;
         if (sample.mode !== peer.mode) setForm(peer, sample.mode);
+        if (peer.form?.userData.rocket) {   // poses carry no pitch: point the nose along fast motion, upright when slow or under the chute
+          const tilt = !peer.form.userData.chute && distance / Math.max(dt, 0.001) > 12 ? Math.atan2(dy, Math.hypot(dx, dz)) : Math.PI / 2;
+          peer.elev = (peer.elev ?? Math.PI / 2) + (tilt - (peer.elev ?? Math.PI / 2)) * Math.min(1, 6 * dt);
+          peer.form.rotation.x = peer.elev - Math.PI / 2;
+        }
         const seat = peer.form?.userData.seat, character = peer.character;
         character.update(dt, seat ? (distance > 0.002 ? 1 : 0) : Math.min(distance / Math.max(dt, 0.001), 6), false);
         if (seat) {

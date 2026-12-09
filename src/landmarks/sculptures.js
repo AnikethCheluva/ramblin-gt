@@ -22,8 +22,10 @@ const WORKS = {
   heisman: ['John Heisman', 'Statue by William McVey', 331.6, 343.5, 105, 0, false],
   dodd: ['Bobby Dodd', 'Statue by Don and Teena Haugen, 2012', 372.4, 96.7, 0, 1.4, false],
   callaway: ['Callaway Plaza obelisk', 'Fuller E. Callaway Jr. memorial', 416, 110, 0, 0.9, false],
-  rosa: ['Rosa Parks: Continuing the Conversation', 'Martin Dawe, 2018', 207, 201, null, 2.3, true],
-  pioneers: ['The Three Pioneers', 'Martin Dawe, 2019', 183, 175, null, 3.0, true],
+  // Harrison Square (positions and facings from the photos, see the Harrison Square block below)
+  rosa: ['Rosa Parks: Continuing the Conversation', 'Martin Dawe, 2018', 205, 200, 225, 3.4, false],
+  pioneers: ['The Three Pioneers', 'Martin Dawe, 2019', 181.72, 187.78, 326.7, 1.3, false],
+  engine: ['Steam engine', 'Steam-driven air compressor, Harrison Square', 199.3, 234.0, 0, 3.0, false],
   squirt: ['Squirt', 'John Clement, 2013', 4, 83, 0, 1.3, true],
   untitled: ['Untitled', 'Terrence Karpowicz, 2013', -15, 102, 0, 0.9, true],
   tumpkin: ['Big Red Tumpkin', 'Verina Baxter, 2013', 65, -233, null, 1.9, true],
@@ -46,7 +48,7 @@ const WORKS = {
 export const meta = {
   key: 'sculptures',
   name: 'Campus public art',
-  osmIds: [],          // the OSM statue nodes (Koan, Bobby Dodd) draw nothing on their own
+  osmIds: ['w86093691'],   // the footway across the Harrison Square plaza: rebuilt here in brick. The OSM statue nodes draw nothing
   anchor: [74.7, -93.6],
   keepNames: true,     // no area label for the whole set; each work is named on its own (names below)
   facts: [
@@ -60,6 +62,7 @@ export const meta = {
 
 // Surface kinds (aK.x).
 const MATTE = 0, PAINT = 1, POLISH = 2, BRONZE = 3, RUST = 4, STONE = 5, MURAL = 6, BRUSH = 7, LAMP = 8, SCALES = 9, SPIKY = 10, LATTICE = 11;
+const BRICK = 12, PAVER = 13, GRAVEL = 14, LEAF = 15, ENGRAVE = 16, PAVER45 = 17;
 
 let pools = [];
 
@@ -313,6 +316,113 @@ export async function build(ctx) {
     return J;
   }
 
+  const atlas = muralAtlas();   // murals and the engraved inscriptions
+
+  // ---------------------------------------------------------------- rounded figures (Harrison Square)
+  // Closer to real people than figure(): 8-sided tapered limbs, ellipsoid joints, heads, hands and shoes, elliptical
+  // trunks, limbs solved with two-bone IK so every joint meets. Local frame as figure(): facing -z, the figure's left
+  // is -x.
+  const seg8 = (a, b, r0, r1, hex, kind) => rod(a, b, r0, hex, kind, 8, r1);
+  const blob = (c, rx, ry, rz, hex, kind, rot = [0, 0, 0], ws = 10, hs = 7) =>
+    add(new THREE.SphereGeometry(1, ws, hs), hex, kind, local(c, rot, [rx, ry, rz]));
+  // an elliptical tapered trunk from a (radius r0) to b (r1), depth = dz x width
+  const trunk = (a, b, r0, r1, dz, hex, kind, n = 10) => { const { L, m } = along(a, b); add(new THREE.CylinderGeometry(r1, r0, L, n, 1).scale(1, 1, dz), hex, kind, m); };
+  // a flat ellipsoid (hand, shoe) whose long axis runs from a to b
+  const pod = (a, b, rw, rd, hex, kind) => { const { L, m } = along(a, b); add(new THREE.SphereGeometry(1, 8, 6).scale(rw, L / 2, rd), hex, kind, m); };
+  const ext = (a, b, e) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) || 1, k = 1 + e / d; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]; };   // b pushed e m further from a
+  // two-bone IK: the middle joint for upper length l1 and lower l2, bending toward `bend`
+  function joint(A, B, l1, l2, bend) {
+    const d = V3(B[0] - A[0], B[1] - A[1], B[2] - A[2]), L = Math.min(d.length(), l1 + l2 - 1e-3), u = d.normalize();
+    const a = (l1 * l1 - l2 * l2 + L * L) / (2 * L), h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+    const n = V3(...bend); n.addScaledVector(u, -n.dot(u)).normalize();
+    return [A[0] + u.x * a + n.x * h, A[1] + u.y * a + n.y * h, A[2] + u.z * a + n.z * h];
+  }
+  // a shoe resting on y = 0 at (x, z), pitched (toe down > 0) about its toe or heel; returns the ankle point
+  function shoe(x, z, pitch, hex, kind, len = 0.13) {
+    const t = -pitch, y = Math.sqrt((0.045 * Math.cos(t)) ** 2 + (len * Math.sin(t)) ** 2) - 0.012;   // lowest point 1.2 cm into the ground
+    blob([x, y, z], 0.05, 0.045, len, hex, kind, [t, 0, 0], 8, 6);
+    return [x, y + 0.05 * Math.cos(t) - 0.06 * Math.sin(t), z + 0.06 * Math.cos(t) + 0.05 * Math.sin(t)];   // above the heel
+  }
+
+  // A man walking in a suit, about 1.82 m before scaling. o.s: stride (0 standing .. 1), o.look: head turn to his
+  // left (rad), o.c: [head and shoulders, jacket, trousers] colours (the Pioneers' patina darkens downward).
+  function walker(o) {
+    const s = o.s, [cT, cM, cL] = o.c, K = BRONZE;
+    // left foot forward, heel down; right foot back, up on its toe
+    for (const [sx, fz, pitch] of [[-1, -0.33 * s, -0.12 * s], [1, 0.3 * s, 0.55 * s]]) {
+      const A = shoe(sx * 0.105, fz - 0.05, pitch, cL, K, 0.145);
+      const H = [sx * 0.1, 0.93, 0.01], Kn = joint(H, A, 0.46, 0.45, [0, 0, -1]);
+      seg8(H, Kn, 0.1, 0.08, cL, K); blob(Kn, 0.08, 0.08, 0.08, cL, K, [0, 0, 0], 8, 6); seg8(Kn, ext(Kn, A, 0.05), 0.078, 0.07, cL, K);   // loose suit trousers, the hem breaking over the shoe
+    }
+    blob([0, 0.93, 0.02], 0.19, 0.12, 0.135, cL, K);                              // seat of the trousers
+    trunk([0, 0.72, 0.02], [0, 1.0, 0.015], 0.215, 0.2, 0.68, cM, K);              // jacket skirt to below the seat
+    trunk([0, 0.98, 0.015], [0, 1.47, 0.02], 0.195, 0.214, 0.62, cM, K);           // jacket body, shoulders at 0.82 of height
+    blob([0, 1.46, 0.02], 0.245, 0.08, 0.13, cT, K);                               // suit shoulders
+    for (const sx of [-1, 1]) {
+      box(0.06, 0.34, 0.02, [sx * 0.062, 1.27, -0.12], cM, K, [0.1, 0, sx * 0.3]);      // lapels
+      box(0.06, 0.045, 0.02, [sx * 0.042, 1.515, -0.06], cT, K, [0.2, 0, -sx * 0.5]);   // shirt collar points
+      sph(0.012, [0, 1.2 - (sx + 1) * 0.07, -0.128], cM, K, [1, 1, 0.6], 5, 4);        // jacket buttons
+    }
+    seg8([0, 1.44, 0.02], [0, 1.58, 0.0], 0.058, 0.052, cT, K);
+    frame(local([0, 1.67, -0.005], [0, o.look, 0]), () => {
+      blob([0, 0, 0], 0.083, 0.112, 0.098, cT, K);
+      blob([0, -0.07, -0.03], 0.062, 0.05, 0.06, cT, K);                           // jaw
+      box(0.028, 0.045, 0.03, [0, -0.01, -0.1], cT, K, [0.25, 0, 0]);              // nose
+      for (const sx of [-1, 1]) blob([sx * 0.082, 0, 0.01], 0.016, 0.03, 0.022, cT, K, [0, 0, 0], 6, 5);   // ears
+      blob([0, 0.045, 0.014], 0.087, 0.08, 0.098, '#4E3826', K);                   // short hair
+    });
+    // arms swing against the legs: right arm forward, left back
+    for (const [sx, wz] of [[1, -0.13 * s], [-1, 0.12 * s]]) {
+      const S = [sx * 0.23, 1.43, 0.02], Wr = [sx * 0.245, 0.87, wz], E = joint(S, Wr, 0.32, 0.28, [0, 0, 1]);
+      blob(S, 0.078, 0.078, 0.078, cT, K, [0, 0, 0], 8, 6);
+      seg8(S, E, 0.076, 0.066, cM, K); blob(E, 0.064, 0.064, 0.064, cM, K, [0, 0, 0], 8, 6); seg8(E, Wr, 0.063, 0.056, cM, K);
+      const d = V3(Wr[0] - E[0], Wr[1] - E[1], Wr[2] - E[2]).normalize();
+      pod([Wr[0] - d.x * 0.02, Wr[1] - d.y * 0.02, Wr[2] - d.z * 0.02], [Wr[0] + d.x * 0.19, Wr[1] + d.y * 0.19, Wr[2] + d.z * 0.19], 0.048, 0.032, cT, K);
+    }
+  }
+
+  // A woman of about 1.6 m seated upright on a seat top 0.46 m high whose front edge is at z = 0 (seat behind, +z),
+  // hands folded in her lap. o.age 42: hair rolled into a bun, coat over a dress; o.age 92: braided crown, glasses,
+  // suit jacket with a jabot, pleated skirt.
+  function sitter(o) {
+    const K = STONE, old = o.age > 60, c = o.c;
+    for (const sx of [-1, 1]) {
+      const A = shoe(sx * 0.1, -0.49, 0, c.shoe, K, 0.12);
+      const Kn = [sx * 0.1, 0.52, -0.37];
+      seg8(A, Kn, 0.044, 0.058, c.leg, K); blob(Kn, 0.06, 0.06, 0.06, c.low, K, [0, 0, 0], 8, 6);
+      seg8(Kn, [sx * 0.095, 0.555, 0.07], 0.062, 0.085, c.low, K);                  // thigh, on the seat
+    }
+    box(0.37, 0.18, 0.5, [0, 0.545, -0.16], c.low, K);                              // skirt over the lap, down onto the seat
+    box(0.39, old ? 0.3 : 0.34, 0.05, [0, old ? 0.47 : 0.45, -0.42], c.low, K, [0.06, 0, 0]);   // hem falling past the knees
+    blob([0, 0.56, 0.1], 0.175, 0.11, 0.15, c.low, K);                              // hips (bottom 1 cm into the seat)
+    trunk([0, 0.6, 0.11], [0, 0.98, old ? 0.15 : 0.13], 0.165, 0.178, 0.64, c.top, K);
+    blob([0, 0.86, old ? 0.065 : 0.045], 0.15, 0.085, 0.075, c.top, K);              // bust
+    if (!old) trunk([0, 0.57, 0.11], [0, 0.75, 0.11], 0.19, 0.165, 0.74, c.top, K);  // coat skirt over the hips
+    blob([0, 0.965, old ? 0.15 : 0.13], 0.205, 0.07, 0.11, c.top, K);                 // shoulders
+    if (old) { box(0.06, 0.12, 0.014, [0, 0.9, 0.015], c.top, K, [0.45, 0, 0]); blob([0, 0.95, 0.024], 0.042, 0.02, 0.02, c.top, K); }   // jabot lying on the chest, bow at the collar
+    else trunk([0, 0.96, 0.13], [0, 1.03, 0.12], 0.08, 0.062, 1, c.top, K);       // coat collar
+    const hz = old ? 0.07 : 0.085, hy = old ? 1.15 : 1.165;                          // the elder leans her head forward a little
+    seg8([0, 0.96, old ? 0.14 : 0.12], [0, hy - 0.09, hz + 0.015], 0.046, 0.042, c.skin, K);
+    blob([0, hy, hz], 0.082, 0.105, 0.095, c.skin, K);
+    blob([0, hy - 0.06, hz - 0.035], 0.058, 0.045, 0.055, c.skin, K);               // jaw
+    box(0.024, 0.04, 0.03, [0, hy - 0.01, hz - 0.098], c.skin, K, [0.25, 0, 0]);    // nose
+    for (const sx of [-1, 1]) blob([sx * 0.08, hy, hz + 0.01], 0.015, 0.028, 0.02, c.skin, K, [0, 0, 0], 6, 5);
+    blob([0, hy + 0.035, hz + 0.012], 0.088, 0.082, 0.1, c.hair, K);               // hair over the crown
+    if (old) {
+      torus(0.068, 0.022, [0, hy + 0.075, hz + 0.01], [Math.PI / 2, 0, 0], c.hair, K, 5, 16);   // braids wound round the crown
+    }
+    const gr = old ? 0.027 : 0.022, gz = hz - 0.091;                                    // round wire-rimmed glasses (both ages)
+    for (const sx of [-1, 1]) torus(gr, 0.0045, [sx * (gr + 0.008), hy + 0.012, gz], [0, 0, 0], '#9C9F9D', K, 3, 8);
+    box(0.016, 0.005, 0.006, [0, hy + 0.016, gz], '#9C9F9D', K);                        // bridge
+    if (!old) blob([0, hy - 0.025, hz + 0.1], 0.07, 0.058, 0.048, c.hair, K);          // the rolled bun at the back
+    for (const sx of [-1, 1]) {
+      const S = [sx * 0.182, 0.945, old ? 0.14 : 0.12], Wr = [sx * 0.05, 0.665, -0.16], E = joint(S, Wr, 0.27, 0.25, [0, 0, 1]);
+      blob(S, 0.064, 0.064, 0.064, c.top, K, [0, 0, 0], 8, 6);
+      seg8(S, E, 0.064, 0.056, c.top, K); blob(E, 0.055, 0.055, 0.055, c.top, K, [0, 0, 0], 8, 6); seg8(E, Wr, 0.054, 0.045, c.top, K);   // coat sleeves
+    }
+    blob([0, 0.66, -0.205], 0.085, 0.034, 0.068, c.skin, K);                        // folded hands resting on the lap
+  }
+
   // ================================================================ 1. Koan
   work('koan', (s, y) => {
     const DY = 0.6;
@@ -435,36 +545,285 @@ export async function build(ctx) {
     collide.addBox(s.x, s.z, 0.55, 0.55, -s.h * D, { top: y + 3.5, bottom: y + 0.2, id: 'sculptures:callaway', walkable: false });
   }, { upl: 0.3, uplH: 3.6 });
 
-  // ================================================================ 7. Rosa Parks: two seated granite figures and the empty chair
-  work('rosa', (s, y) => {
-    const GR = '#B9BCBA', GD = '#A7AAA8';
-    box(4.4, 0.3, 3.2, [0, -0.1, 0], '#C9C6BD', STONE);
-    for (const sx of [-1, 1]) {
-      box(1.2, 0.45, 0.6, [sx * 1.5, 0.27, 0.2], GD, STONE, [0, sx * Math.PI / 2, 0]);
-      frame(local([sx * 1.4, 0.05, 0.2], [0, (sx * Math.PI) / 2, 0]), () =>
-        figure('seat', { kind: STONE, seat: 0.45, skirt: true, slim: true, hair: sx < 0 ? 'bun' : 'flat', c: { skin: GR, top: '#B2B5B3', low: '#B5B8B6', shoe: '#ADB0AE', hair: '#A9ACAA' } }));
+  // ================================================================ 7-8. Harrison Square
+  // The square north-west of Tech Tower (OSM w545050636, x 170-210, z 175-251), rebuilt 2016-18 to a Perkins+Will plan.
+  // Layout read from the photos listed in research/sculptures.md (positions about +-3 m):
+  //  - north-west corner: a brick plaza off Cherry Street and the north walk, closed on its south-east side by the
+  //    granite HARRISON SQUARE seat wall with a planting bed behind it. The Three Pioneers walk across the brick in front
+  //    of the wall, toward the north-west, all three glancing to their left.
+  //  - north-east corner: Rosa Parks: Continuing the Conversation on grey pavers before a hedge. Parks at 42 (north-west
+  //    chair) and at 92 (south-east chair) face each other; the empty third chair between them faces the open side.
+  //  - the open lawn, edged on the south and east by a concrete band walk with black benches and a low shrub row.
+  //  - south-east, on the slope up to Tech Tower: a gravel cafe terrace in a granite curb with bistro tables, small
+  //    trees and the old steam-driven air compressor (the "steam engine") on white concrete pedestals.
+  //  - black acorn lamps with white globes; big willow oaks (planted by the trees module from ctx.anchors.landmarkTrees).
+  {
+    const I4 = new THREE.Matrix4();
+    const atW = (fn) => { const o = W, u = upl; W = I4; upl = 0; fn(); W = o; upl = u; };
+    const hsqId = (() => { let n = 0; return (s) => `sculptures:hsq-${s}${n++}`; })();
+    // A surface on the convex quad q (world [x0, z0, .. x3, z3], in order) cut into cells of about `step` m, at height
+    // h(x, z, ground) (default 4 cm over the visible ground). Every side gets a skirt down to 0.15 m under the ground,
+    // so no edge shows a gap and a raised patch (a curb) is a closed solid.
+    function patch(q, hex, kind, o = {}) {
+      const step = o.step || 1, hf = o.h || ((x, z, g) => g + 0.04);
+      const d = (i, j) => Math.hypot(q[2 * i] - q[2 * j], q[2 * i + 1] - q[2 * j + 1]);
+      const nu = Math.max(1, Math.ceil(Math.max(d(0, 1), d(3, 2)) / step)), nv = Math.max(1, Math.ceil(Math.max(d(1, 2), d(0, 3)) / step));
+      const top = (u, v) => {
+        const ax = q[0] + (q[2] - q[0]) * u, az = q[1] + (q[3] - q[1]) * u, bx = q[6] + (q[4] - q[6]) * u, bz = q[7] + (q[5] - q[7]) * u;
+        const x = ax + (bx - ax) * v, z = az + (bz - az) * v;
+        return [x, hf(x, z, gy(x, z)), z];
+      };
+      const P = [], I = [];
+      for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) P.push(...top(i / nu, j / nv));
+      for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i, c = a + nu + 1; I.push(a, c, a + 1, a + 1, c, c + 1); }
+      const ux = P[3] - P[0], uz = P[5] - P[2], vx = P[(nu + 1) * 3] - P[0], vz = P[(nu + 1) * 3 + 2] - P[2];
+      if (vz * ux - vx * uz < 0) for (let i = 0; i < I.length; i += 3) { const t = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = t; }   // face up
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals();
+      const S = [], cx = (q[0] + q[2] + q[4] + q[6]) / 4, cz = (q[1] + q[3] + q[5] + q[7]) / 4;
+      for (const [u0, v0, u1, v1, n] of [[0, 0, 1, 0, nu], [1, 0, 1, 1, nv], [1, 1, 0, 1, nu], [0, 1, 0, 0, nv]]) for (let k = 0; k < n; k++) {
+        const a = top(u0 + ((u1 - u0) * k) / n, v0 + ((v1 - v0) * k) / n), b = top(u0 + ((u1 - u0) * (k + 1)) / n, v0 + ((v1 - v0) * (k + 1)) / n);
+        if (Math.hypot(b[0] - a[0], b[2] - a[2]) < 1e-4) continue;
+        const c = [b[0], gy(b[0], b[2]) - 0.15, b[2]], e = [a[0], gy(a[0], a[2]) - 0.15, a[2]];
+        const out = (b[2] - a[2]) * ((a[0] + b[0]) / 2 - cx) - (b[0] - a[0]) * ((a[2] + b[2]) / 2 - cz) > 0;
+        S.push(...(out ? [...a, ...b, ...c, ...a, ...c, ...e] : [...a, ...c, ...b, ...a, ...e, ...c]));
+      }
+      atW(() => {
+        add(g, hex, kind);
+        if (S.length) { const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(S, 3)); add(sg, hex, kind); }
+      });
     }
-    box(0.62, 0.45, 0.6, [0, 0.27, 0.9], GD, STONE);                              // the empty chair
-    box(0.62, 0.8, 0.14, [0, 0.85, 1.13], GD, STONE);
-    collide.addBox(s.x, s.z, 2.2, 1.6, -s.h * D, { top: y + 0.05, bottom: y - 1, id: 'sculptures:rosa-pad' });
-    for (const [lx, lz, hw, hd] of [[-1.5, 0.2, 0.32, 0.62], [1.5, 0.2, 0.32, 0.62], [0, 0.95, 0.33, 0.35]]) {
-      const c = Math.cos(-s.h * D), sn = Math.sin(-s.h * D);
-      collide.addBox(s.x + lx * c + lz * sn, s.z - lx * sn + lz * c, hw, hd, -s.h * D, { top: y + 1.2, bottom: y, id: `sculptures:rosa${lx}`, walkable: false });
-    }
-  });
+    const frameAt = (x, z, h) => local([x, 0, z], [0, -h * D, 0]);
+    const toW = (m, lx, lz) => { _v.set(lx, 0, lz).applyMatrix4(m); return [_v.x, _v.z]; };
+    const quadW = (m, x0, z0, x1, z1) => [...toW(m, x0, z0), ...toW(m, x1, z0), ...toW(m, x1, z1), ...toW(m, x0, z1)];
+    const maxG = (pts) => { let y = -1e9; for (let i = 0; i < pts.length; i += 2) y = Math.max(y, gy(pts[i], pts[i + 1])); return y; };
+    const minG = (pts) => { let y = 1e9; for (let i = 0; i < pts.length; i += 2) y = Math.min(y, gy(pts[i], pts[i + 1])); return y; };
+    const treeless = (q) => ctx.treeless.push(new Float32Array(q));
 
-  // ================================================================ 8. The Three Pioneers walking side by side, seat wall behind
-  work('pioneers', (s, y) => {
-    bed(3.6, '#9C5B45', MATTE, 28);                                                // red brick pavers
-    for (let i = 0; i < 9; i++) {                                                   // low curved concrete seat wall
-      const a0 = (-40 + i * 10) * D, a1 = a0 + 10 * D, R = 3.2;
-      bar([R * Math.sin(a0), 0.3, R * Math.cos(a0) - 0.4], [R * Math.sin(a1), 0.3, R * Math.cos(a1) - 0.4], 0.6, 0.45, '#CFCBC1', STONE);
+    // Black cast-iron post with a clear-glass lantern head that flares upward under a hipped roof (about 4.2 m);
+    // `banners` adds the gold and navy pole banners. `bronze` makes the shorter (3.1 m) bronze lawn post.
+    function lamp(x, z, banners = false, bronze = false) {
+      const y = gy(x, z), C = bronze ? '#5A4632' : '#1F2224', s = bronze ? 0.74 : 1;
+      atW(() => frame(local([x, y, z], [0, 0, 0], [s, s, s]), () => {
+        cyl(0.1, 0.15, 0.6, 8, [0, 0.15, 0], C, PAINT);                       // fluted base, 0.15 m into the ground
+        rod([0, 0.4, 0], [0, 3.46, 0], 0.055, C, PAINT, 8, 0.045);
+        cyl(0.09, 0.06, 0.12, 8, [0, 3.48, 0], C, PAINT);                     // collar
+        cyl(0.11, 0.07, 0.1, 6, [0, 3.59, 0], C, PAINT);                      // lantern base cup
+        cyl(0.17, 0.1, 0.36, 6, [0, 3.82, 0], '#E9E4D6', LAMP);               // glass panes, wider at the top
+        for (let k = 0; k < 6; k++) { const a = ((2 * k + 1) * Math.PI) / 6; rod([0.1 * Math.cos(a), 3.64, 0.1 * Math.sin(a)], [0.175 * Math.cos(a), 4.0, 0.175 * Math.sin(a)], 0.012, C, PAINT, 3); }   // dark frame at the pane corners
+        cyl(0.03, 0.24, 0.16, 6, [0, 4.08, 0], C, PAINT);                     // hipped roof
+        sph(0.035, [0, 4.19, 0], C, PAINT, [1, 1, 1], 6, 4);                  // finial
+        if (banners) for (const [sx, hex] of [[1, '#B3A369'], [-1, '#1F3A5F']]) {
+          rod([0, 3.25, 0], [sx * 0.5, 3.25, 0], 0.015, C, PAINT, 4); rod([0, 2.35, 0], [sx * 0.5, 2.35, 0], 0.015, C, PAINT, 4);
+          box(0.42, 0.88, 0.02, [sx * 0.27, 2.8, 0], hex, PAINT);              // plain banner between its arms
+        }
+      }));
+      poolQuads.push(x, y + 0.06, z, 4.5 * s);
+      collide.addCircle(x, z, 0.15 * s, { top: y + 4.2 * s, bottom: y - 0.5, id: hsqId('lamp'), walkable: false }, 6);
     }
-    const C = { skin: '#7A5A3C', top: '#7A5A3C', low: '#70533A', hair: '#5A4230' };
-    for (const [x, z, sc] of [[-0.85, 0.1, 1.0], [0, -0.35, 1.06], [0.85, 0.05, 1.02]])
-      frame(local([x, 0, z], [0, 0, 0], [sc, sc, sc]), () => figure('walk', { c: C, tie: '#5E4530', slim: true }));
-    collide.addBox(s.x, s.z, 1.3, 0.4, -s.h * D, { top: y + 1.9, bottom: y, id: 'sculptures:pioneers', walkable: false });
-  });
+    // Park bench beside the band walk: wooden slats on dark steel frames, facing heading h (deg).
+    function bench(x, z, h) {
+      const y = gy(x, z) + 0.04, C = '#25282B';
+      atW(() => frame(local([x, y, z], [0, -h * D, 0]), () => {
+        for (const sx of [-0.78, 0, 0.78]) {
+          box(0.05, 0.5, 0.52, [sx, 0.17, 0], C, PAINT);                     // side frame, 8 cm into the ground
+          box(0.05, 0.48, 0.05, [sx, 0.64, 0.25], C, PAINT, [0.18, 0, 0]);   // back post
+        }
+        box(1.7, 0.05, 0.5, [0, 0.44, 0], '#8A765F', MATTE);                  // weathered wooden slat seat
+        box(1.7, 0.36, 0.04, [0, 0.7, 0.27], '#8A765F', MATTE, [0.18, 0, 0]);  // wooden slat back, leaning back
+      }));
+      collide.addBox(x, z, 0.86, 0.3, -h * D, { top: y + 0.46, bottom: y - 0.5, id: hsqId('bench') });
+    }
+    // White bistro table with three chairs, turned a (deg).
+    function bistro(x, z, a) {
+      const y = gy(x, z) + 0.03, C = '#D5D8D6';
+      atW(() => frame(local([x, y, z], [0, a * D, 0]), () => {
+        cyl(0.2, 0.22, 0.05, 10, [0, 0, 0], C, PAINT);                       // foot, half in the gravel
+        rod([0, 0, 0], [0, 0.74, 0], 0.028, C, PAINT, 6);
+        cyl(0.33, 0.33, 0.03, 14, [0, 0.745, 0], C, PAINT);
+        for (let k = 0; k < 3; k++) frame(local([0, 0, 0], [0, k * 2.094 + 0.3, 0]), () => {
+          box(0.4, 0.03, 0.4, [0, 0.45, -0.72], C, PAINT);                    // seat, facing the table
+          box(0.4, 0.42, 0.03, [0, 0.645, -0.905], C, PAINT, [-0.1, 0, 0]);   // back, its foot inside the seat's rear edge
+          for (const sx of [-0.18, 0.18]) for (const dz of [-0.9, -0.54]) box(0.025, 0.49, 0.025, [sx, 0.21, dz], C, PAINT);   // thin wire legs, 3 cm into the gravel
+        });
+      }));
+      collide.addCircle(x, z, 1.05, { top: y + 0.8, bottom: y - 0.3, id: hsqId('cafe'), walkable: false }, 10);
+    }
+    // Rough-cut Elberton granite chair, seat front edge at the origin (seat behind, +z), facing -z: seat slab 0.46 m
+    // high on a full-width front panel and the back, with a big opening through each side between them. The figures'
+    // chairs are wide with a back to their shoulders; the empty chair is narrower, its back about 0.9 m (rosa_1-3).
+    const GRAN = '#C8C9C5';
+    function gchair(w, bw, bt) {
+      box(w, 0.14, 0.5, [0, 0.39, 0.25], GRAN, STONE);
+      box(w - 0.04, 0.44, 0.2, [0, 0.1, 0.1], GRAN, STONE);                 // solid front panel, 12 cm into the pavers; the sides stay open behind it
+      box(bw, bt + 0.12, 0.17, [0, (bt - 0.12) / 2, 0.585], GRAN, STONE);    // back z 0.5..0.67
+    }
+    const plate = (uvR, w, h, at, rot, hex) => add(new THREE.PlaneGeometry(w, h), hex, ENGRAVE, local(at, rot), uvR);
+
+    // ---- the north-west plaza, seat wall and The Three Pioneers
+    {
+      const PZ = [174.0, 175.5, 188.0, 176.0, 188.0, 186.4, 174.0, 195.6];        // west edge on the Cherry Street kerb
+      patch(PZ, '#A5563F', BRICK, { step: 1.2 });
+      treeless([173.7, 175.2, 188.3, 175.7, 188.3, 186.6, 173.7, 195.9]);
+      patch([188.0, 183.6, 207.2, 184.3, 207.2, 186.1, 188.0, 185.6], '#A5563F', BRICK, { step: 1.2 });   // the brick walk on to the Rosa Parks corner (OSM w86093691)
+      treeless([187.8, 183.4, 207.4, 184.1, 207.4, 186.3, 187.8, 185.8]);
+      // the wall: 12 m of granite from the plaza's east corner along its south-east edge, 0.5 m above the brick
+      const WH = 326.7, wcx = 188.0 - 0.8357 * 6, wcz = 186.4 + 0.5492 * 6, WM = frameAt(wcx, wcz, WH);
+      const yb = maxG([...toW(WM, -6, 0), ...toW(WM, 0, 0), ...toW(WM, 6, 0)]) + 0.04, wtop = yb + 0.5;
+      W = local([wcx, yb, wcz], [0, -WH * D, 0]); base = yb;
+      box(12, 0.85, 0.6, [0, 0.075, 0.3], '#C9CAC5', STONE);
+      plate(atlas.hsq, 3.9, 0.25, [4.0, 0.27, -0.012], [0, Math.PI, 0], '#C9CAC5');   // HARRISON SQUARE cut in the face near its north-east end, clear of the figures
+      collide.addBox(...toW(WM, 0, 0.3), 6, 0.3, -WH * D, { top: wtop, bottom: yb - 1, id: hsqId('wall') });
+      // raised planting bed behind it: 12 cm under the wall top, falling to the lawn 3 m back
+      const bed = quadW(WM, 6, 0.6, -6, 3.6);
+      patch(bed, '#45602F', LEAF, { step: 1.5, h: (x, z, g) => {
+        const t = Math.min(1, Math.max(0, ((x - wcx) * 0.5492 + (z - wcz) * 0.8357 - 0.6) / 3));
+        return Math.max(g + 0.04, wtop - 0.12 - t * (wtop - 0.16 - g));
+      } });
+      for (let i = 0; i < 5; i++) {                                              // ferns and shrubs on the bed
+        const lx = -4.8 + i * 2.4, [x, z] = toW(WM, lx, 1.4), t = 0.27;
+        const y = Math.max(gy(x, z) + 0.04, wtop - 0.12 - t * (wtop - 0.16 - gy(x, z)));
+        atW(() => blob([x, y + 0.1, z], 0.65, 0.32, 0.5, '#3F5C2B', LEAF, [0, -WH * D, 0], 8, 5));
+      }
+      collide.addBox(...toW(WM, 0, 1.3), 6, 0.7, -WH * D, { top: wtop - 0.2, bottom: yb - 1, id: hsqId('bed') });
+      treeless(quadW(WM, -6.3, -0.2, 6.3, 3.8));
+      // The Three Pioneers (Martin Dawe, 2019): Ford Greene, Ralph Long Jr. and Lawrence Williams in suits, side by side
+      // and nearly touching, the middle one half a step ahead; the two outer men stride, the third stands. Bronze,
+      // ombre patina lighter at the shoulders. No plinth: they stand on the brick.
+      const s = site.pioneers, PM = frameAt(s.x, s.z, s.h);
+      for (const [lx, lz, sc, st, look] of [[0.66, 0.06, 0.99, 0.8, 0.32], [0, -0.28, 1.03, 1.0, 0.26], [-0.66, 0.1, 0.98, 0.12, 0.34]]) {
+        const [x, z] = toW(PM, lx, lz), fy = gy(x, z) + 0.04;
+        W = local([x, fy, z], [0, -s.h * D, 0], [sc, sc, sc]); base = fy; upl = 0.22; uplH = 2;
+        walker({ s: st, look, c: ['#8B6646', '#76563B', '#5F452F'] });
+        upl = 0;
+        collide.addCircle(x, z, 0.3, { top: fy + 1.9, bottom: fy - 0.3, id: hsqId('pioneer'), walkable: false }, 8);
+      }
+      lamp(175.6, 177.6); lamp(186.6, 177.4);
+    }
+
+    // ---- Rosa Parks: Continuing the Conversation (Martin Dawe, 2018)
+    {
+      const s = site.rosa, RM = frameAt(s.x, s.z, s.h);                       // open side to the south-west
+      const pad = quadW(RM, -2.3, -2.2, 2.3, 1.95);
+      patch(pad, '#C4C2BB', PAVER, { step: 0.8 });                          // world-aligned joints run diagonal to the group
+      treeless(quadW(RM, -2.5, -2.4, 2.5, 3.0));
+      // [x, z, turn, age]: the empty chair set back between them, Parks at 42 on the left (north-west) facing Parks at 92
+      for (const [lx, lz, ry, age] of [[0, 0.8, 0, 0], [0.62, 0, Math.PI / 2, 42], [-0.62, 0, -Math.PI / 2, 92]]) {
+        const [cx0, cz0] = toW(RM, lx, lz), CM = local([cx0, 0, cz0], [0, -s.h * D + ry, 0]);
+        const hw = age ? 0.48 : 0.36, foot = quadW(CM, -hw, 0, hw, 0.67), y = maxG(foot) + 0.04;
+        const [x, z] = toW(CM, 0, 0);
+        W = local([x, y, z], [0, -s.h * D + ry, 0]); base = y;
+        if (age) gchair(0.8, 0.95, 0.96); else gchair(0.64, 0.72, 0.9);
+        const [bx, bz] = toW(CM, 0, 0.585);
+        if (age) {
+          plate(age === 42 ? atlas.rp42 : atlas.rp92, 0.56, 0.032, [0, 0.2, 0.682], [0, 0, 0], GRAN);   // name cut in the back
+          upl = 0.22; uplH = 1.3;
+          frame(local([0, 0, 0.26]), () => sitter({ age, c: age === 42
+            ? { skin: '#BEC1BF', top: '#B5B8B6', low: '#B9BCBA', leg: '#BCBFBD', shoe: '#AFB2B0', hair: '#ABAEAC' }
+            : { skin: '#BFC2C0', top: '#B2B5B3', low: '#BBBEBC', leg: '#BDC0BE', shoe: '#ADB0AE', hair: '#C6C8C6' } }));   // sitting back against the chair
+          upl = 0;
+          collide.addBox(...toW(CM, 0, 0.2), 0.48, 0.47, -s.h * D + ry, { top: y + 1.25, bottom: y - 0.5, id: hsqId('rosa'), walkable: false });
+        } else {
+          collide.addBox(...toW(CM, 0, 0.25), 0.33, 0.25, -s.h * D + ry, { top: y + 0.46, bottom: y - 0.5, id: hsqId('chair') });
+          collide.addBox(bx, bz, 0.36, 0.09, -s.h * D + ry, { top: y + 0.9, bottom: y - 0.5, id: hsqId('chair'), walkable: false });
+        }
+      }
+      // clipped hedge behind the empty chair
+      const hq = quadW(RM, -2.2, 2.0, 2.2, 2.85), h0 = minG(hq) - 0.15, h1 = maxG(hq) + 1.0;
+      W = local([s.x, 0, s.z], [0, -s.h * D, 0]);
+      box(4.4, h1 - h0, 0.85, [0, (h0 + h1) / 2, 2.425], '#3B5A2C', LEAF);
+      collide.addBox(...toW(RM, 0, 2.425), 2.2, 0.43, -s.h * D, { top: h1, bottom: h0, id: hsqId('hedge'), walkable: false });
+      lamp(...toW(RM, -2.0, 1.5), true);
+    }
+
+    // ---- the lawn's band walks, benches and shrub row
+    {
+      const PAV = '#CFCAC0';
+      patch([179.8, 227.0, 202.3, 227.0, 202.3, 228.3, 179.8, 228.3], PAV, PAVER, { step: 1.3 });
+      patch([201.0, 204.0, 202.3, 204.0, 202.3, 227.0, 201.0, 227.0], PAV, PAVER, { step: 1.3 });
+      treeless([179.5, 203.8, 202.6, 203.8, 202.6, 229.8, 179.5, 229.8]);
+      patch([183.8, 228.3, 197.4, 228.3, 197.4, 228.95, 183.8, 228.95], '#5E5C58', GRAVEL);   // dark gravel strip the south benches stand on
+      for (const x of [185.2, 190.6, 196.0]) bench(x, 228.55, 0);
+      for (const z of [210.5, 220.0]) bench(201.75, z, 270);
+      for (let x = 181.2; x <= 195.2; x += 1.15) atW(() => blob([x, gy(x, 229.25) + 0.22, 229.25], 0.65, 0.45, 0.42, '#3C5A2C', LEAF, [0, 0, 0], 8, 5));
+      lamp(180.2, 228.75); lamp(197.1, 228.6); lamp(202.95, 215.3);
+      // the south-west lawn: short bronze lantern posts and the dark-green state historical marker (GEORGIA INSTITUTE
+      // OF TECHNOLOGY) on one post, facing east across the lawn (photo pw1; the seal is left off)
+      for (const [x, z] of [[179.5, 236.5], [184.5, 243.5], [177.0, 245.0]]) { lamp(x, z, false, true); treeless([x - 0.4, z - 0.4, x + 0.4, z - 0.4, x + 0.4, z + 0.4, x - 0.4, z + 0.4]); }
+      {
+        const mx = 181.5, mz = 240.5, mh = 100, my = gy(mx, mz), C = '#1F2224';
+        atW(() => frame(local([mx, my, mz], [0, -mh * D, 0]), () => {
+          rod([0, -0.3, 0.05], [0, 1.52, 0.05], 0.045, C, PAINT, 8);                 // post, 0.3 m into the ground
+          box(1.0, 0.8, 0.05, [0, 1.5, 0], '#2F4A3A', PAINT);                         // the plate, top edge at 1.9 m
+          box(1.04, 0.84, 0.03, [0, 1.5, 0.03], '#A88E4E', PAINT);                     // gold rim showing round its edge
+          box(0.7, 0.05, 0.01, [0, 1.78, -0.03], '#C9B26A', PAINT);                   // heading line
+          for (let k = 0; k < 6; k++) box(0.82, 0.018, 0.01, [0, 1.66 - k * 0.075, -0.03], '#8E9A84', PAINT);   // text lines
+        }));
+        collide.addCircle(mx, mz, 0.12, { top: my + 1.9, bottom: my - 0.5, id: hsqId('marker'), walkable: false }, 6);
+        treeless([mx - 0.8, mz - 0.6, mx + 0.8, mz - 0.6, mx + 0.8, mz + 0.6, mx - 0.8, mz + 0.6]);
+      }
+    }
+
+    // ---- the cafe terrace and the steam engine
+    {
+      patch([196.5, 229.3, 207.8, 229.3, 207.8, 240.0, 196.5, 240.0], '#5E5C58', GRAVEL, { step: 1.2, h: (x, z, g) => g + 0.08 });   // 8 cm of gravel fill clears the terrain's creases on this slope
+      const curb = (q) => patch(q, '#BDBEB9', STONE, { step: 1, h: (x, z, g) => g + 0.12 });
+      curb([196.3, 229.1, 208.0, 229.1, 208.0, 229.3, 196.3, 229.3]);
+      curb([196.3, 240.0, 208.0, 240.0, 208.0, 240.2, 196.3, 240.2]);
+      curb([196.3, 229.3, 196.5, 229.3, 196.5, 240.0, 196.3, 240.0]);
+      curb([207.8, 229.3, 208.0, 229.3, 208.0, 240.0, 207.8, 240.0]);
+      treeless([196.2, 229.0, 208.1, 229.0, 208.1, 240.3, 196.2, 240.3]);
+      for (const [x, z, a] of [[203.3, 231.5, 10], [206.3, 233.2, 40], [203.6, 235.7, 70], [206.4, 237.7, 20], [202.1, 238.7, 50]]) bistro(x, z, a);
+      lamp(196.0, 240.7);
+      // The "steam engine": a steam-driven air compressor kept as a reminder of the school's shops. Gold-painted steam
+      // cylinder and frame, navy compressor cylinder, twin flywheels with white spokes, a white intercooler pipe up on a
+      // navy pipe frame; four white concrete pedestals. Axis north-south, flywheels at the south end.
+      const e = site.engine;
+      let ey = -1e9;
+      for (const dz of [-2.8, -1.4, 0, 1.4, 2.9]) for (const dx of [-0.6, 0.6]) ey = Math.max(ey, gy(e.x + dx, e.z + dz));
+      ey += 0.04;
+      atW(() => frame(local([e.x, ey, e.z]), () => {
+        const GOLD = '#C9A03E', NAVY = '#2B3346', WHITE = '#EAE8E1', BLK = '#1D1F22', A = 0.95, X = [Math.PI / 2, 0, 0];
+        for (const [z, hw, dz] of [[-2.2, 0.32, 1], [-0.95, 0.3, 1], [0.3, 0.28, 1], [2.0, 0.24, 1.7]]) {
+          taper(hw, hw + 0.08, 1.15, [0, -0.025, z], WHITE, STONE, [0, 0, 0], dz);   // pedestal, 0.6 m into the ground
+          box(0.4, A - 0.5, 0.42, [0, (A + 0.5) / 2, z], z > 0 && z < 1 ? NAVY : GOLD, PAINT);   // cast foot up into the machine
+        }
+        cyl(0.34, 0.34, 1.1, 14, [0, A, -2.2], GOLD, PAINT, X);                // steam cylinder
+        for (const z of [-2.77, -1.63]) cyl(0.38, 0.38, 0.07, 14, [0, A, z], GOLD, PAINT, X);
+        box(0.34, 0.26, 0.62, [0, A + 0.42, -2.2], GOLD, PAINT);               // valve chest
+        cyl(0.29, 0.29, 1.4, 12, [0, A, -0.95], GOLD, PAINT, X);               // frame
+        cyl(0.27, 0.27, 1.1, 14, [0, A, 0.3], NAVY, PAINT, X);                 // compressor cylinder
+        for (const z of [-0.25, 0.85]) cyl(0.31, 0.31, 0.07, 14, [0, A, z], NAVY, PAINT, X);
+        box(0.44, 0.42, 1.2, [0, A - 0.08, 1.42], GOLD, PAINT);                // crank bed
+        rod([-0.72, A, 2.0], [0.72, A, 2.0], 0.07, BLK, PAINT, 8);             // crankshaft
+        for (const sx of [-0.56, 0.56]) {
+          torus(0.8, 0.07, [sx, A, 2.0], [0, Math.PI / 2, 0], BLK, PAINT, 6, 28);   // flywheel rim, 8 cm clear of the gravel
+          cyl(0.13, 0.13, 0.18, 10, [sx, A, 2.0], WHITE, PAINT, [0, 0, Math.PI / 2]);
+          for (let k = 0; k < 6; k++) { const a = (k * Math.PI) / 3; box(0.05, 0.66, 0.06, [sx, A + 0.43 * Math.cos(a), 2.0 + 0.43 * Math.sin(a)], WHITE, PAINT, [a, 0, 0]); }
+        }
+        const PX = -0.52;                                                      // pipe frame and intercooler, west side
+        rod([PX, -0.6, -2.2], [PX, 2.05, -2.2], 0.045, NAVY, PAINT, 8);
+        rod([PX, A + 0.1, -0.6], [PX, 2.05, -0.6], 0.045, NAVY, PAINT, 8);
+        rod([PX, 2.05, -2.2], [PX, 2.05, -0.6], 0.045, NAVY, PAINT, 8);
+        rod([PX, A + 0.1, -0.6], [-0.15, A + 0.1, -0.6], 0.045, NAVY, PAINT, 8);
+        for (const p of [[PX, 2.05, -2.2], [PX, 2.05, -0.6], [PX, A + 0.1, -0.6]]) sph(0.065, p, NAVY, PAINT, [1, 1, 1], 8, 6);
+        cyl(0.2, 0.2, 2.1, 14, [PX, 1.55, -1.45], WHITE, PAINT, X);
+        for (const z of [-2.5, -0.4]) cyl(0.24, 0.24, 0.08, 14, [PX, 1.55, z], WHITE, PAINT, X);
+        rod([0, A + 0.2, 0.3], [0, A + 0.72, 0.3], 0.05, NAVY, PAINT, 8);       // discharge valve
+        cyl(0.09, 0.09, 0.06, 10, [0, A + 0.62, 0.3], NAVY, PAINT);
+        torus(0.1, 0.014, [0, A + 0.7, 0.3], [Math.PI / 2, 0, 0], BLK, PAINT, 4, 12);
+        box(0.2, 0.014, 0.014, [0, A + 0.7, 0.3], BLK, PAINT); box(0.014, 0.014, 0.2, [0, A + 0.7, 0.3], BLK, PAINT);
+      }));
+      collide.addBox(e.x - 0.05, e.z + 0.05, 0.9, 2.95, 0, { top: ey + 2.1, bottom: ey - 0.6, id: hsqId('engine'), walkable: false });
+    }
+
+    // big willow oaks over the plaza and the lawn's edges, crepe myrtles in the terrace ([x, z, species, scale])
+    const trees = [193.5, 194.0, 0, 1.2, 185.0, 197.5, 0, 1.15, 178.8, 201.0, 0, 1.05, 188.0, 236.5, 0, 1.2,
+      201.3, 233.3, 2, 0.5, 205.0, 239.2, 2, 0.5, 205.2, 230.4, 2, 0.45];
+    const prevT = ctx.anchors.landmarkTrees;
+    ctx.anchors.landmarkTrees = prevT ? Float32Array.from([...prevT, ...trees]) : new Float32Array(trees);
+    W = new THREE.Matrix4();
+  }
 
   // ================================================================ 9. Squirt: orange pipe loops on the grass
   work('squirt', (s) => {
@@ -642,7 +1001,6 @@ export async function build(ctx) {
   });
 
   // ================================================================ murals (one canvas atlas)
-  const atlas = muralAtlas();
   W = new THREE.Matrix4();
   // a wall strip from a (viewer's left) to b (right), bottom following the ground, normal toward the viewer
   function mural(a, b, yb, yt, uv, nseg) {
@@ -677,16 +1035,17 @@ export async function build(ctx) {
   }
   // M3 Culture of Inclusion: a brick retaining wall on the south edge of Skiles Walkway, planter terrace behind
   {
-    const zW = 78.3, x0 = 55.8, x1 = 68.2, yb = Math.min(gy(x0, zW - 0.4), gy(x1, zW - 0.4), gy(62, zW - 0.4));
+    // x1 ends at the west cheek of Skiles's west plaza stair (skiles.js MUR).
+    const zW = 78.3, x0 = 60.8, x1 = 73.2, cx = (x0 + x1) / 2, yb = Math.min(gy(x0, zW - 0.4), gy(x1, zW - 0.4), gy(cx, zW - 0.4));
     const yt = yb + 2.0;
-    W = local([62, yb, 0]);
+    W = local([cx, yb, 0]);
     box(x1 - x0 + 0.3, yt - yb + 0.6, 0.4, [0, (yt - yb) / 2 - 0.3, zW + 0.2], '#8E4434', MATTE);
     box(x1 - x0 + 0.4, 0.08, 0.5, [0, yt - yb + 0.04, zW + 0.2], '#C9C1B2', STONE);
     box(x1 - x0 + 0.3, yt - yb + 0.2, 2.0, [0, (yt - yb) / 2 - 0.2 - 0.06, zW + 1.4], '#6F5642', MATTE);
     box(x1 - x0 + 0.1, 0.12, 1.8, [0, yt - yb - 0.1, zW + 1.4], '#4F7038', MATTE);     // planter groundcover
     W = new THREE.Matrix4();
     mural([x1, zW - 0.02], [x0, zW - 0.02], (x) => gy(x, zW - 0.5) + 0.08, () => yt - 0.1, atlas.culture, 8);
-    collide.addBox(62, zW + 1.2, (x1 - x0) / 2 + 0.2, 1.2, 0, { top: yt - 0.04, bottom: yb - 1, id: 'sculptures:culture-wall' });
+    collide.addBox(cx, zW + 1.2, (x1 - x0) / 2 + 0.2, 1.2, 0, { top: yt - 0.04, bottom: yb - 1, id: 'sculptures:culture-wall' });
     ctx.treeless.push(new Float32Array([x0 - 0.5, zW - 0.3, x1 + 0.5, zW - 0.3, x1 + 0.5, zW + 2.6, x0 - 0.5, zW + 2.6]));
   }
 
@@ -787,6 +1146,33 @@ vec3 skyR(vec3 V, vec3 nn) { vec3 r = reflect(V, nn); return mix(horizonColor(r)
         float c = length(fract(q) - 0.5) + 0.25 * vnoise(q * 1.7);
         albedo = mix(vec3(0.16, 0.2, 0.1), vColor * (0.8 + 0.4 * vnoise(q)), smoothstep(0.36, 0.44, c));
         emissive += uSunColor * spec * 0.12;
+      } else if (k == ${BRICK}) {
+        // red brick in running bond at 45 degrees, mortar joints, soldier-course bands on a 3.2 m grid
+        vec2 q = vec2(p.x + p.z, p.z - p.x) * 0.70711, b = q / vec2(0.21, 0.105);
+        b.x += 0.5 * mod(floor(b.y), 2.0);
+        vec2 f = fract(b);
+        float aa = clamp(max(fwidth(b.x), fwidth(b.y)) * 1.5, 0.0, 1.0);
+        float jn = 1.0 - smoothstep(0.025, 0.06, min(f.x, 1.0 - f.x)) * smoothstep(0.05, 0.12, min(f.y, 1.0 - f.y));
+        albedo = vColor * (0.8 + 0.34 * hash2(floor(b)));
+        vec2 gq = abs(fract(q / 3.2 + 0.5) - 0.5) * 3.2;
+        albedo = mix(albedo, vColor * vec3(1.18, 1.1, 1.02), step(min(gq.x, gq.y), 0.11));
+        albedo = mix(albedo, vec3(0.42, 0.39, 0.35) * 0.8, jn * (1.0 - aa) * 0.8);
+      } else if (k == ${PAVER} || k == ${PAVER45}) {
+        // 60 cm concrete pavers (the Rosa Parks pad's grid is turned 45 degrees with the sculpture)
+        vec2 q = k == ${PAVER45} ? vec2(p.x + p.z, p.z - p.x) * 0.70711 : p.xz, b = q / 0.6, f = fract(b);
+        float aa = clamp(max(fwidth(b.x), fwidth(b.y)) * 3.0, 0.0, 1.0);
+        float jn = 1.0 - smoothstep(0.01, 0.03, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
+        albedo = vColor * (0.93 + 0.09 * hash2(floor(b) + 5.0) + 0.05 * vnoise(p.xz * 11.0)) * (1.0 - 0.3 * jn * (1.0 - aa));
+      } else if (k == ${GRAVEL}) {
+        albedo = vColor * (0.7 + 0.45 * vnoise(p.xz * 37.0) + 0.12 * vnoise(p.xz * 6.0));
+      } else if (k == ${LEAF}) {
+        vec2 lp = abs(n.y) > 0.6 ? p.xz : abs(n.x) > abs(n.z) ? p.zy : p.xy;
+        float m = vnoise(lp * 4.0), m2 = vnoise(lp * 15.0 + 3.7);
+        albedo = vColor * (0.55 + 0.5 * m + 0.35 * m2);
+        shadeK *= 0.8 + 0.2 * m2;
+      } else if (k == ${ENGRAVE}) {
+        // granite with letters cut into it: the stone's own noise, darker where the atlas mask is white
+        albedo = vColor * (0.9 + 0.12 * vnoise(p.xz * 9.0 + p.y * 7.0) + 0.06 * vnoise(p.xy * 23.0 + p.z * 11.0)) * (1.0 - 0.7 * texture(uMural, vUv).r);
       } else {
         albedo = vColor * (0.92 + 0.14 * vnoise(p.xz * 4.0 + p.y * 3.0));
       }
@@ -820,10 +1206,13 @@ vec3 skyR(vec3 V, vec3 nn) { vec3 r = reflect(V, nn); return mix(horizonColor(r)
     if (!cl.pools.length) continue;
     const pq = cl.pools, P = [], UV = [], I = [];
     for (let i = 0; i < pq.length; i += 4) {
-      const [x, y, z, r] = pq.slice(i, i + 4), b = P.length / 3;
-      P.push(x - r, y, z - r, x + r, y, z - r, x + r, y, z + r, x - r, y, z + r);
-      UV.push(0, 0, 1, 0, 1, 1, 0, 1);
-      I.push(b, b + 2, b + 1, b, b + 3, b + 2);
+      const [x, y, z, r] = pq.slice(i, i + 4), b = P.length / 3, N = 4;
+      const drape = Math.abs(y - 0.06 - gy(x, z)) < 0.02;   // a pool on the ground (not on a plinth) follows the terrain
+      for (let j = 0; j <= N; j++) for (let k = 0; k <= N; k++) {
+        const px = x - r + (2 * r * k) / N, pz = z - r + (2 * r * j) / N;
+        P.push(px, drape ? gy(px, pz) + 0.1 : y, pz); UV.push(k / N, j / N);   // 10 cm up: clear of the 8 cm gravel
+      }
+      for (let j = 0; j < N; j++) for (let k = 0; k < N; k++) { const a = b + j * (N + 1) + k, c = a + N + 1; I.push(a, c, a + 1, a + 1, c, c + 1); }
     }
     const pg = new THREE.BufferGeometry();
     pg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
@@ -934,5 +1323,17 @@ function muralAtlas() {
   g.fillStyle = '#E8B230'; g.fillRect(1650, my0 + 90, 70, 114);
   g.restore();
 
-  return { canvas: cv, merge: uv(0, 0, 1040, 540), culture: uv(0, cy0, W, cy0 + ch), micro: uv(0, my0, W, my0 + mh) };
+  // ---- inscriptions cut in granite (mask: white = cut), x 1048..2048 above the Merge strip
+  const cut = (txt, y0, h, spacing) => {
+    g.save(); g.fillStyle = '#000'; g.fillRect(1048, y0, 1000, h);
+    g.letterSpacing = spacing; let fs = h * 0.72;
+    g.font = `${fs}px Georgia, 'Times New Roman', serif`;
+    const w = g.measureText(txt).width; if (w > 940) { fs *= 940 / w; g.font = `${fs}px Georgia, 'Times New Roman', serif`; }
+    g.fillStyle = '#FFF'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 1548, y0 + h / 2 + 1);
+    g.restore();
+    return uv(1048, y0, 2048, y0 + h);
+  };
+  const hsq = cut('HARRISON  SQUARE', 0, 64, '12px'), rp42 = cut('ROSA PARKS AT AGE 42', 72, 56, '4px'), rp92 = cut('ROSA PARKS AT AGE 92', 136, 56, '4px');
+
+  return { canvas: cv, merge: uv(0, 0, 1040, 540), culture: uv(0, cy0, W, cy0 + ch), micro: uv(0, my0, W, my0 + mh), hsq, rp42, rp92 };
 }

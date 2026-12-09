@@ -167,8 +167,8 @@ export async function init(ctx) {
 
   // The steam whistle on the Holland Building roof (research 2.2): standpipe, perforated sleeve, collar, a cage of bars
   // around the brass bell, a finial, and the squat ventilator beside it. The research spot (x 250) is off the roof, so
-  // it stands on the south-east wing, where the French Building's windows look at it.
-  const WX = 268, WZ = 165, WY = col.groundAt(WX, WZ);
+  // it stands on the flat roof of the plant's east bay (y about 17.1), where the French Building's windows look at it.
+  const WX = 273, WZ = 166, WY = col.groundAt(WX, WZ);
   box(WX, WY, WZ, 0.6, 0.2, 0.6, 0, '#8E9296');
   box(WX, WY, WZ, 0.17, 2.05, 0.17, 0, '#D9DBDD');
   box(WX, WY + 0.5, WZ, 0.24, 0.75, 0.24, 0, '#A8ABAE');

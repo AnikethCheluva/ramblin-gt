@@ -2,7 +2,8 @@
 // silhouettes, crowns and colours are modelled and the window grids are painted in one facade shader.
 // - One Atlantic Center: pink granite shaft, gothic arched crown with pinnacles, copper pyramid, gold lantern.
 // - Promenade II: tan art-deco ziggurat crown with lit setback ledges and a steel spire.
-// - 1180 Peachtree (Symphony Tower): blue-silver glass slab, the two glass "sail" fins above the roof.
+// - 1180 Peachtree (King & Spalding): notched glass shaft whose bowed long faces rise past the roof as two blue-lit
+//   glass sails on a white steel frame, a lit seam up each long face, the sign on the west face, a glass podium.
 // - Google / 1105 West Peachtree: white X-braced exoskeleton over teal glass (no letters: the real "G" is a logo).
 // - Four Seasons / GLG Grand: pink granite shaft between two wings, slate hip caps (OSM tower parts were never baked).
 // - Tower Square (ex-AT&T Midtown Center): cream precast slab with notched corners, the nearest 200 m tower.
@@ -35,7 +36,10 @@ export const meta = {
 };
 
 // Surface kinds painted by the facade shader.
-export const K = { PLAIN: 0, STONE: 1, GLASS: 2, BAND: 3, GOOG: 4, ROOF: 5, LIT: 6, LED: 7, COPPER: 8, WARM: 9, ARCH: 10 };
+// GRID / FINS / SAIL / GLOW are 1180 Peachtree's: white aluminium grid on the long faces, dense vertical fins on the
+// end faces, the grid on the crown sails (no floors behind it), and its cool-blue crown and seam light.
+export const K = { PLAIN: 0, STONE: 1, GLASS: 2, BAND: 3, GOOG: 4, ROOF: 5, LIT: 6, LED: 7, COPPER: 8, WARM: 9, ARCH: 10,
+  GRID: 11, FINS: 12, SAIL: 13, GLOW: 14 };
 
 export const rect = (x0, x1, z0, z1) => [x0, z0, x1, z0, x1, z1, x0, z1];
 export function circle(cx, cz, r, n = 24) {
@@ -263,6 +267,28 @@ if (k == 1) {
   float fine = smoothstep(1.2, 3.5, bw / au);
   albedo = mix(mix(wallC, glass, 0.38), mix(wallC, glass, win), fine);
   emissive += wallC * 0.3 * uNight;
+} else if (k >= 11 && k <= 13) {
+  // ---- 1180 Peachtree curtain wall: blue-silver glass in white aluminium. GRID / SAIL: a mullion every 1.5 m and a
+  //      wide white floor band every 4.1 m; FINS: a deep vertical fin every 0.75 m (the west sign bay's pinstripes).
+  //      SAIL has no floors behind it: no windows, a faint blue backlight from the crown lamps at night.
+  float fh = 4.1, bw = k == 12 ? 0.75 : 1.5, fy = fract(v / fh) * fh;
+  cell = vec2(floor(u / 3.0) + floor(seed * 97.0), floor(v / fh));
+  float refl = 0.82 + 0.3 * vnoise(vec2(u * 0.05 + seed * 30.0, v * 0.012));
+  vec3 glass = wallC * refl + sky(v) * 0.07;
+  vec3 alu = vec3(0.78, 0.81, 0.83);
+  float mull = thin(abs(fract(u / bw + 0.5) - 0.5) * bw, k == 12 ? 0.11 : 0.1, au);
+  float band = thin(abs(fy - 0.25), k == 12 ? 0.07 : 0.24, av);
+  float avgF = k == 12 ? 0.3 : 0.2;
+  float fine = smoothstep(1.0, 3.5, min(bw / au, 1.4 / av));
+  albedo = mix(mix(glass, alu, avgF), mix(glass, alu, max(mull, band)), fine);
+  winM = inside(fy, 0.5, fh - 0.15, av) * (1.0 - mull);
+  avgW = k == 13 ? 0.0 : 0.75; litShare = 0.35; glow = 0.8;
+  // sail glass lit from inside by the crown lamps: brighter toward the tips, the grid catching the light
+  if (k == 13) emissive += vec3(0.28, 0.62, 1.0) * (0.35 + 0.35 * smoothstep(175.0, 200.0, v) + 0.6 * max(mull, band) * fine) * uNight;
+} else if (k == 14) {
+  // ---- 1180 Peachtree crown and seam light: cool blue at night, seed = intensity
+  albedo = wallC * (0.95 + 0.08 * vnoise(vWorld.xz * 0.3 + vWorld.y * 0.2));
+  emissive += vec3(0.22, 0.6, 1.0) * seed * uNight;
 } else {
   albedo = wallC * (0.93 + 0.12 * vnoise(vWorld.xz * 0.3 + vWorld.y * 0.2));
 }
@@ -340,33 +366,11 @@ export async function build(ctx) {
     }
   }
 
-  // ============================================================ 1180 Peachtree (200 m, glass sail fins)
+  // ============================================================ 1180 Peachtree / King & Spalding (Symphony Tower)
+  let sign1180 = null;
   {
     const r = ring('w885660351');
-    if (r) {
-      const yb = seat(r);
-      // the ring's rounded west end (x < 1172.6) is the low lobby; the rest is the slab
-      const slab = [], lobby = [];
-      const n = r.length / 2;
-      for (let i = 0; i < n; i++) {
-        const x = r[i * 2], z = r[i * 2 + 1];
-        if (x > 1171.5) slab.push(x, z);
-        if (x < 1172.6) lobby.push(x, z);
-      }
-      style(K.GLASS, '#7F9BB3', 0.41); walls(slab, yb, Y(200));
-      style(K.ROOF, '#8F8E88'); cap(slab, Y(200));
-      style(K.GLASS, '#6F8CA3', 0.66); box(ccw(lobby), yb, Y(18));
-      // fins: the long faces carried up above the roof, sweeping to a point (north peaks east, south peaks west)
-      style(K.LIT, '#A9C4DA', 0.55);
-      const S = 6;
-      for (let i = 0; i < S; i++) {
-        const t0 = i / S, t1 = (i + 1) / S, xa = 1172.5 + 101 * t0, xb = 1172.5 + 101 * t1, f = (t) => Y(201.5 + 17 * t * t);
-        fin([xa, -1338.4], [xb, -1338.4], Y(197), f(t0), f(t1));
-        fin([xb, -1373.9], [xa, -1373.9], Y(197), f(1 - t1), f(1 - t0));
-      }
-      poly(slab, Y(200), yb, '1180-slab');
-      poly(lobby, Y(18), yb, '1180-lobby');
-    }
+    if (r) sign1180 = symphony(ctx, k, r, poly);
   }
 
   // ============================================================ Google: 1105 West Peachtree office tower
@@ -498,5 +502,209 @@ export async function build(ctx) {
   ctx.castShadow(mesh);
   const group = new THREE.Group();
   group.add(mesh);
+  if (sign1180) group.add(sign1180);
   return group;
+}
+
+// ------------------------------------------------------------------ 1180 Peachtree (King & Spalding, 2006)
+// research/skyline.md section 9. Plan from the OSM parts of w885660351: a 58 x 34.6 m shaft (x 1215.8..1273.8)
+// whose two short ends each carry a 21.9 m bay standing 3.7 m proud, so every corner is a notch. The north and south
+// faces bow inward from 118 m (6.2 m in at the top) and run on past the 175 m roof as two glass "sails" to 200 m,
+// split by a full-height seam (lit blue at night) and braced by a white steel frame between them, lit blue from
+// inside. West of the shaft a glass podium (54 m, the parking deck) with a pointed west nose and a roof garden.
+// "KING & SPALDING" sits at the top of the west end face (plain serif capitals, its own small mesh).
+function symphony(ctx, k, r, poly) {
+  const { THREE } = ctx;
+  const { style, quad, walls, cap, box, beam, seat, Y } = k;
+  const yb = seat(r), pad = k.pad;
+  const XW = 1215.8, XE = 1273.8, ZS = -1338.8, ZN = -1373.4;   // shaft faces (south face is the larger z)
+  const B0 = -1366.9, B1 = -1345.0, BX = 3.7;                    // end bays: z span and how far they stand out
+  const ROOF = 175, TOP = 197.6, TIP = 200.2, C0 = 118, LEAN = 6.2, T = 0.8, SW = 1.0;
+  const lean = (h) => (h <= C0 ? 0 : LEAN * ((h - C0) / (TIP - C0)) ** 2);
+  const zS = (h) => ZS - lean(h), zN = (h) => ZN + lean(h);
+  const xsS = XW + 0.45 * (XE - XW), xsN = XE - 0.45 * (XE - XW);   // seams, the same way round on both faces
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  // quad a b c d with its normal from the geometry, turned to agree with hint
+  function q(a, b, c, d, hint, uv) {
+    let n = crs(sub(b, a), sub(d, a));
+    const l = Math.hypot(...n) || 1;
+    n = n.map((x) => x / l);
+    if (n[0] * hint[0] + n[1] * hint[1] + n[2] * hint[2] < 0) n = n.map((x) => -x);
+    quad([a, b, c, d], n, uv);
+  }
+
+  // shaft ring at height h (metres above pad); tag = how the edge from this vertex is clad:
+  // L long face, S seam slot, E east end, W west end (inside the podium below 42.8 m)
+  const ringAt = (h) => {
+    const s = zS(h), nn = zN(h);
+    return [
+      [XW, nn, 'L'], [xsN - SW / 2, nn, 'S'], [xsN - SW / 2, nn + T, 'S'], [xsN + SW / 2, nn + T, 'S'], [xsN + SW / 2, nn, 'L'],
+      [XE, nn, 'E'], [XE, B0, 'E'], [XE + BX, B0, 'E'], [XE + BX, B1, 'E'], [XE, B1, 'E'],
+      [XE, s, 'L'], [xsS + SW / 2, s, 'S'], [xsS + SW / 2, s - T, 'S'], [xsS - SW / 2, s - T, 'S'], [xsS - SW / 2, s, 'L'],
+      [XW, s, 'W'], [XW, B1, 'W'], [XW - BX, B1, 'W'], [XW - BX, B0, 'W'], [XW, B0, 'W'],
+    ];
+  };
+  const flat = (rg) => rg.flatMap((p) => [p[0], p[1]]);
+  const H = [yb - pad, 8, 42.8, 54, C0, 133, 147, 161, ROOF];
+  const base = ringAt(0), n = base.length;
+  const u0 = [0];
+  for (let i = 1; i <= n; i++) u0.push(u0[i - 1] + Math.hypot(base[i % n][0] - base[i - 1][0], base[i % n][1] - base[i - 1][1]));
+  for (let j = 0; j < H.length - 1; j++) {
+    const h0 = H[j], h1 = H[j + 1], ra = ringAt(Math.max(h0, 0)), rb = ringAt(h1);
+    for (let i = 0; i < n; i++) {
+      const t = ra[i][2], i2 = (i + 1) % n;
+      if (t === 'W' && h0 < 42.8) continue;                     // west end: inside the podium
+      if (i === 17 && h0 >= 161) continue;                       // west bay face top: the sign mesh draws it
+      const lobby = h0 < 8 && t !== 'S';
+      if (t === 'S') style(K.GLOW, '#3A4B5A', 1.3);
+      else if (lobby) style(K.WARM, '#4D6072', 0.43);
+      else if (i >= 16 && i <= 18) style(K.FINS, '#7F9DB8', 0.42);   // only the west (sign) bay has fins
+      else style(K.GRID, '#6A8DB2', 0.41);                            // long faces, the east end, the strips beside the bay
+      const a = [ra[i][0], Y(h0), ra[i][1]], b = [ra[i2][0], Y(h0), ra[i2][1]];
+      const c = [rb[i2][0], Y(h1), rb[i2][1]], d = [rb[i][0], Y(h1), rb[i][1]];
+      const dx = ra[i2][0] - ra[i][0], dz = ra[i2][1] - ra[i][1];
+      q(a, b, c, d, [dz, 0, -dx], [[u0[i], h0], [u0[i + 1], h0], [u0[i + 1], h1], [u0[i], h1]]);
+    }
+  }
+  style(K.ROOF, '#8E9092'); cap(flat(ringAt(ROOF)), Y(ROOF));
+
+  // ---- the two sails: each long face carried on above the roof as a 0.8 m glass blade, in two leaves either side
+  //      of the seam, level at 197.6 m with the corners turned up to 200.2 m (the tips)
+  const top = (x) => TOP + (TIP - TOP) * Math.abs(2 * (x - XW) / (XE - XW) - 1) ** 6;
+  for (const [zo, sg, xs] of [[zS, -1, xsS], [zN, 1, xsN]]) {        // sg: direction into the building
+    for (const [xa, xb] of [[XW, xs - SW / 2], [xs + SW / 2, XE]]) {
+      const NC = Math.ceil((xb - xa) / 6.5), NR = 5;
+      const P = (i, j, inner) => {
+        const x = xa + (xb - xa) * i / NC, y = ROOF + (top(x) - ROOF) * j / NR;
+        return [x, Y(y), zo(y) + (inner ? sg * T : 0)];
+      };
+      const uv = (p) => [p[0] - XW, p[1] - pad];
+      for (let i = 0; i < NC; i++) {
+        for (let j = 0; j < NR; j++) {
+          const o = [P(i, j, 0), P(i + 1, j, 0), P(i + 1, j + 1, 0), P(i, j + 1, 0)];
+          style(K.SAIL, '#6A8DB2', 0.41); q(...o, [0, 0, -sg], o.map(uv));
+          const w = [P(i, j, 1), P(i + 1, j, 1), P(i + 1, j + 1, 1), P(i, j + 1, 1)];
+          style(K.GLOW, '#7C93A6', 0.5); q(...w, [0, 0, sg], w.map(uv));
+        }
+        const t4 = [P(i, NR, 0), P(i + 1, NR, 0), P(i + 1, NR, 1), P(i, NR, 1)];
+        style(K.GLOW, '#DCE2E6', 1.4); q(...t4, [0, 1, 0], t4.map(uv));
+      }
+      for (const [i, sx] of [[0, -1], [NC, 1]]) {
+        // caps facing the seam match the seam slot (dark by day, cyan at night); the outer corner caps stay white
+        const atSeam = sx < 0 ? xa > XW : xb < XE;
+        style(K.GLOW, atSeam ? '#3A4B5A' : '#DCE2E6', atSeam ? 1.3 : 1.4);
+        for (let j = 0; j < NR; j++) {
+          const e = [P(i, j, 0), P(i, j, 1), P(i, j + 1, 1), P(i, j + 1, 0)];
+          q(...e, [sx, 0, 0], e.map((p) => [p[2], p[1] - pad]));
+        }
+      }
+    }
+  }
+
+  // ---- the white steel frame between the sails: eight portal frames (posts against the blades, a top chord,
+  //      X braces) tied by three longitudinal chords; posts start inside the roof, chords end inside the posts
+  style(K.GLOW, '#E3E7EA', 0.9);
+  const YC = 195.8, FX = [];
+  for (let i = 0; i < 8; i++) FX.push(XW + 3.5 + i * (XE - XW - 7) / 7);
+  const post = (zo, sg, x, y) => [x, Y(y), zo(y) + sg * (T + 0.35)];
+  for (const x of FX) {
+    for (const [zo, sg] of [[zS, -1], [zN, 1]]) {
+      const ys = [ROOF - 0.4, 183, 190, YC];
+      for (let j = 0; j < ys.length - 1; j++) beam(post(zo, sg, x, ys[j]), post(zo, sg, x, ys[j + 1]), 0.7);
+    }
+    beam(post(zS, -1, x, YC), post(zN, 1, x, YC), 0.7);
+    beam(post(zS, -1, x, ROOF + 1.5), post(zN, 1, x, YC - 0.6), 0.45);
+    beam(post(zN, 1, x, ROOF + 1.5), post(zS, -1, x, YC - 0.6), 0.45);
+  }
+  const x0 = FX[0], x1 = FX[FX.length - 1];
+  beam(post(zS, -1, x0, YC), post(zS, -1, x1, YC), 0.6);
+  beam(post(zN, 1, x0, YC), post(zN, 1, x1, YC), 0.6);
+  beam([x0, Y(YC), (zS(YC) + zN(YC)) / 2], [x1, Y(YC), (zS(YC) + zN(YC)) / 2], 0.6);
+
+  // ---- podium (OSM parts w885660381 54 m, w885660360 / w1424485364 42.8 m, w1424485361 9 m): glass deck block with
+  //      a pointed west nose, a 54 m top storey set in from the long edges, white rooftop pavilions and a garden
+  const pBase = [1215.8, -1338.8, 1215.8, -1373.4, 1171.9, -1373.5, 1163.2, -1366.2, 1160.3, -1361.3, 1160.3, -1351.3, 1163.2, -1346.4, 1172.4, -1338.9];
+  const pTop = [1215.8, -1341.5, 1215.8, -1370.5, 1199.1, -1370.8, 1184.8, -1370.2, 1172.0, -1367.2, 1160.3, -1361.3, 1160.4, -1351.3, 1171.3, -1345.8, 1179.9, -1343.2, 1185.4, -1342.2];
+  const pNose = [1163.2, -1346.4, 1160.3, -1351.3, 1160.3, -1361.3, 1163.2, -1366.2, 1151.8, -1359.8, 1151.9, -1352.7];
+  const B = ccw(pBase), PT = ccw(pTop), PN = ccw(pNose);
+  style(K.WARM, '#4D6072', 0.47); walls(B, yb, Y(8)); walls(PN, yb, Y(8));
+  style(K.GRID, '#7F9CB2', 0.55); walls(B, Y(8), Y(42.8)); walls(PN, Y(8), Y(9));
+  style(K.ROOF, '#9A9A96'); cap(B, Y(42.8)); cap(PN, Y(9));
+  style(K.GRID, '#7F9CB2', 0.56); walls(PT, Y(42.8), Y(54));
+  style(K.ROOF, '#7F8C6E'); cap(PT, Y(54));
+  style(K.PLAIN, '#E4E6E4');
+  for (const b of ctx.world.buildings) {
+    if (b.of !== 'w885660351' || b.h < 55 || b.h > 60) continue;
+    box(ccw(Array.from(b.ring)), Y(53.9), Y(b.h));
+  }
+
+  // ---- collision
+  poly(flat(ringAt(0)), Y(ROOF), yb, '1180-tower');
+  for (const [zo, sg] of [[zS, -1], [zN, 1]]) {
+    const za = zo(ROOF), zb = zo(TIP) + sg * T;
+    poly(ccw([XW, za, XE, za, XE, zb, XW, zb]), Y(TIP), Y(ROOF), `1180-sail${sg}`);
+  }
+  poly(B, Y(42.8), yb, '1180-podium');
+  poly(PT, Y(54), Y(42.8), '1180-podium-top');
+  poly(PN, Y(9), yb, '1180-nose');
+
+  // ---- the west bay's top storeys with the sign (on the face, replacing that strip of the main mesh)
+  return symphonySign(ctx, XW - BX, B0, B1, Y(161), Y(ROOF), 161);
+}
+
+// The west end face from 161 m to the roof: the same fin cladding as the rest of the west bay, with "KING &" over
+// "SPALDING" in plain serif capitals, dark metal by day and lit white at night. One quad, facing west.
+function symphonySign(ctx, x, z0, z1, y0, y1, v0) {
+  const { THREE } = ctx;
+  const cv = document.createElement('canvas');
+  cv.width = 1024; cv.height = 512;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = '#fff'; g.textBaseline = 'alphabetic';
+  g.font = '600 270px Georgia, "Times New Roman", serif';
+  const w = g.measureText('SPALDING').width, sx = Math.min(1, 1000 / w), x0 = (1024 - Math.min(w, 1000)) / 2;
+  g.setTransform(sx, 0, 0, 1, x0, 0);
+  g.fillText('KING &', 0, 222);
+  g.fillText('SPALDING', 0, 482);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = 4;
+  // quad spans z0..z1 on the plane x, facing -x; aS = (metres along the face from its south end, metres above pad)
+  const W = z1 - z0, Ht = y1 - y0;
+  const P = [x, y0, z1, x, y0, z0, x, y1, z0, x, y1, z1];
+  const A = [0, v0, 0, 0, W, v0, 1, 0, W, v0 + Ht, 1, 1, 0, v0 + Ht, 0, 1];
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute([-1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0], 3));
+  geo.setAttribute('aS', new THREE.Float32BufferAttribute(A, 4));
+  geo.setIndex([0, 2, 1, 0, 3, 2]);
+  geo.computeBoundingSphere();
+  const L = (h) => { const c = ctx.look.lin(h); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
+  const mat = ctx.look.litMaterial({
+    vertexPars: 'attribute vec4 aS; varying vec4 vS;',
+    vertexMain: 'vS = aS;',
+    uniforms: { uSign: { value: tex } },
+    fragmentPars: /* glsl */ `
+uniform sampler2D uSign; varying vec4 vS;
+float thinS(float d, float hw, float aa) { return (1.0 - smoothstep(hw - aa, hw + aa, d)) * min(1.0, hw / aa); }`,
+    fragmentMain: /* glsl */ `
+float au = max(fwidth(vS.x), 1e-4), av = max(fwidth(vS.y), 1e-4);
+// letters sit inside the face with a margin: texture box = 1.4 .. W-1.4 along, 1.2 .. H-1.0 up
+vec2 tq = vec2((vS.x - 1.4) / (${W.toFixed(3)} - 2.8), (vS.y - ${(v0 + 1.2).toFixed(2)}) / (${Ht.toFixed(3)} - 2.2));
+float inBox = step(0.0, tq.x) * step(tq.x, 1.0) * step(0.0, tq.y) * step(tq.y, 1.0);
+float letter = smoothstep(0.35, 0.65, texture2D(uSign, vec2(1.0 - tq.x, tq.y)).r) * inBox;
+float fin = thinS(abs(fract(vS.x / 0.75 + 0.5) - 0.5) * 0.75, 0.11, au);
+float band = thinS(abs(fract(vS.y / 4.1) * 4.1 - 0.25), 0.07, av);
+float fine = smoothstep(1.0, 3.5, min(0.75 / au, 1.4 / av));
+vec3 glass = ${L('#7F9DB8')} * 0.9 + mix(uHorizon, uSkyMid, 0.8) * 0.07, alu = vec3(0.78, 0.81, 0.83);
+vec3 wall = mix(mix(glass, alu, 0.3), mix(glass, alu, max(fin, band)), fine);
+albedo = mix(wall, ${L('#4A5058')}, letter);   // dark metal letters by day, lit white at night
+emissive += vec3(1.0, 0.98, 0.94) * 1.5 * letter * uNight;`,
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.name = 'skyline-1180-sign';
+  m.matrixAutoUpdate = false;
+  return m;
 }

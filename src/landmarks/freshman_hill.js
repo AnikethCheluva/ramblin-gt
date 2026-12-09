@@ -2,7 +2,7 @@
 // research/freshman_hill.md. The slope itself is the street (left to the ground pass and the Cake Race); this file
 // builds what stands on it: Old Civil Engineering (three steep coped gables over a brick terrace with a pierced
 // parapet), the Stephen C. Hall Building (lettered gable, stone entrance pavilion, patio with a stacked-stone wall),
-// Daniel Lab (gable and Tudor portal), OIT Engineering, D. M. Smith (twin west gables, oriels, the "1923" dormer),
+// Daniel Lab (gable and Tudor portal), OIT Engineering,
 // the 1961 slab halls at the foot (Field, Hopkins, Hanson, Matheson, Perry: brick, concrete eyebrows, overhanging
 // roof slabs, glazed ground floors), Glenn and Towers (1947, purple-grey slate) with their glass connector, and the
 // Collegiate Gothic freshman halls to the south (Cloudman, Harris, Harrison, Howell, Brown, Smith). Plus the mapped
@@ -14,7 +14,7 @@ export const meta = {
   key: 'freshman_hill',
   name: 'Freshman Hill',
   osmIds: [
-    'w42706678', 'w42706679', 'w179212361', 'w42706681', 'w42830677', 'w42706769', 'w42706770', 'w42706772',
+    'w42706678', 'w42706679', 'w179212361', 'w42706681', 'w42706769', 'w42706770', 'w42706772',
     'r3249306', 'r3249307', 'w42706760', 'w42706762', 'w454804208', 'w42706752', 'w42706743', 'w42706759',
     'w42706750', 'w42706740', 'w42706741',
   ],
@@ -25,13 +25,12 @@ export const meta = {
     'Bobby Dodd Way climbs 9 % between Fowler St and Cherry St',
     'Named for the freshman halls at its foot, like Glenn and Towers (1947)',
     "The Model A that became the Ramblin' Wreck was spotted outside Towers Hall",
-    'D. M. Smith at the top opened in 1923 as the Carnegie Physics Building',
   ],
 };
 
 const PLAIN = 0, GOTH = 1, SLATE = 2, SLAB = 3, STONE = 4, GLASS = 5, GLYPH = 6, CONC = 7, SWALL = 9, PIERCE = 10;
 const D2R = Math.PI / 180;
-const SIGNS = ['STEPHEN C. HALL BUILDING', 'FIELD HALL', '711 TECHWOOD DR', 'GLENN HALL', 'MATHESON HALL', '1923', 'CLOUDMAN HALL', 'HARRIS'];
+const SIGNS = ['STEPHEN C. HALL BUILDING', 'FIELD HALL', '711 TECHWOOD DR', 'GLENN HALL', 'MATHESON HALL', 'CLOUDMAN HALL', 'HARRIS'];
 
 // Buildings. E eave and H top (m above the median ground under the outline), fh floor height, bay and wf window
 // bay and width fraction, roof 'hip' (flat-topped hip at pitch p) or 'flat' (par parapet, ov slab overhang),
@@ -45,8 +44,6 @@ const BLD = [
   { id: 'w179212361', k: GOTH, E: 12.4, H: 13, fh: 3.7, bay: 3.2, wf: 0.5, roof: 'flat', par: 0.9, col: '#94493A', rc: '#D9D8D3',
     gab: [[315.0, 96.8, 7.0, 55, 0.4, 3.4, 1]] },
   { id: 'w42706681', k: GOTH, E: 6.4, H: 9.5, fh: 3.2, bay: 2.8, wf: 0.42, roof: 'hip', p: 30, col: '#98503B', rc: '#55595E' },
-  { id: 'w42830677', k: GOTH, E: 13.0, H: 17.5, fh: 3.4, bay: 3.0, wf: 0.5, roof: 'hip', p: 45, col: '#8E4A3A', rc: '#59616B',
-    gab: [[186.7, 101.0, 9.0, 52, 0.35, 99, 1], [186.7, 123.2, 9.0, 52, 0.35, 99, 1]] },
   // 1961 East Campus slabs
   { id: 'w42706769', k: SLAB, E: 13.5, fh: 3.1, bay: 3.3, wf: 0.78, roof: 'flat', ov: 0.6, col: '#A9573E' },
   { id: 'w42706770', k: SLAB, E: 13.5, fh: 3.1, bay: 3.3, wf: 0.78, roof: 'flat', ov: 0.6, col: '#A55640' },
@@ -322,42 +319,6 @@ export async function build(ctx) {
     fq(F, -0.9, 0.9, 0.47, y0, y0 + 2.7, c.door, KD, 0, 1, 0, 0);
     B.face([F.P(-0.9, y0 + 2.7, 0.47), F.P(0.9, y0 + 2.7, 0.47), F.P(0, y0 + 3.4, 0.47)], [F.nx, 0, F.nz], c.door, KD);   // pointed head
   });
-  // D. M. Smith: two stone oriels and the "1923" dormer on the BDW front, the round brick chimney.
-  run('dmsmith', () => {
-    const M = S.w42830677;
-    if (!M) return;
-    for (const x of [194.0, 211.0]) {
-      const F = frameOf(M.pts, x, 94.8), y0 = M.yb + M.fh * 1.1, y1 = M.yb + M.fh * 3.0;
-      fq(F, -1.6, 1.6, 0.75, y0, y1, c.stone, [SWALL, M.fh, 3.0, 0.86], 0, 3.2, M.yb, y1);
-      for (const s of [-1, 1]) B.face([F.P(s * 1.6, y0, 0), F.P(s * 1.6, y0, 0.75), F.P(s * 1.6, y1, 0.75), F.P(s * 1.6, y1, 0)], [F.tx * s, 0, F.tz * s], c.stone, [SWALL, M.fh, 3.0, 0.8],
-        [[0, 0.75, M.yb, y1], [0.75, 0.75, M.yb, y1], [0.75, 0.75, M.yb, y1], [0, 0.75, M.yb, y1]]);
-      fbox(F, -1.75, 1.75, -0.05, 0.9, y1, y1 + 0.3, c.stone, KS);
-      B.face([F.P(-1.6, y0, 0.75), F.P(1.6, y0, 0.75), F.P(1.0, y0 - 1.0, 0), F.P(-1.0, y0 - 1.0, 0)], [F.nx, -1, F.nz], c.stone, KS);
-    }
-    for (const zo of [101.0, 123.2]) {
-      const F = frameOf(M.pts, 186.7, zo), y0 = M.yb + M.fh * 0.95, y1 = M.yb + M.fh * 3.1, b0 = 0.35;
-      fq(F, -1.7, 1.7, b0 + 0.85, y0, y1, c.stone, [SWALL, M.fh, 3.1, 0.88], 0, 3.4, M.yb, y1);
-      for (const s of [-1, 1]) B.face([F.P(s * 1.7, y0, b0), F.P(s * 1.7, y0, b0 + 0.85), F.P(s * 1.7, y1, b0 + 0.85), F.P(s * 1.7, y1, b0)], [F.tx * s, 0, F.tz * s], c.stone, [SWALL, M.fh, 3.0, 0.8],
-        [[0, 0.85, M.yb, y1], [0.85, 0.85, M.yb, y1], [0.85, 0.85, M.yb, y1], [0, 0.85, M.yb, y1]]);
-      fbox(F, -1.85, 1.85, b0, b0 + 1.0, y1, y1 + 0.35, c.stone, KS);
-      B.face([F.P(-1.7, y0, b0 + 0.85), F.P(1.7, y0, b0 + 0.85), F.P(1.1, y0 - 1.1, b0), F.P(-1.1, y0 - 1.1, b0)], [F.nx, -1, F.nz], c.stone, KS);
-    }
-    const Fp = frameOf(M.pts, 186.7, 112.0), yp = hAt(184.5, 112.0) + 0.2;
-    fbox(Fp, -1.9, 1.9, 0, 0.7, yp - 0.4, yp + 4.4, c.stone, KS);
-    fbox(Fp, -2.2, 2.2, -0.1, 0.9, yp + 4.4, yp + 4.75, c.stone, KS);
-    B.face([Fp.P(-2.2, yp + 4.75, 0.9), Fp.P(2.2, yp + 4.75, 0.9), Fp.P(0, yp + 5.7, 0.9)], [Fp.nx, 0, Fp.nz], c.stone, KS);
-    fq(Fp, -1.0, 1.0, 0.72, yp, yp + 3.0, c.door, KD, 0, 1, 0, 0);
-    const g = gable(M.pts, [202.5, 94.8, 3.6, 50, 0.08, 99, 1], { ...M, bot: M.E - 2.2 });
-    sign(g, 0, M.E + 0.7, 0.14, 5, 0.5, c.stone);
-    const ch = [205.5, 117.0];
-    const n = 8;
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2, b2 = ((i + 1) / n) * Math.PI * 2, r = 0.75;
-      B.face([[ch[0] + Math.cos(a) * r, M.E, ch[1] + Math.sin(a) * r], [ch[0] + Math.cos(b2) * r, M.E, ch[1] + Math.sin(b2) * r],
-        [ch[0] + Math.cos(b2) * r, M.H + 2.0, ch[1] + Math.sin(b2) * r], [ch[0] + Math.cos(a) * r, M.H + 2.0, ch[1] + Math.sin(a) * r]],
-      [Math.cos((a + b2) / 2), 0, Math.sin((a + b2) / 2)], c.brick, [GOTH, 3, 99, 0.5], [[i * 0.6, 5, 0, M.H + 2], [i * 0.6 + 0.6, 5, 0, M.H + 2], [i * 0.6 + 0.6, 5, 0, M.H + 2], [i * 0.6, 5, 0, M.H + 2]]);
-    }
-  });
   // Low brick walls at the foot (p02, h16), the halls' lettering.
   run('foot', () => {
     for (const [x0, x1] of [[519.5, 525.0], [530.5, 536.1], [540.3, 580.5]]) {
@@ -378,9 +339,9 @@ export async function build(ctx) {
     const Ma = S.r3249306;
     if (Ma) sign(frameOf(Ma.pts, 512.2, 18.9), 0, Ma.E - 4.0, 0.04, 4, 0.34, c.letter);   // brick end wall south of the stair tower (d03)
     const Cl = S.w42706752;
-    if (Cl) sign(frameOf(Cl.pts, 513.5, 206), 0, Cl.yb + 3.6, 0.04, 6, 0.3, c.letter);
+    if (Cl) sign(frameOf(Cl.pts, 513.5, 206), 0, Cl.yb + 3.6, 0.04, 5, 0.3, c.letter);
     const Ha = S.w42706743;
-    if (Ha) sign(frameOf(Ha.pts, 504.5, 284.0), 0, Ha.E + 1.6, 1.25, 7, 0.45, c.stone);
+    if (Ha) sign(frameOf(Ha.pts, 504.5, 284.0), 0, Ha.E + 1.6, 1.25, 6, 0.45, c.stone);
   });
   // Stair flights with brick cheeks.
   run('flights', () => {
