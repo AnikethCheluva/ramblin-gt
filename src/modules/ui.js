@@ -13,17 +13,15 @@ const DWELL = 15, ORBIT_W = 0.05;   // title flyover: seconds circling each land
 const FALLBACK_STOPS = [['Tech Tower', 245, 243], ['Clough Commons', 76, 0], ['Crosland Tower', 200, 51], ['Kessler Campanile', -79, 39],
   ['John Lewis Student Center', -116, 79], ['Van Leer', -1, -104], ['Klaus Building', 100, -270], ['Tech Square', 677, -290],
   ['CODA', 871, -92], ['Bobby Dodd Stadium', 422, 253]];
-// The landmarks that get a gold pin on the full map and an arrival banner: the places people give directions by, plus
-// the skyline icons. Value = short map label ('' uses meta.name). Every other landmark is still drawn and named on the
-// map like an ordinary building.
+// The landmarks that get a gold pin on the full map and an arrival banner: only the popular Georgia Tech buildings and
+// places (off-campus skyline and Midtown landmarks are drawn and labelled like ordinary buildings). Value = short map
+// label ('' uses meta.name).
 const IMPORTANT = new Map([
   ['tech_tower', ''], ['tech_green', ''], ['culc', 'Clough Commons'], ['crosland_pg', 'Library'], ['student_center', 'Student Center'],
   ['campanile', 'Campanile'], ['wreck_home', ''], ['crc', 'CRC'], ['klaus', 'Klaus Building'], ['skiles', 'Skiles'],
   ['bobby_dodd', ''], ['mccamish', ''], ['russ_chandler', 'Russ Chandler Stadium'], ['ferst_center', 'Ferst Center'], ['kendeda', ''],
-  ['scc', ''], ['coda', ''], ['scheller_tower', 'Scheller Tower'], ['ncr', 'NCR'], ['boa_plaza', ''], ['mercedes_benz', ''],
-  ['olympic_cauldron', 'Olympic Torch Tower'], ['coca_cola', 'Coca-Cola HQ'], ['atlantic_station', 'Atlantic Station'],
-  ['piedmont_park', ''], ['ponce_krog', ''], ['beltline', ''], ['brittain', 'Brittain'], ['freshman_hill', ''],
-  ['stamps_field', 'Stamps Field'], ['ece', 'Van Leer (ECE)'], ['nav', 'Nav'], ['west_village', 'Willage'], ['taco_bell', 'Taco Bell'],
+  ['scc', ''], ['coda', ''], ['scheller_tower', 'Scheller Tower'], ['brittain', 'Brittain'], ['freshman_hill', ''],
+  ['stamps_field', 'Stamps Field'], ['ece', 'Van Leer (ECE)'], ['nav', 'Nav'], ['west_village', 'Willage'],
   ['exhibition_hall', ''],
 ]);
 // Full-map pin colours (Okabe-Ito sky blue and reddish purple: they stay apart for colour-blind players, and each kind
