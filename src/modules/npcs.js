@@ -505,7 +505,7 @@ const CAR_COL = ['#E8E8E4', '#1E1F22', '#6B6E72', '#A9ACAF', '#2C4A6E', '#8E1E1E
 function createTraffic(ctx) {
   const col = ctx.collide, A = ctx.avatar, TR = ctx.terrain, core = ctx.world.core;
   // ---- directed street graph: OSM vertices are nodes, segments edges (a -> b in way order; one-way: only that way)
-  const key = new Map(), nxA = [], nzA = [], ea = [], eb = [], ow = [], hw = [], ln = [], vm = [], br = [], pk = [], bl = [], lbk = [];
+  const key = new Map(), nxA = [], nzA = [], ea = [], eb = [], ow = [], hw = [], ln = [], vm = [], br = [], pk = [], bl = [], lbk = [], cy = [];
   const inCore = (x, z) => !core || (x > core[0] && x < core[2] && z > core[1] && z < core[3]);
   for (const r of ctx.world.roads) {
     const v = DRIVE[r.kind];
@@ -518,7 +518,7 @@ function createTraffic(ctx) {
       if (n === undefined) { n = nxA.length; key.set(k, n); nxA.push(p[i]); nzA.push(p[i + 1]); }
       if (prev >= 0 && prev !== n && inCore(p[i], p[i + 1])) {
         ea.push(prev); eb.push(n); ow.push(r.oneway ? 1 : 0); hw.push(r.width / 2); ln.push(r.lanes || 0); vm.push(v); br.push(r.bridge ? 1 : 0);
-        pk.push(r.park || 0); bl.push(r.bike || 0); lbk.push(r.lanesBack || 0);
+        pk.push(r.park || 0); bl.push(r.bike || 0); lbk.push(r.lanesBack || 0); cy.push(ctx.ground?.CYCLE_TRACK?.[r.id] || 0);
       }
       prev = n;
     }
@@ -604,9 +604,11 @@ function createTraffic(ctx) {
   const from = (c) => (c.dir > 0 ? EA[c.e] : EB[c.e]), to = (c) => (c.dir > 0 ? EB[c.e] : EA[c.e]);
   // Lane centre, right of travel. Lanes sit between the bike and parking lanes (bits: 1 left, 2 right of the way's
   // direction), laid out as ground.js paints them: lanesBack lanes left of the centre line, the rest right of it.
+  // A cycle track (ground.js CYCLE_TRACK, same bits: the 5th Street Bridge's south side) takes CT_W off that side.
+  const CTW = ctx.ground?.CT_W || 0;
   function laneOff(c) {
-    const e = c.e, h = hw[e], p = pk[e], b = bl[e];
-    const e0 = -h + (b & 1 ? 1.5 : 0) + (p & 1 ? 2.2 : 0), e1 = h - (b & 2 ? 1.5 : 0) - (p & 2 ? 2.2 : 0), W = e1 - e0;
+    const e = c.e, h = hw[e], p = pk[e], b = bl[e], y = cy[e];
+    const e0 = -h + (b & 1 ? 1.5 : 0) + (p & 1 ? 2.2 : 0) + (y & 1 ? CTW : 0), e1 = h - (b & 2 ? 1.5 : 0) - (p & 2 ? 2.2 : 0) - (y & 2 ? CTW : 0), W = e1 - e0;
     if (ow[e]) { const n = ln[e] || Math.max(1, Math.round(W / 3.3)), w = W / n; return e0 + w * (Math.min(c.k, n - 1) + 0.5); }
     const N = Math.max(2, ln[e] || 2 * Math.round(W / 7)), lb = Math.min(lbk[e], N - 1), w = W / N;
     const j = c.dir > 0 ? N - 1 - Math.min(c.k, (lb ? N - lb : N >> 1) - 1) : Math.min(c.k, (lb || N >> 1) - 1);   // k 0: the kerb lane

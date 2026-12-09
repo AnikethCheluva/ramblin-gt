@@ -374,7 +374,12 @@ export async function init(ctx) {
     }
   }
   const treeless = (x, z) => (TL.get(okey(Math.floor(x / TLC), Math.floor(z / TLC))) || []).some((r) => inRing(r, x, z));
-  const tx = [], tz = [], tsp = [], tsc = [];
+  // ty: the height a tree stands at, or NaN for the terrain. Only landmark trees on a lid set it (the 5th Street
+  // Bridge's planters stand on the deck, not on the motorway under it). Under a road bridge (BeltLine trees under
+  // Highland Ave) a tree stays on the ground, so plain bridge decks do not count.
+  const tx = [], tz = [], tsp = [], tsc = [], ty = [];
+  const lids = (ctx.ground?.decks || []).filter((d) => d.kind === 'lid');
+  const lidY = (x, z) => { for (const d of lids) if (inRing(d.ring, x, z)) return d.heightAt(x, z); return NaN; };
   function plant(x, z, mix, mapped = false, grate = false) {   // grate: a street tree in a paved sidewalk
     if (treeless(x, z)) return false;
     let h = hash(x, z, 11), sp = 0;
@@ -392,7 +397,7 @@ export async function init(ctx) {
     const gap = SPEC[sp].gap * s * (mapped ? 0.5 : 1);
     if (!roomFor(x, z, gap) || (grate ? cover && cover(x, z) !== 'paved' : !soil(x, z)) || onHard(x, z, 0.9, grate)) return false;
     occupy(x, z, gap);
-    tx.push(x); tz.push(z); tsp.push(sp); tsc.push(s);
+    tx.push(x); tz.push(z); tsp.push(sp); tsc.push(s); ty.push(NaN);
     return true;
   }
 
@@ -480,11 +485,13 @@ export async function init(ctx) {
   // Landmark tree rows (ctx.anchors.techGreenTrees: [x, z, species, scale] groups). The landmark vouches for each
   // spot, so no class or wall-clearance test; only keep clear of street furniture and the mapped trees.
   // Tech Green's rows, plus trees other landmarks list in ctx.anchors.landmarkTrees (same [x, z, species, scale] groups).
+  // On a lid the roads under it (the motorway) are no reason to move a tree.
   for (const LT of [ctx.anchors.techGreenTrees, ctx.anchors.landmarkTrees]) if (LT) for (let q = 0; q < LT.length; q += 4) {
-    const o = offRoad(LT[q], LT[q + 1]);
+    const ly = lidY(LT[q], LT[q + 1]);
+    const o = Number.isNaN(ly) ? offRoad(LT[q], LT[q + 1]) : [LT[q], LT[q + 1]];
     if (!o) continue;
     const [x, z] = o;
-    if (roomFor(x, z, 3)) { occupy(x, z, 3); tx.push(x); tz.push(z); tsp.push(LT[q + 2]); tsc.push(LT[q + 3]); }
+    if (roomFor(x, z, 3)) { occupy(x, z, 3); tx.push(x); tz.push(z); tsp.push(LT[q + 2]); tsc.push(LT[q + 3]); ty.push(ly); }
   }
   for (const r of world.roads) {
     if (r.tunnel || r.bridge) continue;
@@ -560,7 +567,7 @@ export async function init(ctx) {
   const TA = new Float32Array(n), TB = new Float32Array(n), TH = new Float32Array(n), TINT = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
     const x = TX[i], z = TZ[i], s = tsc[i], a = hash(x, z, 13) * TAU, sp = TS[i];
-    TY[i] = ctx.heightAt(x, z);
+    TY[i] = Number.isNaN(ty[i]) ? ctx.heightAt(x, z) : ty[i];
     TA[i] = Math.cos(a) * s; TB[i] = Math.sin(a) * s; TH[i] = s * (0.88 + 0.24 * hash(x, z, 17));
     const v = 0.86 + 0.26 * hash(x, z, 14), hu = hash(x, z, 15);
     let r = v, g = v, b = v;

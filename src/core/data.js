@@ -36,8 +36,6 @@ const FIX = {
   w42825900: { color: '#9A4B36' },                    // Zbar Hall: brick like the Olympic-era halls
   w977377065: { h: 12.5, lv: 2, arch: 'modern', color: '#8E6650' },   // Kendeda: 2 storeys, recycled brick + treated wood, glass
   r302115: { arch: 'office', color: '#E6E4DE', win: [1.5, 0.96, 0.38, 0.93] },   // Skiles: glass ribbons between white spandrels
-  w42792956: { arch: 'historic', color: '#8A4E3C' },  // Biltmore (1924): brown-red brick, limestone trim
-  w886034004: { arch: 'historic', color: '#8A4E3C' },
   w88636657: { arch: 'concrete', color: '#B0623F', win: [6.0, 0.1, 0.35, 0.8] },   // Boggs: nearly blank brick, slot windows
   r3178624_1: { h: 26, lv: 6, arch: 'concrete', color: '#A9583B', win: [5.0, 0.18, 0.3, 0.8] },   // Howey H block
   r3178624: { h: 9, lv: 2, arch: 'concrete', color: '#A9583B', win: [5.0, 0.0, 0, 0] },            // Howey lecture-hall wing
@@ -65,10 +63,18 @@ const FIX = {
   w505414295: { h: 109 }, w885777452: { h: 109 },                             // Atlantic House, 32 floors
   w505421514: { h: 107 },                                                     // Hanover Midtown, 31 floors
   w1300593936: { h: 108 },                                                    // Nomia, 32 floors
-  w886034011: { arch: 'historic', color: '#8A4E3C' },                         // Biltmore (1924): the rest of the block
-  w42792949: { arch: 'historic', color: '#8A4E3C' },
+  // Civic Center MARTA station spans the Connector. fixTerrain grades the road bed under it (pads become 12.25 and
+  // 14.56), so the two halves float from about 19 m (just under the West Peachtree St deck, 20.5) up to their mapped tops.
+  w269550509: { h: 17.5, mh: 6.8 }, w270470108: { h: 15, mh: 4.5 },
 };
 // now: construction dirt where buildings are finished (1072 West Peachtree; Peterson Hall and Stella, built as landmarks)
+// Per-road corrections at decode: w = width (m), ln = lanes, lb = lanes running backwards, bl = painted bike lanes.
+const ROAD_FIX = {
+  // 5th St on the Connector bridge: a 48 ft (14.4-14.6 m) roadway, not OSM's 8.7 m. Since 2025 it carries one lane each
+  // way and a centre turn lane, with the protected cycle track (drawn by ground.js) right beside the eastbound lane, so
+  // no painted bike lane and no extra westbound lane.
+  w26800206: { w: 14.4, ln: 3, lb: 0, bl: 0 },
+};
 const DROP_AREAS = new Set(['w1429394320', 'w1451249433', 'w1209228407']);
 // Points of interest by OSM source id: '' drops one, a string renames it. POI_ADD: places OSM does not have yet (metres).
 const POI_FIX = {
@@ -115,9 +121,38 @@ async function gunzip(bytes) {
 }
 
 // Where the 5 m DEM smooths a built grade away or fills a passage (the landmark builders measured these against
-// photos). Only lowers ground.
+// photos). Lowers ground everywhere except two spots that are raised: the pit on Price Gilbert's south plaza and
+// Williams St at the north edge of the 5th St plaza deck.
 function fixTerrain(t, H) {
   const { x0, z0, dx, nx } = t;
+  // Williams St (w62607076) where it leaves the 5th St plaza deck northward: the DEM smears the deck's north edge into
+  // a 4-5 m hollow under the street (4.0 at (635, -280), 4.9 at (635, -285)), so the street fell off the deck (8.55).
+  // The 2019 lidar has the street at 7.9-8.4 from z -290 north. Lift the street and its east sidewalk to that level
+  // (x 635-640; the row at z -280 is under the deck's edge, kept 0.3 m below its top). trench.js keeps these up.
+  for (const [x, z, y] of [[635, -280, 8.25], [640, -280, 8.25], [635, -285, 8.45], [640, -285, 8.45], [635, -290, 8.4], [640, -290, 8.4]]) {
+    const k = Math.round((z - z0) / dx) * nx + Math.round((x - x0) / dx);
+    H[k] = Math.max(H[k], y);
+  }
+  // Price Gilbert's south plaza: the 2019 lidar holds a flat-bottomed pit about 14 x 10 m and 3.8 m deep (x 157-171,
+  // z 52-62), probably the works on the library's south front when it was flown. The real plaza is level with level 1
+  // of both buildings (y about 13.1). Fill it to that level; the corner vertex at (155, 50) gets 12.5 so the fill
+  // eases into the lower strip along the west wall (11.9 at (150, 50)).
+  for (let z = 50; z <= 65; z += dx) for (let x = 155; x <= 175; x += dx) {
+    const k = Math.round((z - z0) / dx) * nx + Math.round((x - x0) / dx);
+    H[k] = Math.max(H[k], x === 155 && z === 50 ? 12.5 : 13.1);
+  }
+  // Civic Center MARTA station: the station and West Peachtree St bridge over the Connector, but the DEM keeps their
+  // decks as a 13 m hump (9 -> 23 -> 11.5 m) across both carriageways, so the motorway climbed into the station. Grade
+  // the road bed straight from 10.0 to 11.8 m along the motorway (axis through (888, 885), heading (0.856, 0.517)):
+  // full within 30 m of the axis (both carriageways and their shoulders), eased out by 8 m at the sides and 10 m at
+  // the ends. The station buildings float over it (FIX mh above).
+  for (let j = Math.floor((800 - z0) / dx); j <= Math.ceil((980 - z0) / dx); j++) {
+    for (let i = Math.floor((830 - x0) / dx); i <= Math.ceil((980 - x0) / dx); i++) {
+      const px = x0 + i * dx - 888, pz = z0 + j * dx - 885, t = px * 0.856 + pz * 0.517, s = Math.abs(pz * 0.856 - px * 0.517);
+      const e = Math.min(1, (38 - s) / 8, (t + 30) / 10, (90 - t) / 10), k = j * nx + i;
+      if (e > 0) H[k] -= e * Math.max(0, H[k] - (10 + 1.8 * Math.min(1, Math.max(0, (t + 15) / 90))));
+    }
+  }
   // Bobby Dodd Stadium: the field is flat at the turf (field top -4.72); the DEM rises up to 1.1 m at both ends.
   for (let z = 180.5; z <= 297.2; z += dx) for (let x = 386; x <= 447.5; x += dx) {
     const k = Math.round((z - z0) / dx) * nx + Math.round((x - x0) / dx);
@@ -253,11 +288,14 @@ export async function loadData(base, onProgress) {
     if (!o) continue;
     b.pad = o.pad; b.y0 = Math.min(b.y0, o.y0); b.top = b.pad + b.h; b.bottom = b.pad + b.mh;
   }
-  const roads = w.roads.map((r) => ({
-    id: r.id, kind: r.k, name: r.n || '', width: r.w * 0.1, pts: m(r.p), surface: r.s || '', bridge: !!r.br,
-    tunnel: !!r.tn, layer: r.ly || 0, lanes: r.ln || 0, oneway: !!r.ow, footway: r.fw || '',
-    lanesBack: r.lb || 0, bike: r.bl || 0, park: r.pk || 0, marking: r.cm || '',
-  }));
+  const roads = w.roads.map((r) => {
+    const f = ROAD_FIX[r.id] || {};
+    return {
+      id: r.id, kind: r.k, name: r.n || '', width: f.w ?? r.w * 0.1, pts: m(r.p), surface: r.s || '', bridge: !!r.br,
+      tunnel: !!r.tn, layer: r.ly || 0, lanes: f.ln ?? (r.ln || 0), oneway: !!r.ow, footway: r.fw || '',
+      lanesBack: f.lb ?? (r.lb || 0), bike: f.bl ?? (r.bl || 0), park: r.pk || 0, marking: r.cm || '',
+    };
+  });
   const areas = w.areas.filter((a) => !DROP_AREAS.has(a.id)).map((a) => ({ id: a.id, kind: a.k, name: a.n || '', ring: m(a.r), holes: a.hl ? a.hl.map(m) : null, tag: a.tg || '' }));
   const barriers = (w.barriers || []).map((b) => ({ kind: b.k, pts: m(b.p) }));
 
