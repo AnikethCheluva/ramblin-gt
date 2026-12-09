@@ -297,7 +297,7 @@ export async function init(ctx) {
   ctx.on('player:look', () => { lookDirty = true; });
   ctx.on('modeChange', () => { lastSent = null; });
   ctx.on('state', ({ to }) => {
-    panel.hidden = to !== 'play' && to !== 'pause';
+    panel.hidden = to !== 'play';   // the map, inventory, settings and pause menu all run in 'pause': chat stays off them
     if (to === 'title') disconnect();
     else if (to === 'play') connect();
   });

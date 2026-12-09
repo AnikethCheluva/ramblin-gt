@@ -53,7 +53,7 @@ const BR_N = [-1372.9, -1309.2], BR_S = [-1373.3, -1268.4], BR_W = 3.6;
 export const meta = {
   key: 'wm_provisions',
   name: 'Westside Provisions District',
-  osmIds: ['w269748197', 'w269748277', 'w269748283', 'w951696284', 'r3610409', 'w414877112'],
+  osmIds: ['w269748197', 'w269748277', 'w269748283', 'w951696284', 'r3610409', 'w414877112', 'w924979523'],
   anchor: [-1395, -1300],
   keepNames: true,
   facts: [

@@ -13,7 +13,7 @@
 //   hedge and a stair, the open loggia (galleries, white columns, black pipe rails, waffle soffits), stacked porches
 //   on the west with the 1998 elevator tower, the ginkgo in the north-east corner.
 // - North apron: paved plaza in front of the breezeway behind a brick planter wall, two stairs down to Skiles
-//   Walkway, the monument sign, lanterns; landings at both ends of the spine at L1.
+//   Walkway, lanterns; landings at both ends of the spine at L1.
 // One merged mesh, one material: brick coursing, tiles, mullions, sashes, paving and night light are painted in the
 // fragment shader from a per-vertex surface kind. Built in a local frame (s east, t south) turned 0.55 degrees like
 // the OSM outline, origin at its north-west corner.
@@ -275,8 +275,8 @@ export async function build(ctx) {
   // Fins at the ends of the ribbon faces.
   style(K.BRICK, BRICK);
   for (const [s0, s1] of [[0, 0.6], [CE - 0.6, CE], [SPE, SPE + 0.6], [SE - 0.6, SE]]) {
-    // 3 cm over the roof fascia so the two tops do not z-fight.
-    blk(s0, s1, -1.12, 0, s0 < CE ? YB : L(1) - 0.6, FT + 0.03, 'NEWT');
+    // 3 cm over the roof fascia so the two tops do not z-fight. The north fins reach down into the light well.
+    blk(s0, s1, -1.12, 0, YB, FT + 0.03, 'NEWT');
     blk(s0, s1, TS, TS + 1.12, s0 < CE ? YB : L(1) - 0.6, FT + 0.03, 'SEWT');
   }
 
@@ -511,27 +511,75 @@ export async function build(ctx) {
     }
     solid(rect(2.9, 8.1, -6.6, -5.8), G + 0.9, G, 'bikes', false);
   }
-  // Brick planter with shrubs and the monument sign on the plaza; lanterns along its edge.
+  // Brick planter with shrubs on the plaza; lanterns along its edge. (The building ID monument beside it is part of
+  // the campus sign system: gt_signs.js / _signs.js.)
   style(K.BRICK, BRICK_LOW); blk(23.5, 31.5, -4.3, -2.6, G, G + 0.6, 'NESW');
   style(K.LEAF, '#4A6634'); blk(23.7, 31.3, -4.1, -2.8, G + 0.6, G + 1.1);
   solid(rect(23.5, 31.5, -4.3, -2.6), G + 0.6, G - 1, 'planter');
-  {
-    const s = 35.0, t = -3.9;
-    style(K.PLAIN, '#B9BDBE'); blk(s - 0.5, s + 0.5, t - 0.13, t + 0.13, G, G + 1.95, 'NESWT');
-    style(K.SIGN, '#FFFFFF');
-    quad([[s + 0.46, G + 0.08, t - 0.14], [s - 0.46, G + 0.08, t - 0.14], [s - 0.46, G + 1.9, t - 0.14], [s + 0.46, G + 1.9, t - 0.14]], [0, 0, -1],
-      [[0, 0], [0.2637, 0], [0.2637, 1], [0, 1]]);
-    solid(rect(s - 0.5, s + 0.5, t - 0.13, t + 0.13), G + 1.95, G - 1, 'sign', false);
-  }
   for (const [s, t, y] of [[20.5, -4.0, G + 0.02], [33.0, -4.0, G + 0.02], [63.0, -4.4, Math.max(L(1), hL(63, -4.4) + 0.05)]]) { lamp(s, t, y); post(s, t, 0.12, y + 4, y - 1, `lamp${s}`); }
-  // Spine landings at L1 (paving follows the ground where it is higher): cable rails over the lower ground on the
-  // north-west.
+  // Spine landings at L1 (paving follows the ground where it is higher). The north one is a deck over the sunken
+  // entrance plaza (ground lowered to about 9.2 in data.js): cable rails on its open edges, the granite stair below.
   style(K.PAVE, '#C4BEB2'); drape(CE, SPE, -5, 0, L(1), 0.05); drape(CE, SPE, TS, TS + 3, L(1), 0.05);
   style(K.BRICK, BRICK_LOW); wallY(CE, -5, SPE, -5, YB + 2, L(1)); wallY(CE, 0, CE, -5, YB + 2, L(1)); wallY(SPE, -5, SPE, 0, YB + 2, L(1));
   wallY(CE, TS + 3, CE, TS, YB + 2, L(1)); wallY(SPE, TS, SPE, TS + 3, YB + 2, L(1)); wallY(SPE, TS + 3, CE, TS + 3, YB + 2, L(1));
   solid(rect(CE, SPE, -5, 0), L(1), YB, 'landing-n'); solid(rect(CE, SPE, TS, TS + 3), L(1), YB, 'landing-s');
-  cableRail([CE + 0.05, -0.2], [CE + 0.05, -4.95], L(1)); cableRail([CE + 0.05, -4.95], [61.5, -4.95], L(1));
   ctx.treeless.push(W(rect(CE - 0.5, SPE + 0.5, TS, TS + 4)));
+  {
+    // North spine stair: 12 granite risers, 4 m wide, from the plaza up to the deck, between sloped brick cheeks.
+    const S0 = 59.4, S1 = 63.4, YP = 9.2, n = 12, rise = (L(1) - YP) / n, run = 0.3, tF = -5 - (n - 1) * run;
+    for (let k = 1; k < n; k++) {
+      const t1 = -5 - (k - 1) * run, t0 = t1 - run, y = L(1) - rise * k;
+      style(K.TERR, '#A7A39C'); blk(S0, S1, t0, t1, YP - 0.3, y, 'NT');
+      solid(rect(S0, S1, t0, t1), y, YP - 1, `nsp-${k}`);
+    }
+    style(K.BRICK, BRICK_LOW);
+    for (const [a, b] of [[S0 - 0.3, S0], [S1, S1 + 0.3]]) {
+      // Cheek: top falls with the nosings, 0.45 m over them; the box collider steps with the treads.
+      const yT = L(1) + 0.45, yF = YP + rise + 0.45, yb = YP - 0.3;
+      quad([[a, yT, -5], [b, yT, -5], [b, yF, tF], [a, yF, tF]], [0, 1, 0]);
+      for (const sx of [a, b]) quad([[sx, yb, -5], [sx, yb, tF], [sx, yF, tF], [sx, yT, -5]], [sx === a ? -1 : 1, 0, 0]);
+      quad([[a, yb, tF], [b, yb, tF], [b, yF, tF], [a, yF, tF]], [0, 0, -1]);
+      for (let k = 1; k < n; k++) solid(rect(a, b, -5 - k * run, -5 - (k - 1) * run), L(1) + 0.45 - rise * (k - 1), yb - 1, `nspc${a}-${k}`, false);
+    }
+    cableRail([CE + 0.05, -0.2], [CE + 0.05, -4.95], L(1)); cableRail([CE + 0.05, -4.95], [S0 - 0.35, -4.95], L(1));
+    cableRail([S1 + 0.35, -4.95], [SPE - 0.05, -4.95], L(1)); cableRail([SPE - 0.05, -4.95], [SPE - 0.05, -0.2], L(1));
+    // Light well in front of the east block and the bank that holds Skiles Walkway up over it: a brick retaining wall
+    // on the well floor (t -9) whose top follows the walkway's south edge (t about -14), a lawn top and a hedge along
+    // the edge. The east bank, on the line of the east face (x 142-150), holds up the higher ground east of the
+    // building and covers the slope where the lowered grid meets it.
+    const bank = (a, b, t0, t1, along, name) => {
+      // along: true = wall face on t1 runs along s (a..b); false = wall face on s = a runs along t (t0..t1).
+      const N = Math.ceil((along ? b - a : t1 - t0) / 1.0), top = [];
+      for (let i = 0; i <= N; i++) {
+        const u = (along ? a : t0) + ((along ? b - a : t1 - t0) * i) / N;
+        top.push(along ? span(u, u, t0, t1, Math.max) + 0.05 : span(a, b, u, u, Math.max) + 0.05);
+      }
+      for (let i = 0; i < N; i++) {
+        const u0 = (along ? a : t0) + ((along ? b - a : t1 - t0) * i) / N, u1 = (along ? a : t0) + ((along ? b - a : t1 - t0) * (i + 1)) / N, y0 = top[i], y1 = top[i + 1];
+        const P = (u, v, y) => (along ? [u, y, v] : [v, y, u]);
+        const f0 = along ? t1 : a, f1 = along ? t0 : b;   // wall face, back edge
+        style(K.BRICK, BRICK_LOW); quad([P(u0, f0, YB + 2), P(u1, f0, YB + 2), P(u1, f0, y1), P(u0, f0, y0)], along ? [0, 0, 1] : [-1, 0, 0]);
+        style(K.PLAIN, '#C9C3B8'); quad([P(u0, f0, y0), P(u1, f0, y1), P(u1, f0 + (along ? -0.35 : 0.35), y1), P(u0, f0 + (along ? -0.35 : 0.35), y0)], [0, 1, 0]);
+        style(K.LAWN, '#5E8A3E'); quad([P(u0, f0 + (along ? -0.35 : 0.35), y0), P(u1, f0 + (along ? -0.35 : 0.35), y1), P(u1, f1, y1), P(u0, f1, y0)], [0, 1, 0]);
+        const r = along ? rect(u0, u1, t0, t1) : rect(a, b, u0, u1);
+        solid(r, Math.max(y0, y1), YB, `${name}${i}`);
+        {
+          // Clipped hedge on the edge: the guard over the well. Built at every quality, since it is the only guard.
+          const h0 = Math.min(y0, y1), lo = f0 + (along ? -1.2 : 0.4), hi = f0 + (along ? -0.4 : 1.2);
+          style(K.LEAF, '#4A6634');
+          if (along) blk(u0, u1, lo, hi, h0, h0 + 0.9, 'NSTEW'); else blk(lo, hi, u0, u1, h0, h0 + 0.9, 'EWTNS');
+          solid(along ? rect(u0, u1, lo, hi) : rect(lo, hi, u0, u1), h0 + 0.9, h0, `${name}h${i}`, false);
+        }
+      }
+      // West end of the north bank, above the plaza's slope.
+      if (along) { style(K.BRICK, BRICK_LOW); quad([[a, YB + 2, t0], [a, YB + 2, t1], [a, top[0], t1], [a, top[0], t0]], [-1, 0, 0]); }
+      ctx.treeless.push(W(rect(a, b, t0, t1)));
+    };
+    const tN = -14.1, tW = -9.0;
+    bank(SPE, SE, tN, tW, true, 'nbank');
+    bank(SE, 92.1, tN, 1.0, false, 'ebank');
+    ctx.treeless.push(W(rect(55, 92.1, tN, 0)));
+  }
 
   // ------------------------------------------------------------------ collision for the masses (ids prefixed with the key)
   solid(rect(0, PW, 0, TS), FT, YB, 'west');
@@ -577,19 +625,13 @@ export async function build(ctx) {
 }
 
 // ---------------------------------------------------------------------- lettering for the signs
-// Monument sign face in the left strip (u 0..0.264), the loggia sign along the top right (v 0.891..1).
+// The loggia sign along the top right (v 0.891..1).
 function signTexture(THREE) {
   const cv = document.createElement('canvas');
   cv.width = 1024; cv.height = 512;
   const g = cv.getContext('2d');
   const font = (w, px) => `${w} ${px}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
-  g.fillStyle = '#C9CDCE'; g.fillRect(0, 0, 270, 512);
-  g.fillStyle = '#2C3136'; g.fillRect(0, 0, 270, 64);
-  g.fillStyle = '#2C3136'; g.textBaseline = 'middle';
-  g.font = font(600, 30); g.fillText('Skiles Classroom', 16, 112); g.fillText('Building', 16, 150);
-  g.font = font(400, 19);
-  ['Mathematics,', 'Literature, Media,', 'and Communication'].forEach((s, i) => g.fillText(s, 16, 212 + i * 26));
-  g.font = font(400, 20); g.fillText('686 Cherry Street', 16, 452);
+  g.textBaseline = 'middle';
   g.fillStyle = '#3A3D40'; g.fillRect(300, 0, 724, 56);
   g.fillStyle = '#F2F2F0'; g.font = font(500, 30); g.fillText('School of Literature, Media, and Communication', 316, 29, 700);
   const tex = new THREE.CanvasTexture(cv);

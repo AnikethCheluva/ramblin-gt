@@ -6,7 +6,7 @@
 export const MAP_COL = {
   bg: '#062440', lawn: '#1d4b3e', wood: '#1a4535', pitch: '#235a3c', track: '#5f3b37', water: '#2b6886', plaza: '#0f3354',
   parking: '#0b2c4a', path: '#2e4f6d', road: '#617a90', major: '#7f97ab', motorway: '#8b7f55', bld: '#163c60', campusBld: '#2a5d8b',
-  greek: '#7b6e46', landmark: '#B3A369', campus: '#B3A369',
+  greek: '#7b6e46', landmark: '#B3A369', campus: '#B3A369', rail: '#4b5157',
 };
 const AREA = { grass: 'lawn', playground: 'lawn', wood: 'wood', pitch: 'pitch', sports: 'pitch', stadium: 'pitch', track: 'track', water: 'water',
   plaza: 'plaza', bridge: 'plaza', sand: 'plaza', dirt: 'plaza', parking: 'parking' };
@@ -16,8 +16,9 @@ const ROAD = { // kind -> [layer, width m]
   motorway: ['motorway', 16], motorway_link: ['motorway', 7], trunk: ['major', 13], trunk_link: ['major', 7], primary: ['major', 12],
   secondary: ['major', 11], tertiary: ['road', 9], tertiary_link: ['road', 6], unclassified: ['road', 7], residential: ['road', 7],
   service: ['road', 4.5], pedestrian: ['path', 5], footway: ['path', 2.2], path: ['path', 1.8], cycleway: ['path', 2.2], steps: ['path', 2.2],
+  rail: ['rail', 1.5],
 };
-const STROKE_ORDER = ['path', 'road', 'major', 'motorway'];
+const STROKE_ORDER = ['rail', 'path', 'road', 'major', 'motorway'];
 const TILE = 300;
 
 export function createMapArt(world, isLandmarkId, isGreek, extraPaths = []) {

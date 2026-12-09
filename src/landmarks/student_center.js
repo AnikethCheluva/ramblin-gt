@@ -1,6 +1,7 @@
 // John Lewis Student Center (OSM r3178621): the renovated brick Wenn slab and the grey ribbed-metal Penny and Roe
 // Stamps Commons on its SE corner (2022), the east plaza, the Wenn NE terrace stair with its granite wall, and the
-// Stamps NE-corner loggias with the charcoal stair. research/student_center_campanile.md sections 1 and 4.
+// Stamps NE-corner loggias with the charcoal stair, the Stamps north porch, the raised metal roof volumes and the south
+// service yard. research/student_center_campanile.md sections 1 and 4.
 // One merged mesh, one material, one canvas sign texture. kit() is the geometry writer campanile.js reuses.
 
 export const meta = {
@@ -180,7 +181,7 @@ float u = vA.y, y = vWorld.y;
 float au = max(fwidth(u), 1e-4), ay = max(fwidth(y), 1e-4);
 vec2 wp = vWorld.xz;
 float axz = max(max(fwidth(wp.x), fwidth(wp.y)), 1e-4);
-float winM = 0.0;
+float winM = 0.0, allLit = 0.0;
 vec2 cell = vec2(0.0);
 vec3 frameC = uSilver;
 bool hasWin = false;
@@ -214,6 +215,7 @@ if (kind == 0) {                                   // Wenn brick, running bond; 
   albedo = mix(glassC(cell, fract((y - vB.z) / tq)) * (vB.w > 0.5 ? 0.45 : 1.0), frameC, max(max(mull, tr), dl));
   albedo = mix(albedo, albedo * 0.5, door * (1.0 - dl) * 0.6);
   winM = (1.0 - max(mull, tr)) * (1.0 - dl);
+  allLit = step(1.5, vB.w);                        // Stamps L1 and loggia back walls: lit all evening (aia1)
 } else if (kind == 3) {                            // light warm-grey metal band
   albedo = uBand * (0.95 + 0.07 * vnoise(vec2(u * 0.3, y * 2.0)));
   albedo *= 1.0 - 0.25 * lines(u, 1.5, 0.012, au) * step(0.5, 1.0 - abs(n.y));
@@ -285,8 +287,8 @@ if (hasWin && vB.y > 0.0) {                        // window group: vB = (u0, wi
   winM = wi * (1.0 - max(mull, tr));
 }
 if (winM > 0.0) {
-  float lit = step(hash2b(cell * 1.37 + 11.0), 0.62);
-  emissive += vec3(1.0, 0.7, 0.4) * winM * lit * (0.3 + 0.35 * hash2(cell + 23.0)) * uNight;
+  float lit = max(step(hash2b(cell * 1.37 + 11.0), 0.62), allLit);
+  emissive += vec3(1.0, 0.7, 0.4) * winM * lit * mix(0.3 + 0.35 * hash2(cell + 23.0), 0.55, allLit) * uNight;
 }
 `;
 
@@ -325,7 +327,8 @@ export async function build(ctx) {
   const yb = ctx.terrain.ringStats(F(WN.concat(OS))).min - 1.5;
   const FW = H(-117.6, 72.2);
   const W2 = FW + 4.4, W2b = W2 + 1.3, W3 = W2b + 3.7, W3b = W3 + 1.2, WR = W3b + 3.7, WP = WR + 1.3;   // bands A, B about a third of a storey (gtnews, uzun1)
-  const FS = H(-76.2, 85.0) + 0.07;
+  // Stamps L1 stands on a concrete porch 0.6 m over the north plaza (olin03, uzun1); the plaza by the doors is the datum
+  const FS = H(-100, 80) + 0.07 + 0.6;
   const SS = FS + 4.7, S2 = SS + 1.2, S3 = S2 + 4.4, SR = S3 + 4.4, SP = Math.max(SR + 2.2, WP + 0.25), SRoof = SP - 1.1;
 
   // ------------------------------------------------ facade helpers: edge e = [ax, az, bx, bz], u metres from a
@@ -406,17 +409,18 @@ export async function build(ctx) {
   seg(EE, 43.9, 59.9, yb, W2, K.CURTAIN, null, curtain(1.6, 3.2, dW, 50.0, 53.8, 0), -2.5);
   k.S(B); cap(EE, 43.9, -2.5, 0, yb, W2, 1); cap(EE, 59.9, -2.5, 0, yb, W2, -1);
   k.S(K.SOFFIT, BAND, { p1: 2.0 }); hstrip(EE, 43.9, 59.9, -2.5, 0, W2, -1);
-  // NE corner: L-shaped recessed glazing under the cantilevered band, behind the terrace stair
+  // NE corner: L-shaped recessed glazing under the cantilevered band, glass to glass at the corner (gtnews). The north
+  // leg stops at u 33.5, where the grade starts to bury it; brick west of that.
   seg(EE, 2.0, 25, yb, W2, K.CURTAIN, null, curtain(1.5, 3.0, FW), -2.0);
-  seg(EN, 27.5, 39.5, yb, W2, K.CURTAIN, null, curtain(1.5, 3.0, FW), -2.0);
-  k.S(B); cap(EE, 25, -2.0, 0, yb, W2, -1); cap(EN, 27.5, -2.0, 0, yb, W2, 1);
+  seg(EN, 33.5, 39.5, yb, W2, K.CURTAIN, null, curtain(1.5, 3.0, FW), -2.0);
+  k.S(B); cap(EE, 25, -2.0, 0, yb, W2, -1); cap(EN, 33.5, -2.0, 0, yb, W2, 1);
   {
     const e = pt(EE), nn = pt(EN);
     k.S(K.SOFFIT, BAND, { p1: 2.4 });
-    k.flat([nn(27.5, 0.3), nn(41.8, 0.3), e(25, 0.3), e(25, -2.0), e(2.0, -2.0), nn(27.5, -2.0)], W2, -1);
+    k.flat([nn(33.5, 0.3), nn(41.8, 0.3), e(25, 0.3), e(25, -2.0), e(2.0, -2.0), nn(33.5, -2.0)], W2, -1);
   }
   // north
-  seg(EN, 0, 27.5, yb, W2, B);
+  seg(EN, 0, 33.5, yb, W2, B);
   seg(EN, 0, 10, W2, W3, B, null, ribbon(2.6, 6, W2b + 0.5, W3 - 0.5));
   seg(EN, 10, 13.5, W2, W3, B, null, slots(10.6, 3, W2b + 0.6, W3 - 0.4));
   seg(EN, 13.5, 21.5, W2, W3, B, null, ribbon(14.1, 6, W2b + 0.5, W3 - 0.5));
@@ -447,22 +451,30 @@ export async function build(ctx) {
     k.S(K.BAND, BAND); k.flat(ring, yP, 1, [ri]);
   };
   roof(WN, WR, WP, B);
-  k.S(K.LOUVRE, '#C9C7C1');
-  k.box(-147, 41, -133, 49, WR, WR + 3);
-  k.box(-140, 76, -130, 84, WR, WR + 3);
+  // light-grey metal-clad volumes over the middle and south of Wenn (aia4, the aerial, the master plan): a N-S spine,
+  // a wide south bar and a small penthouse. Heights from shadow widths, about +-1.5 m. Walkable tops for Buzz.
+  const pent = (x0, z0, x1, z1, y0, h) => {
+    k.S(K.LOUVRE, '#C9C7C1'); k.box(x0, z0, x1, z1, y0, y0 + h - 0.25, false);
+    k.S(K.BAND, BAND); k.box(x0 - 0.08, z0 - 0.08, x1 + 0.08, z1 + 0.08, y0 + h - 0.25, y0 + h);
+    col.addPolygon(F(rect(x0, z0, x1, z1)), { top: y0 + h, bottom: y0, id: ID + 'pent' });
+  };
+  pent(-140.5, 60.5, -128.5, 80, WR, 5);      // spine
+  pent(-153, 80, -118.5, 97.5, WR, 3.5);      // south bar
+  pent(-150, 56, -144, 65, WR, 2.5);          // small penthouse
 
   // ------------------------------------------------ Stamps Commons (grey metal bar, SE)
   // L1: recessed under the upper floors on the north and NE. Charcoal curtain wall along the whole north face, brick
   // behind the stair under the NE cantilever and round the east and south (uzun1, newcomb_ext, aia_1)
   FR = '#3A3D40';
   const SN1 = [-117.7, 85.3, -69.7, 85.3];
-  seg(SN1, 0, 4, yb, SS, K.CURTAIN, null, curtain(1.6, 3.0, H(-116.3, 84.5) + 0.07, 1.0, 2.9, 1));
-  seg(SN1, 4, 30, yb, SS, K.CURTAIN, null, curtain(1.6, 3.0, FS, 0, 0, 1));
-  seg(SN1, 30, 48, yb, SS, K.CURTAIN, null, curtain(1.6, 3.0, FS, 39.6, 43.4, 1));
+  seg(SN1, 0, 4, yb, SS, K.CURTAIN, null, curtain(1.6, 3.0, FS, 1.0, 2.9, 2));
+  seg(SN1, 4, 30, yb, SS, K.CURTAIN, null, curtain(1.6, 3.0, FS, 0, 0, 2));
+  seg(SN1, 30, 48, yb, SS, K.CURTAIN, null, curtain(1.6, 3.0, FS, 39.6, 43.4, 2));
   seg([-69.7, 85.3, -69.7, 97.0], 0, null, yb, SS, B);
   seg([-69.7, 97.0, -65.8, 97.0], 0, null, yb, SS, B);
   seg([-65.8, 97.0, -65.9, 112.0], 0, null, yb, SS, B, null, win(1.5, 2.4, FS + 0.4, FS + 3.6, 3, 4.5, 2));
-  seg([-65.9, 112.0, -122.4, 111.5], 0, null, yb, SS, B, null, win(3, 3, FS + 0.4, FS + 3.6, 8, 6.5, 3));
+  // (blank west of x -100: the loading dock under the canopy)
+  seg([-65.9, 112.0, -122.4, 111.5], 0, null, yb, SS, B, null, win(3, 3, FS + 0.4, FS + 3.6, 5, 6.5, 3));
   seg([-122.4, 111.5, -122.3, 101.6], 0, null, yb, SS, B);
   // upper floors: plain metal spandrel (SS-S2) and top band (SR-SP) all round, windowed middle (S2-SR)
   const OSE = [];
@@ -479,7 +491,7 @@ export async function build(ctx) {
   // NE loggias (uzun1): the corner is open on L2 and L3 in the notch x -74.6..-65.75, z 81.4..93.5. L2 deck behind
   // the metal spandrel, L3 a projecting concrete slab, dark ceiling under the top band, glazed back wall.
   const LX0 = -74.6, LX1 = -65.75, LZ0 = 81.41, LZ1 = 93.5, DARK = '#76746F';
-  seg([LX0, LZ0, LX0, LZ1], 0, null, S2, SR, K.CURTAIN, null, curtain(1.5, 4.4, S2, 4.0, 5.9, 1));
+  seg([LX0, LZ0, LX0, LZ1], 0, null, S2, SR, K.CURTAIN, null, curtain(1.5, 4.4, S2, 4.0, 5.9, 2));
   seg([LX0, LZ1, LX1, LZ1], 0, null, S2, SR, K.METAL);
   const LF = [[LX0, LZ0], [-65.6, 81.5], [LX1, LZ1], [LX0, LZ1]], HOLE1 = rect(-68.0, 87.4, -66.8, 93.0);
   const L3 = [[LX0, 80.81], [-65.0, 80.9], [-65.15, LZ1], [LX0, LZ1]], HOLE2 = rect(-69.8, 84.6, -68.6, 89.4);
@@ -522,9 +534,9 @@ export async function build(ctx) {
   stair(-69.8, -68.6, 92.0, S2, 84.6, S3);
   // roof: membrane, parapet, central penthouse, solar arrays
   roof(OS, SRoof, SP, K.METAL);
-  k.S(K.LOUVRE, '#C9C7C1'); k.box(-99, 93, -87, 101, SRoof, SRoof + 3);
+  pent(-100.5, 87, -80.5, 104, SRoof, 4);
   k.S(K.SOLAR, '#20283A');
-  for (const [x0, x1, z0, z1] of [[-112, -100, 85, 92], [-84, -72, 98, 108]]) for (let z = z0; z + 1.7 <= z1 + 0.01; z += 2.4) {
+  for (const [x0, x1, z0, z1] of [[-112, -101.5, 85, 92], [-79.5, -72, 98, 108]]) for (let z = z0; z + 1.7 <= z1 + 0.01; z += 2.4) {
     k.face([[x0, SRoof + 0.9, z], [x1, SRoof + 0.9, z], [x1, SRoof + 0.4, z + 1.7], [x0, SRoof + 0.4, z + 1.7]], [0, 0.96, 0.28]);
     k.face([[x0, SRoof, z], [x1, SRoof, z], [x1, SRoof + 0.9, z], [x0, SRoof + 0.9, z]], [0, 0, -1]);
   }
@@ -538,43 +550,56 @@ export async function build(ctx) {
   { const p = pt(EE), l = p(57, 0.34), r = p(47, 0.34); sign(l[0], l[1], r[0], r[1], W2 + 0.35, W2 + 0.95, [0, 0.71875, 1, 1]); }
   sign(-74.3, 85.24, -78.1, 85.24, FS + 3.0, FS + 3.95, [0, 0, 0.65625, 0.65625]);
 
-  // ------------------------------------------------ Wenn NE terrace stair and its granite wall (gtnews)
+  // ------------------------------------------------ Wenn NE terrace, its stair and the granite wall (gtnews)
+  // The terrace runs north along the wall to the corner, about 2.6 m under the cantilevered band (the glazing behind it
+  // in gtnews); a short stair climbs to it from the walk at z 37.5. The 5 m DEM still holds the old grade up to 8.4 under
+  // the terrace (ground hand-off), so the terrace never drops below the ground beneath it.
   {
-    const sx0 = -117.15, sx1 = -115.0, zBot = 37.5, zTop = 18.0, n = 15, run = (zBot - zTop) / n;
-    // The 5 m DEM smooths the wall's step away (ground east of it about 9.5 m), so the stair follows the DEM terrace.
-    // Once the ground east of the wall is lowered in the DEM (lead request), the terrace stands 2.5 m over the wall foot.
-    const yBot = H(-116.1, 37.8) + 0.03, cut = H(-115, 25) < 8.2, yTop = cut ? yBot + 2.8 : H(-116.1, 18.0) + 0.05;
-    let prev = yBot;
-    const tops = [];
-    for (let i = 0; i < n; i++) {
-      const z0 = zBot - run * (i + 1), z1 = zBot - run * i;
-      const gmax = Math.max(H(sx0, z0), H(sx1, z0), H(sx0, z1), H(sx1, z1), H(-114.5, z0), H(-114.5, z1));
-      const top = Math.max(yBot + (yTop - yBot) * (i + 1) / n, prev + 0.02, gmax + 0.03);
-      const gmin = Math.min(H(sx0, z0), H(sx1, z0), H(sx0, z1), H(sx1, z1), H(-114.5, z0), H(-114.5, z1));
-      k.S(K.CONC, '#C9C5BE'); k.box(sx0, z0, sx1, z1, gmin - 0.4, top);
-      k.S(K.GRANITE, '#A9ADAD'); k.box(sx1, z0, -114.5, z1, gmin - 0.6, top + 0.15);
-      col.addPolygon(F([[sx0, z0], [sx1, z0], [sx1, z1], [sx0, z1]]), { top, bottom: top - 0.6, id: ID + 'tstair' });
-      col.addPolygon(F([[sx1, z0], [-114.5, z0], [-114.5, z1], [sx1, z1]]), { top: top + 1.07, bottom: gmin - 0.6, id: ID + 'gwall', walkable: false });
-      tops.push([z1, top], [z0, top]);
-      prev = top;
+    const sx0 = -117.2, sx1 = -115.0, wx = -114.5, zBot = 37.5, zN = 15.0, run = 0.35, xr = -114.75;
+    let gT = -Infinity;
+    for (let z = zN; z <= 34; z += 0.5) for (const x of [sx0, -116.1, sx1]) gT = Math.max(gT, H(x, z));
+    // the foot sits on the lowest ground across the stair, so no riser exceeds 0.19 m (the high west edge buries a little)
+    const yBot = Math.min(H(sx0, zBot), H(-116.1, zBot + 0.3), H(sx1, zBot)) + 0.03;
+    const tl = Math.max(W2 - 2.6, gT + 0.04);
+    const n = Math.max(1, Math.ceil((tl - yBot) / 0.16 - 1e-6)), rise = (tl - yBot) / n, zT = zBot - run * (n - 1);
+    // the landing reaches the glazing (gtnews) once the recess ground is below it; until then a mulch strip fills the recess
+    let gR = -Infinity;
+    for (let z = zN; z <= zT; z += 1) gR = Math.max(gR, H(-119.15, z), H(-118.2, z));
+    const lx = gR < tl - 0.05 ? -119.15 : sx0;
+    const gmin = (x0, z0, x1, z1) => Math.min(H(x0, z0), H(x1, z0), H(x0, z1), H(x1, z1), H(wx, z0), H(wx, z1));
+    const wall = (z0, z1, top) => {
+      const g = gmin(sx1, z0, wx, z1);
+      k.S(K.GRANITE, '#A9ADAD'); k.box(sx1, z0, wx, z1, g - 0.6, top + 0.15);
+      col.addPolygon(F(rect(sx1, z0, wx, z1)), { top: top + 1.07, bottom: g - 0.6, id: ID + 'gwall', walkable: false });
+    };
+    // n risers of at most 0.16 m on 0.35 m treads; the last lands on the terrace
+    for (let i = 1; i < n; i++) {
+      const z0 = zBot - run * i, z1 = z0 + run;
+      const top = Math.max(yBot + rise * i, Math.min(H(sx0, z0), H(sx1, z0), H(sx0, z1), H(sx1, z1)) + 0.03);
+      k.S(K.CONC, '#C9C5BE'); k.box(sx0, z0, sx1, z1, gmin(sx0, z0, sx1, z1) - 0.4, top);
+      col.addPolygon(F(rect(sx0, z0, sx1, z1)), { top, bottom: top - 0.6, id: ID + 'tstair' });
+      wall(z0, z1, top);
     }
-    // terrace landing at the top, reaching back to the glazing line (x -119.2), wall continuing north
-    const tl = Math.max(prev, H(-116, 15) + 0.05, H(-115, 15) + 0.05), lx = -119.2;
-    k.S(K.CONC, '#C9C5BE'); k.box(lx, 15.0, sx1, zTop, Math.min(H(lx, 15), H(sx1, 15)) - 0.4, tl);
-    k.S(K.GRANITE, '#A9ADAD'); k.box(sx1, 15.0, -114.5, zTop, H(-114.5, 15) - 0.6, tl + 0.15);
-    col.addPolygon(F([[lx, 15], [sx1, 15], [sx1, zTop], [lx, zTop]]), { top: tl, bottom: tl - 0.6, id: ID + 'tstair' });
-    col.addPolygon(F([[sx1, 15], [-114.5, 15], [-114.5, zTop], [sx1, zTop]]), { top: tl + 1.07, bottom: tl - 3, id: ID + 'gwall', walkable: false });
-    // stainless cable-rail guard on the wall, following the steps
-    k.S(K.STEEL, SILVER_RAIL);
-    const xr = -114.75;
-    tops.push([zTop, tl], [15.0, tl]);
-    for (let i = 0; i + 1 < tops.length; i += 2) {
-      const [za, ya] = tops[i], [zb, yb2] = tops[i + 1];
-      k.beam([xr, ya + 1.2, za], [xr, yb2 + 1.2, zb], 0.05);
-      k.beam([xr, ya + 0.6, za], [xr, yb2 + 0.6, zb], 0.02);
-      k.beam([xr, ya + 0.15, za], [xr, ya + 1.2, za], 0.045);
-    }
-    treeless([[lx, 13.5], [-114.2, 13.5], [-114.2, 39], [lx, 39]]);
+    k.S(K.CONC, '#C9C5BE'); k.box(lx, zN, sx1, zT, gmin(lx, zN, sx1, zT) - 0.4, tl);
+    col.addPolygon(F(rect(lx, zN, sx1, zT)), { top: tl, bottom: tl - 0.6, id: ID + 'tstair' });
+    wall(zN, zT, tl);
+    // stainless cable-rail guards: on the wall (sloping with the stair, then level), inside the stair, across the north end
+    const guard = (x, pts) => {
+      k.S(K.STEEL, SILVER_RAIL);
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const [za, ya] = pts[i], [zb, yz] = pts[i + 1], m = Math.max(1, Math.round(Math.abs(zb - za) / 1.5));
+        k.beam([x, ya + 1.2, za], [x, yz + 1.2, zb], 0.05);
+        k.beam([x, ya + 0.6, za], [x, yz + 0.6, zb], 0.02);
+        for (let j = 0; j <= m; j++) { const t = j / m, y = ya + (yz - ya) * t, z = za + (zb - za) * t; k.beam([x, y, z], [x, y + 1.2, z], 0.045); }
+      }
+    };
+    guard(xr, [[zBot, yBot], [zT, tl], [zN + 0.05, tl]]);
+    guard(sx0 + 0.05, [[zBot, yBot], [zT, tl]]);
+    rail([[lx + 0.05, zN + 0.05], [sx1, zN + 0.05]], tl);
+    col.addPolygon(F(rect(lx, zN, sx1, zN + 0.1)), { top: tl + 1.05, bottom: tl, id: ID + 'rail', walkable: false });
+    // planting strip in the recess between the stair and the glazing, south of the landing when it reaches the glass
+    k.S(K.GRAVEL, '#795C4A'); k.drape(rect(-119.15, lx === sx0 ? 22.15 : zT, sx0 - 0.02, 45.0), 0.09);
+    treeless(rect(-119.2, 13.5, -114.2, 45.0));
     // mulch bed along the whole wall (gtnews; OSM tags part of it wood, but it was planted in 2022). Lift 0.09 keeps it
     // over the campanile's mulch on w1453498876, which it overlaps; its saplings come from campanile.js.
     k.S(K.GRAVEL, '#795C4A'); const bed = rect(-114.4, 8.0, -108.5, 37.5); k.drape(bed, 0.09); treeless(bed);
@@ -591,7 +616,7 @@ export async function build(ctx) {
   pave([[-117.33, 37.5], [-112.7, 37.5], [-112.7, 66.3], [-117.56, 66.3]], [8.0, 41.0, 0, 0]);
   pave(rect(-117.3, 13.5, -114.4, 15.0), [0, 0, 0, 0]);
   pave(rect(-46.95, 77.0, -44.35, 96.0), [0, 0, 100, -45.65]);                 // walk in front of the east seat wall
-  treeless(rect(-49.0, 96.0, -44.35, 112.0));                                   // open walk east of Stamps (olin04)
+  pave(rect(-49.0, 96.0, -44.35, 112.0), [0, 0, 100, -45.65]);                 // walk east of Stamps (olin04)
   k.S(K.GRAVEL, '#6E6E74');
   for (const r of [rect(-61.6, 77.0, -47.0, 95.0), rect(-112.7, 42.5, -100.8, 59.7), rect(-96.9, 60.1, -88.0, 65.2)]) { k.drape(r, 0.08); treeless(r); }
   // granite seat walls, 0.57 m above the paving and sloping with it (2 m pieces)
@@ -612,9 +637,74 @@ export async function build(ctx) {
       col.addPolygon(F(r), { top: Math.max(...t), bottom: bot, id: ID + 'seat' });
     }
   };
-  seatWall(-78, 79.2, -62, 79.8);
+  seatWall(-75.6, 79.2, -62, 79.8);
   seatWall(-61.4, 78, -60.8, 94);
   seatWall(-47.6, 79, -47.0, 94.5);
+  // ------------------------------------------------ Stamps north porch (olin03, uzun1): a concrete deck at the L1 floor,
+  // 0.6 m over the plaza, the length of the north face; a flight with a handrail at the doors and a second one west.
+  // East of the door flight the DEM falls 2 m towards the east patio, so that edge gets a guard rail.
+  {
+    const px0 = -117.6, px1 = -70.0, pz0 = 81.0, pz1 = 85.3;
+    let g = Infinity;
+    for (let x = px0; x <= px1 + 0.01; x += 2.38) g = Math.min(g, H(x, pz0), H(x, pz1));
+    k.S(K.CONC, '#B9B4A8'); k.box(px0, pz0, px1, pz1, g - 0.3, FS);
+    col.addPolygon(F(rect(px0, pz0, px1, pz1)), { top: FS, bottom: g - 0.3, id: ID + 'porch' });
+    // each flight runs down from the porch edge on 0.35 m treads with equal risers of 0.18 m or less over the lowest
+    // ground at its foot; the lowest tread stays 0.01 m clear of the paving drape under it. The door flight stands just
+    // west of the doors, where the plaza is level (olin03, aia1).
+    for (const [x0, x1] of [[-85, -81], [-104, -100]]) {
+      const gx = (z) => [H(x0, z), H((x0 + x1) / 2, z), H(x1, z)];
+      let n = 1, base;
+      for (;;) {
+        const zf = pz0 - 0.35 * n;
+        base = Math.min(...gx(zf));
+        const r = (FS - base) / (n + 1), pav = Math.max(...gx(zf), ...gx(zf + 0.35)) + 0.08;
+        if ((r <= 0.18 && base + r >= pav) || n > 8) break;
+        n++;
+      }
+      const r = (FS - base) / (n + 1), zf = pz0 - 0.35 * n;
+      for (let i = 1; i <= n; i++) {
+        const z1 = pz0 - 0.35 * (i - 1), z0 = z1 - 0.35, top = FS - r * i;
+        k.box(x0, z0, x1, z1, g - 0.3, top);
+        col.addPolygon(F(rect(x0, z0, x1, z1)), { top, bottom: top - 0.6, id: ID + 'pstep' });
+      }
+      if (x0 === -85) {                              // stainless handrail up the middle of the door flight
+        const xm = -83;
+        k.S(K.STEEL, SILVER_RAIL);
+        k.beam([xm, base + 0.9, zf - 0.3], [xm, base + 0.9, zf], 0.05);
+        k.beam([xm, base + 0.9, zf], [xm, FS + 0.9, pz0], 0.05);
+        k.beam([xm, FS + 0.9, pz0], [xm, FS + 0.9, pz0 + 0.3], 0.05);
+        k.beam([xm, base - 0.05, zf - 0.3], [xm, base + 0.92, zf - 0.3], 0.045);
+        k.beam([xm, FS - 0.05, pz0 + 0.3], [xm, FS + 0.92, pz0 + 0.3], 0.045);
+        k.S(K.CONC, '#B9B4A8');
+      }
+    }
+    rail([[-80.9, pz0 + 0.08], [px1 + 0.08, pz0 + 0.08], [px1 + 0.08, pz1 - 0.05]], FS);
+    col.addPolygon(F(rect(-80.9, pz0, px1, pz0 + 0.14)), { top: FS + 1.05, bottom: FS, id: ID + 'rail', walkable: false });
+    col.addPolygon(F(rect(px1, pz0, px1 + 0.14, pz1)), { top: FS + 1.05, bottom: FS, id: ID + 'rail', walkable: false });
+  }
+
+  // ------------------------------------------------ south service yard off Ferst Drive (aerial, master plan): concrete
+  // apron, the round above-grade cistern and a low white-roofed loading canopy on the Stamps south wall. No ground-level
+  // photo of this side exists, so the colour and the tank and canopy heights are inferred.
+  {
+    k.S(K.CONC, '#B5B1AA');
+    for (const r of [rect(-158, 101.5, -122.3, 111.5), rect(-158, 111.5, -100, 130)]) { k.drape(r, 0.07); treeless(r); }
+    const tx = -108, tz = 118.6, tg = Math.min(...circle(tx, tz, 3.25, 8).map((p) => H(p[0], p[1])));
+    k.S(K.METAL, '#9A9EA2'); k.prism(circle(tx, tz, 3.25, 16), tg - 0.3, tg + 5);
+    col.addCircle(tx, tz, 3.25, { top: tg + 5, bottom: tg - 0.3, id: ID + 'tank' }, 16);
+    const cx0 = -122, cx1 = -100, cz0 = 111.45, cz1 = 115;
+    const cg = Math.max(H(cx0, cz1), H(cx1, cz1), H(cx0, cz0), H(cx1, cz0)), cgl = Math.min(H(cx0, cz1), H(cx1, cz1));
+    k.S(K.PLAIN, '#E6E4DE'); k.box(cx0, cz0, cx1, cz1, cg + 3.7, cg + 4.0);
+    k.S(K.SOFFIT, '#8A8780', { p1: 3.6 }); k.flat(rect(cx0, cz0, cx1, cz1), cg + 3.69, -1);
+    col.addPolygon(F(rect(cx0, cz0, cx1, cz1)), { top: cg + 4.0, bottom: cg + 3.7, id: ID + 'canopy' });
+    k.S(K.STEEL, '#3A3D40');
+    for (let x = cx0 + 0.3; x <= cx1 - 0.29; x += (cx1 - cx0 - 0.6) / 4) {
+      k.box(x - 0.1, cz1 - 0.4, x + 0.1, cz1 - 0.2, cgl - 0.3, cg + 3.7, false);
+      col.addCircle(x, cz1 - 0.3, 0.12, { top: cg + 3.7, bottom: cgl - 0.3, id: ID + 'canopy', walkable: false }, 6);
+    }
+  }
+
   // white patio umbrellas
   const umbrella = (x, z) => {
     const g = H(x, z) + 0.08, top = [x, g + 2.75, z];

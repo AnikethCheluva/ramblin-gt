@@ -148,7 +148,7 @@ setMode(name), look (saved character look), buffs: Map name -> { speedMul, until
   shows the mode's own model; leaving restores it.
 
 ### Input (`ctx.input`)
-Actions: forward back left right sprint jump down interact (E) transform (B) fire (F / left click) ability (G /
+Actions: forward back left right sprint jump down interact (Q) inventory (E, owned by ui.js) transform (B) fire (F / left click) ability (G /
 right click) ability2 (X) map (M) scan (Tab / T) menu (Esc) horn (H) reset (R) camera (V) slot1-3.
 `held(a)`, `pressed(a)` (one frame), `move {x: right, y: forward}` (keys or stick, length <= 1), `look {dx, dy}`
 (pixels this frame), `zoom`, `state.touch`, `setButtons([{action, label, hidden}])`, `showButton(action, on)`.
@@ -162,7 +162,7 @@ owns pause / settings). Keep text short; one font, white text, hierarchy by opac
 
 ### Interact (`ctx.interact`)
 `add({ id, pos: Vector3 (live), r, label, when?(ctx), use(ctx) })`, `remove(id)`. One prompt at a time; the
-nearest wins; `E` (or the touch button) calls `use`.
+nearest wins; `Q` (or the touch USE button) calls `use`. Show the key as Q in prompts; E opens the inventory.
 
 ### Audio (`ctx.audio`)
 Synthesised only: `tone({type, f, f1, dur, gain, attack, at, dest})`, `noise({dur, gain, filter, f, f1, q,

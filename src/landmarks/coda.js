@@ -2,8 +2,8 @@
 // plus the Coda linear plaza between them. Plan from the OSM outlines ((c) OpenStreetMap contributors, ODbL),
 // everything else from research/coda_phase3.md and its photos.
 // One merged mesh, one material: curtain wall, drum glass, brick, metal, paving and night lights are painted in
-// the fragment shader per surface kind (aK.x). Unofficial: tenant marks are blank sign boxes and the drum sign
-// reads TECH SQUARE in a plain sans-serif (not the school wordmark).
+// the fragment shader per surface kind (aK.x). Unofficial: tenant marks are blank sign boxes; the block GT letters on
+// the drum are built by gt_signs.js, and the drum glass dims behind them so they read.
 
 export const meta = {
   key: 'coda',
@@ -560,19 +560,6 @@ export async function build(ctx) {
     collide.addBox(LX + th / 2, LZ - 3.36, th / 2 + 0.05, 3.4, 0, { top: LY + 2.15, bottom: BASE, id: 'coda:letters' });
   }
 
-  // ------------------------------------------------------------------ the sign texture (plain sans-serif)
-  const cv = document.createElement('canvas');
-  cv.width = 512; cv.height = 288;
-  const g2 = cv.getContext('2d');
-  g2.fillStyle = '#000'; g2.fillRect(0, 0, 512, 288);
-  g2.fillStyle = '#fff'; g2.font = 'bold 122px Helvetica, Arial, sans-serif'; g2.textBaseline = 'alphabetic';
-  const tw = Math.max(g2.measureText('TECH').width, g2.measureText('SQUARE').width);
-  g2.setTransform(Math.min(1.25, 488 / tw), 0, 0, 1, 12, 0);
-  const signTex = new THREE.CanvasTexture(cv);
-  signTex.colorSpace = THREE.NoColorSpace;
-  signTex.minFilter = THREE.LinearMipmapLinearFilter;
-  signTex.anisotropy = 4;
-
   // ------------------------------------------------------------------ mesh
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
@@ -583,7 +570,7 @@ export async function build(ctx) {
   geo.setIndex(nv > 65535 ? new THREE.Uint32BufferAttribute(I, 1) : new THREE.Uint16BufferAttribute(I, 1));
   geo.computeBoundingSphere();
   const sa = DR * (Math.PI - 0.72), sb = DR * (Math.PI + 0.72);
-  const mat = codaMaterial(ctx, signTex, new THREE.Vector4(sa, sb, DTOP - 6.6, DTOP - 0.9), new THREE.Vector4(GL, FH, L5, 0));
+  const mat = codaMaterial(ctx, new THREE.Vector4(sa, sb, DTOP - 6.6, DTOP - 0.9), new THREE.Vector4(GL, FH, L5, 0));
   const mesh = new THREE.Mesh(geo, mat);
   mesh.matrixAutoUpdate = false;
   mesh.name = 'coda';
@@ -613,21 +600,20 @@ export async function build(ctx) {
 }
 
 // ------------------------------------------------------------------ the material
-function codaMaterial(ctx, signTex, signBox, geoU) {
+function codaMaterial(ctx, signBox, geoU) {
   const g3 = (h) => { const c = ctx.look.lin(h); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
   return ctx.look.litMaterial({
     vertexColors: true,
     vertexPars: 'attribute vec4 aK; attribute vec2 aQ; varying vec4 vK; varying vec2 vQ;',
     vertexMain: 'vK = aK; vQ = aQ;',
-    uniforms: { uSign: { value: signTex }, uSignBox: { value: signBox }, uGeo: { value: geoU } },
+    uniforms: { uSignBox: { value: signBox }, uGeo: { value: geoU } },
     fragmentPars: /* glsl */ `
 varying vec4 vK; varying vec2 vQ;
-uniform sampler2D uSign;
-uniform vec4 uSignBox;   // drum sign: u0, u1 (arc length), y0, y1
+uniform vec4 uSignBox;   // drum sign band (behind the gt_signs letters): u0, u1 (arc length), y0, y1
 uniform vec4 uGeo;       // ground-floor level, floor height, drum base
 const vec3 GLASS_LO = ${g3('#1E3248')}; const vec3 GLASS_HI = ${g3('#44709A')};
 const vec3 BAND_C = ${g3('#A2C7C3')}; const vec3 MULL_C = ${g3('#C3C9CE')}; const vec3 WHITE_C = ${g3('#EEF0F1')};
-const vec3 STORE_C = ${g3('#2B3B49')}; const vec3 SIGN_C = ${g3('#F2F2EE')}; const vec3 STONE_C = ${g3('#D9D0C0')};
+const vec3 STORE_C = ${g3('#2B3B49')}; const vec3 STONE_C = ${g3('#D9D0C0')};
 const vec3 MORTAR_C = ${g3('#B9AFA2')}; const vec3 SASH_C = ${g3('#F1EFE8')}; const vec3 GLASSW_C = ${g3('#2E3A42')};
 const vec3 PAVE_L = ${g3('#DCD5CC')}; const vec3 PAVE_M = ${g3('#C4BCB2')}; const vec3 PAVE_D = ${g3('#6A6D6E')};
 const vec3 DECK_C = ${g3('#4E4E52')}; const vec3 NAVY_C = ${g3('#003057')}; const vec3 GOLD_C = ${g3('#B3A369')};
@@ -646,7 +632,6 @@ vec2 axz = max(fwidth(vWorld.xz), vec2(1e-4));
 vec3 V = normalize(vWorld - uCamPos);
 float FH = uGeo.y;
 float fl = (vWorld.y - uGeo.x) / FH, fi = floor(fl), fy = (fl - fi) * FH;
-float signLod = log2(max(max(au * 512.0 / (uSignBox.y - uSignBox.x), ay * 288.0 / (uSignBox.w - uSignBox.z)), 1e-4));
 vec3 base = vColor;
 if (k == 0) {
   albedo = base * (0.95 + 0.08 * vnoise(vWorld.xz * 0.5 + vWorld.y * 0.3));
@@ -705,10 +690,8 @@ if (k == 0) {
     float gl = (1.0 - slab * 0.85) * (1.0 - max(mull * fine, tr) * 0.75) * (0.5 + 0.35 * vnoise(vec2(u * 0.22, vWorld.y * 0.09)));
     emissive += vec3(1.0, 0.84, 0.64) * gl * 0.5 * uNight;
     emissive += vec3(1.0, 0.8, 0.55) * 0.32 * (1.0 - smoothstep(0.0, 10.0, vWorld.y - uGeo.z)) * uNight;   // rim uplights
-    vec2 st = vec2((uSignBox.y - u) / (uSignBox.y - uSignBox.x), (vWorld.y - uSignBox.z) / (uSignBox.w - uSignBox.z));
-    float a = textureLod(uSign, clamp(st, 0.0, 1.0), signLod).r * step(0.0, st.x) * step(st.x, 1.0) * step(0.0, st.y) * step(st.y, 1.0);
-    albedo = mix(albedo, SIGN_C, a);
-    emissive = mix(emissive, vec3(1.0, 0.94, 0.84) * 0.95 * uNight, a);
+    // half the glow in the sign band so the GT letters in front of it are not washed out
+    emissive *= 1.0 - 0.5 * inside(u, uSignBox.x, uSignBox.y, au) * inside(vWorld.y, uSignBox.z, uSignBox.w, ay);
   } else {
     float gf = 1.0 - step(0.5, fi);
     float bandW = gf > 0.5 ? 1.0 - inside(fy, -1.0, FH - 1.0, av) : 1.0 - inside(fy, 0.9, FH + 1.0, av);

@@ -20,7 +20,7 @@ export function createUI(root) {
     },
     prompt(text) {
       promptEl.style.display = text ? '' : 'none';
-      if (text) promptEl.textContent = `[E] ${text}`;
+      if (text) promptEl.textContent = `[Q] ${text}`;
     },
     panel(id, html, className) {   // className: optional extra class for the styled UI (e.g. 'rb-ms')
       let p = panels.get(id);

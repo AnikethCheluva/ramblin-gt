@@ -13,9 +13,25 @@ const DWELL = 15, ORBIT_W = 0.05;   // title flyover: seconds circling each land
 const FALLBACK_STOPS = [['Tech Tower', 245, 243], ['Clough Commons', 76, 0], ['Crosland Tower', 200, 51], ['Kessler Campanile', -79, 39],
   ['John Lewis Student Center', -116, 79], ['Van Leer', -1, -104], ['Klaus Building', 100, -270], ['Tech Square', 677, -290],
   ['CODA', 871, -92], ['Bobby Dodd Stadium', 422, 253]];
+// The landmarks that get a gold pin on the full map and an arrival banner: the places people give directions by, plus
+// the skyline icons. Value = short map label ('' uses meta.name). Every other landmark is still drawn and named on the
+// map like an ordinary building.
+const IMPORTANT = new Map([
+  ['tech_tower', ''], ['tech_green', ''], ['culc', 'Clough Commons'], ['crosland_pg', 'Library'], ['student_center', 'Student Center'],
+  ['campanile', 'Campanile'], ['wreck_home', ''], ['crc', 'CRC'], ['klaus', 'Klaus Building'], ['skiles', 'Skiles'],
+  ['bobby_dodd', ''], ['mccamish', ''], ['russ_chandler', 'Russ Chandler Stadium'], ['ferst_center', 'Ferst Center'], ['kendeda', ''],
+  ['scc', ''], ['coda', ''], ['scheller_tower', 'Scheller Tower'], ['ncr', 'NCR'], ['boa_plaza', ''], ['mercedes_benz', ''],
+  ['olympic_cauldron', 'Olympic Torch Tower'], ['coca_cola', 'Coca-Cola HQ'], ['atlantic_station', 'Atlantic Station'],
+  ['piedmont_park', ''], ['ponce_krog', ''], ['beltline', ''], ['brittain', 'Brittain'], ['freshman_hill', ''],
+  ['stamps_field', 'Stamps Field'], ['ece', 'Van Leer (ECE)'], ['nav', 'Nav'], ['west_village', 'Willage'], ['taco_bell', 'Taco Bell'],
+  ['exhibition_hall', ''],
+]);
+// Full-map pin colours (Okabe-Ito sky blue and reddish purple: they stay apart for colour-blind players, and each kind
+// also has its own shape).
+const PIN = { collect: '#56B4E9', game: '#CC79A7' };
 const ACTIONS = [
   [['forward', 'left', 'back', 'right'], 'Move'], [['sprint'], 'Sprint'], [['jump'], 'Jump'], [['down'], 'Descend (Buzz)'],
-  [['interact'], 'Interact'], [['transform'], 'Become Buzz'], [['fire'], 'Throw / fire'], [['ability'], 'Ability'],
+  [['interact'], 'Interact'], [['inventory'], 'Inventory'], [['transform'], 'Become Buzz'], [['fire'], 'Throw / fire'], [['ability'], 'Ability'],
   [['horn'], 'Horn'], [['reset'], 'Reset'], [['map'], 'Campus map'],
   [['scan'], 'Tech Scan'], [['menu'], 'Pause'],
 ];
@@ -63,7 +79,7 @@ const MARKUP = `
   <div class="rb-scanbar"></div>
   <div class="rb-panels"></div>
   <div class="rb-mini rb-panel" title="Campus map (M)"><canvas></canvas><div class="rb-mini-cap"><span><span class="rb-k">M</span> <b>MAP</b></span><span class="rb-mini-r"></span></div></div>
-  <div class="rb-prompt rb-panel"><span class="rb-key">E</span><span class="rb-prompt-t"></span></div>
+  <div class="rb-prompt rb-panel"><span class="rb-key">Q</span><span class="rb-prompt-t"></span></div>
   <div class="rb-hotbar" role="toolbar" aria-label="Transport"><div class="rb-hb-name" aria-hidden="true"></div><div class="rb-hb-row"></div></div>
   <div class="rb-hint">CLICK TO LOOK AROUND</div>
 </div>
@@ -126,10 +142,20 @@ const MARKUP = `
     <div class="rb-map-btns"><button data-z="in" title="Zoom in">+</button><button data-z="out" title="Zoom out">−</button><button data-z="me" title="Centre on you">ME</button><button data-z="close" title="Close (M)">CLOSE</button></div>
   </div>
   <div class="rb-map-legend rb-panel">
-    <div><i style="--c:#EAAA00" class="h"></i>You</div><div><i style="--c:${MAP_COL.landmark}"></i>Landmark</div><div><i style="--c:${MAP_COL.greek}"></i>Greek house</div>
+    <div class="p"><i style="--c:#EAAA00" class="h"></i>Landmark</div><div class="p"><i style="--c:${PIN.collect}" class="d"></i>Collectible</div><div class="p"><i style="--c:${PIN.game}" class="o"></i>Minigame</div>
+    <div><i style="--c:${MAP_COL.landmark}"></i>Landmark building</div><div><i style="--c:${MAP_COL.greek}"></i>Greek house</div>
     <div><i style="--c:${MAP_COL.campusBld}"></i>Georgia Tech building</div><div><i style="--c:${MAP_COL.campus}" class="l"></i>Campus boundary</div>
   </div>
   <div class="rb-map-tip">Drag to pan · wheel or pinch to zoom · tap to pin</div>
+</div>
+<div class="rb-inv">
+  <div class="rb-inv-box rb-panel" role="dialog" aria-modal="true" aria-label="Inventory">
+    <div class="rb-inv-head"><div><div class="rb-k"><i class="rb-hexi"></i>Garage</div><h2 class="rb-h2">Inventory</h2></div><b class="rb-inv-n"></b><button class="rb-btn" data-inv="close">Close</button></div>
+    <div class="rb-inv-grid"></div>
+    <div class="rb-k">Hotbar</div>
+    <div class="rb-inv-bar"></div>
+    <div class="rb-inv-info" aria-live="polite"></div>
+  </div>
 </div>
 <div class="rb-modal"><div class="rb-modal-box rb-panel"><div class="rb-k"><i class="rb-hexi"></i>Decision</div><h2 class="rb-h2 rb-modal-t"></h2><div class="rb-menu rb-modal-m"></div></div></div>
 `;
@@ -242,12 +268,19 @@ export async function init(ctx) {
   const places = createPlaces(ctx);
   const mkArt = () => createMapArt(ctx.world, (id) => ctx.suppress.has(id) && !ctx.minorIds?.has(id), (b) => b.campus && !!greekLetters(b.name), ctx.anchors.beltline?.lines || []);
   let art = mkArt();
-  ctx.on('ready', () => { if (ctx.anchors.beltline?.lines) art = mkArt(); });   // landmarks build after this module
+  ctx.on('ready', () => {
+    if (ctx.anchors.beltline?.lines) art = mkArt();   // landmarks build after this module
+    // The rockets marker keeps one object for the whole game, so recolouring it once makes the minimap and the
+    // waypoint use the collectible colour too.
+    const yj = ctx.markers.get('yjsp'); if (yj) yj.color = PIN.collect;
+  });
   let lmReady = false;
   function ensureLandmarks() {
     if (lmReady) return;
     lmReady = true;
     places.addLandmarks();
+    // Only the important landmarks get arrival banners (the campus and the districts keep theirs).
+    for (const p of places.list) if (p.kind === 'landmark' || p.kind === 'area') p.important = IMPORTANT.has(p.lm) || (p.kind === 'area' && p.name === 'Russ Chandler Stadium');   // the ballpark's own banner: the landmark outline misses the field
     buildScanTargets();
   }
   const markerColor = (c) => colorOf(c) || (typeof c === 'string' ? c : '#EAAA00');
@@ -265,7 +298,7 @@ export async function init(ctx) {
     ensureLandmarks();
     root.dataset.state = to;
     if (to === 'pause') pausedAt = ctx.frame;
-    if (to !== 'pause' && overlay) { if (overlay === 'map') fm.close(); overlay = null; delete root.dataset.overlay; }
+    if (to !== 'pause' && overlay) { if (overlay === 'map') fm.close(); if (overlay === 'inv') invReset(); overlay = null; delete root.dataset.overlay; }
     if (to === 'play') {
       closeSheet(false);
       if (document.activeElement && root.contains(document.activeElement)) document.activeElement.blur();
@@ -375,14 +408,45 @@ export async function init(ctx) {
     hbName.classList.add('on');
     if (ms) nameT = setTimeout(() => hbName.classList.remove('on'), ms);
   }
+  // The bar is 10 saved slots (save key 'hotbar': mode ids or null), arranged in the inventory (E, below). What the player
+  // owns comes from the base list and the two garages' got sets, so only the layout is saved.
+  const BASE_INFO = { walk: 'On foot · Shift sprints', 'rocket-bike': 'Hop on anywhere', buzz: 'Fly as Buzz · B also transforms',
+    wreck: 'Walk up to the Wreck to drive it', trike: 'Walk up to the trike to ride it' };
+  function items() {   // id -> { name, icon, group (0 transport, 1 cars, 2 rockets), owned, info, hint }
+    const m = new Map(), tv = ctx.teamVehicles, rk = ctx.rockets;
+    for (const [id, name] of BASE_SLOTS) m.set(id, { name, icon: ICON[id], group: 0, owned: true, info: BASE_INFO[id] });
+    if (tv) for (const d of tv.list) {
+      const [k, a, b] = VEH[d.key] || ['coupe', '#B3A369', '#F9F6E5'];
+      m.set(`veh:${d.key}`, { name: `${d.team} ${d.short}`, icon: SV(VEH_SHAPE[k](a, b)), group: 1, owned: tv.got.has(d.key), info: d.sub || d.name, hint: 'Collect it at the Student Competition Center on 14th Street' });
+    }
+    if (rk) for (const r of rk.list) {
+      m.set(`rocket:${r.id}`, { name: `YJSP ${r.name}`, icon: RKT_ICON(RKT[r.id] || RKT.darcy2), group: 2, owned: rk.got.has(r.id),
+        info: `Top ${r.top} m/s · Fuel ${r.fuel} s${r.agile != null ? ` · Agility ${r.agile}` : ''}`, hint: 'Collect it at its plaque outside Montgomery Knight' });
+    }
+    return m;
+  }
+  let bar = Array(10).fill(null), itemsNow = items();
+  // Run again on 'ready' (the garages load after this module). Without a save: today's order (base, cars, rockets), first 10.
+  // Ids not owned and duplicates drop out; walk always comes back.
+  function loadBar() {
+    itemsNow = items();
+    const saved = ctx.save.get('hotbar', null), seen = new Set();
+    const src = Array.isArray(saved) ? saved : [...itemsNow.keys()].filter((id) => itemsNow.get(id).owned);
+    bar = Array.from({ length: 10 }, (_, i) => { const id = src[i]; if (!itemsNow.get(id)?.owned || seen.has(id)) return null; seen.add(id); return id; });
+    if (!seen.has('walk')) { const i = bar.indexOf(null); bar[i < 0 ? 0 : i] = 'walk'; }
+  }
+  const saveBar = () => ctx.save.set('hotbar', bar);
   function renderHotbar() {
-    const tv = ctx.teamVehicles, list = BASE_SLOTS.map(([m, n]) => [m, n, ICON[m]]);
-    if (tv) for (const d of tv.list) if (tv.got.has(d.key)) { const [k, a, b] = VEH[d.key] || ['coupe', '#B3A369', '#F9F6E5']; list.push([`veh:${d.key}`, `${d.team} ${d.short}`, SV(VEH_SHAPE[k](a, b))]); }
-    const rk = ctx.rockets;
-    if (rk) for (const r of rk.list) if (rk.got.has(r.id)) list.push([`rocket:${r.id}`, `YJSP ${r.name}`, RKT_ICON(RKT[r.id] || RKT.darcy2)]);
-    const have = (tv ? tv.got.size : 0) + (rk ? rk.got.size : 0), all = (tv ? tv.list.length : 0) + (rk ? rk.list.length : 0);
-    hbRow.innerHTML = list.map(([m, n, icon], i) => `<button type="button" class="rb-slot" data-transport="${m}" data-name="${n}" aria-label="${n}${i < 10 ? `, key ${(i + 1) % 10}` : ''}" aria-pressed="false">${i < 10 ? `<i>${(i + 1) % 10}</i>` : ''}${icon}</button>`).join('')
-      + (all ? `<span class="rb-hb-gar" title="Collect team cars at the Student Competition Center and YJSP rockets outside Montgomery Knight"><span class="rb-k">Garage</span><b>${have}/${all}</b></span>` : '');
+    itemsNow = items();
+    const it = itemsNow, n = bar.findLastIndex(Boolean) + 1;
+    let have = 0;
+    for (const v of it.values()) if (v.owned) have++;
+    hbRow.innerHTML = bar.slice(0, n).map((id, i) => {
+      const v = id && it.get(id), k = (i + 1) % 10;
+      return v ? `<button type="button" class="rb-slot" data-transport="${id}" data-name="${v.name}" aria-label="${v.name}, key ${k}" aria-pressed="false"><i>${k}</i>${v.icon}</button>`
+        : `<span class="rb-slot empty" aria-hidden="true"><i>${k}</i></span>`;
+    }).join('')
+      + `<button type="button" class="rb-hb-gar" data-act="inv" title="Inventory (E): arrange the hotbar" aria-label="Inventory, ${have} of ${it.size} owned"><span class="rb-k"><span class="rb-gar-key">E · </span>Garage</span><b>${have}/${it.size}</b></button>`;
     updateHotbar(ctx.avatar.mode, false);
   }
   function updateHotbar(mode, announce = true) {
@@ -392,10 +456,21 @@ export async function init(ctx) {
     if (on && hbRow.scrollWidth > hbRow.clientWidth) hbRow.scrollLeft = Math.max(0, Math.min(hbRow.scrollLeft, on.offsetLeft - 8), on.offsetLeft + on.offsetWidth + 8 - hbRow.clientWidth);   // keep it in view
     if (announce && ctx.state === 'play') showName(on, 2200);
   }
+  loadBar();
   renderHotbar();
-  ctx.on('ready', renderHotbar);   // team_vehicles loads after this module
-  ctx.on('teamVehicles:collect', renderHotbar);
-  ctx.on('rockets:collect', renderHotbar);
+  ctx.on('ready', () => { loadBar(); renderHotbar(); });   // team_vehicles and rockets load after this module
+  // A newly collected car or rocket takes the first empty slot; with none free it waits in the inventory.
+  function collected(id) {
+    const i = bar.indexOf(null);
+    if (!bar.includes(id)) {
+      if (i >= 0) { bar[i] = id; saveBar(); }
+      else ctx.ui.toast(touch() ? 'Hotbar full · tap GARAGE to add it' : 'Hotbar full · press E to add it', 3000);
+    }
+    renderHotbar();
+    if (overlay === 'inv') renderInv();
+  }
+  ctx.on('teamVehicles:collect', (d) => collected(`veh:${d?.key}`));
+  ctx.on('rockets:collect', (d) => collected(`rocket:${d?.id}`));
   ctx.on('modeChange', ({ to }) => updateHotbar(to));
   hbRow.addEventListener('click', (e) => { const b = e.target.closest('[data-transport]'); if (!b) return; if (e.detail) b.blur(); selectTransport(b.dataset.transport); });   // blur: Space must jump, not re-press
   hbRow.addEventListener('pointerover', (e) => { const b = e.target.closest('[data-transport]'); if (b) showName(b); });
@@ -407,12 +482,14 @@ export async function init(ctx) {
   // player.js toggles the bike on slot1, which would double the switch (slot1 stays on the touch BIKE / GET OFF buttons).
   addEventListener('keydown', (e) => {
     const m = /^Digit(\d)$/.exec(e.code);
-    if (!m || ctx.state !== 'play' || modal || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!m || modal || e.ctrlKey || e.metaKey || e.altKey) return;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
+    const slot = (+m[1] + 9) % 10;
+    if (overlay === 'inv') { e.stopPropagation(); if (!e.repeat) invDigit(slot); return; }   // inventory: put the hovered item there
+    if (ctx.state !== 'play') return;
     e.stopPropagation();
     if (e.repeat) return;
-    const b = slotsEl()[(+m[1] + 9) % 10];
-    if (b) selectTransport(b.dataset.transport);
+    if (bar[slot]) selectTransport(bar[slot]);   // an empty slot does nothing
   }, true);
 
   function selectTransport(target) {
@@ -439,10 +516,177 @@ export async function init(ctx) {
     if (ctx.avatar.modes.has(target)) ctx.avatar.setMode(target);
   }
 
+  // ---------------------------------------------------------------- inventory (E): everything owned, and the 10-slot bar
+  // Drag an item onto a slot (slot onto slot swaps, slot back onto the grid clears), or tap to pick up and tap to place.
+  // Hover or focus a cell and press 1-0 to put it in that slot. Shift-click sends to the first empty slot / clears a slot;
+  // right-click, a long press or Delete clears one. Walk never leaves the bar. Pointer Events only, so mouse and touch
+  // behave the same; Tab and Enter cover keyboard-only play. The world pauses underneath, as under the map.
+  const inv = { el: $('.rb-inv'), grid: $('.rb-inv-grid'), bar: $('.rb-inv-bar'), info: $('.rb-inv-info'), n: $('.rb-inv-n'),
+    held: null, hover: null, drag: null, lp: 0, done: false, ghost: null };
+  const GROUPS = ['Transport', 'SCC team cars', 'YJSP rockets'];
+  const cellAt = (t) => t?.closest?.('[data-inv-item], [data-inv-slot]') || null;
+  const slotOf = (c) => (c.dataset.invSlot != null ? +c.dataset.invSlot : -1);
+  const idOf = (c) => (c.dataset.invSlot != null ? bar[+c.dataset.invSlot] : c.dataset.invItem);
+  const keyOf = (c) => (c.dataset.invSlot != null ? `[data-inv-slot="${c.dataset.invSlot}"]` : `[data-inv-item="${c.dataset.invItem}"]`);
+  const owned = (id) => !!id && !!itemsNow.get(id)?.owned;
+  const invTarget = () => (inv.hover && inv.el.querySelector(inv.hover)) || (inv.el.contains(document.activeElement) ? cellAt(document.activeElement) : null);
+  function openInv() {
+    if (overlay || modal || sheetName || ctx.state !== 'play') return;
+    overlay = 'inv'; root.dataset.overlay = 'inv';
+    ctx.setState('pause');
+    renderInv(); sfx.open(); updateHint();
+    focusFirst('.rb-inv [data-inv="close"]');
+  }
+  function closeInv() {
+    if (overlay !== 'inv') return;
+    invReset();
+    overlay = null; delete root.dataset.overlay;
+    sfx.back();
+    if (ctx.state === 'pause') { ctx.setState('play'); input.requestLock(); }
+    updateHint();
+  }
+  function invReset() {
+    clearTimeout(inv.lp);
+    inv.held = inv.drag = inv.hover = null;
+    inv.ghost?.remove(); inv.ghost = null;
+  }
+  function renderInv() {
+    const it = itemsNow = items(), f = document.activeElement, fKey = inv.el.contains(f) && cellAt(f) ? keyOf(cellAt(f)) : null;
+    let have = 0, html = '';
+    GROUPS.forEach((g, gi) => {
+      const list = [...it].filter(([, v]) => v.group === gi);
+      if (!list.length) return;
+      html += `<div class="rb-k">${g}</div><div class="rb-inv-cells">${list.map(([id, v]) => {
+        if (v.owned) have++;
+        const s = bar.indexOf(id), held = inv.held?.slot < 0 && inv.held.id === id;
+        return `<button type="button" class="rb-slot${v.owned ? '' : ' locked'}${held ? ' held' : ''}" data-inv-item="${id}" aria-label="${v.name}${!v.owned ? ', locked' : s >= 0 ? `, on hotbar key ${(s + 1) % 10}` : ''}">${s >= 0 ? `<i>${(s + 1) % 10}</i>` : ''}${v.icon}</button>`;
+      }).join('')}</div>`;
+    });
+    inv.grid.innerHTML = html;
+    inv.bar.innerHTML = bar.map((id, i) => {
+      const v = id && it.get(id), held = inv.held?.slot === i;
+      return `<button type="button" class="rb-slot${v ? '' : ' empty'}${held ? ' held' : ''}" data-inv-slot="${i}" aria-label="Hotbar key ${(i + 1) % 10}: ${v ? v.name : 'empty'}"><i>${(i + 1) % 10}</i>${v ? v.icon : ''}</button>`;
+    }).join('');
+    setText(inv.n, `${have}/${it.size}`);
+    if (fKey) inv.el.querySelector(fKey)?.focus({ preventScroll: true });
+    invInfo();
+  }
+  // The info line stands in for hover tooltips (touch has none): the held, hovered or focused item, else how it works.
+  function invInfo(msg, pick) {
+    const c = invTarget(), id = pick || (inv.held ? inv.held.id : c && idOf(c)), v = id && itemsNow.get(id), t = touch();
+    if (msg) inv.info.innerHTML = `<b class="w">${msg}</b>`;
+    else if (v) inv.info.innerHTML = `<b>${v.name}</b><span>${v.owned ? v.info : `Locked · ${v.hint}`}</span>${inv.held ? `<span class="h">${t ? 'Tap a slot to place it' : 'Click a slot to place it · Esc cancels'}</span>` : ''}`;
+    else inv.info.innerHTML = `<span>${t ? 'Drag onto the hotbar, or tap to pick up and tap to place. Hold a slot to clear it.' : 'Drag onto the hotbar, or click to pick up and click to place. Hover and press 1-0 to assign; right-click clears.'}</span>`;
+  }
+  function commit() { saveBar(); renderHotbar(); renderInv(); }
+  function place(slot, id) {   // an item already on the bar swaps places with whatever is in the target slot
+    const j = bar.indexOf(id);
+    if (j === slot) return;
+    if (j >= 0) [bar[j], bar[slot]] = [bar[slot], id];
+    else if (bar[slot] === 'walk') return invInfo('Walk stays on your hotbar');
+    else bar[slot] = id;
+    sfx.tick(); commit();
+  }
+  function clearSlot(slot) {
+    if (!bar[slot]) return;
+    if (bar[slot] === 'walk') return invInfo('Walk stays on your hotbar');
+    bar[slot] = null; sfx.back(); commit();
+  }
+  function invDigit(slot) {
+    const c = invTarget(), id = inv.held ? inv.held.id : c && idOf(c);
+    if (!owned(id)) return;
+    inv.held = null;
+    place(slot, id);
+    renderInv();
+  }
+  inv.el.addEventListener('pointerdown', (e) => {
+    inv.done = false;
+    const c = cellAt(e.target);
+    if (!c || e.button !== 0 || !owned(idOf(c))) return;
+    const slot = slotOf(c);
+    inv.drag = { pid: e.pointerId, c, id: idOf(c), slot, x: e.clientX, y: e.clientY, on: false };
+    clearTimeout(inv.lp);
+    if (slot >= 0 && e.pointerType !== 'mouse') inv.lp = setTimeout(() => { inv.drag = null; inv.done = true; inv.held = null; clearSlot(slot); }, 500);   // long press clears
+  });
+  addEventListener('pointermove', (e) => {
+    const d = inv.drag;
+    if (!d || e.pointerId !== d.pid) return;
+    if (!d.on) {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
+      d.on = true; clearTimeout(inv.lp);
+      inv.ghost = el('div', 'rb-inv-ghost', root);
+      inv.ghost.innerHTML = itemsNow.get(d.id).icon;
+      d.c.classList.add('held');
+    }
+    inv.ghost.style.transform = `translate3d(${e.clientX}px,${e.clientY}px,0)`;
+  });
+  const dragEnd = (e) => {
+    const d = inv.drag;
+    if (!d || e.pointerId !== d.pid) return;
+    clearTimeout(inv.lp);
+    inv.drag = null;
+    if (!d.on) return;   // a tap: the click below picks up or places
+    inv.done = true;     // and the click that follows a drag is swallowed
+    inv.ghost?.remove(); inv.ghost = null;
+    d.c.classList.remove('held');
+    if (e.type !== 'pointerup') return;
+    const t = document.elementFromPoint(e.clientX, e.clientY), c = cellAt(t);
+    if (c && slotOf(c) >= 0) place(slotOf(c), d.id);
+    else if (d.slot >= 0 && t?.closest('.rb-inv-grid')) clearSlot(d.slot);
+  };
+  addEventListener('pointerup', dragEnd);
+  addEventListener('pointercancel', dragEnd);
+  inv.el.addEventListener('click', (e) => {
+    if (inv.done) { inv.done = false; return; }
+    if (e.target === inv.el || e.target.closest('[data-inv="close"]')) return closeInv();   // backdrop or Close
+    const c = cellAt(e.target);
+    if (!c) return;
+    const id = idOf(c), slot = slotOf(c);
+    if (slot < 0 && !owned(id)) { inv.held = null; renderInv(); invInfo(null, id); return; }   // locked: the info line says where to find it
+    if (e.shiftKey) {
+      if (slot >= 0) return clearSlot(slot);
+      const i = bar.indexOf(null);
+      return bar.includes(id) ? invInfo('Already on your hotbar') : i < 0 ? invInfo('Hotbar full') : place(i, id);
+    }
+    const h = inv.held;
+    inv.held = null;
+    if (!h) { if (id) { inv.held = { id, slot }; sfx.tick(); } }
+    else if (slot >= 0) place(slot, h.id);   // place, or swap with the slot it came from
+    else if (h.slot >= 0) clearSlot(h.slot);   // a slot item put back on the grid
+    else if (id !== h.id) inv.held = { id, slot };   // another grid item instead
+    renderInv();
+  });
+  inv.el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const c = cellAt(e.target);
+    if (!c || slotOf(c) < 0 || inv.done) return;   // done: a long press already cleared it
+    clearTimeout(inv.lp); inv.drag = null; inv.done = true; inv.held = null;
+    clearSlot(slotOf(c));
+  });
+  inv.el.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const c = cellAt(e.target), k = c ? keyOf(c) : null;
+    if (k !== inv.hover) { inv.hover = k; invInfo(); }
+  });
+  inv.el.addEventListener('focusin', () => invInfo());
+  addEventListener('keydown', (e) => {
+    if (overlay !== 'inv') return;
+    inv.done = false;   // a key press is never the click that ends a drag or long press
+    if (e.code === 'Tab') {   // keep Tab inside the dialog
+      const f = [...inv.el.querySelectorAll('button')], a = f[0], z = f[f.length - 1];
+      if (e.shiftKey ? document.activeElement === a || !inv.el.contains(document.activeElement) : document.activeElement === z) { e.preventDefault(); (e.shiftKey ? z : a).focus(); }
+      return;
+    }
+    if (e.code !== 'Delete' && e.code !== 'Backspace') return;
+    const c = invTarget();
+    if (c && slotOf(c) >= 0) { e.preventDefault(); clearSlot(slotOf(c)); }
+  });
+
   root.addEventListener('click', (e) => {
     const b = e.target.closest('[data-act]');
     if (!b || !root.contains(b)) return;
     const act = b.dataset.act;
+    if (act === 'inv') return openInv();
     if (act === 'play' && ctx.state === 'title') return wipeToPlay();
     if (act === 'play' || act === 'resume') return startPlay();
     if (act === 'settings' || act === 'controls' || act === 'credits') { if (sheetName === act) return closeSheet(); sfx.select(); return openSheet(act, b.classList.contains('rb-mi') ? b : null); }
@@ -811,20 +1055,20 @@ export async function init(ctx) {
     const rows = ACTIONS.filter(([a]) => codes(a).length).map(([a, label]) => `<tr><td>${label}</td><td>${keys(a)}</td></tr>`).join('');
     const kb = `
       <section><div class="rb-k">Keyboard and mouse</div><table class="rb-keys"><tr><td>Look</td><td><span class="rb-cap">Mouse</span></td></tr>${rows}<tr><td>Transport hotbar</td><td><span class="rb-cap">1</span> to <span class="rb-cap">0</span></td></tr></table>
-        <div class="rb-note">Click the view to capture the mouse. Esc releases it and pauses.</div></section>`;
+        <div class="rb-note">Click the view to capture the mouse. Esc releases it and pauses. In the inventory, drag items onto the hotbar, or hover one and press a number.</div></section>`;
     const tc = `
       <section><div class="rb-k">Touch</div><table class="rb-keys">
         <tr><td>Move</td><td>Left thumb, anywhere on the left</td></tr><tr><td>Sprint</td><td>Push past the ring</td></tr>
         <tr><td>Look</td><td>Drag on the right</td></tr><tr><td>Zoom</td><td>Pinch</td></tr>
-        <tr><td>Actions</td><td>Hex buttons, bottom right</td></tr><tr><td>Map, scan, pause</td><td>Top right</td></tr>
+        <tr><td>Actions</td><td>Hex buttons, bottom right</td></tr><tr><td>Inventory</td><td>GARAGE, by the hotbar</td></tr><tr><td>Map, scan, pause</td><td>Top right</td></tr>
         <tr><td>YJSP rocket</td><td>THRUST burns, the stick steers, CHUTE / EXIT</td></tr></table></section>`;
     const rk = `
       <section><div class="rb-k">YJSP rockets</div><table class="rb-keys">
-        <tr><td>Collect</td><td><span class="rb-cap">E</span> at a plaque outside Montgomery Knight</td></tr>
+        <tr><td>Collect</td><td><span class="rb-cap">Q</span> at a plaque outside Montgomery Knight</td></tr>
         <tr><td>Burn the engine</td><td><span class="rb-cap">Space</span><span class="rb-cap">Shift</span></td></tr>
         <tr><td>Nose over / pull up</td><td><span class="rb-cap">W</span><span class="rb-cap">S</span></td></tr>
         <tr><td>Turn</td><td><span class="rb-cap">A</span><span class="rb-cap">D</span></td></tr>
-        <tr><td>Parachute</td><td><span class="rb-cap">E</span><span class="rb-cap">C</span></td></tr><tr><td>Get out (on the ground)</td><td><span class="rb-cap">E</span></td></tr></table>
+        <tr><td>Parachute</td><td><span class="rb-cap">Q</span><span class="rb-cap">C</span></td></tr><tr><td>Get out (on the ground)</td><td><span class="rb-cap">Q</span></td></tr></table>
         <div class="rb-note">Fuel only burns with the engine on. Empty, it coasts and falls; the parachute opens near the ground. It refuels after landing.</div></section>`;
     body.innerHTML = touch() ? tc + kb + rk : kb + rk + tc;
   }
@@ -938,7 +1182,7 @@ export async function init(ctx) {
     c: $('.rb-map-c'), cur: $('.rb-map-cur'), s: 1, vx: 0, vz: 0, W: 0, H: 0, dpr: 1, dirty: false, labels: [], ptrs: new Map(), down: null,
     open() {
       fm.vx = ctx.avatar.pos.x; fm.vz = ctx.avatar.pos.z; fm.s = touch() ? 0.7 : 0.95;
-      fm.resize(); fm.labels = buildLabels(); fm.dirty = true;
+      fm.resize(); fm.labels = buildLabels(); fm.pins = gamePins(); fm.dirty = true;   // the world is paused while the map is open
       setText(fm.cur, coordStr(fm.vx, fm.vz));
       $('.rb-map-tip').textContent = touch() ? 'Drag to pan · pinch to zoom · tap to pin' : 'Drag to pan · wheel to zoom · click to pin';
       fm.hud = [...root.querySelectorAll('.rb-map-head, .rb-map-legend, .rb-map-tip')].map((e) => { const b = e.getBoundingClientRect(); return [b.left - 4, b.top - 4, b.right + 4, b.bottom + 4]; });
@@ -964,16 +1208,61 @@ export async function init(ctx) {
   function buildLabels() {
     const L = [];
     for (const p of places.list) {
+      if (p.alias) continue;
       if (p.kind === 'campus') continue;
       if (p.kind === 'district') L.push({ x: p.cx, z: p.cz, t: p.name.toUpperCase(), pri: 1, min: 0, f: 'd' });
-      else if (p.kind === 'landmark') L.push({ x: p.cx, z: p.cz, t: p.name, pri: 2, min: 0, f: 'l' });
+      else if (p.kind === 'landmark') { if (!IMPORTANT.has(p.lm)) L.push({ x: p.cx, z: p.cz, t: p.name, pri: 5, min: 1.5, f: 'b' }); }
       else if (p.kind === 'area' && p.important) L.push({ x: p.cx, z: p.cz, t: p.name, pri: 3, min: 0.55, f: 'a' });
       else if (p.kind === 'greek') L.push({ x: p.cx, z: p.cz, t: p.letters, t2: `${p.letters} ${p.name}`, pri: 4, min: 1.0, f: 'g' });
       else if (p.kind === 'building') L.push({ x: p.cx, z: p.cz, t: p.name, pri: p.campus ? 5 : 6, min: p.campus ? 1.5 : 2.6, f: 'b' });
       else if (p.kind === 'area') L.push({ x: p.cx, z: p.cz, t: p.name, pri: 6, min: 2.2, f: 'b' });
     }
+    // Gold pins: the important landmarks, at their anchors.
+    for (const [k, t] of IMPORTANT) {
+      const m = ctx.landmarks.get(k)?.meta, a = m?.anchor;
+      if (a) L.push({ x: a[0], z: a[1], t: t || m.name || k, pri: 2, min: 0, f: 'l' });
+    }
     return L.sort((a, b) => a.pri - b.pri);
   }
+  // Static full-map pins {x, z, t, cat}: collectibles not found yet ('collect') and minigame starts ('game').
+  // Every source is optional (modules may be missing or switched off with ?only=).
+  function gamePins() {
+    const P = [], R = ctx.rockets, V = ctx.teamVehicles, T = ctx.traditions, tState = T?.state?.();
+    const group = (pts, t) => {   // one pin at the middle of a cluster, labelled with how many are left
+      if (!pts.length) return;
+      let x = 0, z = 0;
+      for (const p of pts) { x += p.x; z += p.z; }
+      P.push({ x: x / pts.length, z: z / pts.length, t, cat: 'collect' });
+    };
+    if (R?.list) {
+      const left = R.list.filter((r) => !R.got.has(r.id)).map((r) => R.state(r.id)?.a?.plaque).filter(Boolean);
+      group(left, `YJSP rockets ${left.length}/${R.list.length}`);
+    }
+    if (V?.list) {
+      const left = V.list.filter((d) => !V.got.has(d.key)).map((d) => V.state(d.key)?.pos).filter(Boolean);
+      group(left, `SCC cars ${left.length}/${V.list.length}`);
+    }
+    const signed = new Set(tState?.save?.burdell || []);
+    (T?.burdell?.spots || []).forEach((s, i) => { if (!signed.has(i) && s.pos) P.push({ x: s.pos.x, z: s.pos.z, t: '', cat: 'collect' }); });
+    const game = (xz, t) => { if (xz) P.push({ x: xz[0], z: xz[1], t, cat: 'game' }); };
+    const at = (a) => a?.pos && [a.pos.x, a.pos.z];
+    if (ctx.dining) {
+      game(at(ctx.anchors.nav) || [514, 395], 'Dining Wars · Nav');
+      game(at(ctx.anchors.willage) || [-673, -545.5], 'Dining Wars · Willage');
+    }
+    if (T) {
+      game(tState?.cake0, 'Freshman Cake Race');
+      game(tState?.grid, 'Mini 500');
+      // Steal the T sits 14 m out from the tower's pin, so the purple circle does not hide the gold one.
+      const t = at(ctx.anchors.techTowerT), a = ctx.landmarks.get('tech_tower')?.meta.anchor;
+      if (t && a) { const d = Math.hypot(t[0] - a[0], t[1] - a[1]) || 1; game([a[0] + (t[0] - a[0]) / d * 14, a[1] + (t[1] - a[1]) / d * 14], 'Steal the T'); }
+      else game(t, 'Steal the T');
+    }
+    return P;
+  }
+  ctx.ui.mapPins = gamePins;   // debug / tests: what the full map pins right now
+  // Markers the static pins already show (the full map skips them; the minimap and waypoints keep them).
+  const PINNED = new Set(['yjsp', 'scc', 'trad:cake', 'trad:mini', 'trad:t', 'dining:join-nav', 'dining:join-willage']);
   const FONTS = { d: '700 13px "RB Mono", ui-monospace, monospace', l: '700 12px "RB Mono", ui-monospace, monospace', a: '500 11px "RB Mono", ui-monospace, monospace', g: '700 12px "RB Mono", ui-monospace, monospace', b: '500 10.5px "RB Mono", ui-monospace, monospace', m: '700 11.5px "RB Mono", ui-monospace, monospace' };
   const FILL = { d: '#ffffff', l: '#ffffff', a: 'rgba(255,255,255,.8)', g: '#ffffff', b: 'rgba(255,255,255,.66)', m: '#ffffff' };
   function fmDraw() {
@@ -992,8 +1281,10 @@ export async function init(ctx) {
       g.fillStyle = FILL[f]; g.fillText(t, x, y + dy);
       return true;
     };
-    // Scale bar.
-    const nice = [20, 50, 100, 200, 500, 1000, 2000].find((m) => m * s >= 90) || 2000, bw = nice * s, bx = W - 24 - bw, by = Math.min(H - 54, (fm.hud?.at(-1)?.[1] ?? H) - 12);
+    // Scale bar, above any bottom HUD box under it (the tip; on small screens the legend too).
+    const nice = [20, 50, 100, 200, 500, 1000, 2000].find((m) => m * s >= 90) || 2000, bw = nice * s, bx = W - 24 - bw;
+    let by = H - 54;
+    for (const r of fm.hud || []) if (r[3] > H / 2 && r[2] > bx - 6 && r[0] < bx + bw + 6) by = Math.min(by, r[1] - 12);
     g.strokeStyle = '#B3A369'; g.lineWidth = 2;
     g.beginPath(); g.moveTo(bx, by - 5); g.lineTo(bx, by); g.lineTo(bx + bw, by); g.lineTo(bx + bw, by - 5); g.stroke();
     g.font = FONTS.b; g.fillStyle = '#ffffff'; g.fillText(fmtDist(nice), bx + bw / 2, by - 10);
@@ -1005,8 +1296,18 @@ export async function init(ctx) {
     g.fillStyle = '#EAAA00'; g.strokeStyle = '#001c36'; g.lineWidth = 2; g.fill(); g.stroke(); g.restore();
     free(px - 12, pz - 12, px + 12, pz + 12);
     label(px, pz, 'YOU', 'm', 20);
+    // Important landmarks first, so their gold pins and names win over markers and game pins.
+    for (const l of fm.labels) {
+      if (l.f !== 'l') continue;
+      const x = (l.x - ox) * s, y = (l.z - oz) * s;
+      if (x < -60 || y < -20 || x > W + 60 || y > H + 20) continue;
+      free(x - 5, y - 5, x + 5, y + 5);
+      g.fillStyle = '#EAAA00'; g.strokeStyle = '#001a33'; g.lineWidth = 1; hexPath(g, x, y, 6); g.fill(); g.stroke();
+      label(x, y, l.t, 'l', -13);
+    }
     // Markers, then places by priority.
-    for (const m of ctx.markers.values()) {
+    for (const [k, m] of ctx.markers) {
+      if (PINNED.has(k)) continue;
       const x = (m.x - ox) * s, y = (m.z - oz) * s;
       if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
       g.fillStyle = markerColor(m.color); g.strokeStyle = '#001a33'; g.lineWidth = 1.5;
@@ -1014,15 +1315,28 @@ export async function init(ctx) {
       free(x - 9, y - 9, x + 9, y + 9);
       if (m.label) label(x, y, String(m.label), 'm', 19);
     }
+    // Collectibles (blue diamonds) and minigames (purple circles with a navy dot).
+    for (const p of fm.pins || []) {
+      const x = (p.x - ox) * s, y = (p.z - oz) * s;
+      if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+      g.strokeStyle = '#001a33'; g.lineWidth = 1.5; g.beginPath();
+      if (p.cat === 'collect') { g.fillStyle = PIN.collect; g.moveTo(x, y - 7); g.lineTo(x + 7, y); g.lineTo(x, y + 7); g.lineTo(x - 7, y); g.closePath(); }
+      else { g.fillStyle = PIN.game; g.arc(x, y, 6, 0, Math.PI * 2); }
+      g.fill(); g.stroke();
+      if (p.cat === 'game') { g.fillStyle = '#001a33'; g.beginPath(); g.arc(x, y, 2, 0, Math.PI * 2); g.fill(); }
+      free(x - 7, y - 7, x + 7, y + 7);
+      // above the pin, else below it, beside it, or off a corner (Mini 500 sits between Freshman Hill's name and a rocket)
+      if (p.t) {
+        g.font = FONTS.m; const hw = g.measureText(p.t).width / 2 + 4;
+        for (const [ox, oy] of [[0, -16], [0, 17], [12 + hw, 0], [-12 - hw, 0], [hw - 6, 17], [6 - hw, 17], [hw - 6, -16], [6 - hw, -16]]) if (label(x + ox, y, p.t, 'm', oy)) break;
+      }
+    }
     for (const l of fm.labels) {
       if (s < l.min) continue;
       const x = (l.x - ox) * s, y = (l.z - oz) * s;
       if (x < -60 || y < -20 || x > W + 60 || y > H + 20) continue;
-      if (l.f === 'l' && free(x - 5, y - 5, x + 5, y + 5)) {
-        g.fillStyle = '#EAAA00'; g.strokeStyle = '#001a33'; g.lineWidth = 1;
-        hexPath(g, x, y, 6); g.fill(); g.stroke();
-        label(x, y, l.t, 'l', -13);
-      } else label(x, y, l.f === 'g' && s > 2.2 ? l.t2 : l.t, l.f);
+      if (l.f === 'l') continue;
+      label(x, y, l.f === 'g' && s > 2.2 ? l.t2 : l.t, l.f);
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
   }
@@ -1094,6 +1408,7 @@ export async function init(ctx) {
   function buildScanTargets() {
     scan.cands = [];
     for (const p of places.list) {
+      if (p.alias) continue;
       if (p.kind === 'building' || p.kind === 'greek') {
         scan.cands.push({ p, x0: p.minx + 6, x1: p.maxx - 6, z0: p.minz + 6, z1: p.maxz - 6, y0: p.y0, y1: p.y1, lm: false });
       } else if (p.kind === 'landmark') {
@@ -1299,8 +1614,11 @@ export async function init(ctx) {
     if (!queued) { queued = true; requestAnimationFrame(postFrame); }
     emaMs = emaMs * 0.95 + Math.min(100, dt * 1000) * 0.05;
     if (input.pressed('menu') && ctx.frame > pausedAt) {
-      if (modal) { sfx.back(); closeModal(null); } else if (overlay === 'map') closeMap(); else if (sheetName) closeSheet(); else if (ctx.state === 'editor') editorDone(); else if (ctx.state === 'pause') startPlay();
+      if (modal) { sfx.back(); closeModal(null); } else if (overlay === 'map') closeMap();
+      else if (overlay === 'inv') { if (inv.held || inv.drag) { invReset(); renderInv(); } else closeInv(); }   // Esc drops a held item first
+      else if (sheetName) closeSheet(); else if (ctx.state === 'editor') editorDone(); else if (ctx.state === 'pause') startPlay();
     }
+    if (input.pressed('inventory') && !modal) { if (overlay === 'inv') closeInv(); else if (ctx.state === 'play' && !overlay) openInv(); }
     if (input.pressed('map') && !modal) { if (overlay === 'map') closeMap(); else if (ctx.state === 'play' || (ctx.state === 'pause' && !sheetName)) openMap(); }
     if (ctx.state === 'play' && input.pressed('scan')) setScan(!scan.on);
     tick += dt;

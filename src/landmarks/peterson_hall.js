@@ -37,7 +37,7 @@ export async function build(ctx) {
   const L = (h) => { const c = ctx.look.lin(h); return [c.r, c.g, c.b]; };
   const col = {
     w: [1, 1, 1], roof: L('#C9C9C4'), mech: L('#B4B6B4'), steel: L('#3A3A38'), wood: L('#B9834F'), conc: L('#CDC6BC'),
-    bronze: L('#3B3530'), sign: L('#F2F2F0'), tan: L('#C8B08A'), trunk: L('#5E4E3E'), bulb: L('#F4E3B8'),
+    bronze: L('#3B3530'), tan: L('#C8B08A'), trunk: L('#5E4E3E'), bulb: L('#F4E3B8'),
     leaf: [L('#9AA24A'), L('#C9A83A'), L('#7E9A45'), L('#B9B04A')], brick: L('#B98A70'),
   };
   const ringAt = (r) => new Float32Array([r[0], r[2], r[1], r[2], r[1], r[3], r[0], r[3]]);
@@ -196,14 +196,7 @@ export async function build(ctx) {
   // entrance fascia over the main doors (link east face), 3.6 x 0.9 m: canvas u 0..1, v 0.75..1
   { const x = LINK[1] + 0.14, y0 = 3.75, y1 = 4.65, za = -599.0, zb = -595.4;
     S.quad([[x, y0, zb], [x, y0, za], [x, y1, za], [x, y1, zb]], col.w, 0, [[0, 0.75], [1, 0.75], [1, 1], [0, 1]], 1, [1, 0, 0]); }
-  // monument sign on the lawn by Curran St, just south of the brick walk, facing east: 1.0 x 2.2 m slab,
-  // canvas u 0..0.344, v 0..0.75 (sign photo / DSC00900: the SE bar's lifted corner on the left, the NE bar behind)
-  const MX = -822, MZ = -586;
-  { const g = gy(MX, MZ);
-    G.box(MX - 0.3, MX + 0.3, g - 0.4, g + 0.15, MZ - 0.55, MZ + 0.55, col.conc, PLAIN, col.conc, PLAIN);
-    G.box(MX - 0.18, MX + 0.18, g + 0.15, g + 2.35, MZ - 0.5, MZ + 0.5, col.sign, PLAIN, col.sign, PLAIN);
-    const x = MX + 0.2;
-    S.quad([[x, g + 0.15, MZ + 0.5], [x, g + 0.15, MZ - 0.5], [x, g + 2.35, MZ - 0.5], [x, g + 2.35, MZ + 0.5]], col.w, 0, [[0, 0], [0.344, 0], [0.344, 0.75], [0, 0.75]], 0, [1, 0, 0]); }
+  // (the building ID monument on the lawn by Curran St is part of the campus sign system: gt_signs.js / _signs.js)
 
   // ---------------------------------------------------------------- meshes
   const mat = facadeMaterial(ctx, THREE);
@@ -229,7 +222,6 @@ export async function build(ctx) {
   c.addPolygon(R(LINK), { top: P + LINK_H, bottom: P - 3, id: 'peterson_hall:link' });
   for (const [x0, x1, z0, z1] of [[-866.4, -865, -616, -602.4], [-864.9, -863.5, -579.5, -568.9], [-881.9, -880.5, -628.6, -616], [-877.4, -876, -591.8, -581.5]])
     c.addPolygon(R([x0, x1, z0, z1]), { top: P + CROWN, bottom: P - 3, id: 'peterson_hall:stack' });
-  c.addBox(MX, MZ, 0.3, 0.55, 0, { top: P + gy(MX, MZ) + 2.35, bottom: P + gy(MX, MZ) - 1, id: 'peterson_hall:sign', walkable: false });
   ctx.treeless.push(R(SITE));
   return group;
 }
@@ -398,7 +390,7 @@ vec3 brickC(float s, float t, float aa) {
   });
 }
 
-// Plain lettering of the real sign text on a small canvas: the entrance fascia (top quarter) and the monument face.
+// Plain lettering of the real sign text on a small canvas: the entrance fascia (top quarter).
 function signMaterial(ctx, THREE) {
   const cv = document.createElement('canvas');
   cv.width = 512; cv.height = 512;
@@ -410,17 +402,6 @@ function signMaterial(ctx, THREE) {
   g.font = 'bold 40px Helvetica, Arial, sans-serif';
   g.fillText('BUD AND VAL PETERSON', 256, 44, 490);
   g.fillText('RESIDENCE HALL', 256, 88, 490);
-  // monument: x 0..176, y 128..512 (1.0 x 2.2 m)
-  g.textAlign = 'left';
-  g.fillStyle = '#003057'; g.font = 'bold 24px Helvetica, Arial, sans-serif'; g.fillText('Georgia Tech', 14, 168, 150);
-  g.fillStyle = '#B3A369'; g.fillRect(14, 186, 148, 3);
-  g.fillStyle = '#2A2C30'; g.font = 'bold 17px Helvetica, Arial, sans-serif';
-  g.fillText('Bud and Val', 14, 216, 150); g.fillText('Peterson', 14, 238, 150); g.fillText('Residence Hall', 14, 260, 150);
-  g.fillStyle = '#E5713A'; g.beginPath(); g.arc(160, 238, 13, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#F2F2F0'; g.font = 'bold 11px Helvetica, Arial, sans-serif'; g.textAlign = 'center'; g.fillText('225', 160, 239);
-  g.textAlign = 'left'; g.fillStyle = '#3A3C40'; g.font = '14px Helvetica, Arial, sans-serif'; g.fillText('920 Curran Street, NW', 14, 300, 150);
-  g.fillStyle = '#D8D8D4'; g.fillRect(8, 330, 160, 2);
-  g.fillStyle = '#3A3C40'; g.font = 'bold 13px Helvetica, Arial, sans-serif'; g.fillText('Scan for Info', 14, 356, 150);
   const tex = new THREE.CanvasTexture(cv);
   tex.anisotropy = 4;
   return ctx.look.litMaterial({

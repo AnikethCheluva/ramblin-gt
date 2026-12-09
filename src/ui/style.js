@@ -95,13 +95,14 @@ export default String.raw`
 .rb-check input:checked { background: ${u(`<svg ${X} viewBox='0 0 18 20.8'>${HONEY}<path d='M9 .9L17.1 5.6V15.2L9 19.9L.9 15.2V5.6Z' fill='url(#g)' stroke='#F9F6E5' stroke-opacity='.6'/><path d='M5 10.6L7.9 13.4L13.2 7.6' fill='none' stroke='#001c36' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/></svg>`)} 0 0 / 100% 100% no-repeat; }
 
 /* ------------------------------------------------------------------ states */
-.rb-hud, .rb-title, .rb-pause, .rb-editor, .rb-sheet, .rb-map, .rb-modal { display: none; }
+.rb-hud, .rb-title, .rb-pause, .rb-editor, .rb-sheet, .rb-map, .rb-modal, .rb-inv { display: none; }
 .rb-root[data-state="play"] .rb-hud { display: block; }
 .rb-root[data-state="title"] .rb-title { display: block; }
 .rb-root[data-state="pause"]:not([data-overlay]) .rb-pause { display: flex; }
 .rb-root[data-state="editor"] .rb-editor { display: block; }
 .rb-root[data-sheet]:not([data-overlay]) .rb-sheet { display: flex; }
 .rb-root[data-overlay="map"] .rb-map { display: block; }
+.rb-root[data-overlay="inv"] .rb-inv { display: flex; }
 .rb-root[data-modal] .rb-modal { display: grid; }
 
 /* ------------------------------------------------------------------ HUD (static: no animation runs in play) */
@@ -172,7 +173,12 @@ export default String.raw`
 .rb-slot[aria-pressed="true"] i { color: var(--rb-buzz); }
 .rb-slot[aria-pressed="true"]::after { content: ''; position: absolute; left: 50%; bottom: -10px; width: 9px; height: 10.4px; margin-left: -4.5px; clip-path: var(--rb-hexclip); background: var(--rb-honey); }
 .rb-hb-gar { flex: none; align-self: center; display: flex; flex-direction: column; align-items: center; margin-left: 4px; padding: 4px 8px; line-height: 1.2;
-  background: rgba(0,26,50,.84); border: 1px solid var(--rb-rule); }
+  position: sticky; right: 0; z-index: 1;   /* stays in view when the hotbar row scrolls */
+  background: rgba(0,26,50,.96); border: 1px solid var(--rb-rule) !important; transition: background .12s; }
+.rb-hb-gar:hover, .rb-hb-gar:focus-visible { background: rgba(0,48,87,.94); border-color: var(--rb-gold) !important; }
+.rb-hb-gar:active { background: rgba(133,116,55,.6); }
+.rb-touchui .rb-gar-key { display: none; }
+.rb-slot.empty { background-image: ${SLOT('rgba(0,26,51,.42)', 'rgba(179,163,105,.3)', 1.2)}; }
 .rb-hb-gar .rb-k { font-size: 9px; letter-spacing: .16em; }
 .rb-hb-gar b { font-size: 13px; }
 .rb-hb-name { padding: 2px 10px; font-size: 11px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; white-space: nowrap;
@@ -394,7 +400,51 @@ export default String.raw`
 .rb-map-legend i { width: 12px; height: 9px; background: var(--c); }
 .rb-map-legend i.h { width: 10px; height: 11.5px; clip-path: var(--rb-hexclip); }
 .rb-map-legend i.l { height: 2px; }
-.rb-map-tip { position: absolute; right: calc(var(--rb-pad) + var(--sar)); bottom: calc(10px + var(--sab)); padding: 3px 8px; background: var(--rb-plate); font-size: 11px; letter-spacing: .16em; color: var(--rb-t2); pointer-events: none; text-align: right; }
+.rb-map-legend i.d { width: 11px; height: 11px; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.rb-map-legend i.o { width: 11px; height: 11px; border-radius: 50%; box-shadow: inset 0 0 0 3.5px var(--c); background: #001a33; }
+.rb-map-tip { position: absolute; right: calc(var(--rb-pad) + var(--sar)); bottom: calc(28px + var(--sab)); padding: 3px 8px; background: var(--rb-plate); font-size: 11px; letter-spacing: .16em; color: var(--rb-t2); pointer-events: none; text-align: right; }
+
+/* ------------------------------------------------------------------ inventory (E): a centred panel over a dim backdrop; every
+   transport owned in three groups (locked ones dim, with a lock), then the 10-slot bar and an info line */
+.rb-inv { position: absolute; inset: 0; z-index: 25; overflow-y: auto; pointer-events: auto; background: rgba(0,14,30,.55);
+  padding: calc(12px + var(--sat)) calc(12px + var(--sar)) calc(12px + var(--sab)) calc(12px + var(--sal)); }
+.rb-inv-box { width: min(620px, 100%); margin: auto; padding: 18px 20px 12px; }   /* margin auto: centred, and scrolls from the top when taller */
+.rb-inv-head { display: flex; align-items: center; gap: 16px; margin-bottom: 10px; }
+.rb-inv-head > div { flex: 1; }
+.rb-inv-n { font-size: 15px; color: var(--rb-buzz); letter-spacing: .06em; }
+.rb-inv-cells { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 10px; }
+.rb-inv-bar { display: grid; grid-template-columns: repeat(10, max-content); gap: 5px; margin: 4px 0 6px; padding-top: 8px; }
+.rb-inv-box > .rb-k:not(:first-child) { padding-top: 8px; border-top: 1px solid var(--rb-rule); }
+.rb-inv .rb-slot { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.rb-inv [data-inv-item] i { color: var(--rb-buzz); }
+.rb-slot.locked { cursor: default; }
+.rb-slot.locked svg { opacity: .3; filter: grayscale(1); }
+.rb-slot.locked::before { content: ''; position: absolute; right: 7px; top: 6px; width: 10px; height: 12px;
+  background: ${u(`<svg ${X} viewBox='0 0 10 12'><path d='M3 5.5V3.6a2 2 0 0 1 4 0V5.5' fill='none' stroke='#B3A369' stroke-width='1.6'/><rect x='1' y='5.5' width='8' height='6' fill='#B3A369'/></svg>`)} 0 0 / 100% 100% no-repeat; }
+.rb-slot.held { transform: translateY(-4px); background-image: ${SLOT('rgba(0,58,104,.94)', '#EAAA00', 3)}; }
+.rb-slot.held svg { opacity: .55; }
+.rb-inv-info { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-height: 42px; padding-top: 6px; font-size: 12px; color: var(--rb-t2); }
+.rb-inv-info b { font-size: 13px; color: #fff; letter-spacing: .04em; }
+.rb-inv-info .w { color: var(--rb-buzz); }
+.rb-inv-info .h { color: var(--rb-buzz); letter-spacing: .08em; }
+.rb-inv-ghost { position: fixed; left: -26px; top: -26px; width: 52px; height: 52px; pointer-events: none; z-index: 50; filter: drop-shadow(0 3px 4px rgba(0,10,20,.7)); }
+.rb-inv-ghost svg { width: 100%; height: 100%; }
+@media (max-width: 600px) {
+  .rb-inv { padding-left: calc(6px + var(--sal)); padding-right: calc(6px + var(--sar)); }
+  .rb-inv-box { padding: 16px 12px 10px; }
+  .rb-inv-bar { grid-template-columns: repeat(5, max-content); }
+}
+/* short landscape phones: group labels move left of their cells, and the bar loses its label, so it all fits */
+@media (max-height: 520px) and (orientation: landscape) {
+  .rb-inv-box { padding: 14px 16px 8px; }
+  .rb-inv-head { margin-bottom: 4px; }
+  .rb-inv-head .rb-h2 { font-size: 18px; }
+  .rb-inv-grid { display: grid; grid-template-columns: max-content 1fr; align-items: center; column-gap: 14px; }
+  .rb-inv-cells { margin: 3px 0; }
+  .rb-inv-box > .rb-k:not(:first-child) { display: none; }
+  .rb-inv-bar { margin-top: 6px; border-top: 1px solid var(--rb-rule); }
+  .rb-inv-info { min-height: 34px; padding-top: 4px; }
+}
 
 /* ------------------------------------------------------------------ modal choice */
 .rb-modal { position: absolute; inset: 0; place-items: center; pointer-events: auto; background: rgba(0,14,30,.55); }
@@ -536,7 +586,10 @@ body:has(.rb-root[data-sheet]) #credit { display: none; }
   .rb-ed-opts { gap: 4px; }
   .rb-map-head { flex-wrap: wrap; padding: 12px 8px 8px 12px; }
   .rb-map-btns button { min-width: 44px; height: 44px; padding: 0 9px; }
-  .rb-map-legend { display: none; }
+  /* small screens: just the three pin kinds, in one row above the tip */
+  .rb-map-legend { display: flex; gap: 14px; padding: 7px 10px; bottom: calc(64px + var(--sab)); }
+  .rb-map-legend div { margin: 0; gap: 6px; }
+  .rb-map-legend div:not(.p) { display: none; }
   .rb-modal-box .rb-mi-i { display: none; }
 }
 @media (max-height: 520px) and (orientation: landscape) {

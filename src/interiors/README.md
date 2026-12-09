@@ -21,7 +21,7 @@ Nothing of yours loads before a player walks in.
   see `kit.ceiling`), on desktop and touch. `meta.camDist` caps the follow distance (default 4.2 m).
 - **Walking.** Floors and steps are walkable collider tops; steps up to 0.5 m are climbed, so stairs are just steps.
   Falling out of the room puts the player back outside at the door.
-- **Leaving.** E at an exit, or anything that moves the player away (R, the map, a mission that ends the visit,
+- **Leaving.** Q at an exit, or anything that moves the player away (R, the map, a mission that ends the visit,
   becoming Buzz) brings them out at the door they came in by (or `exit.door`). Reloading the page starts outside.
 - **While inside:** `ctx.inside = { key, name }`, `ctx.activity = { name: 'exploring <name>', stop }` (missions and
   vehicles wait), events `'interiors:enter'` / `'interiors:exit'` `{ key, name }`.

@@ -285,8 +285,10 @@ export async function build(ctx) {
     const canopy = place(rrect(-30, 30, -29, 27, [10, 6, 6, 10], 5), CX, CZ, CH);
     // the Centennial Yards deck: a brick plaza round the building, its concrete edge going below grade
     const deck = offset(CO_LOW, 14);
-    style(PLAIN, '#9A968C'); walls(deck, yb, Y(0.12));
-    style(ROOF, '#9C5B45', 0.15); cap(deck, Y(0.12));
+    // level 0.12 m over the highest ground under it: at pad + 0.12 the ground rose through it in patches
+    const DK = Math.max(0.12, ctx.terrain.ringStats(new Float32Array(deck)).max - pad + 0.12);
+    style(PLAIN, '#9A968C'); walls(deck, yb, Y(DK));
+    style(ROOF, '#9C5B45', 0.15); cap(deck, Y(DK));
     style(STORE, '#2A3640', 0.37); walls(CO_LOW, yb, Y(5.2));
     style(RIB, '#3A3E43', 0.2); walls(CO_LOW, Y(5.2), Y(LOW));
     style(ROOF, '#B9B5AC', 0.6); cap(CO_LOW, Y(LOW));
@@ -320,7 +322,7 @@ export async function build(ctx) {
     const j = (best + 1) % 4;
     cosmSign = { ax: CO_LOW[best * 2], az: CO_LOW[best * 2 + 1], bx: CO_LOW[j * 2], bz: CO_LOW[j * 2 + 1], y: Y(9.6) };
     poly(CO_LOW, Y(LOW), yb, 'cosm-low');
-    poly(deck, Y(0.12), yb - 1, 'cosm-deck');
+    poly(deck, Y(DK), yb - 1, 'cosm-deck');
     poly(upper, Y(TOP + 0.2), Y(LOW), 'cosm-dome');
     treeless(offset(CO_LOW, 14));
   }

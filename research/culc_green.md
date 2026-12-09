@@ -813,3 +813,7 @@ Corrections to the notes above:
 - Entrance soffit: 4.3 m over the plaza (b07).
 
 Still open: the real plaza is about level (y +4) and the in-game terrain is not; the game grade under the west gallery's south end leaves only about 2.3 m under the bar (ground owner).
+
+## Fixes 2026-12-09 (from the wf16 review)
+- Paving: `culc.js` lifts the plaza, porch and colonnade paving 0.2 m over the terrain (to cover the ground's footway ribbons). The player walked on the terrain, so feet sank 0.2 m. Each paved rectangle now also adds walkable colliders (`culc:pave`) in small cells at the paving height (cells per 5 m grid square, sized so neighbouring tops differ by about 0.1 m). Measured: feet within 0.03 m of the paving on average.
+- Plaza level in front of the glass box (x 59-66, z 44-60): the in-game terrain there is already 3.9-4.2, level within 0.3 m, which matches the photo measurements above (south plaza about y +4, entrance soffit 4.3 m over it). It was not lowered to 2.5-3. The plaza east of the box still rises about 4.5 m along the south face (open, ground owner).

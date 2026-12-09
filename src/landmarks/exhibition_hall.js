@@ -231,7 +231,7 @@ export async function build(ctx) {
   for (let x = PW + 0.5; x < X_FIN - 0.3; x += 1.15) fin(x, PN - 0.05, 1, 0, 0, -1, k++);
   for (let z = PN + 0.9; z < Z_FW - 0.2; z += 1.15) fin(PW - 0.05, z, 0, -1, -1, 0, k++);
 
-  // NE entry: cantilevered balcony with the "EXHIBITION HALL" fascia, its stair and the pylon
+  // NE entry: cantilevered balcony with the "EXHIBITION HALL" fascia and its stair
   const BAL = FL + 5.6, BZ = -21.6;
   prism(rect(-381.5, BZ, -363.2, -12.75), BAL - 0.7, BAL, { bottom: true, wallK: [PLAIN, '#D3D5D6'], topK: [PAVE, '#B9B7B0', 0], botK: [SOFFIT, SOFF] });
   C.addPolygon(F(rect(-381.5, BZ, -363.2, -12.75)), { top: BAL, bottom: BAL - 0.7, id: 'exhibition_hall:balcony' });
@@ -258,13 +258,7 @@ export async function build(ctx) {
     const zt = SZ0, zb = SZ0 - (NST - 1) * RUN;
     quad([vx(x, BAL + 1.0, zt, 1, 0, 0, 0, 0), vx(x, FL + RISE + 1.0, zb, 1, 0, 0, 0, 0), vx(x, FL + RISE + 0.9, zb, 1, 0, 0, 0, 0), vx(x, BAL + 0.9, zt, 1, 0, 0, 0, 0)], x > SX0 ? 1 : -1, 0, 0);
   }
-  // pylon by the entry plaza (plain post; the real one carries a mark we leave out)
-  {
-    const px = -355.5, pz = -29.5, g = H(px, pz);
-    style(PLAIN, '#E2E3DF'); prism(rect(px - 0.45, pz - 0.18, px + 0.45, pz + 0.18), g - 0.3, g + 1.9);
-    style(PLAIN, '#34363C'); prism(rect(px - 0.45, pz - 0.18, px + 0.45, pz + 0.18), g + 1.9, g + 2.35);
-    C.addBox(px, pz, 0.45, 0.18, 0, { top: g + 2.35, bottom: g - 1, id: 'exhibition_hall:pylon' });
-  }
+  // (the building ID monument by the entry plaza is part of the campus sign system: gt_signs.js / _signs.js)
   // three rainwater cisterns on the south side (satellite)
   for (const x of [-414, -406, -398]) {
     style(RIB, '#A9AFB4'); cyl(x, 37.5, 1.7, H(x, 37.5) - 0.4, H(x, 37.5) + 6.2, 14, false);
