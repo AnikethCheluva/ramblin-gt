@@ -888,6 +888,9 @@ export async function build(ctx) {
       G.wall(484.0, z1, 444.0, z1, 15.4, 15.9, col.fstone, STONE);
       G.wall(444.0, z0, 484.0, z0, 12.4, 15.9, col.fbrick, BRICK);
       addC(rect(443.6, z0, 484.4, z1), 16.8, fl - 1, 'fanning');
+      // brick parapet bay over the last bays at the south end, carrying the white GT letters (gt_signs.js)
+      G.box(483.6, 484.4, 16.8, 20.2, 154.0, 165.0, col.fbrick, BRICK, col.fstone, STONE);
+      addC(rect(483.6, 154.0, 484.4, 165.0), 20.2, 16.8, 'fanningBay');
       for (let i = 1; i < nb; i++) for (const y of [5.6, 13.2]) {
         const z = z0 + i * bay;
         G.box(484.0, 484.25, y, y + 0.35, z - 0.12, z + 0.12, col.lamp, LAMP, null);
@@ -1108,7 +1111,7 @@ function atlasUV(key) {
     { key: 'git', text: 'GEORGIA INSTITUTE OF TECHNOLOGY', aspect: 34 / 1.1, font: SANS, weight: 600 },
     { key: 'football', text: 'GEORGIA TECH FOOTBALL', aspect: 16.6 / 1.8, font: SANS, weight: 800 },
     { key: 'wardlaw', text: 'WILLIAM C. WARDLAW JR. CENTER', aspect: 11.6 / 0.45, font: 'Georgia, "Times New Roman", serif', weight: 400 },
-    { key: 'gt', text: 'GEORGIA TECH', aspect: 14.3 / 1.6, font: SLAB, weight: 700 },
+    { key: 'gt', text: 'GEORGIA TECH', aspect: 14.3 / 1.6, font: SANS, weight: 700 },   // the Fanning lantern: plain sans
     { key: 'tech', text: 'TECH', aspect: 2.7 / 0.58, font: SLAB, weight: 700, fill: 1.3 },   // big letters (D17)
     // the north-west gates: name headers and the gold boards on top of them
     { key: 'hdr4', text: 'GATE 4', aspect: 3.35 / 0.44, font: SERIF, weight: 700 },

@@ -50,9 +50,10 @@
 // ponytail: nobody pushes the buttons, so HAWKs and mid-block signals run on a fixed cycle; street cars never turn
 // left on the protected arrow (they go with the through green), so the arrow phases only show on the heads.
 //
-// One merged mesh (one draw call + one shadow call). Lamp states live in a small data texture (one texel per site and
-// direction group) that the vertex shader reads; update() refreshes sites within 700 m of the camera every frame and
-// the far ones a few per frame, so distant lamps from a high view still change.
+// One merged geometry, drawn in ~800 m cells (one draw call and one shadow call per cell in view). Lamp states live in
+// a small data texture (one texel per site and direction group) that the vertex shader reads; update() refreshes
+// sites within 700 m of the camera every frame and the far ones a few per frame, so distant lamps from a high view
+// still change.
 //
 // ctx.signals = {
 //   sites: [{ id, name, x, z, y, kind ('s' signal, 'p' mid-block pedestrian signal, 'h' HAWK), cycle (s), legs }],
@@ -780,18 +781,45 @@ void lamp(float mk, vec3 c, bool on, inout vec3 A, inout vec3 E, float K) {
     emissive += E;
   }`,
   });
-  const mesh = new THREE.Mesh(build(ctx.quality?.detail ?? 1), mat);
-  mesh.frustumCulled = false;   // one mesh over the whole core
-  mesh.matrixAutoUpdate = false;
+  // The merged geometry is drawn as one mesh per ~800 m cell (all sharing its vertex buffers, each with its own index
+  // and bounding sphere), so the main and shadow passes skip the cells out of their view.
+  const CELL = 800;
   const group = new THREE.Group();
-  group.add(mesh);
+  let tris = 0;
+  function place(geo) {
+    for (const m of [...group.children]) { ctx.uncastShadow(m); group.remove(m); m.geometry.dispose(); }   // a quality change
+    const idx = geo.index.array, pos = geo.attributes.position.array, cells = new Map();
+    for (let t = 0; t < idx.length; t += 3) {
+      const v = idx[t] * 3, k = Math.floor(pos[v] / CELL) * 4096 + Math.floor(pos[v + 2] / CELL);
+      let c = cells.get(k);
+      if (!c) cells.set(k, (c = []));
+      c.push(idx[t], idx[t + 1], idx[t + 2]);
+    }
+    for (const I of cells.values()) {
+      const g = new THREE.BufferGeometry();
+      for (const [n, a] of Object.entries(geo.attributes)) g.setAttribute(n, a);
+      g.setIndex(geo.index.array instanceof Uint32Array ? new THREE.Uint32BufferAttribute(I, 1) : new THREE.Uint16BufferAttribute(I, 1));
+      // sphere round this cell's vertices only (computeBoundingSphere would take every vertex of the shared buffer)
+      const box = new THREE.Box3(), p = new THREE.Vector3();
+      for (const i of I) box.expandByPoint(p.fromArray(pos, i * 3));
+      const sph = box.getBoundingSphere(new THREE.Sphere());
+      sph.radius = 0;
+      for (const i of I) sph.radius = Math.max(sph.radius, p.fromArray(pos, i * 3).distanceTo(sph.center));
+      g.boundingSphere = sph;
+      const m = new THREE.Mesh(g, mat);
+      m.matrixAutoUpdate = false;
+      group.add(m);
+      ctx.castShadow(m);
+    }
+    tris = idx.length / 3;
+  }
+  place(build(ctx.quality?.detail ?? 1));
   ctx.addLayer('signals', group);
-  ctx.castShadow(mesh);
   let tier = (ctx.quality?.detail ?? 1) >= 0.6;
   ctx.on('quality', () => {
     const t = (ctx.quality?.detail ?? 1) >= 0.6;
     if (t === tier) return;
-    tier = t; mesh.geometry.dispose(); mesh.geometry = build(ctx.quality.detail);
+    tier = t; place(build(ctx.quality.detail));
   });
   for (const p of poles) ctx.collide.addCircle(p.x, p.z, p.kind === 'post' ? 0.1 : 0.22, { top: p.y + (p.top || p.h), bottom: p.y - 1, id: 'signals', walkable: false }, 8);
 
@@ -851,7 +879,7 @@ void lamp(float mk, vec3 c, bool on, inout vec3 A, inout vec3 E, float K) {
     stopAhead,
     now,
     get skew() { return skew; }, set skew(v) { skew = v; },
-    stats: { sites: sites.length, heads: heads.length, poles: poles.filter((p) => p.kind !== 'post').length, posts: poles.filter((p) => p.kind === 'post').length, arms: arms.length, blades: blades.length, misplaced, blocked, tris: () => mesh.geometry.index.count / 3 },
+    stats: { sites: sites.length, heads: heads.length, poles: poles.filter((p) => p.kind !== 'post').length, posts: poles.filter((p) => p.kind === 'post').length, arms: arms.length, blades: blades.length, misplaced, blocked, tris: () => tris },
   };
 
   const cam = ctx.camera.position;

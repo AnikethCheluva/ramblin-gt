@@ -226,8 +226,12 @@ export async function build(ctx) {
   for (let it = 0; it < 500; it++) for (let k = 0; k < NS; k++) ys[k] = Math.max(need[k], 0.5 * ((k ? ys[k - 1] : yL) + (k < NS - 1 ? ys[k + 1] : yF)));
   const yAt = (j) => 0.5 * ((j ? ys[j - 1] : yL) + (j < NS ? ys[j] : yF));   // mid-riser height at z = zs + j * sd
   const yB = yF - 1.2;
-  B.box(SX0 - CW, SX1 + CW, yL - 0.6, yL, 267.6, zs, c.tread, KG);
-  col.addBox(TCX, (267.6 + zs) / 2, 2.15 + CW, (zs - 267.6) / 2, 0, { top: yL, bottom: yL - 2, id: 'tech_tower:stair' });
+  // The brick walk across the stair head (z 267-269.4) is the landing: the granite pad stays under its paving (it
+  // poked through it), and a riser closes the front of the top tread down to the pad.
+  let yPad = yL;
+  for (let i = 0; i <= 4; i++) for (const z of [267.6, zs]) yPad = Math.min(yPad, hAt(SX0 - CW + ((SX1 - SX0 + 2 * CW) * i) / 4, z) - 0.02);
+  B.box(SX0 - CW, SX1 + CW, yPad - 0.6, yPad, 267.6, zs, c.tread, KG);
+  B.face([[SX0, yPad, zs], [SX1, yPad, zs], [SX1, ys[0], zs], [SX0, ys[0], zs]], [0, 0, -1], c.riser, KG);
   for (let k = 0; k < NS; k++) {
     const za = zs + k * sd, zb = za + sd, y = ys[k], yn = (k < NS - 1 ? ys[k + 1] : yF) - 0.3;
     B.face([[SX0, y, za], [SX1, y, za], [SX1, y, zb], [SX0, y, zb]], [0, 1, 0], c.tread, KG);

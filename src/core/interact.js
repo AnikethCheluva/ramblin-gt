@@ -1,4 +1,4 @@
-// One arbiter for "press E" interactions so prompts never fight.
+// One arbiter for "press Q" interactions so prompts never fight.
 //   ctx.interact.add({ id, pos: Vector3 (live reference is fine), r: metres, label, when?: (ctx) => bool, use: (ctx) => void })
 //   ctx.interact.remove(id)
 export function createInteract(ctx) {

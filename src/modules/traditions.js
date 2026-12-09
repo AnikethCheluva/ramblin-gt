@@ -807,7 +807,7 @@ export async function init(ctx) {
       if (!rider && ctx.characters) rider = ctx.characters.make(A.look);
       if (rider) { rider.setLook(A.look || rider.look); trike.group.add(rider.object); rider.object.visible = true; }
       buttons('traditions', [{ action: 'jump', hidden: true }, { action: 'horn', label: 'BELL' }, { action: 'reset', label: 'RESET' }]);
-      if (!mini.on) ui.toast(`Trike: ${touch() ? 'stick to pedal and steer, BELL, USE to get off' : 'W pedal, A/D steer, Shift stand, H bell, E get off'}`, 3800);   // a race start has its banner
+      if (!mini.on) ui.toast(`Trike: ${touch() ? 'stick to pedal and steer, BELL, USE to get off' : 'W pedal, A/D steer, Shift stand, H bell, Q get off'}`, 3800);   // a race start has its banner
     },
     exit() {
       swapFrame = ctx.frame;
@@ -855,7 +855,7 @@ export async function init(ctx) {
       if (!mini.on) { A.setMode('walk'); return; }
       askQuit();
     }
-    // pit stop: hold E (or USE) in the box; the crew stops the trike and reverses the front wheel. The hold has to start
+    // pit stop: hold Q (or USE) in the box; the crew stops the trike and reverses the front wheel. The hold has to start
     // near the box, so a touch hold stuck from an earlier tap never pits by itself.
     const dPit = Math.hypot(p.x - PIT.x, p.z - PIT.z);
     if (!input.held('interact')) K.arm = false; else if (input.pressed('interact') && dPit < 12) K.arm = true;
@@ -919,7 +919,7 @@ export async function init(ctx) {
     if (mini.on || cake.on) return false;
     if (A.mode !== 'walk' && A.mode !== 'trike') { ui.toast('Walk to the Mini 500 check-in to race.'); return false; }
     if (!(await claim('Mini 500', () => endMini('stop')))) return false;
-    const sub = touch() ? '3 laps. One pit stop: hold USE in the pit box.' : '3 laps of Peters Parking Deck. One pit stop: hold E in the pit box.';
+    const sub = touch() ? '3 laps. One pit stop: hold USE in the pit box.' : '3 laps of Peters Parking Deck. One pit stop: hold Q in the pit box.';
     Object.assign(mini, { on: true, count: 4.2, t: 0, lap: 1, next: 1, lapT0: 0, laps: [], pitted: false, sub });
     if (A.mode !== 'trike') { trike.group.position.set(GRID.x, 0, GRID.z); mount(); }
     teleport(GRID.x, GRID.z, GRID.yaw);
@@ -929,8 +929,8 @@ export async function init(ctx) {
     ui.banner('MINI 500', sub, 3600);
     return true;
   }
-  function askQuit() {   // E with no prompt mid-race (touch: the far 'Quit the Mini 500' prompt)
-    if (!mini.pitted && Math.hypot(A.pos.x - PIT.x, A.pos.z - PIT.z) < 12) { ui.toast(`Pit stop: stop in the box and hold ${touch() ? 'USE' : 'E'}.`, 2600); return; }   // just short of the box is no quit
+  function askQuit() {   // Q with no prompt mid-race (touch: the far 'Quit the Mini 500' prompt)
+    if (!mini.pitted && Math.hypot(A.pos.x - PIT.x, A.pos.z - PIT.z) < 12) { ui.toast(`Pit stop: stop in the box and hold ${touch() ? 'USE' : 'Q'}.`, 2600); return; }   // just short of the box is no quit
     ui.choose('Quit the Mini 500?', [{ label: 'Quit the race', value: true }]).then((ok) => { if (ok && mini.on) { endMini('stop'); A.setMode('walk'); } });
   }
   function endMini(why) {
@@ -1119,7 +1119,7 @@ export async function init(ctx) {
       cake: { on: cake.on, count: cake.count, t: cake.t, next: cake.next, gates: CAKE.gates.length, len: CAKE.len, ideal: IDEAL, runners: cake.runners.map((r) => +r.s.toFixed(1)) },
       mini: { on: mini.on, count: mini.count, t: mini.t, lap: mini.lap, next: mini.next, gates: MINI.gates.length, len: MINI.len, pitted: mini.pitted, laps: mini.laps.slice(), v: K.v, pit: K.pit, spill: K.spill },
       heist: { on: heist.on, t: heist.t, heat: heist.heat, chase: heist.chase, back: heist.back }, ms: perf.ms,
-      whistle: { t: wh.t }, save: { ...S, burdell: S.burdell.slice() }, pit: [PIT.x, PIT.z], grid: [GRID.x, GRID.z, GRID.yaw], trike: trike.group.position.toArray(),
+      whistle: { t: wh.t }, save: { ...S, burdell: S.burdell.slice() }, pit: [PIT.x, PIT.z], grid: [GRID.x, GRID.z, GRID.yaw], cake0: [CAKE_E.x, CAKE_E.z], trike: trike.group.position.toArray(),
     }),
   };
   return { update };

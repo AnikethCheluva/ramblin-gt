@@ -622,11 +622,14 @@ export async function init(ctx) {
     g.setAttribute('aUV', new THREE.Float32BufferAttribute(bt.uv, 4));
     g.setIndex(bt.nv > 65535 ? new THREE.Uint32BufferAttribute(bt.i, 1) : new THREE.Uint16BufferAttribute(bt.i, 1));
     g.computeBoundingSphere();
+    // static: drop the JS arrays once they are on the GPU (nothing reads them later; a lost GL context reloads the page)
+    for (const a of [...Object.values(g.attributes), g.index]) a.onUpload(function () { this.array = null; });
     const m = new THREE.Mesh(g, mat);
     m.matrixAutoUpdate = false;
     group.add(m);
     tris += bt.i.length / 3;
   }
+  chunks.clear();   // the build arrays; ctx.buildings' closures would otherwise keep them alive
   ctx.addLayer('buildings', group);
   ctx.castShadow(group);
   ctx.buildings = {

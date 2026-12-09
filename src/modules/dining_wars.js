@@ -1,11 +1,11 @@
 // Nav vs Willage: Dining Wars (DESIGN.md mechanic 3), and the ambient students of npcs.js.
 //
-// Pick a side at a hall door ([E] Join Nav at North Avenue, [E] Join Willage at West Village). A round is five minutes
+// Pick a side at a hall door ([Q] Join Nav at North Avenue, [Q] Join Willage at West Village). A round is five minutes
 // of play. Five capture zones sit between the halls (Glenn-Towers Quad, Harrison Square, Tech Green, Stamps Field,
 // Burger Bowl): stand in one to fill its ring. Students recruited from the crowd wear team colours (a pip floats over
 // each), run zone to zone, take zones back and throw food. F, left click or THROW throws a taco, waffle, pizza slice
 // or cookie in an arc toward the aim (it locks onto a rival near the crosshair); a hit makes a rival stagger out of the
-// zone for a few seconds. Ammo is limited: a zone you stand in feeds you one at a time, and [E] Restock at Brittain's
+// zone for a few seconds. Ammo is limited: a zone you stand in feeds you one at a time, and [Q] Restock at Brittain's
 // supply table (neutral ground) or at your own hall refills at once.
 // The side holding the most zones when time runs out wins (a tie goes to the longer total hold). You do not count in
 // a zone while you drive the Wreck or fly as Buzz. The round is a ctx.activity.
@@ -636,7 +636,7 @@ emissive = albedo * 0.18 * uNight;`,
     if (R.cool > 0) return false;
     if (R.ammo <= 0) {
       sfx.empty();
-      if (ctx.time > R.emptyT) { R.emptyT = ctx.time + 5; toast(`Out of food. Stand in a zone to refill, or [E] Restock at Brittain or ${TEAMS[R.side].hall}.`, 3200); }
+      if (ctx.time > R.emptyT) { R.emptyT = ctx.time + 5; toast(`Out of food. Stand in a zone to refill, or [Q] Restock at Brittain or ${TEAMS[R.side].hall}.`, 3200); }
       return false;
     }
     R.ammo--; R.cool = 0.34; R.thrown++;

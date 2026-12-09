@@ -558,6 +558,9 @@ export async function build(ctx) {
     raw.push(m);
   }
   const lev = raw.map((_, i) => Math.max(...raw.slice(Math.max(0, i - 2), i + 3)));
+  // The west end (station 0) eases down over 40 m to the ground at the track, where ground.js's ground-level rails
+  // carry on, so only the ballast shoulder remains there instead of a 0.8 m face.
+  { const g0 = vis(mid[0], mid[1]); for (let k = 0; k < 8 && k < nm; k++) lev[k] = g0 + (lev[k] - g0) * (k / 8); }
   const formAt = (x, z) => {
     let best = 1e18, y = lev[0];
     for (let i = 0; i + 1 < nm; i++) {

@@ -80,7 +80,7 @@ const HM_HW = 5.15;
 export const meta = {
   key: 'wm_star_metals',
   name: 'Star Metals',
-  osmIds: ['w973196728', 'w884945606', 'w230684250', 'w1353711488', 'w269748190', 'w269748195'],
+  osmIds: ['w973196728', 'w884945606', 'w884945605', 'w230684250', 'w1353711488', 'w269748190', 'w269748195'],
   anchor: [-1330, -950],
   facts: [
     'Star Metals Offices (2021): 59 m, 13 floors of shifted plates',

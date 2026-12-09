@@ -45,7 +45,7 @@ const T_TOP = rect(-1040, -958, -981, -937);   // office floors (balcony slab ed
 export const meta = {
   key: 'wm_interlock',
   name: 'The Interlock',
-  osmIds: ['w1135031681', 'w1135031682', 'w1135031683', 'w269748202', 'w973196727', 'w1482061820'],
+  osmIds: ['w1135031681', 'w1135031682', 'w1135031683', 'w269748202', 'w973196727', 'w1482061820', 'w1385723578'],
   anchor: [-1200, -1100],
   facts: [
     'The Interlock (2021): $450M on old Westside Ironworks lots',

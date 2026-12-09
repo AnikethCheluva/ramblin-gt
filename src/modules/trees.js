@@ -381,7 +381,7 @@ export async function init(ctx) {
   const lids = (ctx.ground?.decks || []).filter((d) => d.kind === 'lid');
   const lidY = (x, z) => { for (const d of lids) if (inRing(d.ring, x, z)) return d.heightAt(x, z); return NaN; };
   function plant(x, z, mix, mapped = false, grate = false) {   // grate: a street tree in a paved sidewalk
-    if (treeless(x, z)) return false;
+    if (treeless(x, z) || !Number.isNaN(lidY(x, z))) return false;   // generic trees would stand under a lid, at the terrain
     let h = hash(x, z, 11), sp = 0;
     while (sp < 3 && h >= mix[sp]) { h -= mix[sp]; sp++; }
     const young = mapped && x > 10 && x < 60 && z > -112 && z < -62;   // Van Leer's south lawn: young saplings
@@ -402,14 +402,16 @@ export async function init(ctx) {
   }
 
   // Street furniture first, so trees keep clear of it.
-  const PROPS = { lamp: [], banner: [], bench: [], bin: [], bikes: [] };   // flat [x, y, z, yaw]
+  const PROPS = { lamp: [], banner: [], street: [], bench: [], bin: [], bikes: [] };   // flat [x, y, z, yaw]
   const lamps = new Map(), LG = 18;   // generated lamps keep LG metres from any other lamp
   function putProp(type, x, z, yaw) {
     const o = offRoad(x, z);
     if (!o) return;
     [x, z] = o;
+    // not on a bridge or lid deck (or a raised street lane): the prop would stand at the terrain under it
+    if (ctx.ground?.surfaceAt && ctx.ground.surfaceAt(x, z) - ctx.heightAt(x, z) > 0.3) return;
     PROPS[type].push(x, ctx.collide.groundAt(x, z, ctx.heightAt(x, z) + 0.3, 0), z, yaw); occupy(x, z, 1.2);   // on landmark paving too
-    if (type === 'lamp' || type === 'banner') { const k = Math.floor(x / LG) * 65536 + Math.floor(z / LG), l = lamps.get(k); if (l) l.push(x, z); else lamps.set(k, [x, z]); }
+    if (type === 'lamp' || type === 'banner' || type === 'street') { const k = Math.floor(x / LG) * 65536 + Math.floor(z / LG), l = lamps.get(k); if (l) l.push(x, z); else lamps.set(k, [x, z]); }
   }
   function lampRoom(x, z) {
     const a = Math.floor(x / LG), b = Math.floor(z / LG);
@@ -472,6 +474,33 @@ export async function init(ctx) {
           putProp(hash(x, z, 71) < 0.7 ? 'banner' : 'lamp', ox, oz, Math.atan2(ux, -uz));
         });
       }
+    }
+  }
+
+  // City street lights (galvanised pole, cobra head over the kerb) every 35 m on both sides, staggered, along the
+  // secondary and tertiary streets of the outer zone (outside world.core, plus West Midtown west of x -1172, which
+  // was outer until the core widened) and Northside Drive. On the sidewalk, never in a carriageway or a landmark plaza.
+  const cityZone = (x, z) => x < -1172 || x < core[0] || x > core[2] || z < core[1] || z > core[3];
+  // Landmarks light their own frontages (Star Metals, the Interlock, the BeltLine): no city light within 12 m of one
+  // of their lamp posts (colliders named '<key>:lamp...'). Only searched near a landmark's anchor.
+  const lmAnchors = [...(ctx.landmarks?.values() || [])].map((l) => l.meta?.anchor).filter(Boolean);
+  function nearLandmarkLamp(x, z) {
+    if (!lmAnchors.some(([ax, az]) => Math.abs(ax - x) < 350 && Math.abs(az - z) < 350)) return false;
+    for (let dx = -12; dx <= 12; dx += 0.3) for (let dz = -12; dz <= 12; dz += 0.3) {
+      if (dx * dx + dz * dz > 144) continue;
+      for (const s of ctx.collide.shapesAt(x + dx, z + dz)) if (/:lamp/.test(s.id)) return true;
+    }
+    return false;
+  }
+  for (const r of world.roads) {
+    if (r.tunnel || r.bridge || !(/^(secondary|tertiary)$/.test(r.kind) || /^Northside Drive/.test(r.name) && /^(trunk|primary)$/.test(r.kind))) continue;
+    const p = r.pts, hw = r.width / 2;
+    for (const s of [1, -1]) {
+      along(p, (s > 0 ? 0 : 17.5) + hash(p[0], p[1], 72) * 6, () => 35, (x, z, ux, uz) => {
+        const ox = x - uz * s * (hw + 1.0), oz = z + ux * s * (hw + 1.0);
+        if (!cityZone(ox, oz) || clsAt(ox, oz) & F_CAMPUS || !furnOk(ox, oz) || treeless(ox, oz) || !lampRoom(ox, oz) || nearLandmarkLamp(ox, oz)) return;
+        putProp('street', ox, oz, Math.atan2(uz * s, ux * s));   // the arm reaches out over the street
+      });
     }
   }
 
@@ -831,6 +860,8 @@ export async function init(ctx) {
       albedo *= mix(0.84, 1.1, smoothstep(0.0, 0.7, dot(n, uSunDir)));`,
   });
 
+  // Placement is done: free the scratch arrays (update closures keep this scope, and with it these, alive).
+  occ.clear(); tx.length = tz.length = tsp.length = tsc.length = ty.length = 0;
   const treeGroup = new THREE.Group();
   const nearMat = treeMat(0), midMat = treeMat(1);
   function instanced(geo, mat, cap, group) {
@@ -1089,6 +1120,15 @@ export async function init(ctx) {
     }
     return G.build();
   }
+  function streetGeo() {   // cobra-head street light on an 8.6 m galvanised pole, arm toward -z (the street)
+    const G = new Geo(), GALV = lin('#8E9398');
+    lathe(G, [[0.2, 0], [0.2, 0.45], [0.11, 0.6]], 6, GALV);
+    tube(G, V(0, 0.6, 0), V(0, 8.6, 0), 0.1, 0.065, 6, GALV, GALV);
+    tube(G, V(0, 8.2, 0), V(0, 8.75, -1.9), 0.045, 0.04, 4, GALV, GALV);
+    box(G, 0, 8.74, -2.2, 0.34, 0.16, 0.72, GALV);
+    box(G, 0, 8.64, -2.2, 0.26, 0.04, 0.52, GLASS, 1);   // the lens glows at night
+    return G.build();
+  }
   function benchGeo() {
     const G = new Geo(), wood = lin('#8a6a4a');
     for (const sx of [-0.82, 0.82]) {
@@ -1129,7 +1169,7 @@ export async function init(ctx) {
     fragmentMain: 'float f = 1.0 - smoothstep(0.0, 1.0, length(vQ)); albedo = vec3(0.0); emissive = vec3(1.0, 0.72, 0.4) * f * f * 0.11 * uNight;',
   });
   const propGroup = new THREE.Group();
-  const KINDS = { lamp: lampGeo(false), banner: lampGeo(true), bench: benchGeo(), bin: binGeo(), bikes: bikesGeo() };
+  const KINDS = { lamp: lampGeo(false), banner: lampGeo(true), street: streetGeo(), bench: benchGeo(), bin: binGeo(), bikes: bikesGeo() };
   const propMesh = {};
   for (const [k, geo] of Object.entries(KINDS)) {
     propMesh[k] = new THREE.InstancedMesh(geo, furnMat, Math.max(1, PROPS[k].length / 4));
@@ -1139,7 +1179,7 @@ export async function init(ctx) {
     propGroup.add(propMesh[k]);
     ctx.castShadow(propMesh[k]);
   }
-  const lampCount = (PROPS.lamp.length + PROPS.banner.length) / 4;
+  const lampCount = (PROPS.lamp.length + PROPS.banner.length + PROPS.street.length) / 4;
   const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), poolMat, Math.max(1, lampCount));
   pools.count = 0;
   pools.frustumCulled = false;
@@ -1148,6 +1188,7 @@ export async function init(ctx) {
   freeze(propGroup);
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _n = new THREE.Vector3(), _up = new THREE.Vector3(0, 0, 1);
   let propR = 300;
+  const groundY = (x, z) => (ctx.ground?.visibleAt ? ctx.ground.visibleAt(x, z) : ctx.heightAt(x, z));   // on the street ribbon
   function pickProps() {
     const p = camera.position, R2 = propR * propR;
     let pc = 0;
@@ -1159,10 +1200,11 @@ export async function init(ctx) {
         if (dx * dx + dy * dy + dz * dz > R2) continue;
         _q.setFromAxisAngle(_s.set(0, 1, 0), -list[i + 3]);
         m.setMatrixAt(c++, _m.compose(_p.set(list[i], list[i + 1], list[i + 2]), _q, _s.set(1, 1, 1)));
-        if (k === 'lamp' || k === 'banner') {   // light pool: a disc tilted to the terrain
-          ctx.terrain.normalAt(list[i], list[i + 2], _n);
+        if (k === 'lamp' || k === 'banner' || k === 'street') {   // light pool: a disc tilted to the terrain
+          const st = k === 'street', px = list[i] + (st ? Math.sin(list[i + 3]) * 2.2 : 0), pz = list[i + 2] - (st ? Math.cos(list[i + 3]) * 2.2 : 0);
+          ctx.terrain.normalAt(px, pz, _n);
           _q.setFromUnitVectors(_up, _n);
-          pools.setMatrixAt(pc++, _m.compose(_p.set(list[i], list[i + 1] + 0.06, list[i + 2]), _q, _s.set(6.5, 6.5, 1)));
+          pools.setMatrixAt(pc++, _m.compose(_p.set(px, (st ? groundY(px, pz) : list[i + 1]) + 0.06, pz), _q, _s.set(st ? 9 : 6.5, st ? 9 : 6.5, 1)));
         }
       }
       m.count = c;

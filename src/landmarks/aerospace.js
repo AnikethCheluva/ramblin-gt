@@ -77,7 +77,7 @@ export async function build(ctx) {
   const W = [1, 1, 1];
   const col = {
     conc: L('#B8B0A3'), cream: L('#DAD6CE'), fin: L('#C8C2B6'), roof: L('#8F8E88'), mech: L('#9EA2A3'),
-    steel: L('#3A3C40'), rail: L('#E4E4E0'), lamp: L('#F4E3B8'), navy: L('#0F2740'), sign: L('#5C6166'), dark: L('#26282C'),
+    steel: L('#3A3C40'), rail: L('#E4E4E0'), lamp: L('#F4E3B8'), navy: L('#0F2740'), dark: L('#26282C'),
     yellow: L('#E2B21E'),
   };
   // ground floor = the entrance landing, 4 cm above the forecourt paving (6 cm over the ground) at its highest corner
@@ -189,10 +189,7 @@ export async function build(ctx) {
     anchors.push({ R, i, y: P + y0, padTop: P + padTop, lz, tz0, pad });
   });
 
-  // grey GT wayfinding monolith by the door
-  { const x0 = 116.75, x1 = 117.45, z0 = 262.3, z1 = 262.55, g = Math.min(gy(x0, z0), gy(x1, z1));
-    G.box([x0, x1, z0, z1], g - 0.3, g + 1.75, plain(col.sign), plain(col.sign));
-    decal(G, [x1 - 0.03, g + 0.95, z0 - 0.02], [x0 + 0.03, g + 1.68, z0 - 0.02], [0, 0, -1], MONO, 0.3); }
+  // (the building ID monument on the Ferst Dr planting strip is part of the campus sign system: gt_signs.js / _signs.js)
 
   // ---------------------------------------------------------------- forecourt paving, laid over the terrain
   const Gp = builder();
@@ -236,7 +233,6 @@ export async function build(ctx) {
   for (const x of [117.65, 122.85]) c.addBox(x, 264.55, 0.2, 0.2, 0, { top: P + 3.55, bottom: B, id: 'aerospace:post', walkable: false });
   c.addPolygon(ringOf([102.9, 111.9, 264.8, 270.6]), { top: P + yTop + 0.55, bottom: B, id: 'aerospace:yard' });
   c.addPolygon(ringOf([112.3, 116.3, 267.03, 267.15]), { top: P + sg1, bottom: P + sg0, id: 'aerospace:sign', walkable: false });
-  c.addBox(117.1, 262.425, 0.35, 0.125, 0, { top: P + 1.8, bottom: B, id: 'aerospace:monolith', walkable: false });
   // the rocket with its tower, or (while the rocket is out) the tower alone
   const rocketCollider = (a, full) => {
     const r = a.R.diam / 2, id = `aerospace:rocket_${a.R.id}`;
@@ -427,7 +423,6 @@ const AW = 1024;
 const pxRect = (x0, y0, x1, y1) => [x0 / AW, 1 - y1 / AW, x1 / AW, 1 - y0 / AW];
 const PLAQUE = (i) => pxRect(256 + (i % 2) * 384, 480 + Math.floor(i / 2) * 180, 256 + (i % 2) * 384 + 384, 480 + Math.floor(i / 2) * 180 + 180);
 const SIGN = pxRect(256, 860, 1024, 970);
-const MONO = pxRect(640, 0, 1024, 400);
 const LABEL = new Map();   // text|mode -> pixel rect [x0, y0, x1, y1]
 
 function makeAtlas(THREE) {
@@ -475,13 +470,6 @@ function makeAtlas(THREE) {
   g.fillStyle = '#B3A369'; g.fillRect(266, 870, 748, 2); g.fillRect(266, 958, 748, 2);
   g.textAlign = 'center'; g.fillStyle = '#FFFFFF'; g.font = `bold 52px ${FONT}`; g.fillText('YELLOW JACKET SPACE PROGRAM', 640, 905, 730);
   g.font = `20px ${FONT}`; g.fillStyle = '#EAAA00'; g.fillText('Student liquid rockets  ·  Georgia Tech Aerospace Engineering', 640, 940, 730);
-  // wayfinding monolith face
-  g.fillStyle = '#5C6166'; g.fillRect(640, 0, 384, 400);
-  g.fillStyle = '#B3A369'; g.fillRect(670, 40, 120, 6);
-  g.textAlign = 'left'; g.fillStyle = '#FFFFFF'; g.font = `bold 44px ${FONT}`;
-  ['Montgomery', 'Knight', 'Building'].forEach((t, j) => g.fillText(t, 670, 100 + j * 54, 330));
-  g.font = `26px ${FONT}`; g.globalAlpha = 0.85;
-  ['Aerospace Engineering', '270 Ferst Drive'].forEach((t, j) => g.fillText(t, 670, 290 + j * 36, 330)); g.globalAlpha = 1;
   const tex = new THREE.CanvasTexture(cv);
   tex.anisotropy = 4;
   return tex;

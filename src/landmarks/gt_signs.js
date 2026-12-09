@@ -1,6 +1,8 @@
 // GT signs: our own chunky block "G" and "T" (not the trademark) where the real lit GT marks are:
-// the gold sculpture on the Fanning Center forecourt, George Tower's south and north crowns, CODA's drum.
-// One merged mesh, one material; faces glow at night.
+// the gold sculpture on the Fanning Center forecourt, the white letters on the Fanning east wall, George Tower's south
+// and north crowns, CODA's drum. One merged mesh, one material; faces glow at night.
+// Plus the campus sign system from _signs.js (gateway pylons, building ID monuments): a second mesh with text.
+import { campusSigns } from './_signs.js';
 
 export const meta = {
   key: 'gt_signs',
@@ -47,14 +49,16 @@ export async function build(ctx) {
     quad([X0, y0, z0], [X0, y0, z1], [X0, y1, z1], [X0, y1, z0], [-1, 0, 0], side, gS);
   };
   // the letters centred on the origin: face layer, gold rim (e1) and optional outline (e2) behind it; gF = face glow (lower keeps a tinted face from clipping to white)
-  const letters = (H, d, face, e1, e2, outline, gF = 1) => {
-    const s = H / 5, X = (x) => (x - TOTAL / 2) * s, Y = (y) => (y - 2.5) * s;
+  // sx widens the letters (the real marks are wider than our block letters)
+  const letters = (H, d, face, e1, e2, outline, gF = 1, sx = 1) => {
+    const s = H / 5, X = (x) => (x - TOTAL / 2) * s * sx, Y = (y) => (y - 2.5) * s;
     for (const [a, b, c, e] of RECTS) {
       box(X(a), X(b), Y(c), Y(e), 0.02, 0.02 + d, face, gold, gF, 0.15);
-      box(X(a) - e1, X(b) + e1, Y(c) - e1, Y(e) + e1, 0.015, d - 0.02, gold, gold, 0.18, 0.1);
-      if (e2) box(X(a) - e1 - e2, X(b) + e1 + e2, Y(c) - e1 - e2, Y(e) + e1 + e2, 0.01, d - 0.06, outline, outline, 0, 0);
+      // each layer's face 12 cm behind the one in front (closer layers z-fight from the street)
+      box(X(a) - e1, X(b) + e1, Y(c) - e1, Y(e) + e1, 0.015, d - 0.1, gold, gold, 0.18, 0.1);
+      if (e2) box(X(a) - e1 - e2, X(b) + e1 + e2, Y(c) - e1 - e2, Y(e) + e1 + e2, 0.01, d - 0.22, outline, outline, 0, 0);
     }
-    return TOTAL * s;
+    return TOTAL * s * sx;
   };
   // flat placement: c = centre of the mounting plane, h = compass heading the face looks toward
   const flat = (c, h) => {
@@ -63,11 +67,12 @@ export async function build(ctx) {
     return (p, n) => { const w = r(p); return [[w[0] + c[0], w[1] + c[1], w[2] + c[2]], r(n)]; };
   };
 
-  // ---- George Tower crowns (x 803.2-808.7, y 85.4-92.4 on the north and south glass faces).
-  // A dark glass-tone plate (wider than the letters) sits 4 cm proud of the glass; cream letters with gold returns sit on it.
+  // ---- George Tower crowns on the north and south glass faces: letters 5.8 m tall (x 802.8-812.2, y 87.0-92.8), the
+  // top about 3 m under the parapet (y 96.0), starting about 1.2 m in from the west corner (x 801.6). Cream letters with
+  // gold returns; the faces glow brighter than the lit windows around them.
   for (const [z, h] of [[-276.21, Math.PI], [-297.79, 0]]) {
-    xf = flat([806.2, 88.91, z], h);
-    letters(4.8, 0.35, cream, 0.1, 0, null);
+    xf = flat([807.5, 89.9, z], h);
+    letters(5.8, 0.35, cream, 0.1, 0, null, 1.5);
   }
 
   // ---- CODA drum, west face: letters bent around the drum (DCx 882.1, DCz -89.9, R 7.2), 0.45 m off the glass
@@ -86,8 +91,11 @@ export async function build(ctx) {
   {
     const cx = 481, cz = 91, h = (30 * Math.PI) / 180, y0 = ctx.heightAt(cx, cz);
     xf = flat([cx, y0 + 0.9 + 1.2, cz], h);
-    const W = letters(2.4, 0.5, goldCream, 0.1, 0, null, 0.22);
-    box(-W / 2 - 0.15, W / 2 + 0.15, -1.2 - 0.9 - 0.3, -1.2, -0.05, 0.6, plinthC, plinthC, 0, 0);
+    // letters 2.4 m tall and 4.5 m wide; the plinth runs under the G and the T's stem (the real letters overlap, so
+    // their plinth is only 2.6 m wide; ours stop the T from floating), and the T's bar overhangs it
+    const W = letters(2.4, 0.5, goldCream, 0.1, 0, null, 0.22, 1.16);
+    const stemR = (GW + GAP + GW / 2 + 0.5 - TOTAL / 2) * 0.48 * 1.16;
+    box(-W / 2 - 0.15, stemR + 0.15, -1.2 - 0.9 - 0.3, -1.2, -0.05, 0.6, plinthC, plinthC, 0, 0);
     const t = Math.PI - h;
     ctx.collide.addBox(cx + 0.27 * Math.sin(t), cz + 0.27 * Math.cos(t), W / 2 + 0.2, 0.4, t, { top: y0 + 3.4, bottom: y0 - 0.5, id: 'gt_signs:fanning' });
     const cs = Math.cos(t), sn = Math.sin(t), ring = new Float32Array(8);
@@ -96,6 +104,11 @@ export async function build(ctx) {
     });
     ctx.treeless.push(ring);
   }
+
+  // ---- Fanning Center east wall: white letters 1.6 m tall (2.6 m wide) on the brick parapet bay over the south end of
+  // the main block (bobby_dodd.js builds the bay: x 483.6-484.4, z 154-165, y 16.8-20.2), facing Techwood
+  xf = flat([484.41, 18.4, 159.5], Math.PI / 2);
+  letters(1.6, 0.15, white, 0.04, 0, null);
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
@@ -117,7 +130,7 @@ export async function build(ctx) {
   mesh.matrixAutoUpdate = false;
   mesh.name = 'gt_signs';
   const group = new THREE.Group();
-  group.add(mesh);
+  group.add(mesh, campusSigns(ctx));
   ctx.castShadow(group);
   return group;
 }

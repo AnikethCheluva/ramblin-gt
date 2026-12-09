@@ -13,6 +13,7 @@ export const meta = {
   osmIds: ['w42726641', 'w884952820', 'w42726645', 'w178716337'],   // arena outline, dome part, Luck connector, Zelnak
   anchor: [421, -667],
   keepNames: true,
+  showName: true,   // the pavilion is also a place of its own (banner, map pin)
   facts: [
     'Opened 1956 as Alexander Memorial Coliseum',
     'Rebuilt 2012 under the original 270 ft dome',
@@ -111,7 +112,8 @@ export async function build(ctx) {
   // stair axis frame: s outward from the lobby glass toward the corner, p across
   const O = Wl[iO], ax = -mIn[iO][0], az = -mIn[iO][1], qx = -az, qz = ax;
   const F = (s, p) => [O[0] + ax * s + qx * p, O[1] + az * s + qz * p];
-  const S0 = 14, PW = 24, tread = 0.42;
+  // PW: terrace and berm half-width; 14 keeps the berms off the 10th St and Fowler St sidewalks at the corner
+  const S0 = 14, PW = 14, tread = 0.42;
   // entry terrace sits just above the highest terrain under it (the DEM rises toward the doors)
   let Y_T = -8;
   for (let s = 0; s <= S0; s++) for (let p = -PW; p <= PW; p += 2) Y_T = Math.max(Y_T, H(...F(s, p)) + 0.12);
@@ -319,7 +321,7 @@ export async function build(ctx) {
     G.poly([V3(S0, sd * e0, yB(S0)), V3(S1, sd * e1, yB(S1)), V3(S1, sd * PW, yB(S1)), V3(S0, sd * PW, yB(S0))], [0, 1, 0], col.lawn, [LAWN]);
     G.poly([V3(S1, sd * c1, yLow), V3(S1, sd * PW, yLow), V3(S1, sd * PW, yB(S1)), V3(S1, sd * c1, yB(S1) + 0.15)], [ax, 0, az], col.conc, [PLAIN]);
     G.poly([V3(S0, sd * PW, yLow), V3(S1, sd * PW, yLow), V3(S1, sd * PW, yB(S1)), V3(S0, sd * PW, yB(S0))], [qx * sd, 0, qz * sd], col.conc, [PLAIN]);
-    for (const [s, p, h] of [[S0 + 2, 13, 5.0], [S0 + 5, 18, 4.2], [S1 - 1.5, 15, 4.6], [S0 + 1.5, 21, 3.6], [S0 + 6, 22, 3.2]]) {
+    for (const [s, p, h] of [[S0 + 2, 11.5, 5.0], [S0 + 4.5, 12.6, 4.2], [S1 - 1.5, 13.3, 4.6], [S0 + 0.8, 13.2, 3.6]]) {
       const [x, z] = F(s, sd * p), y = yB(s);
       G.cone(x, z, y + 0.4, y + h * 0.65, h * 0.42, 7, col.pine);
       G.cone(x, z, y + h * 0.45, y + h, h * 0.3, 7, col.pine2);

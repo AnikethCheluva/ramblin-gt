@@ -186,7 +186,7 @@ export async function build(ctx) {
       if (k % 5 === 4) continue;
       const s0 = k * bw + 0.45, s1 = (k + 1) * bw - 0.45;
       quad([P(s0, 0.05, yt), P(s1, 0.05, yt), P(s1, o, yf), P(s0, o, yf)], [nx, 1, nz]);
-      quad([P(s0, 0.05, yt - 0.03), P(s1, 0.05, yt - 0.03), P(s1, o, yf - 0.03), P(s0, o, yf - 0.03)], [-nx, -1, -nz]);
+      quad([P(s0, 0.05, yt - 0.12), P(s1, 0.05, yt - 0.12), P(s1, o, yf - 0.12), P(s0, o, yf - 0.12)], [-nx, -1, -nz]);   // 12 cm under the top: no z-fight
       quad([P(s0, o, yf), P(s1, o, yf), P(s1, o, yf - 0.32), P(s0, o, yf - 0.32)], [nx, 0, nz]);
       for (const [s, h] of [[s0, -1], [s1, 1]]) {
         const v = [P(s, 0.05, yt), P(s, o, yf), P(s, o, yf - 0.32)].map((p) => vx(p[0], p[1], p[2], tx * h, 0, tz * h, 0, 0, 0));
@@ -276,11 +276,11 @@ export async function build(ctx) {
   wall(LX0 + 0.2, kz, LX1 - 0.2, kz, Y(k0), Y(k0), Y(k1), Y(k1));
   wall(LX0 + 0.2, LZ0, LX0 + 0.2, kz, Y(k0), Y(k0), Y(k1), Y(k1));
   wall(LX1 - 0.2, kz, LX1 - 0.2, LZ0, Y(k0), Y(k0), Y(k1), Y(k1));
-  style(PLAIN, '#C9A227', [0.15, 0, 0, 0]); wall(LX0 + 0.2, kz - 0.02, LX1 - 0.2, kz - 0.02, Y(k0 + 0.14), Y(k0 + 0.14), Y(k0 + 0.26), Y(k0 + 0.26));
+  style(PLAIN, '#C9A227', [0.15, 0, 0, 0]); wall(LX0 + 0.2, kz - 0.12, LX1 - 0.2, kz - 0.12, Y(k0 + 0.14), Y(k0 + 0.14), Y(k0 + 0.26), Y(k0 + 0.26));
   style(PLAIN, '#9FB2B8', [0.1, 0, 0, 0]); obox(770.15, LZ0 - 1.0, 1, 0, 2.6, 1.0, Y(4.0), Y(4.15));   // small glass canopy over the doors
   // Blade sign on Spring St.
   style(PLAIN, NAVY); obox(775.6, -200, 1, 0, 0.9, 0.15, Y(9), Y(16));
-  style(PLAIN, '#B3A369', [0.1, 0, 0, 0]); obox(776.53, -200, 1, 0, 0.04, 0.17, Y(9), Y(16));
+  style(PLAIN, '#B3A369', [0.1, 0, 0, 0]); obox(776.58, -200, 1, 0, 0.08, 0.17, Y(9), Y(16));   // gold edge past the blade's end (no shared faces)
   HBk = HB[0]; bname = 'hotel';
   roofBoxes([[rect(718, 732, -222, -214), 2.6], [rect(757, 764, -200, -186), 3.2]]);
   // Conference block (4 floors), its motor-court front with a flat canopy.
@@ -547,12 +547,19 @@ export async function build(ctx) {
   solid(rect(746.5, 752.5, -69, -63), Y(19.2), Y(15), 'deck-stair1');
 
   // ================================================================== street furniture
-  // Gold wayfinding pylons with a navy panel.
-  for (const [x, z, tx, tz] of [[768, -230.8, 0, 1], [800.2, -228, 1, 0], [684, -231, 0, 1], [778.2, -110, 1, 0]]) {
-    const g = H(x, z);
-    style(PLAIN, '#D18A22'); obox(x, z, tx, tz, 0.35, 0.17, g - 0.3, g + 4.0);
-    style(PLAIN, '#283E67', [0.12, 0, 0, 0]); obox(x, z, tx, tz, 0.27, 0.19, g + 1.0, g + 3.6);
-    solid(tx ? rect(x - 0.36, x + 0.36, z - 0.2, z + 0.2) : rect(x - 0.2, x + 0.2, z - 0.36, z + 0.36), g + 4.0, g - 1, `pylon${x}`, false);
+  // Gold wayfinding signs (2007 photo): one square gold post at the panel's edge, the 1.3 x 2.6 m gold panel (bottom
+  // 2.4 m up, cream footer band) with navy text on one side of it, and a navy blade on two brackets on the other side,
+  // in the same plane. Text: WAYTEXT below.
+  for (const [x, z, tx, tz] of WAY) {
+    const g = H(x, z), at = (d) => [x + tx * d, z + tz * d];
+    style(PLAIN, '#E0A526'); obox(...at(0.75), tx, tz, 0.1, 0.1, g - 0.3, g + 5.0);
+    style(PLAIN, '#F1E6C8'); obox(x, z, tx, tz, 0.65, 0.06, g + 2.4, g + 2.75);
+    style(PLAIN, '#E8A92A'); obox(x, z, tx, tz, 0.65, 0.06, g + 2.75, g + 5.0);
+    style(PLAIN, '#D9DCDD'); for (const y of [2.75, 4.05]) obox(...at(0.92), tx, tz, 0.07, 0.02, g + y, g + y + 0.12);
+    style(PLAIN, '#2B3A5C'); obox(...at(1.34), tx, tz, 0.35, 0.035, g + 2.52, g + 4.35);
+    // the post reaches the ground; the panel and blade start 2.4 m up, so people walk under them
+    post(...at(0.75), 0.12, g + 5.0, g - 1, `pylon${x}`);
+    solid(rect(x - 0.65 * tx - 0.1 * tz, x + 1.69 * tx + 0.1 * tz, z - 0.65 * tz - 0.1 * tx, z + 1.69 * tz + 0.1 * tx), g + 5.0, g + 2.3, `pylon${x}-panel`, false);
   }
   // The stainless "Technology Square" wedge on the 5th St lawn, low toward its ends.
   style(PLAIN, '#B6B5B2', [0.04, 0, 0, 0]);
@@ -576,14 +583,15 @@ export async function build(ctx) {
   mesh.name = 'tech_square:body';
   // Letters: [parts, centre, reading direction, glyph up, normal, max height, max width, glow, warm]
   const letters = signMesh(THREE, look, [
-    [[['GEORGIA TECH  ', NAVY], ['Hotel and Conference Center', NAVY]], [770.15, PH + 7.05, kz - 0.03], [-1, 0, 0], [0, 1, 0], [0, 0, -1], 0.48, 9.2, 0, 0],
-    [[['BARNES & NOBLE', '#2E2C2A']], [809.7, PB + 7.3, BZ0 - 0.03], [-1, 0, 0], [0, 1, 0], [0, 0, -1], 0.8, 8.0, 0.75, 1],
-    [[['@ Georgia Tech', '#2E2C2A']], [809.7, PB + 6.68, BZ0 - 0.03], [-1, 0, 0], [0, 1, 0], [0, 0, -1], 0.45, 4.2, 0.6, 1],
-    [[['800 Spring Street NW', '#3A3A3C']], [LX1 + 0.03, PH + 6.0, -224.2], [0, 0, -1], [0, 1, 0], [1, 0, 0], 0.3, 2.8, 0, 0],
-    [[['GEORGIA TECH HOTEL', '#F1EEE6']], [775.6, PH + 12.5, -200.17], [0, 1, 0], [1, 0, 0], [0, 0, -1], 0.75, 6.4, 0.7, 0.3],
-    [[['GEORGIA TECH HOTEL', '#F1EEE6']], [775.6, PH + 12.5, -199.83], [0, 1, 0], [-1, 0, 0], [0, 0, 1], 0.75, 6.4, 0.7, 0.3],
+    [[['GEORGIA TECH  ', NAVY], ['Hotel and Conference Center', NAVY]], [770.15, PH + 7.05, kz - 0.12], [-1, 0, 0], [0, 1, 0], [0, 0, -1], 0.48, 9.2, 0, 0],
+    [[['BARNES & NOBLE', '#2E2C2A']], [809.7, PB + 7.3, BZ0 - 0.12], [-1, 0, 0], [0, 1, 0], [0, 0, -1], 0.8, 8.0, 0.75, 1],
+    [[['@ Georgia Tech', '#2E2C2A']], [809.7, PB + 6.68, BZ0 - 0.12], [-1, 0, 0], [0, 1, 0], [0, 0, -1], 0.45, 4.2, 0.6, 1],
+    [[['800 Spring Street NW', '#3A3A3C']], [LX1 + 0.12, PH + 6.0, -224.2], [0, 0, -1], [0, 1, 0], [1, 0, 0], 0.3, 2.8, 0, 0],
+    [[['GEORGIA TECH HOTEL', '#F1EEE6']], [775.6, PH + 12.5, -200.27], [0, 1, 0], [1, 0, 0], [0, 0, -1], 0.75, 6.4, 0.7, 0.3],
+    [[['GEORGIA TECH HOTEL', '#F1EEE6']], [775.6, PH + 12.5, -199.73], [0, 1, 0], [-1, 0, 0], [0, 0, 1], 0.75, 6.4, 0.7, 0.3],
     [[['Tech', '#34383E'], ['nology', '#ECE9E1']], [913.9, GL + 0.95, -227.75], [-1, 0, 0], [0, 1, 0], [0, 0, -1], 0.36, 6, 0.2, 1, 1],
     [[['Square', '#34383E']], [913.9, GL + 0.55, -227.75], [-1, 0, 0], [0, 1, 0], [0, 0, -1], 0.36, 6, 0.2, 1, 1],
+    ...WAYTEXT(H),
   ]);
   const group = new THREE.Group();
   group.name = 'landmark:tech_square';
@@ -867,23 +875,50 @@ emissive += wc * glow * uNight;
   });
 }
 
+// ---------------------------------------------------------------------- wayfinding signs
+// [x, z, tx, tz]: pole position and the direction the gold panel spans (its faces look along (tz, -tx) and back)
+const WAY = [[768, -230.8, 0, 1], [800.2, -228, 1, 0], [684, -231, 0, 1], [778.2, -110, 1, 0]];
+// Plain navy destination lines on both faces of each panel, white on both faces of each blade.
+function WAYTEXT(H) {
+  const out = [], NV = '#1F2D4E';
+  const lines = [['Technology Square', 0.36, 4.62], ['Georgia Tech Hotel', 0.27, 4.15], ['and Conference Center', 0.27, 3.9], ['Parking', 0.27, 3.4]];
+  for (const [x, z, tx, tz] of WAY) {
+    const g = H(x, z);
+    for (const s of [1, -1]) {
+      const nx = tz * s, nz = -tx * s, rd = [nz, 0, -nx], off = 0.08;   // reading direction: the viewer's right
+      for (const [txt, h, y] of lines) out.push([[[txt, NV]], [x + nx * off, g + y, z + nz * off], rd, [0, 1, 0], [nx, 0, nz], h, 1.2, 0, 0]);
+      const bx = x + tx * 1.34 + nx * 0.06, bz = z + tz * 1.34 + nz * 0.06;   // the blade, same plane as the panel
+      for (const [txt, y] of [['Technology Square', 4.1], ['Georgia Tech Hotel', 3.75], ['Management', 3.4], ['Global Learning Center', 3.05]])
+        out.push([[[txt, '#F4F1E8']], [bx, g + y, bz], rd, [0, 1, 0], [nx, 0, nz], 0.14, 0.6, 0, 0]);
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------- letters
 // Plain sans letters from a canvas texture, cut out with an alpha test; some lit at night. No logos.
 function signMesh(THREE, look, items) {
   const cv = document.createElement('canvas');
-  cv.width = 2048; cv.height = 1024;
+  cv.width = 2048; cv.height = 2048;
   const g = cv.getContext('2d');
   g.textBaseline = 'middle';
   g.font = '600 84px "Helvetica Neue", Helvetica, Arial, sans-serif';
   const P = [], N = [], UV = [], GL = [], I = [];
-  items.forEach(([parts, c0, t, up, nrm, hmax, wmax, glow, warm, start], r) => {
-    let x = 16;
-    for (const [s, fill] of parts) { g.fillStyle = fill; g.fillText(s, x, r * 128 + 64); x += g.measureText(s).width; }
+  const rows = new Map();   // the same text shares one atlas row
+  items.forEach(([parts, c0, t, up, nrm, hmax, wmax, glow, warm, start]) => {
+    const key = JSON.stringify(parts);
+    if (!rows.has(key)) {
+      const r = rows.size;
+      let x = 16;
+      for (const [s, fill] of parts) { g.fillStyle = fill; g.fillText(s, x, r * 128 + 64); x += g.measureText(s).width; }
+      rows.set(key, [r, x]);
+    }
+    const [r, x] = rows.get(key);
     const aspect = (x + 16) / 128;
     let h = hmax, w = h * aspect;
     if (w > wmax) { w = wmax; h = w / aspect; }
     const c = start ? c0.map((x, i) => x + (t[i] * w) / 2) : c0;   // start: c0 is where the text begins
-    const u1 = Math.min(1, (x + 16) / 2048), v0 = 1 - ((r + 1) * 128) / 1024, v1 = 1 - (r * 128) / 1024, b = P.length / 3;
+    const u1 = Math.min(1, (x + 16) / 2048), v0 = 1 - ((r + 1) * 128) / 2048, v1 = 1 - (r * 128) / 2048, b = P.length / 3;
     for (const [s, q, uu, vv] of [[-1, -1, 0, v0], [1, -1, u1, v0], [1, 1, u1, v1], [-1, 1, 0, v1]]) {
       P.push(c[0] + t[0] * s * w / 2 + up[0] * q * h / 2, c[1] + t[1] * s * w / 2 + up[1] * q * h / 2, c[2] + t[2] * s * w / 2 + up[2] * q * h / 2);
       N.push(nrm[0], nrm[1], nrm[2]); UV.push(uu, vv); GL.push(glow, warm);

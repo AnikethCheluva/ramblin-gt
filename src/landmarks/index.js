@@ -48,6 +48,7 @@ export const LANDMARKS = [
   { key: 'publix_block', load: () => import('./publix_block.js') },
   { key: 'olympic_cauldron', load: () => import('./olympic_cauldron.js') },
   { key: 'aerospace', load: () => import('./aerospace.js') },
+  { key: 'coca_cola', load: () => import('./coca_cola.js') },
   { key: 'energy_plant', load: () => import('./energy_plant.js') },
   { key: 'wm_star_metals', load: () => import('./wm_star_metals.js') },
   { key: 'wm_interlock', load: () => import('./wm_interlock.js') },

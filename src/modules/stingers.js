@@ -15,7 +15,7 @@
 //   letters "STINGER" on the sides, route name and colour on an amber destination sign. No logos.
 // - Draw calls: buses 1 (+1 shadow), stop poles 1. Solid to the walker (pushed aside) and to the Wreck (stopped) when
 //   they run into a bus.
-// - Ride: at a stop press E by the front door. E while riding gets off at the next stop (at once if standing).
+// - Ride: at a stop press Q by the front door. Q while riding gets off at the next stop (at once if standing).
 //
 //   ctx.stingers = { routes, stops, buses (live poses), ride: { slot, want }, ms (update cost) }
 // ponytail: weekday service only (the weekend routes are left out); add a day switch if weekend play matters.
@@ -586,7 +586,7 @@ export async function init(ctx) {
   function hud(b) {
     const R = b.R, nx = b.j + 1, eta = Math.max(0, Math.round(b.eta + (b.lag > 0 && b.v0 > 1 ? b.lag / b.v0 : 0)));   // timetable + time held back
     const at = b.dwell ? `At <b>${esc(stopName(b, b.j))}</b><br>` : '';
-    const key = ctx.isTouch ? 'E button' : 'E';
+    const key = ctx.isTouch ? 'USE button' : 'Q';
     ctx.ui.panel('stingers', `<div class="rb-k"><span style="display:inline-block;width:9px;height:9px;margin-right:6px;background:${R.col}"></span>Stinger · ${esc(R.name)}</div>`
       + `${at}Next stop <b>${esc(stopName(b, nx))}</b>${b.dwell ? '' : ` · ${eta} s`}`
       + `<div style="opacity:.7">${b.dwell ? `${key}: get off here` : ride.want ? 'Stop requested' : `${key}: get off at the next stop`}</div>`);

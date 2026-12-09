@@ -252,6 +252,27 @@ Local paths are relative to
 
 ---
 
+### December 2026 accuracy pass (audit against 30 photos, the Esri aerial and the Cooper Carry master plan)
+- Wenn roof: the light-grey metal-clad raised volumes over the middle and south (aia4, aerial, master plan) replace
+  the two 3 m louvre boxes: a N-S spine x -140.5..-128.5, z 60.5..80, +5 m; a south bar x -153..-118.5, z 80..97.5,
+  +3.5 m; a small penthouse x -150..-144, z 56..65, +2.5 m. Plan positions come from the inner edges of each volume's
+  L-shaped shadow on the z20 tiles; the roof edges there match the OSM footprints to about 1.5 m, so no lean shift is
+  applied. Heights from shadow widths, +-1.5 m. The Stamps penthouse is x -100.5..-80.5, z 87..104, 4 m tall, just
+  behind the north parapet (aia4).
+- NE corner: the recessed glazing under the band is an L that wraps the corner glass to glass (gtnews). The north leg
+  stops at u 33.5 of the north face, where the grade starts to bury it.
+- NE terrace: about 2.6 m of glazing over it (gtnews), so its target level is band underside - 2.6 (8.16). The 5 m DEM
+  still holds ground up to about 8.4 under it, so the model uses the higher of the two until the DEM is lowered.
+  The stair has risers of at most 0.16 m on 0.35 m treads, its foot on the lowest ground across it. Once the recess
+  ground is below the terrace, the terrace runs west to the glazing, as in gtnews; until then the recess is mulch.
+- Stamps north porch (olin03, uzun1): concrete deck 0.6 m over the plaza along the north face, a handrail flight just
+  west of the doors (x -85..-81, where the plaza is level) and another at x -104..-100; risers at most 0.18 m. Stamps
+  L1 (FS) is the porch top, about level with Wenn L1. In the photos the doors open at plaza level; the 5 m DEM falls
+  1.7 m across the door bay there, so the porch keeps the doors until the plaza is flattened.
+- South side (aerial, master plan "above grade cistern"): concrete service yard, a round grey tank about 6.5 m across
+  and 5 m tall, a low white loading canopy on the Stamps south wall. Inferred: no ground photo of this side was found.
+- Night: the Stamps L1 curtain wall and the loggia back walls are fully lit (aia1, cc_ext1).
+
 ## 2. Kessler Campanile
 
 ### Identity

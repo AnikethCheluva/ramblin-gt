@@ -1,10 +1,10 @@
 // Yellow Jacket Space Program rockets: the four student liquid rockets on display outside Montgomery Knight
 // (ctx.anchors.yjspRockets, built by src/landmarks/aerospace.js from the team's published numbers).
-// Walk up to a plaque and press E to add that rocket to your garage. Pick it from the hotbar and it stands up on
+// Walk up to a plaque and press Q to add that rocket to your garage. Pick it from the hotbar and it stands up on
 // its fins where you are, with you inside (avatar mode 'rocket:<id>').
 //   Space or Shift (touch THRUST) burns. W noses over toward the heading, S pulls back up to vertical, A / D turn.
 //   Fuel only burns while the engine runs. Empty, it cuts out: the rocket coasts, the fins swing its nose into the
-//   airflow (nose-down on the way back), and a parachute opens near the ground, as on every real YJSP flight. E opens
+//   airflow (nose-down on the way back), and a parachute opens near the ground, as on every real YJSP flight. Q opens
 //   it early. Touchdown puts you on foot beside the rocket, which refuels there before it can fly again.
 //   Too fast into the ground (no parachute) and it ends up lying on its side; walls bounce it off.
 // Draw calls while flying: the rocket and one instanced effects mesh (plume, smoke, dust and the parachute).
@@ -248,7 +248,7 @@ export async function init(ctx) {
   function getOut() {
     if (!D || A.mode !== D.mode) return true;
     if (D.phase === 'pad') { A.setMode('walk'); return true; }
-    ctx.ui.toast(D.phase === 'chute' ? 'Hang on: landing under the parachute.' : `Open the parachute first (${touch() ? 'CHUTE' : 'E'}).`, 1800);
+    ctx.ui.toast(D.phase === 'chute' ? 'Hang on: landing under the parachute.' : `Open the parachute first (${touch() ? 'CHUTE' : 'Q'}).`, 1800);
     return false;
   }
 
@@ -259,7 +259,7 @@ export async function init(ctx) {
     if (got.has(R.id)) return;
     got.add(R.id);
     ctx.save.set('rockets', { got: [...got] });
-    ctx.ui.banner(`YJSP ${R.name}`, `In your garage (${got.size}/${list.length}) · pick it from the hotbar`, 2600);
+    ctx.ui.banner(`YJSP ${R.name}`, `In your garage (${got.size}/${list.length}) · pick it from the hotbar or inventory`, 2600);
     ctx.ui.toast('It stands up wherever you summon it', 2600);
     au.tone({ type: 'triangle', f: 660, f1: 990, dur: 0.25, gain: 0.05, attack: 0.01 });
     plaquePrompt(R);
@@ -514,7 +514,7 @@ export async function init(ctx) {
       update(dt) { flight(R, dt); },
     });
   }
-  // On the pad this is always the nearest prompt. In the air E / C (touch CHUTE) opens the parachute, with no prompt.
+  // On the pad this is always the nearest prompt. In the air Q / C (touch CHUTE) opens the parachute, with no prompt.
   const aboard = () => !!D && A.mode === D.mode;
   ctx.interact.add({ id: 'rk:out', pos: A.pos, r: 50, label: 'Get out', when: () => aboard() && D.phase === 'pad', use: getOut });
   ctx.on('teleport', () => {
@@ -534,7 +534,7 @@ export async function init(ctx) {
   syncMarker();
 
   ctx.rockets = {
-    list: list.map((R) => ({ id: R.id, name: R.name, top: R.st.top, fuel: R.st.fuel })),
+    list: list.map((R) => ({ id: R.id, name: R.name, top: R.st.top, fuel: R.st.fuel, agile: R.st.agile })),
     got, pick, getOut, collect: (id) => { const R = byId.get(id); if (R) collect(R); },
     state: (id) => byId.get(id),
     // Other players' rocket (multiplayer): the same geometry and material, turned about its middle by the caller.
@@ -643,7 +643,7 @@ export async function init(ctx) {
           panelT = 0.1;
           const f = R.fuel / R.st.fuel, sp = R.V.length();
           const status = R.phase === 'pad' ? (R.refuel ? `Refuelling ${Math.round(f * 100)}%` : 'Ready') : R.phase === 'chute' ? 'Parachute' : R.burning ? 'Burn' : R.fuel <= 0 ? 'Engine out' : 'Coast';
-          const tip = tipT > 0 ? `<div style="opacity:.75;margin-top:6px;line-height:1.45">${touch() ? 'THRUST burns · stick steers · CHUTE' : 'Space or Shift burn · W/S pitch · A/D turn · E parachute'}</div>` : '';
+          const tip = tipT > 0 ? `<div style="opacity:.75;margin-top:6px;line-height:1.45">${touch() ? 'THRUST burns · stick steers · CHUTE' : 'Space or Shift burn · W/S pitch · A/D turn · Q parachute'}</div>` : '';
           const alt = Math.max(0, R.phase === 'pad' ? 0 : R.agl);
           ctx.ui.panel('rocket', `<div class="rb-k">YJSP · ${R.name}</div><b style="font-size:20px">${Math.round(sp * 2.237)}</b> mph · ${Math.round(alt)} m up${R.C.y >= SOFT ? ' · ceiling' : ''}`
             + `<div style="margin-top:7px;height:7px;width:180px;max-width:100%;background:rgba(255,255,255,.14)"><div style="height:100%;width:${(f * 100).toFixed(1)}%;background:${f < 0.25 ? '#E0573A' : '#EAAA00'}"></div></div>`

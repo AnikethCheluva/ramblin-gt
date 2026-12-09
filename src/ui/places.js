@@ -175,6 +175,9 @@ export function createPlaces(ctx) {
       if (!p) continue;
       if (a) { p.cx = a[0]; p.cz = a[1]; }
       list.push(p);
+      // Anchor outside every outline (plaza or forecourt in front of the building): add a 25 m circle there too,
+      // so standing at the landmark still gives its banner. Map labels and scan targets skip these aliases.
+      if (a && polys.length && !contains(p, a[0], a[1])) list.push(Object.assign(circlesPlace({ ...o }, new Float32Array([a[0], a[1], 25])), { alias: true }));
     }
     rebuild();
   }

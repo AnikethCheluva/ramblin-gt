@@ -425,6 +425,15 @@ export async function build(ctx) {
     const omin = run.map((q, i) => { let t = Infinity; for (let j = Math.max(0, i - 2); j <= Math.min(run.length - 1, i + 2); j++) t = Math.min(t, run[j].o); return t; });
     const om = run.map((q, i) => { let t = 0, k = 0; for (let j = Math.max(0, i - 2); j <= Math.min(run.length - 1, i + 2); j++) { t += omin[j]; k++; } return t / k; });
     run.forEach((q, i) => { if (!q.between) { q.x = q.cx + q.nx * om[i]; q.z = q.cz + q.nz * om[i]; } });
+    // where a bridge's walk deck runs on over the coping (North Ave's north walk at its east rim), keep the coping and
+    // its top strip just under the deck, so no block of wall stands on the sidewalk (a sample's quads reach its
+    // neighbours, so the whole of both segments counts)
+    run.forEach((q, i) => {
+      for (const n of [run[i - 1], q, run[i + 1]]) if (n) for (const t of [0, 0.25, 0.5, 0.75, 1]) for (const o of [0.3, Math.max(0.6, q.T)]) {
+        const bx = q.x + (n.x - q.x) * t + q.nx * o, bz = q.z + (n.z - q.z) * t + q.nz * o, d = deckAt(bx, bz);
+        if (d) q.top = Math.min(q.top, d.heightAt(bx, bz) - 0.05);
+      }
+    });
     const mse = (z) => z < -1120;
     // West side of the SB lanes from the 5th St bridge to south of North Ave: black picket fence (p14, p15, and the
     // 2020 Commons photo of the exit 249D gantry); else chain-link.
@@ -743,7 +752,10 @@ export async function build(ctx) {
   }
 
   // ---------------------------------------------------------------- decks: median piers, fascia signs
-  // Where a carriageway passes under a deck: [s_in, s_out, deck]
+  // Where a carriageway passes under a deck: [s_in, s_out, deck]. A sidewalk deck that is part of a road deck (host)
+  // counts as that deck, so the walks and road make one crossing: one set of girders, fascia and fence.
+  const deckOf = (d) => (d && d.host && decks.find((e) => e.id === d.host)) || d;
+  const inBridge = (x, z, d) => inDeckRing(x, z, d) || decks.some((e) => e.host === d.id && inDeckRing(x, z, e));
   const underMemo = new Map();
   const under = (r) => {
     if (underMemo.has(r)) return underMemo.get(r);
@@ -751,7 +763,7 @@ export async function build(ctx) {
     underMemo.set(r, out);
     let cur = null;
     for (let s = 0; s <= r.len; s += 1) {
-      const c = at(r, s), d = deckAt(c.x, c.z);
+      const c = at(r, s), d = deckOf(deckAt(c.x, c.z));
       if (d && (!cur || cur.d !== d)) { if (cur) out.push(cur); cur = { s0: s, s1: s, d }; }
       else if (d && cur) cur.s1 = s;
       else if (!d && cur) { out.push(cur); cur = null; }
@@ -792,7 +804,7 @@ export async function build(ctx) {
         let t = 0;
         while (t < 90) {
           const x = c.x + ex * sg * (t + 1), z = c.z + ez * sg * (t + 1);
-          if (!inDeckRing(x, z, a.d) || H(x, z) > a.d.heightAt(x, z) - 1.25 - gd) break;
+          if (!inBridge(x, z, a.d) || H(x, z) > a.d.heightAt(x, z) - 1.25 - gd) break;
           t += 1;
         }
         return t;

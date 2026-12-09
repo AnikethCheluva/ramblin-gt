@@ -237,6 +237,7 @@ async function main() {
   }
 
   const updaters = [];
+  const compiling = [];   // compileAsync promises, awaited before the first frame
   let step = 0, lastYield = performance.now();
   const maybeYield = async () => { if (performance.now() - lastYield > 50) { await new Promise((r) => setTimeout(r, 0)); lastYield = performance.now(); } };
   for (const [name] of MODULES) {
@@ -247,7 +248,7 @@ async function main() {
       for (const { key, mod } of lms) {
         try {
           const g = await mod.build(ctx);
-          if (g) { g.name = g.name || `landmark:${key}`; scene.add(g); renderer.compile(g, camera, scene); }
+          if (g) { g.name = g.name || `landmark:${key}`; scene.add(g); compiling.push(renderer.compileAsync(g, camera, scene)); }
           ctx.landmarks.set(key, { meta: mod.meta, group: g || null, update: mod.update || null });
           if (mod.update) updaters.push({ name: `landmark:${key}`, fn: mod.update });
         } catch (e) { report(`landmark ${key}`, e); }
@@ -260,7 +261,7 @@ async function main() {
       const n0 = scene.children.length;
       const inst = await mod.init(ctx);
       if (inst && inst.update) updaters.push({ name, fn: inst.update });
-      for (const o of scene.children.slice(n0)) renderer.compile(o, camera, scene);   // compile what this module added, while booting
+      for (const o of scene.children.slice(n0)) compiling.push(renderer.compileAsync(o, camera, scene));   // link shaders in the background while the next modules build
     } catch (e) { report(`module ${name}`, e); }
     await maybeYield();
   }
@@ -407,6 +408,7 @@ async function main() {
   ctx.setState(startPlay ? 'play' : 'title');
   if (params.get('mode')) ctx.avatar.setMode(params.get('mode'));
   boot.set(0.97, 'First frame');
+  await Promise.all(compiling.map((p) => p.catch((e) => report('compile', e))));
   frame(1 / 60);
   boot.set(1, 'Hive ready');
   clearTimeout(slow);

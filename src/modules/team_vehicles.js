@@ -1,5 +1,5 @@
 // The Student Competition Center team vehicles (research/scc_vehicles.md): seven student-built cars parked in a row in
-// front of the SCC on 14th Street. Walk up and press E to collect one into your garage; collected cars appear in the
+// front of the SCC on 14th Street. Walk up and press Q to collect one into your garage; collected cars appear in the
 // UI hotbar (ui.js renders it from ctx.teamVehicles on 'teamVehicles:collect'), can be summoned anywhere from it and are driven as avatar modes 'veh:<key>'.
 //
 // Draw calls: ONE mesh for all seven (plus its shadow pass). Every vertex carries its vehicle index; the vertex shader
@@ -848,7 +848,7 @@ export async function init(ctx) {
     if (got.has(d.key)) return;
     got.add(d.key); save();
     ctx.ui.banner(d.team, `${d.name}${d.num ? ` #${d.num}` : ''} · in your garage (${got.size}/${NV})`, 2600);
-    ctx.ui.toast(got.size === NV ? 'Every SCC vehicle collected!' : 'Summon it any time from the hotbar', 2600);
+    ctx.ui.toast(got.size === NV ? 'Every SCC vehicle collected!' : 'Summon it any time from the hotbar or inventory', 2600);
     au.tone({ type: 'triangle', f: 660, f1: 990, dur: 0.25, gain: 0.05, attack: 0.01 });
     ctx.interact.remove(`tv:${d.key}`); addPrompt(S);    // refresh the prompt's label
     ctx.emit('teamVehicles:collect', { key: d.key, count: got.size });
@@ -908,7 +908,7 @@ export async function init(ctx) {
     if (!S) return;
     if (Math.abs(S.vf) >= 1.2) {
       S.wantExit = !S.wantExit;
-      ctx.ui.toast(S.wantExit ? `Pulling over… (${ctx.isTouch ? 'EXIT' : 'E'} to cancel)` : 'Carry on', 1500);
+      ctx.ui.toast(S.wantExit ? `Pulling over… (${ctx.isTouch ? 'EXIT' : 'Q'} to cancel)` : 'Carry on', 1500);
     } else if (exitSpot(S, exitP)) A.setMode('walk');
     else ctx.ui.toast('No room to get out here', 1500);
   }
@@ -960,7 +960,7 @@ export async function init(ctx) {
     addPrompt(S);
     park(S, S.bay[0], S.bay[1], S.bay[2]);
   }
-  // While driving, these are always the nearest prompts (E never reaches one outside): 'Get out' once stopped, a hidden one
+  // While driving, these are always the nearest prompts (Q never reaches one outside): 'Get out' once stopped, a hidden one
   // that pulls over at speed.
   const standing = () => !!drv && drv.still > 1.5 && ctx.frame !== drv.enterFrame;
   ctx.interact.add({ id: 'tv:exit', pos: drvPos, r: 4, label: 'Get out', when: standing, use: getOut });
@@ -1023,7 +1023,7 @@ export async function init(ctx) {
         tipT -= dt;
         if ((panelT -= dt) <= 0) {
           panelT = 0.25;
-          const tip = tipT > 0 ? `<div style="opacity:.75;margin-top:6px;line-height:1.45">${ctx.isTouch ? 'Stick drives · BOOST · HORN · DRIFT · EXIT' : 'WASD drive · Shift open it up · Space drift · H horn · E get out · R back to the SCC'}</div>` : '';
+          const tip = tipT > 0 ? `<div style="opacity:.75;margin-top:6px;line-height:1.45">${ctx.isTouch ? 'Stick drives · BOOST · HORN · DRIFT · EXIT' : 'WASD drive · Shift open it up · Space drift · H horn · Q get out · R back to the SCC'}</div>` : '';
           ctx.ui.panel('tv', `<div class="rb-k">${S.d.team}</div><b style="font-size:20px">${Math.round(Math.abs(S.vf) * 2.237)}</b> mph · ${S.d.short}${S.sunMul > 1 ? ' · ☀ sun boost' : ''}${tip}`);
         }
       }

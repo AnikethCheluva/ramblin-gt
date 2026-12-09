@@ -36,7 +36,7 @@ const COL = {
   pennant: '#D3921F', rubber: '#3A3A38', letter: '#FFFFFF', outline: '#151515',
 };
 const BUTTONS = [{ action: 'horn', label: 'HORN' }, { action: 'interact', label: 'EXIT' }, { action: 'jump', label: 'DRIFT' }];
-const TIP_KEYS = 'WASD drive · Shift open it up · Space drift · H klaxon · E get out · R home';
+const TIP_KEYS = 'WASD drive · Shift open it up · Space drift · H klaxon · Q get out · R home';
 const TIP_TOUCH = 'Stick drives (push far to open it up) · HORN · DRIFT · EXIT';
 const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -703,7 +703,7 @@ export async function init(ctx) {
       const m = input.move, k = Math.max(Math.abs(m.x), Math.abs(m.y)), s = k > 1e-6 ? Math.hypot(m.x, m.y) / k : 0;
       thr = m.y * s; steerIn = m.x * s; open = input.held('sprint'); hand = input.held('jump');
     }
-    if (S.wantExit) { thr = v > 0.3 ? -Math.sign(vf) : 0; hand = false; }   // E at speed: brake to a stop, then get out
+    if (S.wantExit) { thr = v > 0.3 ? -Math.sign(vf) : 0; hand = false; }   // Q at speed: brake to a stop, then get out
     // steering: speed-sensitive lock, eased; past the grip limit the tail steps out
     S.steer += (steerIn * (0.62 / (1 + v / 7.5)) - S.steer) * (1 - Math.exp(-(steerIn ? 7 : 5) * dt));
     let w = (vf * Math.tan(S.steer)) / WB;
@@ -1003,18 +1003,18 @@ export async function init(ctx) {
     update: driveUpdate,
   });
   ctx.interact.add({ id: 'wreck', pos: S.pos, r: 3.2, label: 'Drive the Wreck', when: () => A.mode === 'walk' && ctx.frame !== S.exitFrame, use: () => A.setMode('wreck') });
-  // At speed E pulls over (E again carries on); stopped, it gets out if there is somewhere to stand.
+  // At speed Q pulls over (Q again carries on); stopped, it gets out if there is somewhere to stand.
   const exitP = new THREE.Vector3();
   const getOut = () => {
     if (Math.abs(S.vf) >= 1.2) {
       S.wantExit = !S.wantExit;
-      ctx.ui.toast(S.wantExit ? `Pulling over… (${ctx.isTouch ? 'EXIT' : 'E'} to cancel)` : 'Carry on', 1500);
+      ctx.ui.toast(S.wantExit ? `Pulling over… (${ctx.isTouch ? 'EXIT' : 'Q'} to cancel)` : 'Carry on', 1500);
     } else if (exitSpot(exitP)) A.setMode('walk');
     else ctx.ui.toast('No room to get out here', 1500);
   };
-  // While driving the avatar sits on S.pos, so one of these two is always the nearest item and E never reaches a prompt
+  // While driving the avatar sits on S.pos, so one of these two is always the nearest item and Q never reaches a prompt
   // outside. 'Get out' shows only once the car has stood still for a moment; otherwise the prompt is hidden (empty
-  // label) so it does not sit over the car, and E (or EXIT) still pulls over and gets out.
+  // label) so it does not sit over the car, and Q (or EXIT) still pulls over and gets out.
   const standing = () => S.occupied && S.still > 1.5 && ctx.frame !== S.enterFrame;
   ctx.interact.add({ id: 'wreck:exit', pos: S.pos, r: 4, label: 'Get out', when: standing, use: getOut });
   ctx.interact.add({ id: 'wreck:stop', pos: S.pos, r: 4, label: '', when: () => S.occupied && !standing(), use: getOut });

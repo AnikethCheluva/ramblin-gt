@@ -119,8 +119,9 @@ async function gunzip(bytes) {
 }
 
 // Where the 5 m DEM smooths a built grade away or fills a passage (the landmark builders measured these against
-// photos). Lowers ground everywhere except two spots that are raised: the pit on Price Gilbert's south plaza and
-// Williams St at the north edge of the 5th St plaza deck.
+// photos). Lowers ground everywhere except a few spots that are raised: the pit on Price Gilbert's south plaza,
+// Williams St at the north edge of the 5th St plaza deck, the Fanning Center forecourt (set to a plane) and the
+// corner by D. M. Smith's south ramp.
 function fixTerrain(t, H) {
   const { x0, z0, dx, nx } = t;
   // Williams St (w62607076) where it leaves the 5th St plaza deck northward: the DEM smears the deck's north edge into
@@ -138,6 +139,40 @@ function fixTerrain(t, H) {
   for (let z = 50; z <= 65; z += dx) for (let x = 155; x <= 175; x += dx) {
     const k = Math.round((z - z0) / dx) * nx + Math.round((x - x0) / dx);
     H[k] = Math.max(H[k], x === 155 && z === 50 ? 12.5 : 13.1);
+  }
+  // Fanning Center forecourt (bobby_dodd.js): the DEM folds into a 2.6 m bump on Frat Row's south side, under the
+  // paved corner plaza. Set x 455-485, z 85-110 to one plane through the plaza's edges (-4.27 at (465, 90), rising
+  // 3 cm/m east and 4 cm/m south).
+  for (let z = 85; z <= 110; z += dx) for (let x = 455; x <= 485; x += dx) {
+    H[Math.round((z - z0) / dx) * nx + Math.round((x - x0) / dx)] = -4.27 + 0.03 * (x - 465) + 0.04 * (z - 90);
+  }
+  // Skiles north spine entrance: the DEM buries the east block's level 1 (10.8) under 10-12.5 m of ground. Lower to
+  // 9.2 between Skiles Walkway and the building (x 115-145, z 80-85) and under the east block's north wall (z 90,
+  // x 115-140), so the spine has a stair up to its L1 deck and the east block a light well (skiles.js builds the
+  // stair, the deck, and the brick banks that hold the walkway up). The z 75 row stays: the walkway keeps its grade
+  // and eases down to the plaza in front of the spine.
+  for (let z = 80; z <= 90; z += dx) for (let x = 115; x <= (z === 90 ? 140 : 145); x += dx) {
+    const k = Math.round((z - z0) / dx) * nx + Math.round((x - x0) / dx);
+    H[k] = Math.min(H[k], 9.2);
+  }
+  // John Lewis Student Center (student_center.js): the DEM still holds the old grade (up to 9.5) under the Wenn
+  // NE terrace and the recess under its cantilever, so the terrace sat 1 m too high and stopped short of the glazing.
+  // Cap the grid there (x -125..-110, z 15..30), easing up westward into the building. Only lowers. The east columns
+  // keep their z 15 row, so the walk north of the terrace meets it at grade instead of dipping into a pit.
+  for (let z = 15; z <= 30; z += dx) for (const [x, y] of [[-125, z <= 20 ? 8.6 : Infinity], [-120, 8.0], [-115, z >= 20 ? 5.9 : Infinity], [-110, z >= 20 ? 5.9 : Infinity]]) {
+    const k = Math.round((z - z0) / dx) * nx + Math.round((x - x0) / dx);
+    H[k] = Math.min(H[k], y);
+  }
+  // Its north plaza in front of the Stamps porch starts level with the door flight (5.8) and eases down toward the NE
+  // corner (4.4 in the research table), so no 5 m cell falls more than 1 m; the DEM fell 1.7 m right at the porch.
+  for (const z of [80, 85]) for (const [x, y] of [[-80, 5.8], [-75, 5.6], [-70, 4.8]]) H[Math.round((z - z0) / dx) * nx + Math.round((x - x0) / dx)] = y;
+  // D. M. Smith's south ramp (dm_smith.js) runs east along the wall from the portico landing (about 14.95) to x 211.6.
+  // The DEM drops 2.4 m in those 8 m (a smear of the bank east of the building), which made the ramp 1:3.6. Fill the
+  // grade at the building's south-east corner (x 210-215, z 125-135) to 14.25-14.0 so the ramp can be about 1:12,
+  // and ease x 220 to 9.2 so the bank east of the ramp falls over two grid squares instead of one cliff.
+  for (let z = 125; z <= 135; z += dx) for (const [x, y] of [[210, 14.25], [215, 14.0], [220, 9.2]]) {
+    const k = Math.round((z - z0) / dx) * nx + Math.round((x - x0) / dx);
+    H[k] = Math.max(H[k], y);
   }
   // Civic Center MARTA station: the station and West Peachtree St bridge over the Connector, but the DEM keeps their
   // decks as a 13 m hump (9 -> 23 -> 11.5 m) across both carriageways, so the motorway climbed into the station. Grade
@@ -165,8 +200,11 @@ function fixTerrain(t, H) {
   //   shoulders and the next grid vertex (16 m each side).
   // - The NB exit to Spring St (w9235901) under the Spring-Techwood's north end: 8.5 between 8.3 and 7.3, its lanes'
   //   edge 9.2, 4.6 m under the girders.
+  // - The service drive (w467478286, w467478285) under the two short rail bridges by Northside Dr (w874902945/7): the
+  //   DEM gully left 1.9 m under their slabs (-2.3); graded -2.9 -> -5.8 -> -5.5 along it, 3.5 m under them.
   for (const [P, n, r] of [[[753, 854, 5.2, 789, 856, 6.2], 10, 4], [[828, 879, 7.8, 852, 893, 8.6], 10, 4],
-    [[752, 738, 8.2, 786, 783, 8.6, 811, 808, 9.1], 16, 16], [[801, 788, 8.3, 761, 719, 7.3], 4, 4]]) for (let q = 0; q + 5 < P.length; q += 3) {
+    [[752, 738, 8.2, 786, 783, 8.6, 811, 808, 9.1], 16, 16], [[801, 788, 8.3, 761, 719, 7.3], 4, 4],
+    [[-1035.6, -1525.6, -2.9, -1016.1, -1498.6, -5.8, -1005.5, -1484.1, -5.5], 6, 6]]) for (let q = 0; q + 5 < P.length; q += 3) {
     const [ax, az, ya, bx, bz, yb] = P.slice(q, q + 6);
     const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, R = L + n + 5;
     for (let j = Math.floor((Math.min(az, bz) - R - z0) / dx); j <= Math.ceil((Math.max(az, bz) + R - z0) / dx); j++) {
@@ -178,6 +216,9 @@ function fixTerrain(t, H) {
       }
     }
   }
+  // The Spring-Techwood Connector's west walk (ground.js carries it on to its rim) ends 0.56 m over the bank at (756, 866):
+  // lift the bank's grid vertex beside the road (13.8) to 14.15, so the walk steps up onto its deck.
+  { const k = Math.round((865 - z0) / dx) * nx + Math.round((755 - x0) / dx); H[k] = Math.max(H[k], 14.15); }
   // Bobby Dodd Stadium: the field is flat at the turf (field top -4.72); the DEM rises up to 1.1 m at both ends.
   for (let z = 180.5; z <= 297.2; z += dx) for (let x = 386; x <= 447.5; x += dx) {
     const k = Math.round((z - z0) / dx) * nx + Math.round((x - x0) / dx);

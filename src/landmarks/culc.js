@@ -362,6 +362,20 @@ export async function build(ctx) {
   const T = ctx.terrain, dx = T.dx, LIFT = 0.2;
   const P = (x, z, d = LIFT) => [x, H(x, z) + d, z];
   const pave = (x0, z0, x1, z1) => {
+    // Walkable tops so feet stand on the paving, not 0.2 m under it: in each 5 m grid square, cells small enough that
+    // neighbouring tops differ by about 0.1 m (steep squares get up to 5 x 5), each at the paving height at its centre.
+    for (let i = Math.floor((x0 - T.x0) / dx); i < Math.ceil((x1 - T.x0) / dx); i++) {
+      for (let j = Math.floor((z0 - T.z0) / dx); j < Math.ceil((z1 - T.z0) / dx); j++) {
+        const xa = Math.max(x0, T.x0 + i * dx), xb = Math.min(x1, T.x0 + (i + 1) * dx), za = Math.max(z0, T.z0 + j * dx), zb = Math.min(z1, T.z0 + (j + 1) * dx);
+        if (xb - xa < 0.05 || zb - za < 0.05) continue;
+        const hs = [H(xa, za), H(xb, za), H(xa, zb), H(xb, zb)], n = Math.min(5, Math.max(1, Math.ceil((Math.max(...hs) - Math.min(...hs)) / 0.1)));
+        for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
+          const cx0 = xa + ((xb - xa) * a) / n, cx1 = xa + ((xb - xa) * (a + 1)) / n, cz0 = za + ((zb - za) * b) / n, cz1 = za + ((zb - za) * (b + 1)) / n;
+          const y = H((cx0 + cx1) / 2, (cz0 + cz1) / 2);
+          ctx.collide.addPolygon(new Float32Array([cx0, cz0, cx1, cz0, cx1, cz1, cx0, cz1]), { top: y + LIFT, bottom: y - 0.5, id: 'culc:pave' });
+        }
+      }
+    }
     const cut = (pg, ax, v, s) => {   // keep the part of polygon pg with s * (p[ax] - v) >= 0
       const out = [];
       for (let k = 0; k < pg.length; k++) {

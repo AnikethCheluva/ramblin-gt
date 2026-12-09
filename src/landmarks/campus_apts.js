@@ -297,7 +297,7 @@ export async function build(ctx) {
       const hn = [sg * tx * p, 1, sg * tz * p], ae = sg * (hw + og);
       F([Q(ae, Ee, bf + og), Q(0, Pk, bf + og), Q(0, Pk, -dm), Q(ae, Ee, Math.min(0, bf))], hn, rm);
       if ((o.cope ?? bd.copeStyle) === 'rake') {
-        F([Q(ae, Ee - 0.26, bf + og + 0.02), Q(0, Pk - 0.26, bf + og + 0.02), Q(0, Pk, bf + og + 0.02), Q(ae, Ee, bf + og + 0.02)], [nx, 0, nz], mT);
+        F([Q(ae, Ee - 0.26, bf + og + 0.12), Q(0, Pk - 0.26, bf + og + 0.12), Q(0, Pk, bf + og + 0.12), Q(ae, Ee, bf + og + 0.12)], [nx, 0, nz], mT);
       } else {
         const bc = bf + 0.08;
         F([Q(ae, Ee - 0.14, bc), Q(0, Pk - 0.14, bc), Q(0, Pk + 0.32, bc), Q(ae, Ee + 0.32, bc)], [nx, 0, nz], mT);
@@ -337,7 +337,7 @@ export async function build(ctx) {
       for (const [a, h] of [[-0.55, 0.75], [0, 1], [0.55, 0.75]]) {
         const y1 = Pk - 1.0 - (1 - h) * 0.8, y0 = y1 - Math.min(2.1, H * 0.34) * h;
         F([Q(a - 0.14, y0 - 0.1, b), Q(a + 0.14, y0 - 0.1, b), Q(a + 0.14, y1 + 0.1, b), Q(a - 0.14, y1 + 0.1, b)], nh, mT);
-        F([Q(a - 0.1, y0, b + 0.02), Q(a + 0.1, y0, b + 0.02), Q(a + 0.1, y1, b + 0.02), Q(a - 0.1, y1, b + 0.02)], nh, mL);
+        F([Q(a - 0.1, y0, b + 0.12), Q(a + 0.1, y0, b + 0.12), Q(a + 0.1, y1, b + 0.12), Q(a - 0.1, y1, b + 0.12)], nh, mL);
       }
     } else if (kind === 'fan') {
       const rad = Math.min(1.4, hw * 0.45), y0 = E + 0.3, fan = (rr, bb, m) => F(Array.from({ length: 8 }, (_, i) => { const a = (i / 7) * Math.PI; return Q(Math.cos(a) * rr, y0 + Math.sin(a) * rr, bb); }), nh, m);

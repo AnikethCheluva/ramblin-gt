@@ -546,7 +546,7 @@ function symphony(ctx, k, r, poly) {
     ];
   };
   const flat = (rg) => rg.flatMap((p) => [p[0], p[1]]);
-  const H = [yb - pad, 8, 42.8, 54, C0, 133, 147, 161, ROOF];
+  const H = [yb - pad, 8, 42.8, 54, C0, 133, 147, 161, 167, ROOF];
   const base = ringAt(0), n = base.length;
   const u0 = [0];
   for (let i = 1; i <= n; i++) u0.push(u0[i - 1] + Math.hypot(base[i % n][0] - base[i - 1][0], base[i % n][1] - base[i - 1][1]));
@@ -555,7 +555,7 @@ function symphony(ctx, k, r, poly) {
     for (let i = 0; i < n; i++) {
       const t = ra[i][2], i2 = (i + 1) % n;
       if (t === 'W' && h0 < 42.8) continue;                     // west end: inside the podium
-      if (i === 17 && h0 >= 161) continue;                       // west bay face top: the sign mesh draws it
+      if (i === 17 && h0 >= 167) continue;                       // west bay face top: the sign mesh draws it
       const lobby = h0 < 8 && t !== 'S';
       if (t === 'S') style(K.GLOW, '#3A4B5A', 1.3);
       else if (lobby) style(K.WARM, '#4D6072', 0.43);
@@ -650,29 +650,56 @@ function symphony(ctx, k, r, poly) {
   poly(PN, Y(9), yb, '1180-nose');
 
   // ---- the west bay's top storeys with the sign (on the face, replacing that strip of the main mesh)
-  return symphonySign(ctx, XW - BX, B0, B1, Y(161), Y(ROOF), 161);
+  return symphonySign(ctx, XW - BX, B0, B1, Y(167), Y(ROOF), 167);
 }
 
-// The west end face from 161 m to the roof: the same fin cladding as the rest of the west bay, with "KING &" over
-// "SPALDING" in plain serif capitals, dark metal by day and lit white at night. One quad, facing west.
+// The west end face from 167 m to the roof: the same fin cladding as the rest of the west bay, with the "King &" /
+// "Spalding" wordmark near the top: two left-aligned lines in serif small caps (tall initials), dark metal by day,
+// lit white at night. Sizes measured from photos (research/skyline.md section 9): initials 2.05 m, small caps
+// 1.45 m, ampersand 2.45 m (8 ft), baselines 2.67 m apart, first cap line 2.4 m below the roof, lines start 1.0 m
+// in from the north edge, "SPALDING" 18.4 m long, 1.2 m between "KING" and "&". The real letters are ~1.4x wider than
+// Georgia's, so glyphs (not the &) are widened SX and only lightly tracked; a dark mounting rail runs under each line.
+// One quad, facing west; letters in the red channel, rails in green, of a texture covering only the lettering box.
 function symphonySign(ctx, x, z0, z1, y0, y1, v0) {
   const { THREE } = ctx;
+  const W = z1 - z0, Ht = y1 - y0, roof = v0 + Ht;
+  const CAP = 2.05, SC = 1.45, AMP = 2.45, LEAD = 2.67, TOPGAP = 2.4, LEFT = 1.0, LEN2 = 18.4, WORD = 1.2, SX = 1.4, RAIL = 0.35;
+  const BL = 0.6, BW = 19.4, BB = roof - TOPGAP - CAP - LEAD - 0.5, BH = roof - 1.3 - BB;   // texture box, metres
+  const PPM = 1024 / BW;
   const cv = document.createElement('canvas');
-  cv.width = 1024; cv.height = 512;
+  cv.width = 1024; cv.height = Math.round(BH * PPM);
   const g = cv.getContext('2d');
   g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
-  g.fillStyle = '#fff'; g.textBaseline = 'alphabetic';
-  g.font = '600 270px Georgia, "Times New Roman", serif';
-  const w = g.measureText('SPALDING').width, sx = Math.min(1, 1000 / w), x0 = (1024 - Math.min(w, 1000)) / 2;
-  g.setTransform(sx, 0, 0, 1, x0, 0);
-  g.fillText('KING &', 0, 222);
-  g.fillText('SPALDING', 0, 482);
+  g.textBaseline = 'alphabetic';
+  const FONT = 'Georgia, "Times New Roman", serif';
+  // font px that gives glyph c an ink height of h metres
+  const size = (c, h) => { g.font = `400 100px ${FONT}`; return h * PPM * 100 / g.measureText(c).actualBoundingBoxAscent; };
+  const pxCap = size('K', CAP), pxSC = size('K', SC), pxAmp = size('&', AMP);
+  const glyphs = (t) => [...t].map((c, i) => [c, c === '&' ? pxAmp : (i === 0 || t[i - 1] === ' ') ? pxCap : pxSC]);
+  const adv = ([c, px]) => { g.font = `400 ${px}px ${FONT}`; return g.measureText(c).width * (c === '&' ? 1 : SX); };
+  const L1 = glyphs('KING &'), L2 = glyphs('SPALDING');
+  const track = (LEN2 * PPM - L2.reduce((s, q) => s + adv(q), 0)) / (L2.length - 1);
+  const line = (gs, base) => {
+    const x0 = (LEFT - BL) * PPM;
+    let px = x0;
+    g.fillStyle = '#f00';
+    for (const q of gs) {
+      if (q[0] === ' ') { px += WORD * PPM - track; continue; }   // word gap measured ink to ink
+      g.font = `400 ${q[1]}px ${FONT}`;
+      g.save(); g.translate(px, base); g.scale(q[0] === '&' ? 1 : SX, 1); g.fillText(q[0], 0, 0); g.restore();
+      px += adv(q) + track;
+    }
+    g.globalCompositeOperation = 'lighter'; g.fillStyle = '#0f0';   // mounting rail just under the baseline
+    g.fillRect(x0, base + 0.08 * PPM, px - track - x0, RAIL * PPM);
+    g.globalCompositeOperation = 'source-over';
+  };
+  const base1 = (BB + BH - (roof - TOPGAP - CAP)) * PPM;
+  line(L1, base1); line(L2, base1 + LEAD * PPM);
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.NoColorSpace;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.anisotropy = 4;
   // quad spans z0..z1 on the plane x, facing -x; aS = (metres along the face from its south end, metres above pad)
-  const W = z1 - z0, Ht = y1 - y0;
   const P = [x, y0, z1, x, y0, z0, x, y1, z0, x, y1, z1];
   const A = [0, v0, 0, 0, W, v0, 1, 0, W, v0 + Ht, 1, 1, 0, v0 + Ht, 0, 1];
   const geo = new THREE.BufferGeometry();
@@ -691,16 +718,20 @@ uniform sampler2D uSign; varying vec4 vS;
 float thinS(float d, float hw, float aa) { return (1.0 - smoothstep(hw - aa, hw + aa, d)) * min(1.0, hw / aa); }`,
     fragmentMain: /* glsl */ `
 float au = max(fwidth(vS.x), 1e-4), av = max(fwidth(vS.y), 1e-4);
-// letters sit inside the face with a margin: texture box = 1.4 .. W-1.4 along, 1.2 .. H-1.0 up
-vec2 tq = vec2((vS.x - 1.4) / (${W.toFixed(3)} - 2.8), (vS.y - ${(v0 + 1.2).toFixed(2)}) / (${Ht.toFixed(3)} - 2.2));
+// texture box: BL .. BL+BW metres from the north end, BB .. BB+BH metres above the pad
+vec2 tq = vec2((${W.toFixed(3)} - vS.x - ${BL.toFixed(2)}) / ${BW.toFixed(2)}, (vS.y - ${BB.toFixed(3)}) / ${BH.toFixed(3)});
 float inBox = step(0.0, tq.x) * step(tq.x, 1.0) * step(0.0, tq.y) * step(tq.y, 1.0);
-float letter = smoothstep(0.35, 0.65, texture2D(uSign, vec2(1.0 - tq.x, tq.y)).r) * inBox;
+vec2 sg = texture2D(uSign, tq).rg; float tpp = max(au, av) * ${(1024 / BW).toFixed(2)};   // texels per pixel
+// sharp edges up close; far away the mip average is the coverage (thresholding it would erase thin strokes)
+vec2 cov = mix(smoothstep(0.35, 0.65, sg), min(vec2(1.0), sg * 1.3), clamp(tpp - 0.5, 0.0, 1.0)) * inBox;
+float letter = cov.x, rail = cov.y;
 float fin = thinS(abs(fract(vS.x / 0.75 + 0.5) - 0.5) * 0.75, 0.11, au);
 float band = thinS(abs(fract(vS.y / 4.1) * 4.1 - 0.25), 0.07, av);
 float fine = smoothstep(1.0, 3.5, min(0.75 / au, 1.4 / av));
 vec3 glass = ${L('#7F9DB8')} * 0.9 + mix(uHorizon, uSkyMid, 0.8) * 0.07, alu = vec3(0.78, 0.81, 0.83);
 vec3 wall = mix(mix(glass, alu, 0.3), mix(glass, alu, max(fin, band)), fine);
 albedo = mix(wall, ${L('#4A5058')}, letter);   // dark metal letters by day, lit white at night
+albedo = mix(albedo, ${L('#3A3F45')}, rail * (1.0 - letter));   // rails stay dark
 emissive += vec3(1.0, 0.98, 0.94) * 1.5 * letter * uNight;`,
   });
   const m = new THREE.Mesh(geo, mat);

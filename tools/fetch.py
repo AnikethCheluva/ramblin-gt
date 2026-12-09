@@ -11,8 +11,9 @@ UA = {"User-Agent": "ramblin-bake/0.1 (campus model bake script)"}
 
 LAT0, LON0 = 33.77466, -84.39733
 # N 33.7965 (z -2415): the detailed core reaches over Atlantic Station (the District, Atlantic Commons, the 17th St
-# bridge) so its street grid, footways and low buildings bake like campus does.
-CORE = (33.7660, -84.4100, 33.7965, -84.3830)          # S, W, N, E
+# bridge) so its street grid, footways and low buildings bake like campus does. W -84.4200 (x -2100): West Midtown
+# (Howell Mill, Marietta St, Huff Rd, King Plow) has its side streets, warehouses, trees and 5 m terrain too.
+CORE = (33.7660, -84.4200, 33.7965, -84.3830)          # S, W, N, E
 _KX = 111320 * math.cos(math.radians(LAT0))
 # Outer OSM bbox = the terrain grid below (x -2400..3680, z -2720..2640), so the east and north have streets too.
 OUTER = (LAT0 - 2640 / 110574, LON0 - 2400 / _KX, LAT0 + 2720 / 110574, LON0 + 3680 / _KX)
@@ -67,6 +68,7 @@ Q_OUTER = """[out:json][timeout:300][maxsize:1073741824];
   way["natural"~"wood|water|scrub"]({b}); relation["natural"~"wood|water"]({b});
   way["landuse"~"^(commercial|retail|industrial|railway|construction)$"]({b});
   way["building"]["name"]({b});
+  way["railway"="rail"]({b});
 );
 out body;
 >;
@@ -105,7 +107,8 @@ def overpass(query, out):
             return
         except Exception as e:  # network, 429, 504, bad body
             print("fail", url, str(e)[:160], flush=True)
-            time.sleep(wait)
+            ra = getattr(e, "headers", None) and e.headers.get("Retry-After")    # a 429 says how long to wait
+            time.sleep(max(wait, int(ra)) if ra and ra.isdigit() else wait)
             wait = min(wait * 2, 120)
     if have:
         print("WARNING overpass failed, keeping the old", out, "(fetched with a different query)", flush=True)

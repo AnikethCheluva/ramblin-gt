@@ -310,6 +310,11 @@ def add_building(key, t, g, is_part):
         cen = p.centroid
         outer = key in outer_ids and not in_core(cen.x, cen.y)
         h, mh, rh, lv = height_of(t, p.area)
+        # West Midtown strip (in the core, west of its old edge at x -1172): its untagged warehouses, shops and offices
+        # are mostly one or two storeys, so the generic 9-19 m default reads three storeys too tall there.
+        if not outer and cen.x < -1172 and num(t.get("height")) is None and not num(t.get("building:levels")) \
+                and (t.get("building") or "yes") in ("yes", "retail", "commercial"):
+            h = min(5.5 + math.sqrt(p.area) / 12, 10.0)
         if outer and not (h >= 12 or p.area >= 2000):
             continue
         r, holes = encode_poly(p, 0.4)
@@ -397,12 +402,25 @@ def turn_only(v):
     return sum(1 for e in (v or "").split("|") if e and set(e.split(";")) <= TURN)
 
 
-roads, areas = [], []
+roads, areas, rails = [], [], []
 for key, e in ways.items():
     if isinstance(key, tuple):
         continue
     t = e.get("tags") or {}
     hw = t.get("highway")
+    if t.get("railway") == "rail" and not hw:    # main lines and sidings: ground.js lays a 6 m ballast bed per track
+        c = way_coords(e)
+        if len(c) >= 2:
+            ls = LineString(c).simplify(0.3)
+            rd = {"id": "w%d" % key, "k": "rail", "p": [v for xy in ls.coords for v in (dm(xy[0]), dm(xy[1]))], "w": 60}
+            if t.get("bridge") and t["bridge"] != "no":
+                rd["br"] = 1
+            if t.get("tunnel") and t["tunnel"] != "no":
+                rd["tn"] = 1
+            if num(t.get("layer")):
+                rd["ly"] = int(num(t["layer"])) * (-1 if str(t["layer"]).startswith("-") else 1)
+            rails.append(rd)
+        continue
     if not hw or hw in ("proposed", "construction", "elevator", "corridor", "raceway", "abandoned", "razed"):
         continue
     if t.get("indoor") == "yes" or (t.get("level", "0").lstrip("-").replace(".", "").isdigit() and float(t.get("level", "0").split(";")[0]) < 0):
@@ -540,7 +558,8 @@ for rd in roads:
         got.append((rd, w))
 for rd, w in got:
     rd["w"] = w
-print("roads", len(roads), "kerb-matched", len(got))
+print("roads", len(roads), "kerb-matched", len(got), "rails", len(rails))
+roads += rails     # after the street passes above, so no lane or kerb rule ever sees a track
 
 # ------------------------------------------------------------------ areas
 

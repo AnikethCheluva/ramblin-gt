@@ -2,3 +2,4 @@ node_modules/
 dist/
 .DS_Store
 data/raw/dem3dep.tif
+__pycache__/

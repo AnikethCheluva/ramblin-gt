@@ -282,6 +282,28 @@ Re-researched 2026-12-08 (photos below were viewed; they sit in the wf22 scratch
   and a top ladder truss), visible above the end faces.
 - **West end bay** (faces campus) carries **KING & SPALDING** in serif capitals on two lines ("KING &" over
   "SPALDING") at the top, dark metal letters by day, lit white at night. No sign on the east face (sunset photo).
+- **Sign measured 2026-12-09** (user: "font looks too big"). Photos: the 2023 aerial (above; crop measured at 5x,
+  scale 10.5 px/m from the 4.2 m floor pitch and the 25 m roof-to-sail-tip rise), a near-frontal dusk drone photo
+  in the Daily Report (law.com, 2019-02-01, "in time for Super Bowl, King & Spalding lights up Atlanta skyline"; scale
+  from the ampersand, which the article gives as 8 ft), and `Atlanta_Midtown_at_night.jpg`. Installed Feb 2019, LED
+  channel letters, 10,800 lb, 80-100 lb per letter (same article; Henry Inc. lists letters on the east and west
+  elevations, not verified on the east face).
+  - Wordmark: two lines, **left-aligned**, classic serif in **small caps** (tall K and S initials, the rest small
+    caps at 0.70 of the initial), regular weight, wide letters, a traditional ampersand.
+  - Initial caps 2.05 m (about half a floor), small caps 1.45 m, ampersand 2.45 m (8 ft), baseline to baseline
+    2.67 m; the whole block is about 4.7-5.1 m tall (aerial 4.9 m, dusk 4.65 m), about 1.2 floors.
+  - Top of the first cap line 1.5-3.3 m below the roof (aerial 1.5, night 1.7, dusk 3.3; built 2.4 m); bottom of
+    "SPALDING" about 7.1 m below the roof, so the lower half of the 161-175 m band is plain fins.
+  - "SPALDING" spans 0.82-0.89 of the bay width (dusk 0.82, aerial 0.86, night 0.89; built 18.4 m = 0.84 of 21.9 m);
+    "KING &" about 0.68 of "SPALDING" (built 12.7 m), with a 1.2 m gap before the "&". In the dusk photo the
+    letters nearly touch (0-2 px gaps) while the gap before "&" is 9 px, so the word break is clear. Lines start about 0.3-1.6 m in from the north edge
+    (built 1.0 m), so the right (south) margin is larger.
+  - Colour: charcoal metal by day with a dark mounting rail under each line (aerial; built 0.35 m tall, the length
+    of its line, dark day and night); white light at night, the face behind dark; lit offices resume about 2 m
+    below "SPALDING" (the sign quad now covers only 167 m to the roof, the fin mesh with night windows below).
+  - Built in `symphonySign()`: Georgia 400 at those sizes, small caps drawn as smaller capitals, glyphs (not the
+    "&") widened 1.4x because the real face is wider than Georgia, tracking about 0.4 m; letters in the texture's red
+    channel, rails in green; texture box = the lettering rectangle only.
 - **Night:** the seam slots are a full-height cyan-blue LED line; the crown frame and the sails glow cyan-blue from
   inside, brighter toward the tips; the sail seams stay dark slits by day; the sign is white; offices warm.
 - **Podium:** glass curtain-wall block about 14 storeys (54 m) with a rounded north-west corner, roof garden and white

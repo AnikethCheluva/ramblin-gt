@@ -6,7 +6,7 @@
 export const KEYMAP = {
   KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left',
   KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump',
-  KeyC: 'down', KeyE: 'interact', KeyB: 'transform', KeyF: 'fire', KeyM: 'map',
+  KeyC: 'down', KeyQ: 'interact', KeyE: 'inventory', KeyB: 'transform', KeyF: 'fire', KeyM: 'map',
   Tab: 'scan', KeyT: 'scan', Escape: 'menu', KeyH: 'horn', KeyR: 'reset', KeyV: 'camera', KeyG: 'ability',
   KeyX: 'ability2', Digit1: 'slot1', Digit2: 'slot2', Digit3: 'slot3',
 };
@@ -35,7 +35,9 @@ export function createInput(canvas) {
   addEventListener('keydown', (e) => {
     const a = KEYMAP[e.code];
     if (!a) return;
-    if (!state.enabled && a !== 'menu' && a !== 'map') return;   // menus keep Tab / Space / arrows
+    const t = e.target;
+    if (t && (t.isContentEditable || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !/^(range|checkbox|radio|button|submit|color)$/.test(t.type)))) return;   // typing text is not playing; sliders still let Esc close menus
+    if (!state.enabled && a !== 'menu' && a !== 'map' && a !== 'inventory') return;   // menus keep Tab / Space / arrows
     if (a === 'scan' || a === 'jump' || e.code.startsWith('Arrow')) e.preventDefault();
     if (e.repeat) return;
     down(a);
@@ -129,6 +131,8 @@ export function createInput(canvas) {
       b.textContent = d.label;
       b.style.cssText = 'width:64px;height:64px;border-radius:50%;border:2px solid #B3A369;background:rgba(0,48,87,.72);color:#fff;font:600 12px/1 ui-monospace,Menlo,monospace;touch-action:none';
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); pointerAction.set(e.pointerId, d.action); down(d.action); });
+      // no compatibility click after a tap: it would land on whatever the button just opened (the map's CLOSE)
+      b.addEventListener('touchend', (e) => e.preventDefault(), { passive: false });
       const release = () => up(d.action);
       b.addEventListener('pointerup', release); b.addEventListener('pointercancel', release); b.addEventListener('pointerleave', release);
       if (d.hidden) b.style.display = 'none';

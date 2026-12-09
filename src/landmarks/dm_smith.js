@@ -626,7 +626,7 @@ export async function build(ctx) {
     spout(fX(ZN, XS, XE, -1), 212.4 - XS);
   });
 
-  // ---------------------------------------------------------------- site: planting beds, lamps, monument sign
+  // ---------------------------------------------------------------- site: planting beds, lamps
   const treeless = [];
   const rect = (x0, z0, x1, z1) => new Float32Array([x0, z0, x1, z0, x1, z1, x0, z1]);
   run('site', () => {
@@ -659,14 +659,7 @@ export async function build(ctx) {
       box(F, -0.11, 0.11, -0.11, 0.11, g + 3.95, g + 4.08, c.dark, [DARK, 0, 0, 0], 'bot');
       col.addCircle(x, z, 0.18, { top: g + 4.1, bottom: g - 0.3, id: id('lamps') }, 6);
     }
-    // monument sign near the south-west corner (plain stone, no lettering or logo)
-    {
-      const x = 181.6, z = 126.6, g0 = Math.min(hAt(x - 0.8, z), hAt(x + 0.8, z)), g1 = Math.max(hAt(x - 0.8, z), hAt(x + 0.8, z));
-      const F = fX(z, x - 0.8, x + 0.8, -1);
-      box(F, 0, 1.6, -0.15, 0.15, g0 - 0.3, g1 + 1.1, c.stone, [STONE, 0, 0, 0], 'bot');
-      box(F, 0.12, 1.48, 0.15, 0.17, g1 + 0.35, g1 + 0.95, c.dark, [DARK, 0, 0, 0], 'bot back');
-      col.addBox(x, z, 0.8, 0.15, 0, { top: g1 + 1.1, bottom: g0 - 0.3, id: id('sign') });
-    }
+    // (the building ID monument near the south-west corner is part of the campus sign system: gt_signs.js / _signs.js)
   });
 
   // Porch and stair areas stay clear of trees and grass tufts.

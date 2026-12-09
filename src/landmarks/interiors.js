@@ -1,5 +1,5 @@
-// Walk-in interiors. Press E at a building's real door: a fade, the room (built on first entry from
-// src/interiors/<key>.js with the kit) and you stand inside; E at the exit door brings you back out.
+// Walk-in interiors. Press Q at a building's real door: a fade, the room (built on first entry from
+// src/interiors/<key>.js with the kit) and you stand inside; Q at the exit door brings you back out.
 //
 // How it fits in (see src/interiors/README.md for the author contract):
 // - Rooms live 2 km above their own building (same x/z, so the minimap still shows you there), each interior at its
