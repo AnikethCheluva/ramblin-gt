@@ -176,7 +176,9 @@ export async function build(ctx) {
   const qx = (m, z0, z1, x, y0, y1, s) => m.face([[x, y0, z0], [x, y0, z1], [x, y1, z1], [x, y1, z0]], [s, 0, 0], [z0, z1, z1, z0]);
   const flat = (m, x0, z0, x1, z1, y, d = 1) => m.face([[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], [0, d, 0]);
   const gbox = (x0, z0, x1, z1, h, lift = 0) => { const g = maxH(x0, z0, x1, z1); k.box(x0, z0, x1, z1, Math.min(H(x0, z0), H(x1, z1)) - 0.3, g + lift + h); return g + lift; };
-  const drape = (kind, hex, x0, z0, x1, z1, lift = 0.06) => { G.S(kind, hex); G.drape(rect(x0, z0, x1, z1), lift); };
+  // Lots and lawns stand 9 cm up, clear of the OSM service drives ground.js lays across them at 5 cm (some run on past
+  // the lots, so they stay drawn); the paint 4 cm above that.
+  const drape = (kind, hex, x0, z0, x1, z1, lift = 0.09) => { G.S(kind, hex); G.drape(rect(x0, z0, x1, z1), lift); };
 
   // ------------------------------------------------ shell walls (openings: [x centre, width, open])
   const DW = 4.6, DH = 4.9;
@@ -313,7 +315,7 @@ export async function build(ctx) {
   for (let x = -788; x <= -746; x += 2.7) { lineX(x, S, -1306.9); lineX(x, -1293.6, -1288.4); }
   for (let z = -1374; z <= -1300; z += 2.7) { lineZ(z, -734, -728.6); lineZ(z, -711.4, -706.2); }
   for (let x = -800; x <= -746; x += 2.7) { lineX(x, -1388.7, -1383.3); lineX(x, -1412.7, -1407.3); }
-  for (const [x0, z0, x1, z1, hex] of paint) { G.S(K.PLAIN, hex); G.drape(rect(x0, z0, x1, z1), 0.1); }
+  for (const [x0, z0, x1, z1, hex] of paint) { G.S(K.PLAIN, hex); G.drape(rect(x0, z0, x1, z1), 0.13); }
 
   // yellow painted curbs and clipped hedges along the office front
   k.S(K.PLAIN, '#E2A21B');

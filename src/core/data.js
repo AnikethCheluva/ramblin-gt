@@ -35,7 +35,6 @@ const FIX = {
   w42872564: { color: '#9A4B36' },                    // Nelson-Shell: brick like Maulding
   w42825900: { color: '#9A4B36' },                    // Zbar Hall: brick like the Olympic-era halls
   w977377065: { h: 12.5, lv: 2, arch: 'modern', color: '#8E6650' },   // Kendeda: 2 storeys, recycled brick + treated wood, glass
-  r302115: { arch: 'office', color: '#E6E4DE', win: [1.5, 0.96, 0.38, 0.93] },   // Skiles: glass ribbons between white spandrels
   w88636657: { arch: 'concrete', color: '#B0623F', win: [6.0, 0.1, 0.35, 0.8] },   // Boggs: nearly blank brick, slot windows
   r3178624_1: { h: 26, lv: 6, arch: 'concrete', color: '#A9583B', win: [5.0, 0.18, 0.3, 0.8] },   // Howey H block
   r3178624: { h: 9, lv: 2, arch: 'concrete', color: '#A9583B', win: [5.0, 0.0, 0, 0] },            // Howey lecture-hall wing
@@ -45,7 +44,6 @@ const FIX = {
   // accuracy round 2 (campus materials audit). roof / rh: roof:shape and roof:height overrides.
   w43332682: { arch: 'modern', color: '#9A4B36', lv: 4 },   // Whitaker (2003): red brick like Petit / ES&T
   w42872637: { h: 11.5, lv: 2, arch: 'modern', color: '#9A4B36', win: [3.2, 0.5, 0.3, 0.8] },   // Instructional Center: two storeys, brick
-  w42877900: { arch: 'industrial', color: '#A7A9A6', rc: '#E6E2D6', h: 20, roof: 'round', rh: 5.5 },   // Brock IPF: ash-grey corrugated walls, bone-white curved metal roof (Fabral)
   w42796721: { h: 12.5, lv: 2, rh: 4.5 },             // President's House: two storeys under a hipped slate roof
   w42726100: { arch: 'historic', h: 15, lv: 3 },      // O'Keefe Main: 1920s brick school, stone trim
   w42706129: { arch: 'modern', color: '#9A4B36', win: [3.0, 0.5, 0.3, 0.82] },   // Pettit MiRC: brick, punched windows
@@ -151,6 +149,33 @@ function fixTerrain(t, H) {
       const px = x0 + i * dx - 888, pz = z0 + j * dx - 885, t = px * 0.856 + pz * 0.517, s = Math.abs(pz * 0.856 - px * 0.517);
       const e = Math.min(1, (38 - s) / 8, (t + 30) / 10, (90 - t) / 10), k = j * nx + i;
       if (e > 0) H[k] -= e * Math.max(0, H[k] - (10 + 1.8 * Math.min(1, Math.max(0, (t + 15) / 90))));
+    }
+  }
+  // Roads under bridges near Civic Center: the bare-earth DEM fills the hole under a deck from its abutments, so the
+  // road humped or tilted up into the girders. Each bed [x, z, y, ...] is graded straight between its points (the road's level beyond the hump):
+  // grid vertices from n metres on the left of each piece (seen along it) to r metres on its right, 5 m past its ends.
+  // Only lowers. The right limit keeps the abutment rows behind the ramp, so no pit opens beside a deck's end.
+  // - w953275093, the SB entry from Williams St, under the south ends of the Spring-Techwood Connector and its ramp onto
+  //   the Connector (w9236719): 5.2 -> 10.6 -> 6.2 along it, 2.3 m under the Spring-Techwood deck. The row at z 860
+  //   (the abutments between the two decks) keeps its height.
+  // - w1467383127, the same ramp on east under Ted Turner Dr's south end (w38976112): 7.8 -> 11.1, its right edge
+  //   on the abutment at 13.8, 3.3 m under the deck.
+  // - The NB main line (w337901447) under the Spring-Techwood Connector, its ramp and their sidewalks: its median-side
+  //   lanes rose 0.9 m above the centreline (9.3 vs 8.4), 4.0 m under the girders; graded level across, lanes,
+  //   shoulders and the next grid vertex (16 m each side).
+  // - The NB exit to Spring St (w9235901) under the Spring-Techwood's north end: 8.5 between 8.3 and 7.3, its lanes'
+  //   edge 9.2, 4.6 m under the girders.
+  for (const [P, n, r] of [[[753, 854, 5.2, 789, 856, 6.2], 10, 4], [[828, 879, 7.8, 852, 893, 8.6], 10, 4],
+    [[752, 738, 8.2, 786, 783, 8.6, 811, 808, 9.1], 16, 16], [[801, 788, 8.3, 761, 719, 7.3], 4, 4]]) for (let q = 0; q + 5 < P.length; q += 3) {
+    const [ax, az, ya, bx, bz, yb] = P.slice(q, q + 6);
+    const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, R = L + n + 5;
+    for (let j = Math.floor((Math.min(az, bz) - R - z0) / dx); j <= Math.ceil((Math.max(az, bz) + R - z0) / dx); j++) {
+      for (let i = Math.floor((Math.min(ax, bx) - R - x0) / dx); i <= Math.ceil((Math.max(ax, bx) + R - x0) / dx); i++) {
+        const px = x0 + i * dx - ax, pz = z0 + j * dx - az, t = px * ux + pz * uz, s = pz * ux - px * uz;   // s: + right
+        if (s > r || s < -n || t < -5 || t > L + 5) continue;
+        const k = j * nx + i;
+        H[k] = Math.min(H[k], ya + (yb - ya) * Math.min(1, Math.max(0, t / L)));
+      }
     }
   }
   // Bobby Dodd Stadium: the field is flat at the turf (field top -4.72); the DEM rises up to 1.1 m at both ends.

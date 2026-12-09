@@ -24,6 +24,8 @@ const MODULES = [
   ['landmarks', null],
   ['trees', () => import('./modules/trees.js')],
   ['highway', () => import('./modules/highway.js')],
+  ['signals', () => import('./modules/signals.js')],
+  ['rockets', () => import('./modules/rockets.js')],
   ['player', () => import('./modules/player.js')],
   ['multiplayer', () => import('./modules/multiplayer.js')],
   ['wreck', () => import('./modules/wreck.js')],

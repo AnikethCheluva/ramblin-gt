@@ -426,8 +426,10 @@ export async function init(ctx) {
   // Spring St, z 684) or the floor under it is not carved (some ramps far off campus).
   const LOW_CLEAR = 4.1, UNDER = 1.2 + 0.7;   // slab plus the usual girders the landmarks hang under a deck
   const dks = (ctx.ground?.decks || []).map((d) => ({ d, bb: d.ring.reduce((b, v, i) => { const k = i & 1; b[k] = Math.min(b[k], v); b[k + 2] = Math.max(b[k + 2], v); return b; }, [Infinity, Infinity, -Infinity, -Infinity]) }));
-  const lowDeck = (x, y, z) => dks.some(({ d, bb }) => x >= bb[0] && x <= bb[2] && z >= bb[1] && z <= bb[3] && inRing(x, z, d.ring)
-    && (() => { const top = d.heightAt(x, z); return top - y >= 2 && top - UNDER - y < LOW_CLEAR; })());
+  const lowDeck = (x, y, z) => dks.find(({ d, bb }) => x >= bb[0] && x <= bb[2] && z >= bb[1] && z <= bb[3] && inRing(x, z, d.ring)
+    && (() => { const top = d.heightAt(x, z); return top - y >= 2 && top - UNDER - y < LOW_CLEAR; })())?.d;
+  // Every low-deck sample, for the snapshot tool: [x, z, deck id, clearance under the girders].
+  const lowCuts = (window.__highway = { lowCuts: [] }).lowCuts;
   // Smooth (rounds off the jogs between ways and the ramp joins). Heights get a 5-sample (+-8 m) median first, so one
   // bad sample (a deck edge, a lid) cannot make a car jump; on the way's own deck the smoothed height never drops under
   // the deck (smoothing toward the approach left cars 1 m into the slab). The low-deck test runs on the smoothed
@@ -450,7 +452,11 @@ export async function init(ctx) {
       const h = H(x, z);
       return Math.min(Math.max(y, h), Math.max(h, rw.pts[i][2]) + 0.3);
     });
-    const bad = xs.map((x, i) => !rw.pts[i][3] && lowDeck(x, ys[i], zs[i]));
+    const bad = xs.map((x, i) => {
+      const d = !rw.pts[i][3] && lowDeck(x, ys[i], zs[i]);
+      if (d) lowCuts.push([+x.toFixed(1), +zs[i].toFixed(1), d.id, +(d.heightAt(x, zs[i]) - UNDER - ys[i]).toFixed(2)]);
+      return !!d;
+    });
     for (let i = 0; i < bad.length;) {
       if (bad.slice(Math.max(0, i - 3), i + 4).some(Boolean)) { i++; continue; }
       let j = i;

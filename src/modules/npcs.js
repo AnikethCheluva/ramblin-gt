@@ -493,9 +493,10 @@ export function createNpcs(ctx) {
 // ---------------------------------------------------------------- street traffic
 // Cars on the campus streets around the player (about 18 at rush hour, a few at night). Each follows the OSM street
 // graph in its own lane on the right (one-way streets respected), slows for turns, keeps its distance to the car or
-// Stinger bus ahead (buses are stingers.js's, read from ctx.stingers) and stops for the player and the parked Wreck.
+// Stinger bus ahead (buses are stingers.js's, read from ctx.stingers), stops for the player and the parked Wreck, and
+// obeys the traffic signals (ctx.signals.stopAhead: stop at the stop bar on red, and on yellow when there is room).
 // One instanced draw call; lamps glow at night.
-// ponytail: no signals and no traffic colliders (cars yield to the player instead); add both if traffic gets busier.
+// ponytail: no traffic colliders (cars yield to the player instead); add them if traffic gets busier.
 const DRIVE = { trunk: 15, primary: 14, secondary: 13, tertiary: 11, unclassified: 10, residential: 9, trunk_link: 11, primary_link: 11, secondary_link: 10, tertiary_link: 9 };
 const BIG_TUNNEL = /^(trunk|primary|secondary)/;
 const MAXC = 24, T_IN = 55, T_OUT = 210, T_GONE = 260, TCELL2 = 32;
@@ -706,7 +707,7 @@ function createTraffic(ctx) {
         }
         fill = false;
       }
-      const wk = ctx.wreck, wOn = wk && !wk.occupied, play = ctx.state === 'play';
+      const wk = ctx.wreck, wOn = wk && !wk.occupied, play = ctx.state === 'play', SG = ctx.signals;
       for (let i = 0; i < list.length; i++) {
         const c = list[i];
         if (!c.on) continue;
@@ -724,6 +725,9 @@ function createTraffic(ctx) {
         }
         tgt = busYield(c, fx, fz, tgt);
         if (tgt < 0) { c.on = false; continue; }   // a Stinger ran into it (buses keep the wall-clock timetable)
+        // signals: brake at 3 m/s2 aiming 0.8 m short of the stop bar; the 9 m/s2 brake limit lets cars run on to about
+        // 0.5 m short. stopAhead lets through a car that is in the junction or can no longer stop.
+        if (SG) { const d = SG.stopAhead(c.x + fx * c.half, c.z + fz * c.half, c.yaw, c.v, c.y); if (d < 90) tgt = Math.min(tgt, Math.sqrt(6 * Math.max(0, d - 0.8))); }
         c.v += clamp(tgt - c.v, -9 * dt, 2.5 * dt);
         c.t += c.v * dt;
         for (let g = 0; g < 3 && c.t >= EL[c.e]; g++) {

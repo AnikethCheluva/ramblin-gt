@@ -374,6 +374,22 @@ export async function build(ctx) {
   solid(GLC, Y(HB[2]), ybG - 2, 'glc');
   solid(SAIL, sr(664), Y(HB[2] - 0.5), 'glc-sail', false);
   pave(650, 663.8, -229.4, -222.6, 0.12, '#9C6550');   // brick corner plaza where OSM's wedge was
+  // The second-floor link to the hotel over the open courtyard passage from 5th St (not in OSM; "connected ... by a
+  // bridge on the second floor", the GLC floor plans and the 2007 Tech Trolley photo): one glazed storey on a grey
+  // metal band, a frameless glass canopy toward 5th St. It gets its own pad so the curtain-wall sill sits at Y(6.4);
+  // the soffit is 5 m over the passage paving, and the collider spans only the bridge so the passage stays open.
+  {
+    const x0 = 698.9, x1 = 706.1, zN = -222.5, zS = -217, r = rect(x0, x1, zN, zS);
+    pad = H(702.5, -219.75) - 0.5;
+    const face = (y0, y1) => { wall(x0, zN, x1, zN, Y(y0), Y(y0), Y(y1), Y(y1)); wall(x1, zS, x0, zS, Y(y0), Y(y0), Y(y1), Y(y1)); };
+    style(PLAIN, '#7B8494'); face(5.5, 6.4); face(9.9, 10.5);
+    glassS('#4E5E66', 1.5, 3.5, 0.5); face(6.4, 9.9);
+    style(PLAIN, '#8A9099', [0.25, 0, 0, 0]); hpoly(r, Y(5.5), false);   // soffit with downlights
+    style(ROOF, '#8E8C86', [0, sd(), 0, 0]); hpoly(r, Y(10.5));
+    style(PLAIN, '#9FB2B8', [0.1, 0, 0, 0]); obox(702.5, zN - 1.25, 1, 0, 2.9, 1.25, Y(4.4), Y(4.48));
+    style(PLAIN, '#B9BDC2'); for (const x of [700, 702.5, 705]) obox(x, zN - 1.15, 0, 1, 1.15, 0.05, Y(4.48), Y(4.62));
+    solid(r, Y(10.5), Y(5.5), 'glc-bridge');
+  }
 
   // ================================================================== Barnes & Noble (w179047236) and Scheller (w42706834)
   {

@@ -259,23 +259,46 @@ Ground = terrain under the centre (m relative to Tech Green / ASL).
 - Photos: `Georgia_Pacific_Tower__Atlanta__GA.jpg` (steps and slots),
   `Cyclists_passing_through_Centennial_Olympic_Park_w.jpg` (far left, pink slab).
 
-### 9. 1180 Peachtree (Symphony Tower)
-- **OSM:** **w885660351**, h 200, 41 levels, outer.
-  - The ring runs 126 x 35 m E-W (x 1152..1278). The tower slab is the east part, about x 1172..1278. The rounded
-    west end (x 1152..1172) is the lobby.
-  - Check against an aerial: OSM gives the whole ring one 200 m height. Inferred: the west 20 m is low.
-- **Height:** **200.2 m** (2006, Pickard Chilton, 41 floors).
-- **Crown:** the north and south long faces are **curved glass planes** that rise above the roof as two free-standing
-  glass **"sail" fins**.
-  - Each fin sweeps up toward one end to a sharp point, about 15-20 m above the roof (estimated from photos 08 and 12).
-  - The two fins are offset, so from the side they read like the peaks of a wave.
-  - An open steel-frame lattice backs the fins.
-- **Colour:** blue-silver glass `#7F9BB3` (sky reflections, shade `#4C6378`), bright aluminium mullion fins
-  `#D3D8DC`, giving vertical pinstripes.
-- **Night:** fins lit from inside, cool white.
-- **Ground:** 11.6 / 296 ASL.
-- Photos: `1180_Peachtree.jpg` (fin close up), `Promenade_2__1180_Peachtree.jpg`,
-  `Sunset_view_of_the_midtown_Atlanta_skyline_from_th.jpg` (the fins glowing at sunset, right of the frame).
+### 9. 1180 Peachtree (Symphony Tower, King & Spalding HQ)
+Re-researched 2026-12-08 (photos below were viewed; they sit in the wf22 scratch dir, not in the project).
+- **Facts:** 41 floors, 2006, Pickard Chilton with Kendall/Heaton, Hines; 200 m (657 ft) to the top of the crown
+  (Wikipedia). Pickard Chilton: "over 645 feet", crown a "steel and glass veil" 120 ft above the roof. Wikipedia: two
+  glass fins rise from the north and south walls, lit from inside at night (a Gothic reading); 1,200-space deck.
+  The Calatrava Symphony Center planned on its 14th Street side was cancelled in 2009, so nothing is attached.
+- **Site:** NW corner of Peachtree St and 14th St: 14th runs along the south face (z about -1325), Peachtree about
+  25 m east of the east face.
+- **OSM parts of w885660351** (game metres): shaft x 1215.8..1273.8, z -1373.4 (north face) .. -1338.8 (south face);
+  north/south strips w1451518603/604 (176 m, the sail walls); core w1451518608 (155 m) with a 21.9 m bay standing
+  3.7 m proud on the east end (z -1366.9..-1345.0), so the corners are notched. West of x 1215.8 the podium:
+  w885660381 54 m with a pointed/rounded west nose, edge strips at 42.8 m, a 9 m entry tip (w1424485361) and rooftop
+  pavilions at 56.6-57.8 m.
+- **Measured from photos:** end-face roof about 175 m (aerial 2023 and the BeltLine sunset view, 25-27 m below the sail
+  tops); sail tops nearly level about 197-198 m with the corners turned up to about 200 m; the long faces bow inward
+  from about 120 m to about 6 m in at the top (end views show a pointed Gothic arch split at the apex); each long face
+  has a full-height seam slot about 45% along (west of centre on the south face, east of centre on the north face).
+- **Facade:** long faces: blue-silver glass in a white aluminium grid (mullions plus wide floor bands). The east
+  end (bay facing Peachtree St included) is the same grid. Only the west sign bay has dense vertical white fins
+  (pinstripes); the strips beside it are grid (aerial 2023, `Symphony_Tower.jpg`, Botanical Garden view). Behind each sail an open white steel truss (portal frames with X braces
+  and a top ladder truss), visible above the end faces.
+- **West end bay** (faces campus) carries **KING & SPALDING** in serif capitals on two lines ("KING &" over
+  "SPALDING") at the top, dark metal letters by day, lit white at night. No sign on the east face (sunset photo).
+- **Night:** the seam slots are a full-height cyan-blue LED line; the crown frame and the sails glow cyan-blue from
+  inside, brighter toward the tips; the sail seams stay dark slits by day; the sign is white; offices warm.
+- **Podium:** glass curtain-wall block about 14 storeys (54 m) with a rounded north-west corner, roof garden and white
+  pavilions.
+- **Built in skyline.js** (`symphony()`): this plan with the bays mirrored on the west end above the podium, the
+  bowed faces, seams, sails (two leaves each), truss, podium, sign quad. Gaps: no entrance canopy or plaza paving
+  (ground module), the seam LED colour is steady (no event colours).
+- **Photos (Wikimedia Commons):**
+  - `A1180PchtrMT2511-0726.jpg` (2023 aerial from the SW: sign, truss, seam, podium roof garden)
+  - `Sunset_view_of_the_midtown_Atlanta_skyline_from_the_Eastside_BeltLine_Trail.jpg` (south + east faces,
+    truss lit gold, roof height)
+  - `View_of_the_midtown_Atlanta_skyline_from_Freedom_Parkway_above_the_Eastside_Trail.jpg` (south face seam,
+    level sail tops)
+  - `Skyline_view_of_Midtown_Atlanta_from_the_Skyline_Garden_at_the_Atlanta_Botanical_Garden.jpg` (east end:
+    Gothic split crown)
+  - `Atlanta_Midtown_at_night.jpg` (from the Woodruff Arts Center: blue seam, blue crown, lit sign, podium)
+  - `1_Symphony_Tower.jpg`, `Symphony_Tower.jpg` (from 14th St), `1180_Peachtree.jpg`, `Promenade_2-1180_Peachtree.jpg`
 
 ### 10. Hyatt Regency Atlanta + Polaris (265 Peachtree St NE)
 - **OSM:** outline **w40808010** (h 8, outer). Parts, not in world.json:
@@ -495,7 +518,7 @@ These are probably another track's (BeltLine). The geometry facts that matter fo
 5. `Truist_Plaza_Atlanta.jpg`: Truist crown aerial with Marriott and 191.
 6. `Truist_Plaza_2022.jpg`: Truist base.
 7. `Atlanta_Sky_Ferry.jpg`: SkyView at night.
-8. `1180_Peachtree.jpg`: Symphony Tower fin.
+8. `1180_Peachtree.jpg`: Symphony Tower fin. (More 1180 photos, 2026-12-08: section 9.)
 9. `Cyclists_passing_through_Centennial_Olympic_Park_w.jpg`: SkyView, Georgia-Pacific, Equitable.
 10. `Georgia_Pacific_Tower__Atlanta__GA.jpg`: GP steps.
 11. `Marriott_marquis_atlanta_2008.jpg`: Marriott Marquis.
@@ -519,4 +542,6 @@ Sources:
 - AJC and Dezeen (1072 West Peachtree).
 - Wikipedia and Atlanta Magazine (Hyatt Polaris).
 - Wikipedia: Truist Plaza and 191 Peachtree (crown lighting).
+- 1180 Peachtree: https://en.wikipedia.org/wiki/1180_Peachtree, https://www.pickardchilton.com/node/118,
+  Wikimedia Commons Category:1180_Peachtree.
 - Signs of the Times and S9 Architecture (PCM sign and tower).

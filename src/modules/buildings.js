@@ -512,10 +512,73 @@ export async function init(ctx) {
     }
   }
 
+  // ------------------------------------------------------------- shared walls
+  // OSM often draws two buildings (a tower and its podium, two parts of one block) with an outer wall on the same line
+  // facing the same way, so the two facades lie in one plane and flicker through each other (Midtown, Sam Nunn). An
+  // exact duplicate is drawn once. Otherwise the lower building (the smaller on a tie) has just those walls moved 1 m
+  // into its own footprint: inside the taller one they are hidden, past it they read as a shallow recess; its other
+  // walls stay put, so nothing it abuts opens a gap. The world's rings are left as they are.
+  // ponytail: 1 m separates the planes out to about 2 km; split the shared wall intervals if it flickers further out.
+  const shifted = new Map(), skip = new Set();
+  {
+    const drawn = world.buildings.filter((b) => !ctx.suppress.has(b.id) && !b.hasParts && !(b.of && ctx.suppress.has(b.of)));
+    for (const b of drawn) fixTiny(b);
+    const E = [], CS = 4, grid = new Map();
+    for (const b of drawn) {
+      const r = b.ring, n = r.length / 2;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n, x0 = r[i * 2], z0 = r[i * 2 + 1], x1 = r[j * 2], z1 = r[j * 2 + 1], L = Math.hypot(x1 - x0, z1 - z0);
+        if (L < 0.8) continue;
+        const e = E.push({ b, i, x0, z0, x1, z1, nx: (z1 - z0) / L, nz: -(x1 - x0) / L, lo: b.bottom ?? b.pad, hi: b.top }) - 1;
+        for (let gx = Math.floor(Math.min(x0, x1) / CS); gx <= Math.floor(Math.max(x0, x1) / CS); gx++)
+          for (let gz = Math.floor(Math.min(z0, z1) / CS); gz <= Math.floor(Math.max(z0, z1) / CS); gz++) {
+            const k = gx * 100000 + gz;
+            if (!grid.has(k)) grid.set(k, []);
+            grid.get(k).push(e);
+          }
+      }
+    }
+    const same = (a, b) => a.ring.length === b.ring.length && Math.abs(a.top - b.top) < 0.1 && a.ring.every((v, i) => Math.abs(v - b.ring[i]) < 0.05);
+    const moves = new Map();   // building -> Set of edge indices to move in
+    for (const c of grid.values()) for (let p = 0; p < c.length; p++) for (let q = p + 1; q < c.length; q++) {
+      const A = E[c[p]], B = E[c[q]];
+      if (A.b === B.b || skip.has(A.b) || skip.has(B.b) || A.nx * B.nx + A.nz * B.nz < 0.995) continue;
+      if (Math.abs((B.x0 - A.x0) * A.nx + (B.z0 - A.z0) * A.nz) > 0.12 || Math.abs((B.x1 - A.x0) * A.nx + (B.z1 - A.z0) * A.nz) > 0.12) continue;
+      const tx = -A.nz, tz = A.nx, s1 = (A.x1 - A.x0) * tx + (A.z1 - A.z0) * tz, t0 = (B.x0 - A.x0) * tx + (B.z0 - A.z0) * tz, t1 = (B.x1 - A.x0) * tx + (B.z1 - A.z0) * tz;
+      if (Math.min(Math.max(0, s1), Math.max(t0, t1)) - Math.max(Math.min(0, s1), Math.min(t0, t1)) < 1) continue;
+      if (Math.min(A.hi, B.hi) - Math.max(A.lo, B.lo) < 0.5) continue;
+      if (same(A.b, B.b)) { skip.add(B.b); continue; }
+      const lo = A.hi < B.hi - 0.05 || (Math.abs(A.hi - B.hi) <= 0.05 && A.b.area < B.b.area) ? A : B;
+      if (!moves.has(lo.b)) moves.set(lo.b, new Set());
+      moves.get(lo.b).add(lo.i);
+    }
+    for (const [b, set] of moves) {
+      if (skip.has(b)) continue;
+      const r = b.ring, n = r.length / 2;
+      const nIn = (i) => { const j = (i + 1) % n, dx = r[j * 2] - r[i * 2], dz = r[j * 2 + 1] - r[i * 2 + 1], L = Math.hypot(dx, dz) || 1; return [-dz / L, dx / L]; };
+      for (const d of [1, 0.5, 0.25]) {
+        const out = new Float32Array(r);
+        for (let i = 0; i < n; i++) {
+          const pe = (i + n - 1) % n, d0 = set.has(pe) ? d : 0, d1 = set.has(i) ? d : 0;
+          if (!d0 && !d1) continue;
+          // the point d0 in from the previous edge's line and d1 in from the next one's (only one moves along the other)
+          const [ax, az] = nIn(pe), [bx, bz] = nIn(i), det = ax * bz - az * bx;
+          let px, pz;
+          if (Math.abs(det) > 0.2) { px = (d0 * bz - d1 * az) / det; pz = (ax * d1 - bx * d0) / det; }
+          else { const [cx, cz] = d0 ? [ax, az] : [bx, bz]; px = cx * d; pz = cz * d; }
+          out[i * 2] += px; out[i * 2 + 1] += pz;
+        }
+        if (ringOk(r, out)) { shifted.set(b, out); break; }
+      }
+    }
+  }
+
   // ------------------------------------------------------------- build all
-  for (const b of world.buildings) {
+  for (let b of world.buildings) {
     if (ctx.suppress.has(b.id)) { arch.set(b.id, classify(b)); continue; }
+    if (skip.has(b)) { arch.set(b.id, classify(b)); continue; }
     if (!b.hasParts) fixTiny(b);
+    if (shifted.has(b)) b = { ...b, ring: shifted.get(b) };
     const a = classify(b);
     arch.set(b.id, a);
     if (b.hasParts || (b.of && ctx.suppress.has(b.of))) continue;

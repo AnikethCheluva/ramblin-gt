@@ -14,8 +14,12 @@
 // - the east third of the block (x 876-914, along W Peachtree) is open at grade, not a podium wing: a 27-space surface
 //   lot with a planted island and edge strips (NE, off Biltmore Pl), a paver walk, and the SE courtyard with gravel
 //   and a grid of shade trees (Esri WV02 imagery 2026-02-02; Urbanize Atlanta 2025-06 and 2026-09; Scheller photo p03).
+// - warm-white LED lines on the top edges of both towers and of the link between them (Jonathan Hillyer's dusk photo
+//   for GT Infrastructure and Operations, 2026, and the ISyE dusk rendering): steady warm white, no colour scenes.
 // One merged mesh with one facade material (fins are parallax-painted: fin sides, fin shadows and the glass behind
-// are found per pixel, so the stack reads deep without thousands of triangles), plus one small sign mesh.
+// are found per pixel, so the stack reads deep without thousands of triangles), one small sign mesh, one LED mesh.
+
+import { ledLines } from './_led.js';
 
 export const meta = {
   key: 'scheller_tower',
@@ -361,9 +365,23 @@ export async function build(ctx) {
   mesh.name = 'scheller_tower:body';
 
   const signs = signMesh(THREE, look, pad);
+  // LED lines (shared helper in ncr.js): segments [a, b, outward [nx, nz]] on the outer top edges.
+  const edgeRing = (r, y) => [0, 1, 2, 3].map((k) => {
+    const m = (k + 1) % 4, a = [r[k * 2], y, r[k * 2 + 1]], b = [r[m * 2], y, r[m * 2 + 1]];
+    const dx = b[0] - a[0], dz = b[2] - a[2], l = Math.hypot(dx, dz);
+    return [a, b, [dz / l, -dx / l]];
+  });
+  // Scheller's north edge meets the link roof at the same height between x 820 and 856.5: only its two outer
+  // pieces are an outer edge, so the line is not drawn across the flat roof joint.
+  const schSegs = edgeRing(SCH[2], Y(65.6));
+  schSegs.splice(0, 1, [[818.8, Y(65.6), -270.0], [820.0, Y(65.6), -270.0], [0, -1]], [[856.5, Y(65.6), -270.0], [877.1, Y(65.6), -270.0], [0, -1]]);
+  const ledSegs = [...edgeRing(GEO_R, Y(83.2)), ...schSegs,
+    [[820.0, Y(LINK_TOP), -276.5], [820.0, Y(LINK_TOP), -270.0], [-1, 0]], [[856.5, Y(LINK_TOP), -270.0], [856.5, Y(LINK_TOP), -276.5], [1, 0]]];
+  const led = ledLines(ctx, ledSegs, { color: '#FFDDAE', out: 0.05, gain: 2.2, name: 'scheller_tower:led' });
+
   const group = new THREE.Group();
   group.name = 'landmark:scheller_tower';
-  group.add(mesh, signs);
+  group.add(mesh, signs, led);
   ctx.castShadow(mesh);
 
   // ------------------------------------------------------------------ collision (ids prefixed with the key)

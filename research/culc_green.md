@@ -792,3 +792,24 @@ Not resolved by research:
   - 1000 Couches (2025).
   - Couchella 2026 listing.
   - "Over 100,000 sq ft".
+
+---
+
+## Rebuild 2026-12-08 (CULC model): new sources and the numbers `src/landmarks/culc.js` now follows
+
+New photos viewed (local copies outside the project, in the session scratchpad `wf16/web/`; can be cleared):
+- **h_aerial**: https://hg.gatech.edu/sites/default/files/images/gt_clough_commons_aerial_photo_aug_2011_0.jpg. An August 2011 aerial from the NW. Changed: whole roof layout (see below). Main source for the rebuild.
+- **b01 full**: https://www.bcj.com/wp-content/uploads/2015/02/CloughCommons_PWarchol_Main.jpg. Measured at about 10 px/m: the bar is about 10 m tall; both window rows are runs of ~1.5 m windows; the L5 front behind the rail is brick with punched windows.
+- **12e7010**: https://hg.gatech.edu/sites/default/files/images/12e7010-p1-002_0.jpg (south face) and **cloughroof-3**: https://hg.gatech.edu/sites/default/files/images/cloughroof-3_0.jpg (PV rows).
+
+Corrections to the notes above:
+- The user's in-game view at 33.77435, -84.39667 is x 61, z 34: the **south-west** corner over bay C, not the south-east.
+- One flat parapet line all round; only the ground slopes. Bays A and B rise 0.4 m above the coping with white caps; bay C is flush with it and runs from the bar underside.
+- The glass corner box (x 63.6-78.7, z 44.5-51.4) is flush with the parapet. Its top is a paved terrace with planters, railed on the W, S and E edges, under the louvre canopy. The canopy stands on posts on that terrace (two cross beams, eleven outriggers): it cantilevers about 5 m south, 3 m west and past the box to the east.
+- There is no free-standing roof plate west of the bar. The "Class of 1960 Roof Terrace" is the paved SW terrace: over the brick block (z 33-44.5) and the box top, beside a louvre pergola over a grass bed south of the pavilion.
+- L5 (y 16-20.6) is a brick storey set back to x about 80. The light-grey volume (x 85-108, z -45..10, top about 23.5) sits behind it, with a louvred penthouse at its north end and PV over most of its roof. A taller SE box (x 88-108, z 10-42, top about 25.5) carries 7 steep solar hot-water racks. South of it: an L5 glass room with five round columns under a flat white roof at y 21, cantilevered about 3 m past the screens.
+- Pods: z -24..-12 and -4..8, glass fronts on the L5 line. Pavilion: z 12-34, west glass at x 73, V roof (valley 22, tips 25 / 23.6) cantilevered 6 m west to x 67 on a valley beam, with square steel columns in the glass.
+- South face east of the box: storefront about 4.5 m tall at L1; above it brick with narrow windows and four silver screens (5.5 m wide, 0.6 m off the wall). In the game the plaza rises about 4.5 m along this face, so the storefront steps with the grade.
+- Entrance soffit: 4.3 m over the plaza (b07).
+
+Still open: the real plaza is about level (y +4) and the in-game terrain is not; the game grade under the west gallery's south end leaves only about 2.3 m under the bar (ground owner).
