@@ -40,6 +40,7 @@
 //   gable([a, b, c, d], y, rise, roofSt, endSt)  pitched roof, ridge from the middle of ab to the middle of cd
 //   vault([a, b, c, d], y, rise, roofSt, endSt)  barrel roof, axis from the middle of ab to the middle of cd
 //   disc(a, b, s, y, r, d, st)                   round plate standing d off a wall: vents, medallions, louvres
+//                                                (gable, vault and hip bring their own colliders, in terraces up the slope)
 //   hip(ring, y, rise, run, roofSt, eaveSt, o)   hipped roof on eaves o.over m wide, its slopes run m deep in plan; flat on top
 //   sign(text, a, b, s, y, cap, st, hex)         raised letters cap metres high from s (null = centred) along a wall of
 //                                                style st; plain sans, no logos. All halls share 32 rows of text, 1 per sign
@@ -201,19 +202,23 @@ export function halls(ctx, key) {
     m = m.map((v) => (v * s) / l);
     k.quad([p[0], p[1], p[2], p[2]], m, [p[0], p[1], p[2], p[2]].map((q) => [q[0], q[2]]));
   }
+  // sloped roofs are walkable in terraces at most 0.45 m high: ring(q) is the outline where the slope has run q (0..1)
+  function terraces(y, rise, ring) { const n = Math.ceil(rise / 0.45); for (let i = 1; i <= n; i++) collide(ring((i - 0.5) / n), y + (rise * i) / n, y); }
   function gable([a, b, c, d], y, rise, roofSt, endSt) {
     const m = [(a[0] + b[0]) / 2, y + rise, (a[1] + b[1]) / 2], w = [(c[0] + d[0]) / 2, y + rise, (c[1] + d[1]) / 2];
     const V = (p) => [p[0], y, p[1]];
     use(roofSt);
     for (const [p, q, r, s] of [[V(b), V(c), w, m], [V(d), V(a), m, w]]) { tri([p, q, r], 1); tri([p, r, s], 1); }
     k.cap([a, b, c, d].flat(), y - 0.02, false);
+    terraces(y, rise, (q) => [[a, m], [b, m], [c, w], [d, w]].flatMap(([p, r]) => [p[0] + (r[0] - p[0]) * q, p[1] + (r[2] - p[1]) * q]));
     use(endSt);
     for (const [p, q, r] of [[a, b, m], [c, d, w]]) { const f = frame(p, q); tri([V(p), V(q), r], 1, [f.nx, 0, f.nz]); }
   }
 
   function vault([a, b, c, d], y, rise, roofSt, endSt, n = 12) {
     const at = (p, q, i) => { const t = i / n; return [p[0] + (q[0] - p[0]) * t, y + rise * 4 * t * (1 - t), p[1] + (q[1] - p[1]) * t]; };
-    const { L, ux, uz } = frame(a, b);
+    const { L, ux, uz } = frame(a, b), mixP = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+    terraces(y, rise, (f) => { const w = Math.sqrt(1 - f) / 2; return [mixP(a, b, 0.5 - w), mixP(a, b, 0.5 + w), mixP(d, c, 0.5 + w), mixP(d, c, 0.5 - w)].flat(); });
     for (let i = 0; i < n; i++) {
       const q = [at(a, b, i), at(a, b, i + 1), at(d, c, i + 1), at(d, c, i)], t = (i + 0.5) / n, k = (rise * 4 * (1 - 2 * t)) / L, l = Math.hypot(1, k);
       use(roofSt);
@@ -245,6 +250,7 @@ export function halls(ctx, key) {
     use(roofSt); k.loft(o, y + t, q, y + rise);
     if (top) use(top);
     k.cap(q, y + rise);
+    terraces(y + t, rise - t, (f) => inset(r, f * (run + over) - over));
   }
 
   function sign(text, a, b, s, y, cap, st, hex = '#F2EFE8') {

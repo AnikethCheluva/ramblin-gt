@@ -15,6 +15,7 @@ export async function init(ctx) {
   const looks = new Map();
   let room = null;
   let connecting = false;
+  let retryQuiet = false;
   let generation = 0;
   let retry = 0;
   let elapsed = INTERVAL;
@@ -35,14 +36,36 @@ export async function init(ctx) {
   const pinned = ctx.params.has('snap') || ctx.params.has('hour');
   let serverTime = null;   // { hour, rate, t (performance.now() when received) }
   const timeStyle = document.createElement('style');   // the hour and speed settings follow the server while online
-  timeStyle.textContent = '.rb-mp-time [data-set="hour"], .rb-mp-time [data-set="speed"] { opacity: .4; pointer-events: none; }' +
-    // Chat sits under the readout (on touch phones also under the hotbar there).
-    // Only the button and the open chat take input, so touches on the status text still reach the stick zone (left 45%).
-    '.rb-mp { position: fixed; left: calc(var(--rb-pad, 14px) + var(--sal, 0px)); top: calc(196px + var(--sat, 0px)); z-index: 20; width: min(300px, 80vw); color: #fff; font: 12px var(--rb-font); pointer-events: none; }' +
-    '.rb-mp > button, .rb-mp [data-chat] { pointer-events: auto; }' +
-    '.rb-touchui .rb-mp { left: calc(10px + var(--sal, 0px)); top: calc(224px + var(--sat, 0px)); }' +
-    // landscape phones: straight under the readout, above the thumb's resting height (panels stack below, see style.js)
-    '@media (max-height: 520px) and (orientation: landscape) { .rb-touchui .rb-mp { top: calc(126px + var(--sat, 0px)); } }';
+  timeStyle.textContent = `
+    .rb-mp-time [data-set="hour"], .rb-mp-time [data-set="speed"] { opacity: .4; pointer-events: none; }
+    /* Chat sits under the readout (on touch phones also under the hotbar there). Only the button and the open chat take
+       input, so touches on the status text still reach the stick zone (left 45%). */
+    .rb-mp { --mp-top: 208px; position: fixed; left: calc(var(--rb-pad, 14px) + var(--sal, 0px)); top: calc(var(--mp-top) + var(--sat, 0px)); z-index: 20; width: min(300px, 80vw / var(--ui)); color: #fff; font: 12px/1.4 var(--rb-font); pointer-events: none; }
+    .rb-mp-bar { display: inline-flex; align-items: center; height: 36px; padding-right: 12px; background: var(--rb-plate); border: 1px solid rgba(179,163,105,.45); color: var(--rb-t2); }
+    .rb-mp .rb-mp-bar .rb-btn { min-height: 100%; padding: 0 12px; border: 0 !important; letter-spacing: .08em; text-transform: none; }
+    .rb-mp .rb-btn, .rb-mp [data-chat] { pointer-events: auto; }
+    .rb-mp-dot { flex: none; width: 9px; height: 10.4px; margin-right: 7px; clip-path: var(--rb-hexclip); background: #54585A; }
+    .rb-mp.on .rb-mp-dot { background: var(--rb-buzz); }
+    .rb-mp [data-chat] { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 12px; background: #01203d; max-height: calc(100dvh / var(--ui) - var(--mp-top) - 58px - var(--sat, 0px) - var(--sab, 0px)); box-sizing: border-box; }
+    .rb-mp [data-chat][hidden] { display: none; }
+    .rb-mp [data-messages] { flex: 0 1 132px; min-height: 40px; height: 132px; overflow: auto; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+    .rb-mp [data-messages]:empty::before { content: 'No messages yet. Say hi to everyone on campus.'; color: var(--rb-t2); }
+    .rb-mp form { display: flex; gap: 8px; margin: 0; }
+    .rb-mp form input { flex: 1; min-width: 0; height: 44px; padding: 0 10px; box-sizing: border-box; font: inherit; color: #fff; background: #001a33; border: 1px solid var(--rb-gold); border-radius: 0; }
+    .rb-mp form input::placeholder { color: var(--rb-t2); opacity: 1; }
+    .rb-mp form input:focus-visible { outline: 2px solid var(--rb-buzz); outline-offset: 1px; }
+    .rb-mp form .rb-btn { min-height: 44px; }
+    .rb-mp form :disabled { opacity: .7; cursor: default; }
+    .rb-touchui .rb-mp { --mp-top: 224px; left: calc(10px + var(--sal, 0px)); }
+    .rb-touchui .rb-mp-bar { height: 44px; }
+    .rb-touchui .rb-mp [data-chat] { max-height: calc(100dvh - var(--mp-top) - 66px - var(--sat, 0px) - var(--sab, 0px)); }
+    .rb-touchui .rb-mp form input { font-size: 16px; }   /* iOS zooms the page on smaller ones */
+    /* landscape phones: straight under the readout, above the thumb's resting height (panels stack below, see style.js) */
+    @media (max-height: 520px) and (orientation: landscape) {
+      .rb-touchui .rb-mp { --mp-top: 126px; }
+      .rb-mp [data-messages] { flex-basis: 64px; }
+      .rb-mp-open #credit { display: none; }
+    }`;
   document.head.appendChild(timeStyle);
   const setServerTime = (time) => {
     serverTime = time;
@@ -106,55 +129,77 @@ export async function init(ctx) {
   panel.setAttribute('aria-label', 'Campus chat');
   panel.hidden = true;
   panel.className = 'rb-mp';
-  panel.innerHTML = '<button class="rb-btn" type="button" data-toggle>Campus chat</button> <span data-status role="status">Offline</span> <span data-online></span><div class="rb-panel" data-chat hidden style="padding:10px"><label style="display:block;margin-bottom:6px">Your name <input data-name maxlength="20" aria-label="Your name" style="max-width:150px;background:#001a33;color:#fff;border:1px solid #b3a369;padding:5px"></label><div data-messages role="log" aria-live="polite" style="height:120px;overflow:auto"></div><form><label>Message <input maxlength="240" aria-label="Message" style="max-width:145px;background:#001a33;color:#fff;border:1px solid #b3a369;padding:7px"></label> <button class="rb-btn" type="submit">Send</button></form></div>';
+  panel.innerHTML = `<div class="rb-mp-bar"><button class="rb-btn" type="button" data-toggle aria-expanded="false">Campus chat</button><i class="rb-mp-dot"></i><span data-status role="status"></span><span data-online></span></div>
+    <div class="rb-panel" data-chat hidden><div data-messages role="log" aria-live="polite"></div>
+    <form><input maxlength="240" aria-label="Message" autocomplete="off" enterkeyhint="send"><button class="rb-btn" type="submit">Send</button></form></div>`;
   (document.querySelector('.rb-root') || document.body).appendChild(panel);
   const status = panel.querySelector('[data-status]');
   const chat = panel.querySelector('[data-chat]');
   const messages = panel.querySelector('[data-messages]');
   const input = panel.querySelector('form input');
   const online = panel.querySelector('[data-online]');
-  const nameInput = panel.querySelector('[data-name]');
-  nameInput.value = myName;
-  nameInput.onchange = () => {
-    const n = nameInput.value.replace(/\s+/g, ' ').trim().slice(0, 20);
-    if (!n) { nameInput.value = myName; return; }
-    myName = nameInput.value = n;
-    try { localStorage.setItem('rb-name', n); } catch {}
-    room?.send('name', n);
+  const send = panel.querySelector('form button');
+  function setStatus(text) {
+    if (status.textContent !== text) status.textContent = text;
+    panel.classList.toggle('on', !!room);
+    input.disabled = send.disabled = !room;
+    input.placeholder = room ? ctx.isTouch ? 'Message' : 'Message (Enter to send)' : 'You are playing solo.';
+  }
+  setStatus('Solo');
+  // Settings shows the name field (ui.js); only where there is a server to play on.
+  if (endpoint) ctx.multiplayer = {
+    get name() { return myName; },
+    setName(text) {
+      const n = text.replace(/\s+/g, ' ').trim().slice(0, 20);
+      if (n) {
+        myName = n;
+        try { localStorage.setItem('rb-name', n); } catch {}
+        room?.send('name', n);
+      }
+      return myName;
+    },
   };
-  const setOnline = (n) => { online.textContent = n > 0 ? '· ' + n + ' online' : ''; };
+  const setOnline = (n) => { online.textContent = n > 0 ? '\u00a0· ' + n + ' here' : ''; };
   const toggle = panel.querySelector('[data-toggle]');
-  toggle.setAttribute('aria-expanded', 'false');
-  toggle.onclick = () => {
-    chat.hidden = !chat.hidden;
-    toggle.setAttribute('aria-expanded', String(!chat.hidden));
-    if (!chat.hidden) {
+  let relock = false;   // the mouse was captured when the chat opened: capture it again after
+  function setChat(open) {
+    if (chat.hidden !== open) return;
+    chat.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+    document.documentElement.classList.toggle('rb-mp-open', open);
+    if (open) {
       unread = 0;
       toggle.textContent = 'Campus chat';
-      input.focus();
+      relock = ctx.input.state.locked;
+      (input.disabled ? toggle : input).focus();
+      ctx.input.exitLock();
     } else {
       ctx.canvas.focus();
+      if (relock && ctx.state === 'play') ctx.input.requestLock();
     }
-  };
+  }
+  toggle.onclick = () => setChat(chat.hidden);
+  // Freeing the mouse to type is not a pause (main.js listens after this module).
+  document.addEventListener('pointerlockchange', (e) => { if (!document.pointerLockElement && panel.contains(document.activeElement)) e.stopImmediatePropagation(); });
+  addEventListener('keydown', (e) => {
+    if (e.code !== 'Enter' || e.repeat || !room || ctx.state !== 'play' || panel.hidden || !chat.hidden || /^(INPUT|BUTTON|A)$/.test(e.target.tagName)) return;
+    e.preventDefault();
+    setChat(true);
+  });
+  // Text and the keys that work the panel stay here; with the focus on its buttons, the game keeps the rest.
   panel.addEventListener('keydown', (event) => {
-    event.stopPropagation();
-    if (event.key === 'Escape' && !chat.hidden) {
-      chat.hidden = true;
-      toggle.setAttribute('aria-expanded', 'false');
-      ctx.canvas.focus();
-      event.preventDefault();
-    }
+    if (event.target === input || /^(Enter|NumpadEnter|Space|Tab)$/.test(event.code) || (event.code === 'Escape' && !chat.hidden)) event.stopPropagation();
+    if (event.code === 'Escape' && !chat.hidden) { setChat(false); event.preventDefault(); }
   });
   panel.querySelector('form').onsubmit = (event) => {
     event.preventDefault();
     const message = input.value.trim();
     if (!room || !message) return;
-    const button = panel.querySelector('button[type="submit"]');
-    if (button.disabled) return;
+    if (send.disabled) return;
     room.send('chat', message);
     input.value = '';
-    button.disabled = true;
-    setTimeout(() => { button.disabled = false; }, 1000);
+    send.disabled = true;
+    setTimeout(() => { send.disabled = !room; }, 1000);
   };
 
   // A peer is a root group (position, yaw) holding the pooled character, the nametag and the form for its mode.
@@ -214,14 +259,14 @@ export async function init(ctx) {
     setServerTime(null);
     lastSent = null;
     if (current) current.leave().catch(() => {});
-    status.textContent = 'Offline';
+    setStatus('Solo');
   }
 
   async function connect() {
     if (!endpoint || room || connecting) return;
     connecting = true;
     const attempt = ++generation;
-    status.textContent = 'Connecting…';
+    if (!retryQuiet) setStatus('Connecting…');
     const lib = (sdk ||= import('@colyseus/sdk'));   // in parallel with /session
     lib.catch(() => { if (sdk === lib) sdk = null; });   // a failed load retries with the next connect
     try {
@@ -234,7 +279,8 @@ export async function init(ctx) {
       if (generation !== attempt) { await joined.leave(); return; }
       room = joined;
       room.reconnection.minUptime = 0;
-      status.textContent = 'Connected';
+      retryQuiet = false;
+      setStatus('Online');
       room.onMessage('snapshot', (players) => { clearPeers(); players.forEach(receivePose); });
       room.onMessage('online', (n) => setOnline(n));
       room.onMessage('time', ({ hour, rate }) => {
@@ -267,14 +313,14 @@ export async function init(ctx) {
         while (messages.childElementCount > 50) messages.firstElementChild.remove();
         messages.scrollTop = messages.scrollHeight;
       });
-      room.onDrop(() => { status.textContent = 'Reconnecting…'; });
-      room.onReconnect(() => { status.textContent = 'Connected'; lastSent = null; lookDirty = true; room.send('name', myName); room.send('snapshot'); });
+      room.onDrop(() => { setStatus('Reconnecting…'); });
+      room.onReconnect(() => { setStatus('Online'); lastSent = null; lookDirty = true; room.send('name', myName); room.send('snapshot'); });
       room.onLeave(() => {
         if (room !== joined) return;
         room = null;
         clearPeers();
         setServerTime(null);
-        status.textContent = 'Disconnected. Retrying…';
+        setStatus('Solo · reconnecting');
         retry = 3;
       });
       room.send('name', myName);
@@ -284,7 +330,8 @@ export async function init(ctx) {
       room.send('snapshot');
     } catch (error) {
       if (generation === attempt) {
-        status.textContent = /version/i.test(error.message) ? 'Game updated. Refresh this page.' : 'Unavailable. Retrying…';
+        setStatus(/version/i.test(error.message) ? 'Game updated. Refresh this page.' : 'Solo');
+        retryQuiet = true;   // later tries stay silent
         retry = 5;
         console.warn('Multiplayer connection failed:', error);
       }
@@ -297,7 +344,7 @@ export async function init(ctx) {
   ctx.on('player:look', () => { lookDirty = true; });
   ctx.on('modeChange', () => { lastSent = null; });
   ctx.on('state', ({ to }) => {
-    panel.hidden = to !== 'play';   // the map, inventory, settings and pause menu all run in 'pause': chat stays off them
+    panel.hidden = !endpoint || to !== 'play';   // the map, inventory, settings and pause menu all run in 'pause': chat stays off them
     if (to === 'title') disconnect();
     else if (to === 'play') connect();
   });

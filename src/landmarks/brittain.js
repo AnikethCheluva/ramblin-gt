@@ -45,7 +45,7 @@ export async function build(ctx) {
   // 1.75 m walker still passes (the crown stays 1.85 m clear even at the full 1 m lift).
   const AB = (side) => Y(Math.max(AS, Math.min(AS + AR - 0.08, FAo(side) + 1.78)));
   const c = {
-    brick: C('#9A4B36'), stone: C('#D5CAB2'), slate: C('#888D94'), lead: C('#55585B'), dark: C('#1E1E1E'),
+    brick: C('#9C5C48'), stone: C('#D5CAB2'), slate: C('#888D94'), lead: C('#55585B'), dark: C('#1E1E1E'),
     lamp: C('#EFE8D6'), ceil: C('#CDBFA6'), head: C('#CFC6B4'), pave: C('#C8C2B4'), tread: C('#C9C2B3'),
     navy: C(ctx.look.GT.navy), plant: C('#8A8D8F'), door: C('#2B2622'),
   };

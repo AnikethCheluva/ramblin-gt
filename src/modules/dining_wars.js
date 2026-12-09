@@ -1,26 +1,31 @@
 // Nav vs Willage: Dining Wars (DESIGN.md mechanic 3), and the ambient students of npcs.js.
 //
-// Pick a side at a hall door ([Q] Join Nav at North Avenue, [Q] Join Willage at West Village). A round is five minutes
-// of play. Five capture zones sit between the halls (Glenn-Towers Quad, Harrison Square, Tech Green, Stamps Field,
+// Pick a side at a hall door ([Q] Join Nav at North Avenue, [Q] Join Willage at West Village), then the length and the
+// difficulty: Quick is 2:30 over the three zones on your side of campus, Full is 5:00 over all five; Freshman, Sophomore
+// and Senior set the crew sizes. Five capture zones sit between the halls (Glenn-Towers Quad, Harrison Square, Tech Green, Stamps Field,
 // Burger Bowl): stand in one to fill its ring. Students recruited from the crowd wear team colours (a pip floats over
 // each), run zone to zone, take zones back and throw food. F, left click or THROW throws a taco, waffle, pizza slice
 // or cookie in an arc toward the aim (it locks onto a rival near the crosshair); a hit makes a rival stagger out of the
 // zone for a few seconds. Ammo is limited: a zone you stand in feeds you one at a time, and [Q] Restock at Brittain's
 // supply table (neutral ground) or at your own hall refills at once.
 // The side holding the most zones when time runs out wins (a tie goes to the longer total hold). You do not count in
-// a zone while you drive the Wreck or fly as Buzz. The round is a ctx.activity.
+// a zone while you ride, drive or fly; the rocket bike is there for the way between zones (12 m/s at most, 18 in a quick round; no throwing).
+// The round is a ctx.games activity: claim, results card and saved best come from games.js.
 //
 // Draw calls: zone rings, beacons and team pips (1, unlit, uniform-driven), food and crumbs (1, instanced, lit), the
 // supply table (1, lit). Students are ctx.characters (player.js).
-//   ctx.dining = { active, side, timeLeft, ammo, zones, score(), join(side), start(side), stop(), restock(),
-//                  throwFood(), sim(seconds), stats() }       side: 'nav' | 'willage'
+//   ctx.dining = { active, side, timeLeft, ammo, zones, score(), join(side, opts), start(side, opts), stop(), restock(),
+//                  throwFood(), sim(seconds), stats() }       side: 'nav' | 'willage';
+//                  opts: { quick, level: 0 Freshman | 1 Sophomore | 2 Senior } (default: full, Sophomore)
 //   ctx.npcs = the crowd (npcs.js)
 import * as THREE from 'three';
 import { createNpcs } from './npcs.js';
 
 const NAME = 'Dining Wars';
 const NAV = 0, WV = 1, NONE = -1;
-const ROUND = 300, AMMO = 12, FEED = 1.5, CAP = 1 / 8, GRAV = 12, SPLAT = 0.9, GRACE = 1.1, STUN = 3.6, ARMY = [4, 5];
+const ROUND = [300, 150], AMMO = 12, FEED = 1.5, CAP = 1 / 8, GRAV = 12, SPLAT = 0.9, GRACE = 1.1, STUN = 3.6;
+const BIKE = [12, 18];   // m/s, full and quick: in 2:30 the same distances would be 70% of the round at 12
+const LEVELS = [{ name: 'Freshman', army: [5, 4] }, { name: 'Sophomore', army: [4, 5] }, { name: 'Senior', army: [4, 6] }];   // your crew, theirs
 const NEUTRAL = '#D6DBD4';
 const TEAMS = [
   { key: 'nav', name: 'Nav', up: 'NAV', hall: 'North Avenue', glow: '#4C9BE8', shirt: '#003057', hat: 'GT cap', door: [514, 395] },
@@ -35,6 +40,8 @@ const ZONES = [
   { key: 'rsf', name: 'Stamps Field', short: 'STF', x: -588, z: -237, r: 13 },
   { key: 'bbf', name: 'Burger Bowl', short: 'BBF', x: -519, z: -412, r: 13 },
 ];
+// Quick: the zones in play per side, and where the rival crew starts (their hall is too far away for 2:30).
+const QUICK = [{ zones: ['gtq', 'har', 'tg'], from: [20, 60] }, { zones: ['rsf', 'bbf', 'tg'], from: [-250, -150] }];
 const FOOD = ['taco', 'waffle', 'pizza slice', 'cookie'];
 const CRUMB = [['#E2B04E', '#6DB33F', '#D3452E'], ['#D99A3E', '#FFE07A', '#B9782F'], ['#F1BE48', '#B7342A', '#C98848'], ['#C58A4E', '#3B2414', '#E0B07A']];
 const LINES = {
@@ -52,7 +59,7 @@ const mmss = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60
 
 export async function init(ctx) {
   const { scene, camera, input, collide: col } = ctx;
-  const A = ctx.avatar;
+  const A = ctx.avatar, G = ctx.games;
   const npcs = createNpcs(ctx);
   ctx.npcs = npcs;
   const groundY = (x, z, y = Infinity) => col.groundAt(x, z, y, 0);
@@ -79,7 +86,7 @@ export async function init(ctx) {
   table = table || { x: bd[0] - 12, z: bd[1] + 6.5 };
   table.y = groundY(table.x, table.z, ctx.heightAt(table.x, table.z) + 0.5);
   const tableV = new THREE.Vector3(table.x, table.y, table.z - 1.2);
-  const zones = ZONES.map((Z) => ({ ...Z, y: groundY(Z.x, Z.z, ctx.heightAt(Z.x, Z.z) + 1), ctl: 0, owner: NONE, n: [0, 0], flash: 0, tick: 0, rays: [] }));
+  const zones = ZONES.map((Z) => ({ ...Z, y: groundY(Z.x, Z.z, ctx.heightAt(Z.x, Z.z) + 1), ctl: 0, owner: NONE, n: [0, 0], flash: 0, tick: 0, off: false, rays: [] }));
   // Approach lines into each zone: students who appear near you jog in along one of these. Each is walked out from the
   // centre in 2 m steps for as long as a student could walk back in: no wall, no step up of more than 0.9 m.
   for (const Z of zones) {
@@ -414,11 +421,12 @@ emissive = albedo * 0.18 * uNight;`,
 
   // ---------------------------------------------------------------- the round
   const R = {
-    on: false, side: NAV, time: 0, ammo: AMMO, feed: 0, quip: '', quipT: 0, cool: 0, splat: 0, hits: 0, hurt: 0, thrown: 0, hold: [0, 0],
-    agents: [], hudT: 0, endT: 0, final: null, warned: 0, last10: 11, emptyT: 0, ending: false,
+    on: false, side: NAV, quick: false, level: 1, round: ROUND[0], time: 0, ammo: AMMO, feed: 0, quip: '', quipT: 0, cool: 0, splat: 0, hits: 0, hurt: 0, thrown: 0, hold: [0, 0],
+    agents: [], final: null, warned: 0, last10: 11, emptyT: 0,
   };
   let slowT = 0;   // HUD refresh timer: hits and splats reset it so their quip shows at once
   const record = Object.assign({ rounds: 0, wins: 0, losses: 0, draws: 0, hits: 0, nav: 0, willage: 0, best: 0 }, ctx.save.get('dining', null) || {});
+  record.bests = record.bests || [0, record.best, 0];   // most hits per difficulty; rounds used to be Sophomore only
   const teamLook = (team, base) => ({ ...(base || ctx.characters?.randomLook?.() || {}), top: Math.random() < 0.5 ? 'GT tee' : 'hoodie', topColor: TEAMS[team].shirt, hat: TEAMS[team].hat });
   const toast = (s, ms = 2600) => ctx.ui.toast(s, ms);
 
@@ -426,17 +434,17 @@ emissive = albedo * 0.18 * uNight;`,
     return { team, x, z, zone: -1, ox: 0, oz: 0, think: delay, stun: 0, npc: null, throwT: rnd(1.5, 3), leaving: false, lx: 0, lz: 0, rx: 0, rz: 0,
       speed: rnd(5.6, 6.8), jog: rnd(3.6, 4.3), foe: null, stuck: 0, cheer: 0 };
   }
-  function start(side) {
+  function start(side, { quick = false, level = 1 } = {}) {
     if (R.on) return;
-    Object.assign(R, { on: true, side, time: 0, ammo: AMMO, feed: 0, quipT: 0, cool: 0.3, splat: 0, hits: 0, hurt: 0, thrown: 0, hold: [0, 0], hudT: 0, final: null, warned: 0, last10: 11, ending: false });
-    for (const Z of zones) Object.assign(Z, { ctl: 0, owner: NONE, n: [0, 0], flash: 0, tick: 0 });
+    Object.assign(R, { on: true, side, quick, level, round: ROUND[quick ? 1 : 0], time: 0, ammo: AMMO, feed: 0, quipT: 0, cool: 0.3, splat: 0, hits: 0, hurt: 0, thrown: 0, hold: [0, 0], final: null, warned: 0, last10: 11 });
+    for (const Z of zones) Object.assign(Z, { ctl: 0, owner: NONE, n: [0, 0], flash: 0, tick: 0, off: quick && !QUICK[side].zones.includes(Z.key) });
     for (const p of proj) p.on = false;
     R.agents = [];
     npcs.avoidTops = [TEAMS[NAV].shirt, TEAMS[WV].shirt, '#B3A369'];   // only teams wear navy and gold; old gold reads as gold
     A.wear?.({ topColor: TEAMS[side].shirt, hat: TEAMS[side].hat });   // you too, for the round (player.js; not saved)
     // both crews start at their halls and fan out over a few seconds
     for (const team of [NAV, WV]) {
-      const n = team === side ? ARMY[0] : ARMY[1], [hx, hz] = doors[team];
+      const n = LEVELS[level].army[team === side ? 0 : 1], [hx, hz] = quick && team !== side ? QUICK[side].from : doors[team];
       for (let i = 0; i < n; i++) R.agents.push(agent(team, hx + rnd(-6, 6), hz + rnd(-6, 6), i * 1.4 + rnd(0, 0.8)));
     }
     // up to two students near you sign up on the spot
@@ -473,9 +481,8 @@ emissive = albedo * 0.18 * uNight;`,
       burst(x, n.pos.y + 1.4, z, [TEAMS[side].glow, '#FFFFFF', TEAMS[side].shirt], 10, 2.2, 3, 0.8);
       crew++;
     }
-    ctx.activity = { name: NAME, stop: () => end(true) };
     const T = TEAMS[side];
-    ctx.ui.banner(`${TEAMS[0].up} VS ${TEAMS[1].up}`, `You're ${T.name}. Hold the most zones in ${mmss(ROUND)}.`, 4200);
+    ctx.ui.banner(`${TEAMS[0].up} VS ${TEAMS[1].up}`, `You're ${T.name}. Hold the most zones in ${mmss(R.round)}.`, 4200);
     toast(joined ? `${joined} student${joined > 1 ? 's' : ''} joined ${T.name}! ${pick(LINES.join[side])}` : pick(LINES.join[side]), 4200);
     sfx.whistle();
     if (joined || crew) sfx.pop();
@@ -489,30 +496,43 @@ emissive = albedo * 0.18 * uNight;`,
     for (const a of R.agents) if (a.npc) { npcs.release(a.npc); a.npc = null; }
     npcs.avoidTops = null;
     A.wear?.(null);
-    if (ctx.activity && ctx.activity.name === NAME) ctx.activity = null;
+    G.release();
+    ctx.ui.panel('dining', null);
     clearMarkers();
     buttons();
     if (A.buffs) A.buffs.delete('dining_splat');
     const [n0, n1] = score();
-    if (stopped) { ctx.ui.panel('dining', null); R.final = null; ctx.emit('dining:end', { stopped: true }); return; }
+    if (stopped) { ctx.emit('dining:end', { stopped: true }); return; }
     const winner = n0 !== n1 ? (n0 > n1 ? NAV : WV) : Math.abs(R.hold[0] - R.hold[1]) > 1 ? (R.hold[0] > R.hold[1] ? NAV : WV) : NONE;
-    const you = winner === R.side, T = TEAMS[R.side];
+    const you = winner === R.side, T = TEAMS[R.side], better = R.hits > record.bests[R.level];
     record.rounds++; record.hits += R.hits; record[T.key]++;
     if (winner === NONE) record.draws++; else if (you) record.wins++; else record.losses++;
     record.best = Math.max(record.best, R.hits);
+    record.bests[R.level] = Math.max(record.bests[R.level], R.hits);
     ctx.save.set('dining', record);
-    const tieNote = n0 === n1 && winner !== NONE ? ' · tie broken on hold time' : '';
-    ctx.ui.banner(winner === NONE ? 'DRAW' : `${TEAMS[winner].up} WINS`, `${TEAMS[0].up} ${n0} – ${n1} ${TEAMS[1].up}${tieNote} · ${R.hits} hit${R.hits === 1 ? '' : 's'}`, 5200);
     sfx.whistle(1.1);
-    if (winner === NONE) toast('Dessert for everyone.', 4000);
-    else if (you) {
+    if (you) {
       sfx.good();
-      if (A.buffs) A.buffs.set('dining_win', { speedMul: 1.15, until: ctx.time + 90 });
-      toast(`Victory snack: +15% speed for 90 s. Record ${record.wins}-${record.losses}.`, 5000);
-    } else { sfx.bad(); toast(`${TEAMS[winner].name} eats first tonight. Record ${record.wins}-${record.losses}.`, 5000); }
+      A.buffs?.set('dining_win', G.perk(1.15, 90));
+      toast('Victory snack: +15% speed for 90 s.', 5000);
+    } else if (winner !== NONE) sfx.bad();
     R.final = { winner, n0, n1 };
-    R.endT = 9;
-    hud();
+    const L = LEVELS[R.level].name, medal = you ? R.level + 1 : 0, goal = Math.max(medal, G.get('dining').medal), o = { quick: R.quick, level: R.level }, side = R.side;
+    const mine = side === NAV ? [n0, n1] : [n1, n0], held = side === NAV ? R.hold : [R.hold[1], R.hold[0]];
+    G.finish({
+      id: 'dining', title: winner === NONE ? 'Draw' : `${TEAMS[winner].name} wins`, value: R.hits || null, show: `${mine[0]} – ${mine[1]}`, medal, best: false,   // the best is in hits, the big number in zones: no badge beside it
+      next: goal < 3 ? `Win on ${LEVELS[goal].name} for ${['bronze', 'silver', 'gold'][goal]}` : null,
+      lines: [
+        { k: 'Splats', v: `${R.hits} given, ${R.hurt} taken` },
+        { k: 'Zone time', v: `${mmss(held[0])}, theirs ${mmss(held[1])}`, hi: n0 === n1 && winner !== NONE },   // breaks a tie
+        { k: `Best, ${L}`, v: `${record.bests[R.level]} hits`, hi: better }, { k: 'Record', v: `${record.wins} won, ${record.losses} lost` },
+      ],
+      retry: () => {
+        if (A.mode !== 'walk') A.setMode('walk');
+        G.teleport(doors[side][0], doors[side][1], Math.atan2(QUICK[side].from[0] - doors[side][0], doors[side][1] - QUICK[side].from[1]));
+        join(side, o);
+      },
+    });
     ctx.emit('dining:end', { winner: winner === NONE ? null : TEAMS[winner].key, nav: n0, willage: n1, hits: R.hits });
   }
   function score() {
@@ -520,16 +540,17 @@ emissive = albedo * 0.18 * uNight;`,
     for (const Z of zones) { if (Z.owner === NAV) n0++; else if (Z.owner === WV) n1++; }
     return [n0, n1];
   }
-  async function join(side) {
+  const claim = (o) => G.claim(NAME, () => end(true), { allow: ['walk', 'rocket-bike'], maxSpeed: BIKE[o?.quick ? 1 : 0] });
+  async function join(side, opts) {
     if (R.on) return false;
-    const cur = ctx.activity;
-    if (cur && cur.name !== NAME) {
-      const ok = await ctx.ui.choose(`Quit ${cur.name}?`, [{ label: `Quit and join ${TEAMS[side].name}`, value: true }]);
-      if (!ok) return false;
-      try { cur.stop(); } catch (e) { ctx.report('dining_wars', e); }
-      if (ctx.activity === cur) ctx.activity = null;
+    if (!opts) {
+      // one list, not two questions in a row: the mouse is captured again between them
+      opts = await ctx.ui.choose(`Join ${TEAMS[side].name}: Quick is 3 halls, Full is all 5`, [true, false].flatMap((quick) => LEVELS.map((l, level) => ({
+        label: `${quick ? 'Quick 2:30' : 'Full 5:00'} · ${l.name}`, value: { quick, level } }))));
+      if (!opts) return false;
     }
-    start(side);
+    if (!(await claim(opts))) return false;
+    start(side, opts);
     return true;
   }
   function restock() {
@@ -576,14 +597,15 @@ emissive = albedo * 0.18 * uNight;`,
     if (!R.on || A.mode !== 'walk') return -1;
     for (let i = 0; i < zones.length; i++) {
       const Z = zones[i];
+      if (Z.off) continue;
       if ((A.pos.x - Z.x) ** 2 + (A.pos.z - Z.z) ** 2 < Z.r * Z.r && Math.abs(A.pos.y - Z.y) < 4) return i;
     }
     return -1;
   }
   const playerZone = () => (R.splat > 0 ? -1 : zoneHere());
-  function nearestZone(x, z, max) {
+  function nearestZone(x, z, max, notOf = null) {   // notOf: skip the zones this team holds
     let bi = -1, bd = max * max;
-    zones.forEach((Z, i) => { const d = (x - Z.x) ** 2 + (z - Z.z) ** 2; if (d < bd) { bd = d; bi = i; } });
+    zones.forEach((Z, i) => { if (Z.off || Z.owner === notOf) return; const d = (x - Z.x) ** 2 + (z - Z.z) ** 2; if (d < bd) { bd = d; bi = i; } });
     return bi;
   }
 
@@ -592,6 +614,7 @@ emissive = albedo * 0.18 * uNight;`,
     const T = a.team, mine = T === R.side;
     let best = a.zone, bs = -Infinity;
     for (let i = 0; i < zones.length; i++) {
+      if (zones[i].off) continue;
       const Z = zones[i], ownMine = Z.owner === T, ownTheirs = Z.owner === 1 - T, prog = T === NAV ? Z.ctl : -Z.ctl;
       let s = ownTheirs ? 3.4 : ownMine ? 0.4 : 2.8;
       if (ownMine && Z.n[1 - T] > 0) s += 2.6;                     // defend
@@ -753,6 +776,7 @@ emissive = albedo * 0.18 * uNight;`,
     // zones: who is inside, capture, abstract scuffles
     for (let i = 0; i < zones.length; i++) {
       const Z = zones[i], r2 = Z.r * Z.r;
+      if (Z.off) continue;
       let n0 = 0, n1 = 0;
       for (const a of R.agents) if (a.stun <= 0 && (a.x - Z.x) ** 2 + (a.z - Z.z) ** 2 < r2) { if (a.team === NAV) n0++; else n1++; }
       if (pz === i) { if (R.side === NAV) n0++; else n1++; }
@@ -778,7 +802,7 @@ emissive = albedo * 0.18 * uNight;`,
       Z.flash = Math.max(0, Z.flash - dt * 1.2);
     }
     // the clock
-    const left = ROUND - R.time;
+    const left = R.round - R.time;
     if (left <= 30 && R.warned < 1) { R.warned = 1; toast('30 seconds left!', 2500); sfx.tick(2); }
     if (left <= 10 && Math.ceil(left) < R.last10) { R.last10 = Math.ceil(left); sfx.tick(R.last10 <= 3 ? 3 : 1); }
     if (left <= 0) end(false);
@@ -885,7 +909,7 @@ emissive = albedo * 0.18 * uNight;`,
       uA[i].set(arc.x, arc.y, arc.z, Z.owner >= 0 && Z.ctl * (Z.owner === NAV ? 1 : -1) >= 0.999 ? 1 : f);
       lerp3(_w, base, neutralV, Z.owner >= 0 ? 0 : 0.2);
       uB[i].set(_w.x * 0.8, _w.y * 0.8, _w.z * 0.8, contested);
-      uC[i].set(R.on ? 1 : 0, Z.owner >= 0 ? 0.95 : f > 0.01 ? 0.7 : 0.45, Z.flash, 0);
+      uC[i].set(R.on && !Z.off ? 1 : 0, Z.owner >= 0 ? 0.95 : f > 0.01 ? 0.7 : 0.45, Z.flash, 0);
     }
     // hall pads: join before a round; your own hall restocks during one. Supply table pad during a round.
     for (let t = NAV; t <= WV; t++) {
@@ -918,39 +942,35 @@ emissive = albedo * 0.18 * uNight;`,
     const edge = Z.owner === NAV ? css.nav : Z.owner === WV ? css.wv : 'rgba(255,255,255,.25)';
     const f = Math.round(Math.abs(Z.ctl) * 100), barC = Z.ctl >= 0 ? css.nav : css.wv;
     const fight = Z.n[0] && Z.n[1] ? ';outline:1px solid #fff' : '';
-    return `<span style="flex:1;position:relative;padding:3px 0 5px;text-align:center;font-size:10px;font-weight:700;letter-spacing:.06em;background:${col0};box-shadow:inset 0 0 0 1px ${edge}${fight};opacity:${i === pzone ? 1 : 0.86}">${Z.short}<i style="position:absolute;left:0;bottom:0;height:2px;width:${f}%;background:${barC}"></i></span>`;
+    return `<span style="flex:1;position:relative;padding:3px 0 5px;text-align:center;font-size:12px;font-weight:700;letter-spacing:.02em;background:${col0};box-shadow:inset 0 0 0 1px ${edge}${fight};opacity:${i === pzone ? 1 : 0.86}">${Z.short}<i style="position:absolute;left:0;bottom:0;height:2px;width:${f}%;background:${barC}"></i></span>`;
   }
   function hud() {
-    if (!R.on && !R.final) return;
-    if (R.final) {
-      const { winner, n0, n1 } = R.final;
-      ctx.ui.panel('dining', `<div class="rb-k"><i class="rb-hexi"></i>Dining Wars · final</div>
-<div style="display:flex;gap:10px;align-items:baseline;margin-top:3px;font-size:15px;font-weight:700"><span>${TEAMS[0].up} ${n0}</span><span style="opacity:.45">–</span><span>${n1} ${TEAMS[1].up}</span></div>
-<div style="opacity:.74">${winner === NONE ? 'Draw' : `${TEAMS[winner].name} wins`} · ${R.hits} hit${R.hits === 1 ? '' : 's'} · record ${record.wins}-${record.losses}</div>`);
-      return;
-    }
-    const [n0, n1] = score(), left = ROUND - R.time, pzone = playerZone();
+    if (!R.on) return;
+    const [n0, n1] = score(), left = R.round - R.time, pzone = playerZone();
     const T = TEAMS[R.side];
     let status = '';
     if (ctx.time < R.quipT) status = R.quip;
     else if (R.splat > 0) status = 'Splatted!';
     else if (pzone >= 0) {
       const Z = zones[pzone], me = R.side === NAV ? 1 : -1, p = Math.round(Math.max(0, Z.ctl * me) * 100);
-      status = Z.n[0] && Z.n[1] ? `${Z.short} contested!` : Z.owner === R.side && p >= 100 ? `Holding ${Z.name}` : Z.ctl * me < 0 ? `Taking back ${Z.short} · ${Math.round(Math.abs(Z.ctl) * 100)}%` : `Capturing ${Z.short} · ${p}%`;
+      status = Z.n[0] && Z.n[1] ? `${Z.name} contested!` : Z.owner === R.side && p >= 100 ? `Holding ${Z.name}` : Z.ctl * me < 0 ? `Taking back ${Z.name} · ${Math.round(Math.abs(Z.ctl) * 100)}%` : `Capturing ${Z.name} · ${p}%`;
     } else if (A.mode !== 'walk') status = 'On foot to capture';
     else if (R.ammo === 0) status = 'Out of food: stand in a zone';
+    const ni = pzone < 0 ? nearestZone(A.pos.x, A.pos.z, 1e5, R.side) : -1, N = zones[ni];   // the way to the nearest zone you do not hold
+    const way = N ? `<div style="margin-top:3px;font-size:12px;font-weight:700">${G.way(N.name, N.x, N.z, css.wv)}</div>` : '';
     const sq = (c) => `<i style="display:inline-block;width:8px;height:8px;margin-right:5px;background:${c};vertical-align:0"></i>`;
     const ammo = `<span style="letter-spacing:1px">${'▮'.repeat(R.ammo)}<span style="opacity:.3">${'▮'.repeat(AMMO - R.ammo)}</span></span>`;
     ctx.ui.panel('dining', `<div style="display:flex;align-items:baseline;gap:8px"><span class="rb-k"><i class="rb-hexi"></i>Dining Wars · ${T.name}</span><b style="margin-left:auto;font-size:15px;${left < 30 ? `color:${css.wv}` : ''}">${mmss(left)}</b></div>
 <div style="display:flex;align-items:baseline;gap:8px;margin:2px 0 6px;font-size:14px;font-weight:700"><span>${sq(css.nav)}${TEAMS[0].up} ${n0}</span><span style="opacity:.45">–</span><span>${n1} ${TEAMS[1].up}${sq(css.wv).replace('margin-right', 'margin-left')}</span></div>
-${n0 === n1 && n0 > 0 ? `<div style="margin:-3px 0 5px;font-size:10.5px;opacity:.72">Tied · ${Math.abs(R.hold[0] - R.hold[1]) <= 1 ? 'hold time even' : `${TEAMS[R.hold[0] > R.hold[1] ? NAV : WV].name} held longer`}</div>` : ''}<div style="display:flex;gap:3px">${zones.map((Z, i) => chip(Z, i, pzone)).join('')}</div>
-<div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px;font-size:11px"><span><span class="rb-k">Ammo</span> ${ammo}</span></div>
-${status ? `<div style="margin-top:3px;font-size:11.5px;font-weight:600">${status}</div>` : ''}`);
+${n0 === n1 && n0 > 0 ? `<div style="margin:-3px 0 5px;font-size:12px;opacity:.8">Tied · ${Math.abs(R.hold[0] - R.hold[1]) <= 1 ? 'hold time even' : `${TEAMS[R.hold[0] > R.hold[1] ? NAV : WV].name} held longer`}</div>` : ''}<div style="display:flex;gap:3px">${zones.map((Z, i) => (Z.off ? '' : chip(Z, i, pzone))).join('')}</div>
+<div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px;font-size:12px"><span><span class="rb-k">Ammo</span> ${ammo}</span></div>
+${way}
+${status ? `<div style="margin-top:3px;font-size:12px;font-weight:600">${status}</div>` : ''}`);
   }
   function setMarkers() {
     clearMarkers();
     if (!R.on) return;
-    zones.forEach((Z) => ctx.markers.set(`dining:${Z.key}`, { x: Z.x, z: Z.z, y: Z.y, label: Z.short, color: Z.owner === NAV ? css.nav : Z.owner === WV ? css.wv : NEUTRAL, kind: 'zone' }));
+    zones.forEach((Z) => !Z.off && ctx.markers.set(`dining:${Z.key}`, { x: Z.x, z: Z.z, y: Z.y, label: Z.name, color: Z.owner === NAV ? css.nav : Z.owner === WV ? css.wv : NEUTRAL, kind: 'zone' }));
     const want = restockMarker();   // only the nearer restock point, so two far pins never stack on the screen edge
     if (want === 'dining:supply') ctx.markers.set(want, { x: table.x, z: table.z, y: table.y, label: 'Brittain · restock', color: '#B3A369', kind: 'pin' });
     else if (want) ctx.markers.set(want, { x: doors[R.side][0], z: doors[R.side][1], label: `${TEAMS[R.side].name} · restock`, color: TEAMS[R.side].glow, kind: 'pin' });
@@ -976,17 +996,30 @@ ${status ? `<div style="margin-top:3px;font-size:11.5px;font-weight:600">${statu
 
   // ---------------------------------------------------------------- interactions
   const walking = () => A.mode === 'walk';
-  ctx.interact.add({ id: 'dining:join-nav', pos: doorV[NAV], r: 3.2, label: 'Join Nav', when: () => !R.on && walking(), use: () => join(NAV) });
-  ctx.interact.add({ id: 'dining:join-willage', pos: doorV[WV], r: 3.2, label: 'Join Willage', when: () => !R.on && walking(), use: () => join(WV) });
+  ctx.interact.add({ id: 'dining:join-nav', pos: doorV[NAV], r: 3.2, label: 'Join Nav', when: () => !ctx.activity && walking(), use: () => join(NAV) });
+  ctx.interact.add({ id: 'dining:join-willage', pos: doorV[WV], r: 3.2, label: 'Join Willage', when: () => !ctx.activity && walking(), use: () => join(WV) });
   ctx.interact.add({ id: 'dining:home-nav', pos: doorV[NAV], r: 3.2, label: 'Restock', when: () => R.on && R.side === NAV && R.ammo < AMMO && walking(), use: restock });
   ctx.interact.add({ id: 'dining:home-willage', pos: doorV[WV], r: 3.2, label: 'Restock', when: () => R.on && R.side === WV && R.ammo < AMMO && walking(), use: restock });
   ctx.interact.add({ id: 'dining:supply', pos: tableV, r: 3.0, label: 'Restock', when: () => R.on && R.ammo < AMMO && walking(), use: restock });
   ctx.interact.add({ id: 'dining:menu', pos: tableV, r: 3.0, label: 'Read the sign', when: () => !R.on && walking(), use: () => toast(pick(LINES.brittain), 3600) });
 
+  // The bike during a round, by prompt: the hotbar refuses while an activity runs unless it reads activity.allow (touch has
+  // its BIKE button). 30 m off, so every real prompt wins.
+  const OFF = new THREE.Vector3(), offPos = () => OFF.set(A.pos.x + 30, A.pos.y, A.pos.z), keys = () => !(ctx.isTouch || input.state.touch);
+  ctx.interact.add({ id: 'dining:bike', get pos() { return offPos(); }, r: 31, label: 'Rocket bike to the next zone', when: () => R.on && walking() && keys() && nearestZone(A.pos.x, A.pos.z, 45) < 0, use: () => A.setMode('rocket-bike') });
+  ctx.interact.add({ id: 'dining:off', get pos() { return offPos(); }, r: 31, label: 'Get off the bike', when: () => R.on && A.mode === 'rocket-bike' && keys(), use: () => A.setMode('walk') });
+  G.register({
+    id: 'dining', title: NAME, pin: `${NAME} · Nav`, x: doors[NAV][0], z: doors[NAV][1], pins: [{ x: doors[WV][0], z: doors[WV][1], pin: `${NAME} · Willage` }], unit: 'hits',
+    hint: 'Join at the North Avenue or West Village door',
+  });
+
   // ---------------------------------------------------------------- per frame
+  let wasWalking = false;   // last frame: GET OFF is the same button
   function update(dt) {
     const play = ctx.state === 'play';
     if (play && R.on) {
+      if (wasWalking && walking() && input.pressed('slot1')) A.setMode('rocket-bike');
+      wasWalking = walking();
       if (input.pressed('fire')) throwFood();
       step(dt);
     }
@@ -994,11 +1027,10 @@ ${status ? `<div style="margin-top:3px;font-size:11.5px;font-weight:600">${statu
     npcs.update(dt);
     writeInstances();
     paintSites();
-    if (R.final && play) { R.endT -= dt; if (R.endT <= 0) { R.final = null; ctx.ui.panel('dining', null); } }
     slowT -= dt;
     if (slowT <= 0) {
       slowT = 0.2;
-      if (R.on || R.final) hud();
+      hud();
       if (play) joinMarkers();
       if (R.on) {
         const want = restockMarker();
@@ -1009,11 +1041,11 @@ ${status ? `<div style="margin-top:3px;font-size:11.5px;font-weight:600">${statu
 
   // ---------------------------------------------------------------- API (also for scripted tests)
   ctx.dining = {
-    get active() { return R.on; }, get side() { return R.on ? TEAMS[R.side].key : null; }, get timeLeft() { return R.on ? ROUND - R.time : 0; },
+    get active() { return R.on; }, get side() { return R.on ? TEAMS[R.side].key : null; }, get timeLeft() { return R.on ? R.round - R.time : 0; },
     get ammo() { return R.ammo; }, zones, teams: TEAMS, table, doors,
     score: () => { const [nav, willage] = score(); return { nav, willage }; },
-    join: (s) => join(s === 'willage' || s === WV ? WV : NAV),
-    start: (s) => start(s === 'willage' || s === WV ? WV : NAV),
+    join: (s, o) => join(s === 'willage' || s === WV ? WV : NAV, o),
+    start: (s, o) => { claim(o); start(s === 'willage' || s === WV ? WV : NAV, o); },
     stop: () => end(true), restock, throwFood,
     // fast-forward the round's simulation (tests); the crowd and the frame are left alone
     sim(seconds, dt = 1 / 30) { for (let t = 0; t < seconds && R.on; t += dt) { step(dt); physics(dt); } return this.stats(); },

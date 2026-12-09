@@ -495,6 +495,9 @@ export function createNpcs(ctx) {
 // graph in its own lane on the right (one-way streets respected), slows for turns, keeps its distance to the car or
 // Stinger bus ahead (buses are stingers.js's, read from ctx.stingers), stops for the player and the parked Wreck, and
 // obeys the traffic signals (ctx.signals.stopAhead: stop at the stop bar on red, and on yellow when there is room).
+// Each plans its way through the next junction and takes a lane whose turn code (road.turnF / turnB) allows it. At a
+// stop line with no signal (ctx.ground.approaches) it halts 1.5 s, then goes: in order of arrival at an all-way stop, in
+// a gap at a minor approach.
 // One instanced draw call; lamps glow at night.
 // ponytail: no traffic colliders (cars yield to the player instead); add them if traffic gets busier.
 const DRIVE = { trunk: 15, primary: 14, secondary: 13, tertiary: 11, unclassified: 10, residential: 9, trunk_link: 11, primary_link: 11, secondary_link: 10, tertiary_link: 9 };
@@ -503,13 +506,31 @@ const MAXC = 24, T_IN = 55, T_OUT = 210, T_GONE = 260, TCELL2 = 32;
 const TBUSY = [0, 0.25, 5, 0.12, 7, 0.6, 8.5, 1, 16, 1, 18.5, 1, 21, 0.55, 24, 0.25];
 const CAR_COL = ['#E8E8E4', '#1E1F22', '#6B6E72', '#A9ACAF', '#2C4A6E', '#8E1E1E', '#D9D6CF', '#3A3D40', '#E8E8E4', '#6B6E72'];
 
+// The lane to be in for a movement ('l', 't', 'r'): k counts from the kerb, n lanes, codes their turn codes from the left
+// (if they have any). The nearest lane to k that allows it; with no codes, the outer lane on that side.
+export function laneFor(codes, move, k, n) {
+  k = Math.min(k, n - 1);
+  const allows = (j) => { const c = codes[n - 1 - j]; return c.includes(move) || (move === 't' && c === '-'); };
+  const coded = codes.length === n ? codes.map((_, j) => j).filter(allows) : [];
+  if (coded.length) return coded.reduce((a, j) => (Math.abs(j - k) < Math.abs(a - k) ? j : a));
+  return move === 'r' ? 0 : move === 'l' ? n - 1 : k;
+}
+// May a car that has halted at its stop line go? me: { stop (1 minor approach, 2 all-way), wait (s since it halted),
+// arr (when) }. others: the cars at the same junction: { wait, arr } if they face a stop line, inBox if they are in the
+// junction, coming if they are about to enter it without a stop. Whoever waits 10 s goes, so no set of cars locks up.
+export function mayGo(me, others) {
+  if (me.wait < 1.5) return false;
+  if (me.wait > 10) return true;
+  return !others.some((o) => o.inBox || (me.stop === 2 ? o.wait >= 0 && o.arr < me.arr : o.coming));
+}
+
 function createTraffic(ctx) {
   const col = ctx.collide, A = ctx.avatar, TR = ctx.terrain, core = ctx.world.core;
   // ---- directed street graph: OSM vertices are nodes, segments edges (a -> b in way order; one-way: only that way)
-  const key = new Map(), nxA = [], nzA = [], ea = [], eb = [], ow = [], hw = [], ln = [], vm = [], br = [], iL = [], iR = [], lbk = [];
+  const key = new Map(), nxA = [], nzA = [], ea = [], eb = [], ow = [], hw = [], ln = [], vm = [], br = [], iL = [], iR = [], lbk = [], way = [];
   const inCore = (x, z) => !core || (x > core[0] && x < core[2] && z > core[1] && z < core[3]);
   for (const r of ctx.world.roads) {
-    const v = DRIVE[r.kind];
+    const v = Math.min(DRIVE[r.kind], r.mph ? r.mph * 0.447 : 99);
     if (!v || (r.tunnel && !BIG_TUNNEL.test(r.kind))) continue;
     const p = r.pts;
     let prev = -1;
@@ -519,12 +540,19 @@ function createTraffic(ctx) {
       if (n === undefined) { n = nxA.length; key.set(k, n); nxA.push(p[i]); nzA.push(p[i + 1]); }
       if (prev >= 0 && prev !== n && inCore(p[i], p[i + 1])) {
         ea.push(prev); eb.push(n); ow.push(r.oneway ? 1 : 0); hw.push(r.width / 2); ln.push(r.lanes || 0); vm.push(v); br.push(r.bridge ? 1 : 0);
-        iL.push(r.inL); iR.push(r.inR); lbk.push(r.lanesBack || 0);
+        iL.push(r.inL); iR.push(r.inR); lbk.push(r.lanesBack || 0); way.push(r);
       }
       prev = n;
     }
   }
   const NN = nxA.length, NE = ea.length, NX = Float32Array.from(nxA), NZ = Float32Array.from(nzA), EA = Int32Array.from(ea), EB = Int32Array.from(eb);
+  // stop lines: way, node and direction -> ctx.ground.approaches entry
+  const APS = new Map();
+  for (const a of ctx.ground?.approaches || []) {
+    const n = a.stop && key.get((Math.round(a.nx * 10) + 60000) * 120000 + Math.round(a.nz * 10) + 60000);
+    if (n !== undefined && a.stop) APS.set(`${a.id}|${n}|${-a.legs[0].ds}`, a);
+  }
+  const codesOf = (e, dir) => ((dir > 0 ? way[e].turnF : way[e].turnB) || '').split('|');
   const EL = new Float32Array(NE);
   for (let e = 0; e < NE; e++) EL[e] = Math.max(0.05, Math.hypot(NX[EB[e]] - NX[EA[e]], NZ[EB[e]] - NZ[EA[e]]));
   const AS = new Int32Array(NN + 1), AE = new Int32Array(NE * 2);
@@ -594,7 +622,7 @@ function createTraffic(ctx) {
 
   // ---- vehicles
   const list = [];
-  for (let i = 0; i < MAXC; i++) list.push({ on: false, e: 0, dir: 1, t: 0, v: 0, k: 0, nx: -1, ndir: 1, turn: 1, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, half: 2.25 });
+  for (let i = 0; i < MAXC; i++) list.push({ on: false, e: 0, dir: 1, t: 0, v: 0, k: 0, off: 0, path: [], ap: null, wait: 0, arr: 0, out: 't', turn: 1, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, half: 2.25 });
   // Stinger buses near the player (stingers.js poses; x, z mid-length, dx dz heading), refreshed each update
   const near = [];
   const busesNear = (px, pz) => {
@@ -605,31 +633,51 @@ function createTraffic(ctx) {
   const from = (c) => (c.dir > 0 ? EA[c.e] : EB[c.e]), to = (c) => (c.dir > 0 ? EB[c.e] : EA[c.e]);
   // Lane centre, right of travel. Lanes sit between the bike, parking and cycle lanes (road.inL / inR), laid out as
   // ground.js paints them: lanesBack lanes left of the centre line, the rest right of it.
+  // [lanes the car can use, all lanes]: its own direction's, and the centre turn lane where that has a left-turn code.
+  function lanesFor(e, dir) {
+    const W = 2 * hw[e] - iL[e] - iR[e];
+    if (ow[e]) { const n = ln[e] || Math.max(1, Math.round(W / 3.3)); return [n, n]; }
+    const N = Math.max(2, ln[e] || 2 * Math.round(W / 7)), lb = Math.min(lbk[e], N - 1), n = dir > 0 ? (lb ? N - lb : N >> 1) : lb || N >> 1;
+    return [n + (!lb && N % 2 && codesOf(e, dir).length === n + 1 ? 1 : 0), N];
+  }
   function laneOff(c) {
-    const e = c.e, e0 = -hw[e] + iL[e], e1 = hw[e] - iR[e], W = e1 - e0;
-    if (ow[e]) { const n = ln[e] || Math.max(1, Math.round(W / 3.3)), w = W / n; return e0 + w * (Math.min(c.k, n - 1) + 0.5); }
-    const N = Math.max(2, ln[e] || 2 * Math.round(W / 7)), lb = Math.min(lbk[e], N - 1), w = W / N;
-    const j = c.dir > 0 ? N - 1 - Math.min(c.k, (lb ? N - lb : N >> 1) - 1) : Math.min(c.k, (lb || N >> 1) - 1);   // k 0: the kerb lane
-    return c.dir * (e0 + w * (j + 0.5));
+    const e = c.e, [n, N] = lanesFor(e, c.dir), e0 = -hw[e] + iL[e], w = (hw[e] - iR[e] - e0) / N, k = Math.min(c.k, n - 1);   // k 0: the kerb lane
+    if (ow[e]) return e0 + w * (n - k - 0.5);
+    return c.dir * (e0 + w * ((c.dir > 0 ? N - 1 - k : k) + 0.5));
   }
-  function chooseNext(c) {
-    const n = to(c), L = EL[c.e], dx = (NX[n] - NX[from(c)]) / L, dz = (NZ[n] - NZ[from(c)]) / L;
-    let pick = -1, pdir = 1, pc = 1, sum = 0;
+  // The ways on from the end of edge e: [edge, direction, cosine of the turn, movement].
+  function waysOn(e, dir) {
+    const n = dir > 0 ? EB[e] : EA[e], a = dir > 0 ? EA[e] : EB[e], dx = (NX[n] - NX[a]) / EL[e], dz = (NZ[n] - NZ[a]) / EL[e], out = [];
     for (let k = AS[n]; k < AS[n + 1]; k++) {
-      const e = AE[k];
-      if (e === c.e || (ow[e] && EA[e] !== n)) continue;
-      const m = EA[e] === n ? EB[e] : EA[e], cs = ((NX[m] - NX[n]) * dx + (NZ[m] - NZ[n]) * dz) / EL[e];
+      const o = AE[k];
+      if (o === e || (ow[o] && EA[o] !== n)) continue;
+      const m = EA[o] === n ? EB[o] : EA[o], vx = (NX[m] - NX[n]) / EL[o], vz = (NZ[m] - NZ[n]) / EL[o], cs = vx * dx + vz * dz;
       if (cs < -0.3) continue;                                     // no hairpins
-      const w = 0.1 + (1 + cs) * (1 + cs) + Math.random() * 0.3;
-      sum += w;
-      if (Math.random() * sum < w) { pick = e; pdir = EA[e] === n ? 1 : -1; pc = cs; }
+      out.push([o, EA[o] === n ? 1 : -1, cs, cs > 0.7 ? 't' : dx * vz - dz * vx > 0 ? 'r' : 'l']);
     }
-    if (pick < 0 && !ow[c.e]) { pick = c.e; pdir = -c.dir; pc = -1; }   // dead end: turn around
-    c.nx = pick; c.ndir = pdir; c.turn = pc;
+    return out;
   }
+  // Plan to the far side of the next junction (or stop line): c.path, the edges to it and the one out of it; c.k, the
+  // lane for that; c.ap, its stop line, if any.
+  function plan(c) {
+    let e = c.e, dir = c.dir;
+    c.path.length = 0; c.ap = null; c.wait = 0;
+    for (let hop = 0; hop < 40; hop++) {
+      const o = waysOn(e, dir), ap = APS.get(`${way[e].id}|${dir > 0 ? EB[e] : EA[e]}|${dir}`);
+      if (!o.length) { if (!ow[e]) c.path.push([e, -dir, -1, 'u']); return; }   // dead end: turn around
+      if (o.length === 1 && !ap) { c.path.push(o[0]); [e, dir] = o[0]; continue; }
+      const codes = codesOf(e, dir), [n] = lanesFor(e, dir);
+      const ok = codes.length === n ? o.filter((q) => codes.some((s) => s.includes(q[3]) || (q[3] === 't' && s === '-'))) : o;
+      let sum = 0, pick = o[0];
+      for (const q of ok.length ? ok : o) { const w = 0.1 + (1 + q[2]) ** 2 + Math.random() * 0.3; sum += w; if (Math.random() * sum < w) pick = q; }
+      c.path.push(pick); c.ap = ap || null; c.k = laneFor(codes, pick[3], c.k, n);
+      return;
+    }
+  }
+  const turnOf = (c) => (c.path.length ? c.path[0][2] : -1);
   function target(c, out) {
-    const a = from(c), b = to(c), L = EL[c.e], ux = (NX[b] - NX[a]) / L, uz = (NZ[b] - NZ[a]) / L, off = laneOff(c), t = Math.min(c.t, L);
-    out.x = NX[a] + ux * t - uz * off; out.z = NZ[a] + uz * t + ux * off; out.h = Math.atan2(ux, -uz);
+    const a = from(c), b = to(c), L = EL[c.e], ux = (NX[b] - NX[a]) / L, uz = (NZ[b] - NZ[a]) / L, t = Math.min(c.t, L);
+    out.x = NX[a] + ux * t - uz * c.off; out.z = NZ[a] + uz * t + ux * c.off; out.h = Math.atan2(ux, -uz);
   }
   const tp = { x: 0, z: 0, h: 0 };
   function spawn(c, px, pz, anywhere) {
@@ -638,6 +686,8 @@ function createTraffic(ctx) {
       if (cell < 0 || CS[cell + 1] === CS[cell]) continue;
       const e = CE[CS[cell] + Math.floor(Math.random() * (CS[cell + 1] - CS[cell]))];
       c.e = e; c.dir = ow[e] || Math.random() < 0.5 ? 1 : -1; c.t = Math.random() * EL[e]; c.k = Math.floor(Math.random() * 2);
+      plan(c); c.off = laneOff(c);
+      if (c.ap && (c.ap.x - NX[to(c)]) ** 2 + (c.ap.z - NZ[to(c)]) ** 2 > (EL[e] - c.t - c.half) ** 2) c.wait = -1;   // it starts past its line
       target(c, tp);
       if (!anywhere && rr < 140 && npcsInView(tp.x, ctx.heightAt(tp.x, tp.z) + 1, tp.z, c.half)) continue;
       let close = false;
@@ -649,7 +699,7 @@ function createTraffic(ctx) {
       if (col.shapesAt(tp.x, tp.z).some((p) => p.bottom < c.y + 1.5 && p.top > c.y + 0.4)) continue;
       c.x = tp.x; c.z = tp.z; c.yaw = tp.h; c.pitch = 0; c.v = vm[e] * 0.8; c.on = true;
       c.col = Math.floor(Math.random() * CAR_COL.length);
-      chooseNext(c);
+      c.turn = turnOf(c);
       return true;
     }
     return false;
@@ -686,8 +736,32 @@ function createTraffic(ctx) {
     }
     return tgt;
   }
+  // Speed for the stop line ahead: halt 0.5 m or so short of it, then wait for mayGo.
+  let clock = 0;
+  const me = { stop: 0, wait: 0, arr: 0 }, pool = [], there = [];   // reused: a waiting car asks every frame
+  const other = (wait, arr, inBox, coming) => { const o = pool[there.length] ??= {}; o.wait = wait; o.arr = arr; o.inBox = inBox; o.coming = coming; there.push(o); };
+  function stopLine(c, fx, fz, tgt, dt) {
+    const a = c.ap, d = (a.x - c.x - fx * c.half) * a.tx + (a.z - c.z - fz * c.half) * a.tz;
+    if (d > 60) return tgt;
+    if (c.v < 0.3 && d < 2) {
+      if (!c.wait) c.arr = clock;
+      c.wait += dt;
+      there.length = 0;
+      for (const o of list) {
+        if (o === c || !o.on) continue;
+        const r = Math.hypot(o.x - a.nx, o.z - a.nz), mine = o.ap && o.ap.node === a.node, toward = (a.nx - o.x) * Math.sin(o.yaw) - (a.nz - o.z) * Math.cos(o.yaw);
+        if (r > 40) continue;
+        other(mine && o.wait > 0 ? o.wait : -1, o.arr, r < 9 && o.v > 0.5 || (mine && o.wait < 0 && toward > -8), !mine && o.v > 2 && toward > 0 && r < 8 + o.v * 3);
+      }
+      for (const b of near) { const r = Math.hypot(b.x - a.nx, b.z - a.nz), toward = (a.nx - b.x) * b.dx + (a.nz - b.z) * b.dz; other(-1, 0, r < 12 && b.v > 0.5, toward > 0 && r < 30 && b.v > 2); }
+      me.stop = a.stop; me.wait = c.wait; me.arr = c.arr;
+      if (mayGo(me, there)) { c.wait = -1; return tgt; }
+    }
+    return Math.min(tgt, Math.sqrt(6 * Math.max(0, d - 0.8)));
+  }
   function update(dt, px, pz, live) {
     if (!NE) return;
+    clock += dt;
     if (live && dt > 0) {
       const q0 = ctx.quality || {}, scale = (q0.detail >= 0.9 ? 1 : q0.detail >= 0.6 ? 0.75 : 0.5) * (ctx.isTouch ? 0.75 : 1);
       const want = Math.round(18 * scale * busyT(((ctx.clock.hour % 24) + 24) % 24));
@@ -709,7 +783,7 @@ function createTraffic(ctx) {
         const c = list[i];
         if (!c.on) continue;
         const L = EL[c.e], fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw), rem = L - c.t;
-        let tgt = vm[c.e];
+        let tgt = vm[c.e], beside = false;
         if (rem < 18 && c.turn < 0.9) tgt = Math.min(tgt, 3.5 + Math.max(0, c.turn) * 5 + rem * 0.5);   // slow into a turn
         // yield: the player (any mode), the parked Wreck, the vehicle ahead in this direction
         if (play) tgt = yieldTo(c, fx, fz, A.pos.x, A.pos.z, c.half + 9, c.half + 2.5, tgt);
@@ -717,7 +791,9 @@ function createTraffic(ctx) {
         for (let oi = 0; oi < list.length; oi++) {
           const o = list[oi];
           if (o === c || !o.on) continue;
-          const al = (o.x - c.x) * fx + (o.z - c.z) * fz;   // yieldTo's own range test first: most pairs make no call
+          const al = (o.x - c.x) * fx + (o.z - c.z) * fz;
+          if (Math.abs(al) < 7 && (o.x - c.x) ** 2 + (o.z - c.z) ** 2 < 64) beside = true;   // no lane change now
+          // yieldTo's own range test first: most pairs make no call
           if (al > 0 && al < c.half + o.half + 4 + c.v * 1.2 && Math.sin(o.yaw) * fx - Math.cos(o.yaw) * fz > 0.5) tgt = yieldTo(c, fx, fz, o.x, o.z, c.half + o.half + 4 + c.v * 1.2, c.half + o.half + 1.8, tgt);
         }
         tgt = busYield(c, fx, fz, tgt);
@@ -725,14 +801,22 @@ function createTraffic(ctx) {
         // signals: brake at 3 m/s2 aiming 0.8 m short of the stop bar; the 9 m/s2 brake limit lets cars run on to about
         // 0.5 m short. stopAhead lets through a car that is in the junction or can no longer stop.
         if (SG) { const d = SG.stopAhead(c.x + fx * c.half, c.z + fz * c.half, c.yaw, c.v, c.y); if (d < 90) tgt = Math.min(tgt, Math.sqrt(6 * Math.max(0, d - 0.8))); }
+        if (c.ap && c.wait >= 0) tgt = stopLine(c, fx, fz, tgt, dt);
         c.v += clamp(tgt - c.v, -9 * dt, 2.5 * dt);
         c.t += c.v * dt;
         for (let g = 0; g < 3 && c.t >= EL[c.e]; g++) {
-          if (c.nx < 0) { c.on = false; break; }
-          c.t -= EL[c.e]; c.e = c.nx; c.dir = c.ndir;
-          chooseNext(c);
+          const p = c.path.shift();
+          if (!p) { c.on = false; break; }
+          c.t -= EL[c.e]; c.e = p[0]; c.dir = p[1];
+          if (p[3] !== 't') { c.k = p[3] === 'r' ? 0 : lanesFor(c.e, c.dir)[0] - 1; c.off = laneOff(c); }   // round the corner into the near lane
+          if (!c.path.length) plan(c);
+          c.turn = turnOf(c);
         }
         if (!c.on) continue;
+        // ease across to the lane wanted, inside the kerbs
+        const off = laneOff(c), room = Math.max(0.5, hw[c.e] - 1);
+        if (!beside || Math.abs(off - c.off) < 0.6) c.off += clamp(off - c.off, -0.25 * c.v * dt, 0.25 * c.v * dt);
+        c.off = clamp(c.off, -room, room);
         // follow the lane point: the lag rounds the corners at junctions and eases lane changes
         target(c, tp);
         const k = 1 - Math.exp(-5 * dt), ox = c.x, oz = c.z;

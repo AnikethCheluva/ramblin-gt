@@ -229,7 +229,7 @@ export async function build(ctx) {
   }
 
   // ------------------------------------------------------------------ cycle track buffer: low curb and delineators
-  // The buffer's centre is 3.25 m in from the south curb of the 14.4 m roadway (ground.js CYCLE_TRACK). It stops
+  // The buffer's centre is 3.25 m in from the south curb of the 14.4 m roadway. It stops
   // short of the crosswalk at Williams St (the deck's east end).
   {
     const s = -7.2 + 3.25, ta = T0 + 13, tb = T1 - 1;   // T0 is the east end (t grows westward)

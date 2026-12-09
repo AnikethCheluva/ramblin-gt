@@ -791,8 +791,8 @@ export async function init(ctx) {
       xf.on = false;
       if (xf.dir > 0 && A.mode === 'buzz') {
         F.state = 'fly'; V.set(0, 0.8, 0); F.gy = col.groundAt(P.x, P.z, P.y + 0.3, 0);
-        const sub = touch() ? 'UP / DOWN climb · STING dash · SWARM · WALK to change back' : 'SPACE up · C down · SHIFT fast · F sting · G swarm · B walk';
-        ctx.ui.banner('BUZZ', F.hinted ? '' : sub, F.hinted ? 1300 : 4200);
+        const tell = touch() && !F.hinted;   // with a keyboard the key strip says it (ui.js)
+        ctx.ui.banner('BUZZ', tell ? 'UP / DOWN climb · STING · SWARM · WALK lands' : '', tell ? 4200 : 1300);
         F.hinted = true;
         ctx.emit('buzz:transform', { to: 'buzz' });
       } else if (xf.dir < 0) ctx.emit('buzz:transform', { to: 'walk' });
@@ -973,7 +973,6 @@ export async function init(ctx) {
       } else P.y += (xf.gy - P.y) * damp(14, dt);
       return;
     }
-    if (input.pressed('reset')) { toSpawn(); return; }
     if (input.pressed('fire')) startDash();
     if (carried && F.state === 'perch') { F.state = 'fly'; V.y = 5; }   // no perching with a load: it has to hang
     if (F.state === 'perch') perchStep(dt); else flyStep(dt);

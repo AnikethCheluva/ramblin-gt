@@ -7,7 +7,9 @@
 // and numbers are plain block letters on one small canvas atlas; liveries are colour blocks, bands and shader patterns
 // (carbon check, solar cells, honeycomb). No GT marks, no sponsor decals.
 //
-//   ctx.teamVehicles = { list (defs), got (Set of keys), pick(key), collect(key), state(key), getOut() }
+//   ctx.teamVehicles = { list (defs), got (Set of keys), pick(key), collect(key), state(key), getOut(),
+//     home(x, z, r): parked cars within r go back to their bays; noExit: true takes 'Get out' off Q (a game owns the key);
+//     gold: true letters all seven in gold (the autocross reward) }
 //   save key 'teamVehicles': { got: [keys] }
 import * as THREE from 'three';
 
@@ -108,7 +110,7 @@ varying vec3 vLocal;
 varying vec3 vNL;
 varying vec2 vT;
 uniform sampler2D uTex;
-uniform float uDrv, uLights, uBrake;
+uniform float uDrv, uLights, uBrake, uPlate;
 uniform vec4 uBand[${NV}];    // stripe bottom, top, edge width, slope along z
 uniform vec3 uBandLo[${NV}];
 uniform vec3 uBandMid[${NV}];
@@ -136,6 +138,7 @@ if (m > 8.5 && m < 9.5) {                          // paint with a stripe band (
   m = 0.0;
 } else if (m > 7.5 && m < 8.5) {                   // decal from the atlas (sRGB canvas)
   albedo = pow(texture2D(uTex, vT).rgb, vec3(2.2));
+  albedo = mix(albedo, vec3(0.83, 0.40, 0.0) * albedo.g, uPlate);   // the autocross reward: white lettering and plates turn gold
   m = 0.0;
 } else if (m > 4.5 && m < 5.5) {                   // bare carbon: a fine dark check, lacquered
   vec2 q = (an.x > max(an.y, an.z) ? vLocal.zy : an.y > an.z ? vLocal.xz : vLocal.xy) * 26.0;
@@ -608,7 +611,7 @@ export async function init(ctx) {
     uBandMid: { value: DEFS.map((d) => look.linV(d.mid || '#000000')) },
     uBandEdge: { value: DEFS.map((d) => look.linV(d.edge || '#000000')) },
     uGold: { value: look.linV('#C9A85C') }, uNavy: { value: look.linV('#14284B') },
-    uTex: { value: tex }, uDrv: { value: -1 }, uLights: { value: 0 }, uBrake: { value: 0 },
+    uTex: { value: tex }, uDrv: { value: -1 }, uLights: { value: 0 }, uBrake: { value: 0 }, uPlate: { value: 0 },
   };
   const vopts = { vertexPars: VPARS, vertexMain: VMAIN, uniforms: uni, side: THREE.DoubleSide };
   const mesh = new THREE.Mesh(geo, look.litMaterial({ ...vopts, vertexColors: true, fragmentPars: FPARS, fragmentMain: FMAIN }));
@@ -853,8 +856,9 @@ export async function init(ctx) {
     ctx.interact.remove(`tv:${d.key}`); addPrompt(S);    // refresh the prompt's label
     ctx.emit('teamVehicles:collect', { key: d.key, count: got.size });
   }
+  const busy = (key) => ctx.activity && !ctx.activity.allow?.includes(`veh:${key}`);   // the autocross lets you swap cars
   function enter(S) {
-    if (ctx.activity) { ctx.ui.toast('Finish your activity first.'); return; }
+    if (busy(S.d.key)) { ctx.ui.toast(`Finish ${ctx.activity.name} first`); return; }
     if (A.mode !== 'walk' && A.mode !== 'rocket-bike') { ctx.ui.toast('Leave your current vehicle first.'); return; }
     A.setMode(`veh:${S.d.key}`);
   }
@@ -863,9 +867,9 @@ export async function init(ctx) {
     if (!S) return;
     if (!got.has(key)) { ctx.ui.toast('Collect it at the Student Competition Center on 14th St first.'); return; }
     if (A.mode === `veh:${key}`) return;
-    if (ctx.activity) { ctx.ui.toast('Finish your activity before changing transport.'); return; }
+    if (busy(key)) { ctx.ui.toast(`Finish ${ctx.activity.name} first`); return; }
     if (A.mode.startsWith('veh:')) A.setMode('walk');
-    if (A.mode !== 'walk' && A.mode !== 'rocket-bike') { ctx.ui.toast(A.mode === 'buzz' ? 'Press B to land and return to walking.' : 'Leave your current vehicle first.'); return; }
+    if (A.mode !== 'walk' && A.mode !== 'rocket-bike') { ctx.ui.toast(A.mode !== 'buzz' ? 'Leave your current vehicle first.' : ctx.isTouch || ctx.input.state.touch ? 'Tap WALK to land first.' : 'Press B to land and return to walking.'); return; }
     if (Math.hypot(S.x - A.pos.x, S.z - A.pos.z) > 6) {   // summon: it rolls up where you stand
       collide.remove(`tv:${key}`);
       park(S, A.pos.x, A.pos.z, A.yaw, A.pos.y);
@@ -941,7 +945,10 @@ export async function init(ctx) {
         drv = null;
       },
       update(dt) {
-        if (input.pressed('reset')) { park(S, S.bay[0], S.bay[1], S.bay[2]); ctx.ui.toast('Back at the Student Competition Center'); }
+        if (input.pressed('reset')) {
+          if (ctx.activity?.reset) ctx.activity.reset();
+          else { park(S, S.bay[0], S.bay[1], S.bay[2]); ctx.ui.toast('Back at the Student Competition Center'); }
+        }
         if (input.pressed('horn')) horn();
         if (S.H.sun && (S.sunT -= dt) <= 0) {   // the solar car picks up a little speed in open sun
           S.sunT = 0.5;
@@ -963,14 +970,16 @@ export async function init(ctx) {
   // While driving, these are always the nearest prompts (Q never reaches one outside): 'Get out' once stopped, a hidden one
   // that pulls over at speed.
   const standing = () => !!drv && drv.still > 1.5 && ctx.frame !== drv.enterFrame;
-  ctx.interact.add({ id: 'tv:exit', pos: drvPos, r: 4, label: 'Get out', when: standing, use: getOut });
-  ctx.interact.add({ id: 'tv:stop', pos: drvPos, r: 4, label: '', when: () => !!drv && !standing() && ctx.frame !== drv.enterFrame, use: getOut });
+  ctx.interact.add({ id: 'tv:exit', pos: drvPos, r: 4, label: 'Get out', when: () => standing() && !ctx.teamVehicles.noExit, use: getOut });
+  ctx.interact.add({ id: 'tv:stop', pos: drvPos, r: 4, label: '', when: () => !!drv && !standing() && ctx.frame !== drv.enterFrame && !ctx.teamVehicles.noExit, use: getOut });
   ctx.on('teleport', () => { if (drv) { park(drv, A.pos.x, A.pos.z, A.yaw, A.pos.y); drvPos.copy(drv.pos); } });
   if (!ctx.markers.has('scc')) ctx.markers.set('scc', { x: SCC.x, z: SCC.z, label: 'Student Competition Center', color: '#B3A369', kind: 'pin', range: 600 });
 
   ctx.teamVehicles = {
     list: DEFS, got, pick, collect: (key) => { const S = VS.find((s) => s.d.key === key); if (S) collect(S); },
-    state: (key) => VS.find((s) => s.d.key === key), tris,
+    state: (key) => VS.find((s) => s.d.key === key), tris, noExit: false,
+    home(x, z, r) { for (const S of VS) if (!S.occupied && Math.hypot(S.x - x, S.z - z) < r) { S.autoOn = 0; park(S, ...S.bay); } },
+    set gold(on) { uni.uPlate.value = on ? 1 : 0; },
     // One car for other players (multiplayer): its slice of the shared index buffer, placed by its Object3D (uM = identity).
     makeVisual(key) {
       const i = DEFS.findIndex((d) => d.key === key);
@@ -979,8 +988,8 @@ export async function init(ctx) {
       for (const [name, attr] of Object.entries(geo.attributes)) g.setAttribute(name, attr);
       g.setIndex(geo.index);
       g.setDrawRange(tris.slice(0, i).reduce((a, b) => a + b, 0) * 3, tris[i] * 3);
-      m.uniforms = { ...mesh.material.uniforms, uM: { value: DEFS.map(() => new THREE.Matrix4()) }, uA: { value: DEFS.map(() => new THREE.Vector4()) },
-        uS: { value: DEFS.map(() => new THREE.Vector4()) }, uDrv: { value: -1 }, uLights: { value: 0 }, uBrake: { value: 0 } };
+      m.uniforms = { ...mesh.material.uniforms, uM: { value: DEFS.map(() => new THREE.Matrix4()) }, uA: { value: DEFS.map(() => new THREE.Vector4(0, 0, 0, 0)) },   // a bare Vector4 has w = 1, here a radian of body roll
+        uS: { value: DEFS.map(() => new THREE.Vector4()) }, uDrv: { value: -1 }, uLights: { value: 0 }, uBrake: { value: 0 }, uPlate: { value: 0 } };
       const o = new THREE.Mesh(g, m);
       o.userData.tagY = DEFS[i].top + 0.4;   // the shared bounding box spans all seven cars
       return o;
@@ -1023,7 +1032,7 @@ export async function init(ctx) {
         tipT -= dt;
         if ((panelT -= dt) <= 0) {
           panelT = 0.25;
-          const tip = tipT > 0 ? `<div style="opacity:.75;margin-top:6px;line-height:1.45">${ctx.isTouch ? 'Stick drives · BOOST · HORN · DRIFT · EXIT' : 'WASD drive · Shift open it up · Space drift · H horn · Q get out · R back to the SCC'}</div>` : '';
+          const tip = ctx.isTouch && !ctx.activity && tipT > 0 ? `<div style="margin-top:6px;line-height:1.45">Stick drives · BOOST · HORN · DRIFT · EXIT</div>` : '';
           ctx.ui.panel('tv', `<div class="rb-k">${S.d.team}</div><b style="font-size:20px">${Math.round(Math.abs(S.vf) * 2.237)}</b> mph · ${S.d.short}${S.sunMul > 1 ? ' · ☀ sun boost' : ''}${tip}`);
         }
       }

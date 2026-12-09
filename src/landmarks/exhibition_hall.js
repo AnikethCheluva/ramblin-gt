@@ -131,7 +131,7 @@ export async function build(ctx) {
 
   const treeless = [];
   const C = ctx.collide;
-  const SLATE = '#4A5260', CHAR = '#3E3F46', SILVER = '#B4BBC2', STEEL = '#C8CBCD', SOFF = '#C9C6BC', BRK = '#9A4B36';
+  const SLATE = '#4A5260', CHAR = '#3E3F46', SILVER = '#B4BBC2', STEEL = '#C8CBCD', SOFF = '#C9C6BC', BRK = '#9C5C48';
 
   // ================================================================== EXHIBITION HALL
   const hr = ringPts(hall.ring);

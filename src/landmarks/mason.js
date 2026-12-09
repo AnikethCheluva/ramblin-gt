@@ -61,6 +61,7 @@ export async function build(ctx) {
   h.block(rect(-104.4, -99.4, -224.4, -218.6), LOW, TOP + 1.8, (i) => (i === 0 ? S.slot : S.plain), { v0: FL, ...penthouse });
   h.block(rect(-90.5, -86, -198, -194.6), LOW, TOP + 1.8, (i) => (i === 2 ? S.slot : S.plain), { v0: FL, ...penthouse });
   ctx.treeless.push(new Float32Array(rect(-91.5, -85, -199, -193.6)), new Float32Array(rect(-105.4, -98.4, -225.4, -217.6)));   // both stand outside the mapped outline
+  for (const p of ctx.world.props) if (p.x > -91 && p.x < -85.5 && p.z > -198.5 && p.z < -194) p.z = -192.8;   // a mapped bike rack, now in front of the south tower
   h.solid(rect(-92, -84, -217, -206), TOP + 0.6, TOP + 3.2, S.plain);
 
   // ---- two-storey link and west wing: brick panels between precast pilasters, window groups above

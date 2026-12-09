@@ -45,5 +45,11 @@ export function createUI(root) {
         m.appendChild(box);
       });
     },
+    // End-of-game card: { kicker, title, value, lines: [{ k, v, hi }], medal (0 none, 1 bronze, 2 silver, 3 gold), best
+    // (true = a new best, or the best result as text), next (gap to the next medal), again, map ({ x, z, name }) }.
+    // Resolves with 'again' or null. The styled version (src/modules/ui.js) does not pause the world.
+    results({ title, value, again = true }) {
+      return this.choose([title, value].filter((v) => v != null).join(' · '), again ? [{ label: 'Play again', value: 'again' }] : []);
+    },
   };
 }

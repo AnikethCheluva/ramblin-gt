@@ -229,8 +229,7 @@ export async function init(ctx) {
     const H = top - pad;
     if (plan) {
       const eave = top - plan.rh;
-      // the roof takes part of the height: divide the wall that is left, or the top window row is lost
-      if (b.levels > 0 && k.a !== 'church') k.f[0] = Math.round((clamp((eave - pad) / b.levels, 2.7, 5.5) / 10) * 255);
+      if (b.levels > 0 && k.a !== 'church') k.f[0] = Math.round(clamp((eave - pad) / b.levels, 2.7, 5.5) * 25.5);   // the storeys share the wall below the eave
       for (const r of rings) walls(bt, r, yb, eave, pad, eave - pad - 0.3, FACADE, k.wall);
       emitPitched(bt, plan, eave, pad);
       if (b.mh > 0.5) hpoly(bt, b.ring, b.holes, yb, false, k.trim, TRIM, pad);
@@ -355,7 +354,7 @@ export async function init(ctx) {
     const ov = k.a === 'house' ? 0.45 : k.a === 'frat' || k.a === 'historic' ? 0.6 : 0.35;
     const tan = Math.tan((k.pitch * Math.PI) / 180);
     const H = b.top - b.pad;
-    const minWall = b.levels > 0 ? b.levels * 2.75 : k.a === 'house' ? 2.7 : 3.2;
+    const minWall = b.levels > 0 ? b.levels * 3 : k.a === 'house' ? 2.7 : 3.2;
     const fit = (rh) => {
       if (b.roofH > 0.5) rh = b.roofH;   // a tagged roof:height wins over the archetype pitch (Bank of America Plaza: 27 m)
       rh = Math.min(rh, H - minWall);

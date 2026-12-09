@@ -462,9 +462,9 @@ export async function init(ctx) {
       along(p, 10 + hash(p[2], p[3], 64) * 30, (x, z) => 34 + hash(x, z, 65) * 30, (x, z, ux, uz) => {
         if (hash(x, z, 66) > 0.45) return;
         const s = hash(x, z, 67) < 0.5 ? 1 : -1, ox = x - uz * s * (hw + 0.6), oz = z + ux * s * (hw + 0.6);
-        if (!furnOk(ox, oz) || !roomFor(ox, oz, 2)) return;
+        if (!furnOk(ox, oz) || onHard(ox, oz, 0.4) || !roomFor(ox, oz, 2)) return;   // onHard: another walk that runs close by
         putProp('bench', ox, oz, Math.atan2(uz * s, ux * s));   // facing back across the walk
-        if (hash(x, z, 68) < 0.5 && furnOk(ox + ux * 1.5, oz + uz * 1.5)) putProp('bin', ox + ux * 1.5, oz + uz * 1.5, 0);
+        if (hash(x, z, 68) < 0.5 && furnOk(ox + ux * 1.5, oz + uz * 1.5) && !onHard(ox + ux * 1.5, oz + uz * 1.5, 0.4)) putProp('bin', ox + ux * 1.5, oz + uz * 1.5, 0);
       });
     } else if (STREET.has(r.kind)) {
       for (const s of [1, -1]) {

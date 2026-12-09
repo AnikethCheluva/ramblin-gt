@@ -52,7 +52,7 @@ try {
   const second = await secondContext.newPage();
   await Promise.all([first, second].map((page) => page.goto('http://localhost:5192/?play&q=low&multiplayerServer=http%3A%2F%2Flocalhost%3A28674')));
   await Promise.all([first, second].map((page) => page.waitForFunction(() =>
-    window.rb?.ready && document.querySelector('[data-status]')?.textContent === 'Connected', null, { timeout: 120000 })));
+    window.rb?.ready && document.querySelector('[data-status]')?.textContent === 'Online', null, { timeout: 120000 })));
   await second.evaluate(() => window.rb.tp(8, 0, 270));
   await first.waitForFunction(() => window.rb.ctx.scene.children.some((child) =>
     child.name === 'remote-player' && Math.abs(child.position.x - 8) < 1), null, { timeout: 15000 });
@@ -117,7 +117,7 @@ try {
   const offline = await offlineContext.newPage();
   await offline.goto('http://localhost:5192/?play&q=low&multiplayerServer=http%3A%2F%2Flocalhost%3A1');
   await offline.waitForFunction(() => window.rb?.ready && window.rb.ctx.state === 'play' &&
-    document.querySelector('[data-status]')?.textContent.includes('Unavailable'), null, { timeout: 120000 });
+    document.querySelector('[data-status]')?.textContent.includes('Solo'), null, { timeout: 120000 });
   const initialX = await offline.evaluate(() => window.rb.ctx.avatar.pos.x);
   await offline.keyboard.down('w');
   await offline.waitForFunction((x) => Math.abs(window.rb.ctx.avatar.pos.x - x) > 0.2,

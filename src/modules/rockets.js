@@ -229,7 +229,7 @@ export async function init(ctx) {
   const boardPos = new THREE.Vector3();
   const walking = () => A.mode === 'walk';
   function board(R) {
-    if (ctx.activity) { ctx.ui.toast('Finish your activity first.'); return; }
+    if (ctx.activity) { ctx.ui.toast(`Finish ${ctx.activity.name} first.`); return; }
     if (R.phase === 'lying') stand(R, R.C.x, collide.groundAt(R.C.x, R.C.z, R.gy + 0.5), R.C.z, R.yaw);   // set it back up
     A.setMode(R.mode);
   }
@@ -277,10 +277,10 @@ export async function init(ctx) {
     if (!R) return;
     if (!got.has(id)) { ctx.ui.toast('Collect it at the YJSP display outside Montgomery Knight first.'); return; }
     if (A.mode === R.mode) return;
-    if (ctx.activity) { ctx.ui.toast('Finish your activity before changing transport.'); return; }
+    if (ctx.activity) { ctx.ui.toast(`Finish ${ctx.activity.name} first`); return; }
     if (A.mode.startsWith('rocket:') && !getOut()) return;
     if (A.mode.startsWith('veh:') || A.mode === 'rocket-bike') A.setMode('walk');
-    if (A.mode !== 'walk') { ctx.ui.toast(A.mode === 'buzz' ? 'Press B to land and return to walking.' : 'Leave your current vehicle first.'); return; }
+    if (A.mode !== 'walk') { ctx.ui.toast(A.mode !== 'buzz' ? 'Leave your current vehicle first.' : ctx.isTouch || ctx.input.state.touch ? 'Tap WALK to land first.' : 'Press B to land and return to walking.'); return; }
     // stand it up where you are, unless it is already parked right here
     if (!(D === R && Math.hypot(R.C.x - A.pos.x, R.C.z - A.pos.z) < 5)) {
       const g = collide.groundAt(A.pos.x, A.pos.z, A.pos.y + 0.3);

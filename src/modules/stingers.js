@@ -41,7 +41,7 @@ const TYPES = [
   { len: 10.83, hw: 1.295, fAx: -3.05, rAx: 2.55, doors: [-4.65, 1.2], letL: [-0.6, 3.9, 1.05, 2.15], letR: [-4.0, 0.45, 1.05, 2.15] },   // ENC E-Z Rider II 35 ft
   { len: 11.5, hw: 1.22, fAx: -4.8, rAx: 2.35, doors: [-3.8], letL: [-1.9, 2.5, 1.45, 2.5], letR: [-1.9, 2.5, 1.45, 2.5] },              // StarTrans Senator II HD
 ];
-const PAINT = 0, GLASS = 1, SIGN = 2, HEAD = 3, TAIL = 4, DOOR = 5, PLATE = 6;
+const PAINT = 0, GLASS = 1, SIGN = 2, HEAD = 3, TAIL = 4, DOOR = 5, PLATE = 6, PLAIN = 7;   // PLAIN: paint on something other than a bus
 const WHITE = '#F2F2EE', GOLD = '#B3A369', NAVY = '#003057', GL = '#151A1F', BLACK = '#18191B', TYRE = '#1C1C1E', RIM = '#A9ADB1', DARK = '#0B0D0F';
 const DRIVE = /^(trunk|primary|secondary|tertiary|unclassified|residential|service|living_street)(_link)?$/;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -89,9 +89,9 @@ export async function init(ctx) {
       }
     }
     if (!br) return false;
-    // Travel lanes sit between the bike, parking and cycle lanes (road.inL / inR), as ground.js paints them (and npcs.js drives them); the bus takes the kerb-side travel lane, and on lanes too narrow for it keeps
-    // its body 0.15 m clear of the painted centre line (over the bike or parking lane) so oncoming traffic can pass.
-    // A cycle track along a kerb (road.cycle) takes CY_W off that side.
+    // Travel lanes sit between the bike, parking and cycle lanes (road.inL / inR), as ground.js paints them (and
+    // npcs.js drives them); the bus takes the kerb-side travel lane, and on lanes too narrow for it keeps its body
+    // 0.15 m clear of the painted centre line (over the bike or parking lane) so oncoming traffic can pass. A cycle track along a kerb (road.cycle) takes CY_W off that side.
     const h = br.width / 2, e0 = -h + br.inL, e1 = h - br.inR, W = e1 - e0;
     const n = br.oneway ? br.lanes || Math.max(1, Math.round(W / 3.4)) : Math.max(2, br.lanes || 2 * Math.round(W / 7)), w = W / n;
     out[0] = fw ? e1 - w / 2 : -e0 - w / 2;   // centre of the kerb travel lane, right of travel
@@ -516,7 +516,7 @@ export async function init(ctx) {
       }
       // STINGER in plain block letters along both sides
       vec4 lt = uLet[ty * 2 + (vL.x > 0.0 ? 1 : 0)];
-      if (abs(vL.x) > uHW[ty] - 0.035 && vL.z > lt.x && vL.z < lt.y && vL.y > lt.z && vL.y < lt.w && kind != ${DOOR}) {
+      if (abs(vL.x) > uHW[ty] - 0.035 && vL.z > lt.x && vL.z < lt.y && vL.y > lt.z && vL.y < lt.w && kind < ${DOOR}) {
         float u = vL.x > 0.0 ? (lt.y - vL.z) / (lt.y - lt.x) : (vL.z - lt.x) / (lt.y - lt.x);
         float a = texture2D(uAtlas, vec2(u, 1.0 - (1.0 - clamp((vL.y - lt.z) / (lt.w - lt.z), 0.04, 0.96)) / 8.0)).a;
         albedo = mix(albedo, vec3(0.9), a); emissive *= 1.0 - a;
@@ -567,6 +567,66 @@ export async function init(ctx) {
   });
   poles.computeBoundingSphere();
   group.add(poles);
+
+  // ---------------------------------------------------------------- shelters, at every stop OSM gives one
+  // A white frame, a flat canopy held from the back, a glass back and a bench, 4.0 x 1.5 x 2.6 m (size inferred from the
+  // GT photo at Tech Square). It stands behind the sidewalk, along the street and facing it, at the clear spot nearest
+  // to the stop: off every street, path, tree, lamp, pole and building.
+  const shelters = [];
+  for (const q of ctx.world.busStops || []) {
+    if (!q.shelter) continue;
+    let st = null, bd = 1e9;
+    const segs = [], TR = ctx.trees, posts = stops.map((o) => [o.x, o.z]);
+    for (const r of ctx.world.roads) {
+      if (r.tunnel || r.bridge) continue;
+      const p = r.pts, veh = DRIVE.test(r.kind), far = r.kind === 'service' ? 15 : 0;   // a drive only where no street is within 15 m of it
+      for (let i = 0; i + 3 < p.length; i += 2) {
+        const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], l = Math.hypot(dx, dz) || 1, t = clamp(((q.x - p[i]) * dx + (q.z - p[i + 1]) * dz) / l / l, 0, 1), d = Math.hypot(p[i] + dx * t - q.x, p[i + 1] + dz * t - q.z);
+        if (d > 45) continue;
+        segs.push([p[i], p[i + 1], dx / l, dz / l, l, r.width / 2]);
+        if (veh && d < 30 && d + far < bd) { bd = d + far; const side = dx * (q.z - p[i + 1]) - dz * (q.x - p[i]) > 0 ? 1 : -1; st = { x: p[i] + dx * t, z: p[i + 1] + dz * t, tx: (dx / l) * side, tz: (dz / l) * side, hw: r.width / 2 }; }   // the stop on its right
+      }
+    }
+    if (TR) {
+      for (let i = 0; i < TR.count; i++) if (Math.abs(TR.x[i] - q.x) < 30 && Math.abs(TR.z[i] - q.z) < 30) posts.push([TR.x[i], TR.z[i]]);
+      for (const k in TR.props) for (let a = TR.props[k], i = 0; i < a.length; i += 4) posts.push([a[i], a[i + 2]]);
+    }
+    if (!st) continue;
+    const { tx, tz } = st, ox = -tz, oz = tx;   // along the street, away from it
+    const clear = (x, z) => {
+      for (const [f, o] of [[-2.1, -0.8], [0, -0.8], [2.1, -0.8], [-2.1, 0.8], [0, 0.8], [2.1, 0.8]]) {
+        const px = x + tx * f + ox * o, pz = z + tz * f + oz * o;
+        for (const g of segs) { const t = clamp((px - g[0]) * g[2] + (pz - g[1]) * g[3], 0, g[4]); if (Math.hypot(g[0] + g[2] * t - px, g[1] + g[3] * t - pz) < g[5] + 0.1) return false; }
+        if (collide.shapesAt(px, pz).length) return false;
+      }
+      return !posts.some(([a, b]) => Math.abs((a - x) * tx + (b - z) * tz) < 2.5 && Math.abs((a - x) * ox + (b - z) * oz) < 1.2);
+    };
+    let best = null, bc = 1e9;
+    const ys = (ctx.ground?.surfaceAt ?? ctx.heightAt)(st.x, st.z);
+    for (let f = -16; f <= 16; f += 2) for (let o = st.hw + 1.3; o < st.hw + 12; o += 0.4) {
+      const x = st.x + tx * f + ox * o, z = st.z + tz * f + oz * o, dy = Math.abs(ctx.heightAt(x, z) - ys);   // at the street's level, a small bank at most
+      const c = Math.abs(f) + (o - st.hw) * 1.5 + Math.max(0, dy - 0.5) * 20;
+      if (c < bc && dy < 1.2 && clear(x, z)) { bc = c; best = { x, z, tx, tz }; }
+    }
+    if (best) shelters.push(best); else console.info(`stingers: no room for the shelter at ${q.x}, ${q.z}`);
+  }
+  const WHT = '#EDEEEC', shGeo = ctx.utils.mergeGeometries([
+    box(-2, 2, 2.45, 2.6, -0.75, 0.75, WHT, PLAIN, 0),                                                  // canopy
+    ...[-1.9, 0, 1.9].map((x) => box(x - 0.05, x + 0.05, -0.4, 2.45, 0.6, 0.7, WHT, PLAIN, 0)),           // posts, behind
+    box(-1.85, 1.85, 0.35, 2.2, 0.64, 0.66, '#7F99A3', PLAIN, 0),                                        // glass back
+    box(-1.3, 1.3, 0.42, 0.48, 0.1, 0.5, '#8C6A48', PLAIN, 0),                                           // bench
+    ...[-1.1, 1.1].map((x) => box(x - 0.04, x + 0.04, -0.2, 0.42, 0.15, 0.45, '#8A8D90', PLAIN, 0)),
+  ]);
+  shGeo.setAttribute('aBus', new THREE.InstancedBufferAttribute(new Float32Array(shelters.length * 4), 4));
+  const shelter = new THREE.InstancedMesh(shGeo, mat, shelters.length);
+  shelters.forEach((s, i) => {
+    const y = ctx.heightAt(s.x, s.z), yaw = Math.atan2(-s.tz, s.tx);   // the back (+z of the model) away from the street
+    m4.makeRotationY(yaw).setPosition(s.x, y, s.z);
+    shelter.setMatrixAt(i, m4);
+    collide.addBox(s.x - s.tz * 0.65, s.z + s.tx * 0.65, 1.95, 0.08, yaw, { top: y + 2.6, bottom: y - 0.5, id: 'stingers:shelter', walkable: false });
+    collide.addBox(s.x - s.tz * 0.3, s.z + s.tx * 0.3, 1.3, 0.2, yaw, { top: y + 0.48, bottom: y - 0.5, id: 'stingers:shelter' });
+  });
+  if (shelters.length) { shelter.computeBoundingSphere(); group.add(shelter); ctx.castShadow(shelter, depth); }
   ctx.addLayer('stingers', group);
 
   // ---------------------------------------------------------------- riding

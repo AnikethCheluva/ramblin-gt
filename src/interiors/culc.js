@@ -426,7 +426,7 @@ function diorama(ctx, kit) {
     }
   }
   // buildings (OSM outlines extruded; windows painted in the shader), within 380 m
-  const brick = ['#9A4B36', '#A8603F', '#B0623F', '#8E5A44', '#C9C0B0'];
+  const brick = ['#9C5C48', '#A8603F', '#B0623F', '#8E5A44', '#C9C0B0'];
   for (const b of ctx.world.buildings) {
     if (b.outer || b.hasParts || b.id === 'r3178622' || b.of === 'r3178622') continue;
     const [cx, cz] = loc(b.cx, b.cz);

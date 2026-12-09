@@ -36,7 +36,6 @@ const COL = {
   pennant: '#D3921F', rubber: '#3A3A38', letter: '#FFFFFF', outline: '#151515',
 };
 const BUTTONS = [{ action: 'horn', label: 'HORN' }, { action: 'interact', label: 'EXIT' }, { action: 'jump', label: 'DRIFT' }];
-const TIP_KEYS = 'WASD drive · Shift open it up · Space drift · H klaxon · Q get out · R home';
 const TIP_TOUCH = 'Stick drives (push far to open it up) · HORN · DRIFT · EXIT';
 const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -90,6 +89,7 @@ varying vec4 vK;
 varying vec3 vLocal;
 uniform float uLights;
 uniform float uBrake;
+uniform float uPrize;
 `;
 const CAR_FMAIN = /* glsl */ `
 float m = floor(vK.y + 0.5);
@@ -127,6 +127,8 @@ if (m < 0.5) {                       // paint; the hood's sides carry their louv
   emissive += sky * (0.3 + 0.55 * fres) + uSunColor * glint * 2.0;
 } else if (m < 5.5) {                // stone guard mesh in front of the radiator
   albedo = mix(albedo, vec3(0.45), wire);
+} else if (m > 6.5) {                // pennants; the parade's prize pair: white at the hoist, bright gold beyond
+  if (uPrize > 0.5) { albedo = vK.z < 0.3 ? vec3(0.85) : vec3(0.83, 0.40, 0.0); emissive = albedo * 0.3; }
 }
 shadeK *= mix(0.62, 1.0, smoothstep(0.1, 0.55, vLocal.y)) * (1.0 - 0.3 * max(-n.y, 0.0));
 `;
@@ -503,7 +505,7 @@ export async function init(ctx) {
   // ---------------------------------------------------------------- meshes
   const uni = {
     uBody: { value: new THREE.Matrix3() }, uBodyOff: { value: new THREE.Vector3() }, uWheel: { value: new THREE.Vector4() },
-    uWheelY: { value: new THREE.Vector4() }, uFlag: { value: new THREE.Vector4() }, uLights: { value: 0 }, uBrake: { value: 0 },
+    uWheelY: { value: new THREE.Vector4() }, uFlag: { value: new THREE.Vector4() }, uLights: { value: 0 }, uBrake: { value: 0 }, uPrize: { value: 0 },
   };
   const vopts = { vertexPars: CAR_VPARS, vertexMain: CAR_VMAIN, uniforms: uni, side: THREE.DoubleSide };
   const car = new THREE.Mesh(buildCar(look.lin), look.litMaterial({ ...vopts, vertexColors: true, fragmentPars: CAR_FPARS, fragmentMain: CAR_FMAIN }));
@@ -937,14 +939,16 @@ export async function init(ctx) {
     if (S.occupied && (S.panelT -= dt) <= 0) {
       S.panelT = 0.25;
       const g = S.vf < -0.3 ? 'R' : GEAR_NAME[S.gear];
-      const tip = S.tipT > 0 && S.tipT < 10 ? `<div style="opacity:.75;margin-top:6px;line-height:1.45">${ctx.isTouch ? TIP_TOUCH : TIP_KEYS}</div>` : '';
+      const tip = ctx.isTouch && !ctx.activity && S.tipT > 0 && S.tipT < 10 ? `<div style="margin-top:6px;line-height:1.45">${TIP_TOUCH}</div>` : '';
       ctx.ui.panel('wreck', `<div class="rb-k">Ramblin' Wreck</div><b style="font-size:20px">${Math.round(v * 2.237)}</b> mph · ${g} · ${(S.odo / 1609.34).toFixed(1)} mi${tip}`);
     }
   }
 
   // ---------------------------------------------------------------- the avatar mode and the prompts
   function driveUpdate(dt) {
-    if (input.pressed('reset')) { park(home.p, home.yaw); ctx.ui.toast('Back home at the Reck Garage'); }
+    if (input.pressed('reset')) {
+      if (ctx.activity?.reset) ctx.activity.reset(); else { park(home.p, home.yaw); ctx.ui.toast('Back home at the Reck Garage'); }
+    }
     if (input.pressed('horn')) horn();
     sim(dt, true);
     S.still = Math.abs(S.vf) < 0.3 ? S.still + dt : 0; S.tipT -= dt;
@@ -1016,12 +1020,14 @@ export async function init(ctx) {
   // outside. 'Get out' shows only once the car has stood still for a moment; otherwise the prompt is hidden (empty
   // label) so it does not sit over the car, and Q (or EXIT) still pulls over and gets out.
   const standing = () => S.occupied && S.still > 1.5 && ctx.frame !== S.enterFrame;
-  ctx.interact.add({ id: 'wreck:exit', pos: S.pos, r: 4, label: 'Get out', when: standing, use: getOut });
-  ctx.interact.add({ id: 'wreck:stop', pos: S.pos, r: 4, label: '', when: () => S.occupied && !standing(), use: getOut });
+  ctx.interact.add({ id: 'wreck:exit', pos: S.pos, r: 4, label: 'Get out', when: () => standing() && !ctx.wreck.noExit, use: getOut });
+  ctx.interact.add({ id: 'wreck:stop', pos: S.pos, r: 4, label: '', when: () => S.occupied && !standing() && !ctx.wreck.noExit, use: getOut });
   ctx.on('teleport', () => { if (S.occupied) park(A.pos, A.yaw); });   // rb.tp, map jumps: the car comes along
 
   ctx.wreck = {
     object: car, pos: S.pos,
+    noExit: false,                                     // true takes 'Get out' off Q (the parade owns the key)
+    set prize(on) { uni.uPrize.value = on ? 1 : 0; },  // the parade's gold pennants
     get yaw() { return S.yaw; }, get speed() { return S.vf; }, get occupied() { return S.occupied; },
     park(p, yaw) { park(p, yaw ?? S.yaw); },
     pushOut,
@@ -1029,7 +1035,7 @@ export async function init(ctx) {
     makeVisual() {
       const m = car.material.clone();
       m.uniforms = { ...car.material.uniforms, uBody: { value: new THREE.Matrix3() }, uBodyOff: { value: new THREE.Vector3() },
-        uWheel: { value: new THREE.Vector4() }, uWheelY: { value: new THREE.Vector4() }, uFlag: { value: new THREE.Vector4() }, uLights: { value: 0 }, uBrake: { value: 0 } };
+        uWheel: { value: new THREE.Vector4() }, uWheelY: { value: new THREE.Vector4() }, uFlag: { value: new THREE.Vector4() }, uLights: { value: 0 }, uBrake: { value: 0 }, uPrize: { value: 0 } };
       return new THREE.Mesh(car.geometry, m);
     },
   };

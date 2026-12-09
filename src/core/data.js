@@ -24,18 +24,18 @@ const FIX = {
   // accuracy round 1 (audits bld-west / bld-east / materials; Wikipedia, GT News, Wikimedia Commons photos).
   // win: [bay m, window width, sill, head] overrides the archetype's window rhythm.
   w42825797: { arch: 'historic' },                    // Couch Building: 1935 brick school
-  w42872589: { color: '#9A4B36' },                    // Montag: brick like its 1972 twin Freeman
-  w560915363: { h: 27, lv: 6, color: '#9A4B36' },     // Krone EBB: seven storeys on the slope, brick and glass
-  w42796728: { h: 24, lv: 5, color: '#9A4B36', n: 'Molecular Science and Engineering Building (Robinson)' },
-  w42822497: { color: '#9A4B36' },                    // Eighth Street Apartments East: same brick as West / South
+  w42872589: { color: '#9C5C48' },                    // Montag: brick like its 1972 twin Freeman
+  w560915363: { h: 27, lv: 6, color: '#9C5C48' },     // Krone EBB: seven storeys on the slope, brick and glass
+  w42796728: { h: 24, lv: 5, color: '#9C5C48', n: 'Molecular Science and Engineering Building (Robinson)' },
+  w42822497: { color: '#9C5C48' },                    // Eighth Street Apartments East: same brick as West / South
   w178658173: { h: 16.5, lv: 4 },                     // Armstrong Hall: four floors, like Hefner
-  w42872564: { color: '#9A4B36' },                    // Nelson-Shell: brick like Maulding
-  w42825900: { color: '#9A4B36' },                    // Zbar Hall: brick like the Olympic-era halls
+  w42872564: { color: '#9C5C48' },                    // Nelson-Shell: brick like Maulding
+  w42825900: { color: '#9C5C48' },                    // Zbar Hall: brick like the Olympic-era halls
   w977377065: { h: 12.5, lv: 2, arch: 'modern', color: '#8E6650' },   // Kendeda: 2 storeys, recycled brick + treated wood, glass
-  w42831079: { arch: 'concrete', color: '#9A4B36' },  // Montgomery Knight: brick, banded windows (no curtain wall)
+  w42831079: { arch: 'concrete', color: '#9C5C48' },  // Montgomery Knight: brick, banded windows (no curtain wall)
   r3178625: { arch: 'modern' },                       // Weber SST III: 2010s brick and glass
   // accuracy round 2 (campus materials audit). roof / rh: roof:shape and roof:height overrides.
-  w42872637: { h: 11.5, lv: 2, arch: 'modern', color: '#9A4B36', win: [3.2, 0.5, 0.3, 0.8] },   // Instructional Center: two storeys, brick
+  w42872637: { h: 11.5, lv: 2, arch: 'modern', color: '#9C5C48', win: [3.2, 0.5, 0.3, 0.8] },   // Instructional Center: two storeys, brick
   w43331463: { h: 27, lv: 7, arch: 'concrete', color: '#A9583B' },   // Centennial Research: seven storeys, brick and cream bands
   w42706787: { h: 9, lv: 2 },                         // Lambda Chi Alpha: two storeys
   w42796721: { h: 12.5, lv: 2, rh: 4.5 },             // President's House: two storeys under a hipped slate roof

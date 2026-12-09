@@ -111,7 +111,7 @@ function love(h) {
     const X0 = x0 - 0.8, X1 = x1 + 0.8, Z0 = z0 - 0.8, Z1 = z1 + 0.8;
     h.use(S.vents); h.cap(rect(X0, X1, Z0, Z1), y, false);
     h.vault(ns ? [[X0, Z0], [X1, Z0], [X1, Z1], [X0, Z1]] : [[X0, Z1], [X0, Z0], [X1, Z0], [X1, Z1]], y, rise, S.seam, S.vents);
-    h.collide(rect(x0, x1, z0, z1), y + rise * 0.8, T);
+    h.collide(rect(x0, x1, z0, z1), y, T);
   };
   const stack = (x, z) => { h.use(S.concrete); h.box(rect(x - 0.6, x + 0.6, z - 0.6, z + 0.6), T, T + 3.4); h.use(S.seam); h.box(circle(x, z, 0.25, 6), T + 3.4, T + 6.2); };
   // north hall
