@@ -678,6 +678,7 @@ export async function init(ctx) {
         const object = peer.root;
         const sample = peer.sample;
         if (!peer.poses.sample(now, sample)) continue;
+        ctx.baja?.peer(sample);   // the Baja course lies only in its racers' world
         // How they moved themselves, between two poses: a train carries its riders without their legs moving.
         const dx = sample.x - peer.raw.x, dy = sample.y - peer.raw.y, dz = sample.z - peer.raw.z;
         const distance = Math.hypot(dx, dy, dz);

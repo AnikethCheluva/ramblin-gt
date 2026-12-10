@@ -408,7 +408,7 @@ export async function init(ctx) {
     b.x = lq.x + dx * ty.rAx; b.z = lq.z + dz * ty.rAx;
     b.y = lq.y + ((lp.y - lq.y) * ty.rAx) / (ty.rAx - ty.fAx);
     b.pitch = Math.atan2(lp.y - lq.y, l);
-    b.hid = !!(lp.h || lq.h);
+    b.hid = !!(lp.h || lq.h) || !!ctx.baja?.closed(b);   // the Green Route turns on the SCC lot: not while this player's Baja course lies there
   }
   const activeN = (R, h) => { const v = R.svc; for (let i = 0; i < v.length; i++) if (h >= v[i][0] && h < v[i][1]) return v[i][2]; return 0; };
 

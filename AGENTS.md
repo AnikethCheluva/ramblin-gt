@@ -199,6 +199,8 @@ depthMain: 'if (...) discard;'})` as the second argument of `castShadow`.
 - `groundAt(x, z, y, stepUp=0.5)`: highest walkable top at most `stepUp` above `y` (roofs and decks are walkable).
 - `segmentHit(ax, ay, az, bx, by, bz)` -> t in [0, 1] (1 = clear): camera pull-in and line of sight.
 - `shapesAt(x, z)`; `forEach(fn)` calls fn with every live shape (at boot, not in a frame).
+- `surface(x, z, y)` is null, or a function that a game sets while its own ground lies there (the Baja course). It returns
+  `{ pull, grip, side, slope, roll, drag }` or null. The team cars read it, and the Baja car then also jumps axle by axle.
 
 ### Avatar and modes (`ctx.avatar`)
 ```
