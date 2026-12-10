@@ -130,7 +130,30 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   loud = await join('loud-browser');
   assert.match((await waitForMessage(loud, 'notice', () => loud.send('chat', 'back again'))).text, /muted for 10/);
   for (const bad of [null, 7, {}, { id: 'nobody' }, { id: { a: 1 } }]) tabs[0].send('report', bad);
-  await Promise.all([loud, ...tabs].map((room) => room.leave()));
+  // Seats: a real car, a free seat, one player each. The driver is `first`, in a four-seat car.
+  const sit = (guest, seq, mode) => guest.send('pose', { ...pose, seq, mode });
+  const ride = `ride:${first.sessionId}:1`, seen = [];
+  second.onMessage('poses', (poses) => { for (const entry of poses) seen.push(`${entry[0]} ${entry[6]}`); });
+  sit(tabs[0], 1, ride);
+  await delay(80);
+  assert.ok(seen.includes(`${tabs[0].sessionId} ${ride}`));
+  assert.equal(await waitForMessage(tabs[1], 'unseat', () => sit(tabs[1], 1, ride)), ride, 'taken');
+  for (const bad of [`ride:${first.sessionId}:4`, `ride:${second.sessionId}:1`, `ride:${tabs[1].sessionId}:1`, 'ride:nobody:1']) {
+    await delay(50);
+    assert.equal(await waitForMessage(tabs[1], 'unseat', () => sit(tabs[1], 1, bad)), bad);
+  }
+  // A party over the wire: created, joined mid-round with the last state, the host role moves when the host leaves.
+  const parties = (guest, trigger) => waitForMessage(guest, 'parties', trigger);
+  const [party] = await parties(tabs[2], () => tabs[1].send('party', { op: 'create', game: 'dining', live: true }));
+  await waitForMessage(tabs[1], 'party:go', () => tabs[1].send('party', { op: 'start' }));
+  tabs[1].send('pm', ['all', 'state', [1, 2.5]]);
+  await delay(50);
+  assert.deepEqual(await waitForMessage(tabs[2], 'pm', () => tabs[2].send('party', { op: 'join', id: party.id, team: 1 })), [tabs[1].sessionId, 'state', [1, 2.5]]);
+  const [after] = await parties(tabs[3], () => tabs[1].leave());
+  assert.equal(after.host, tabs[2].sessionId);
+  assert.equal(after.state, 'play');
+  assert.deepEqual(await parties(tabs[3], () => tabs[2].send('party', { op: 'leave' })), []);
+  await Promise.all([loud, tabs[0], ...tabs.slice(2)].map((room) => room.leave()));
   await delay(100);
   await assert.rejects(client.create('campus', { version: PROTOCOL_VERSION }));
   await assert.rejects(client.joinById(session.roomId, { version: 99 }));
