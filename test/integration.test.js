@@ -137,6 +137,10 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   loud = await join('loud-browser');
   assert.match((await waitForMessage(loud, 'notice', () => loud.send('chat', 'back again'))).text, /muted for 10/);
   for (const bad of [null, 7, {}, { id: 'nobody' }, { id: { a: 1 } }]) tabs[0].send('report', bad);
+  // A snapshot brings the names of those who have not moved yet, too: the page forgets every other name with it.
+  const named = { id: tabs[1].sessionId, name: 'No pose yet' };
+  assert.deepEqual(await waitForMessage(second, 'name', () => tabs[1].send('name', named.name)), named);
+  assert.deepEqual(await waitForMessage(second, 'name', () => second.send('snapshot')), named);
   // Seats: a real car, a free seat, one player each. The driver is `first`, in a four-seat car.
   const sit = (guest, seq, mode) => guest.send('pose', { ...pose, seq, mode });
   const ride = `ride:${first.sessionId}:1`, seen = [];

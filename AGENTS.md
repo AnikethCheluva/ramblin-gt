@@ -53,7 +53,7 @@ Plain ES modules + three.js r187 (import map: `three`, `three/addons/`). No buil
 |---|---|---|
 | Main pass at spawn | 170 calls, 2.2M triangles | 152 calls, 1.91M (night, day) |
 | Main pass anywhere | 260 calls, 3.2M triangles | 253 calls, 3.00M (far west); at the map's corners up to 265 calls and 3.34M |
-| Shadow pass | 90 calls, 0.60M triangles | 61 calls, 0.52M; with a low sun (18:36) up to 90 and 0.61M |
+| Shadow pass | 90 calls, 0.60M triangles | 61 calls, 0.52M; with a low sun (18:36) up to 90 and 0.61M. Other players come on top, about 2,500 triangles each and no calls: 0.79M with 38 in view |
 | Different GL programs in a frame | 85 (the M1's frame time jumps at about 95) | 54 |
 | Frame at 2433x1520 on an M1 Pro | 5 ms on a street, 8 ms anywhere | 3.7 to 5.0 ms; the Fox 6.0 ms |
 | GPU buffers / textures | 220 MB / 340 MB | 201 / 324 MB; 229 / 327 MB after a tour of the whole map. A room's sign textures leave the GPU when you leave it |
@@ -155,7 +155,7 @@ area `0.5 * sum(x_i z_{i+1} - x_{i+1} z_i)`, holes negative. Outward normal of a
 | `markers` | Map id -> `{ x, z, label, color, kind, range? }`: mission / zone markers the UI draws on the minimap and as waypoints. Add and delete your own. `range` (m, optional): beyond it the marker gets no screen waypoint (minimap and map only). |
 | `suppress` | Set of OSM ids replaced by landmarks; the procedural building pass and collision skip them |
 | `named` | Suppressed ids that keep their OSM name as a place: a landmark of many named buildings (frat row, apartments) sets `meta.keepNames: true` |
-| `treeless` | Array of flat rings (`Float32Array [x0, z0, ...]`, metres) where trees, grass tufts and street furniture must not grow: landmarks push their plazas and any structure outside the OSM footprints (trees load after landmarks) |
+| `treeless` | Array of flat rings (`Float32Array [x0, z0, ...]`, metres) where trees, grass tufts, lamps and generated street furniture must not grow (mapped benches, bins and bike racks stay): landmarks push their plazas and any structure outside the OSM footprints (trees load after landmarks) |
 | `report(where, err)` | log an error into `ctx.errors` |
 | `frame`, `time`, `dt` | counters |
 

@@ -67,7 +67,7 @@ export async function init(ctx) {
   function finish(opts) {
     const g = { ...games.get(opts.id), ...opts }, { id, value, unit } = g, done = value != null;
     const s = S[id] = { best: null, medal: 0, plays: 0, ...S[id] };
-    const isNew = done && (s.best == null || (g.lowerIsBetter ? value < s.best : value > s.best));
+    const isNew = value > 0 && (s.best == null || (g.lowerIsBetter ? value < s.best : value > s.best));
     const medal = g.medal ?? (done ? medalOf(value, g) : 0);
     let next = g.next;
     if (next === undefined && g.medals && medal < 3) {

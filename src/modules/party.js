@@ -36,9 +36,16 @@ export async function init(ctx) {
   const def = (p) => G.parties.get(p.game);
   const title = (p) => def(p)?.title || 'A game';
   const op = (msg) => net.send('party', msg);
+  const ready = () => net.up || (ui.toast('No connection. Try again in a moment.', 2800), false);
+  let from = null;   // the connection S.list came over
+  function dropped() {   // it is gone (the server restarted, or was out of reach for too long), and with it the place in a party
+    if (from && S.list.some((p) => p.members.some((m) => m.id === from))) ui.toast(S.playing ? 'Connection lost. You play on alone.' : 'Connection lost. You are out of the party.', 4000);
+    from = net.id; S.list = [];
+  }
 
   // ---------------------------------------------------------------- server messages
   net.on('parties', (list) => {
+    if (net.id !== from) dropped();
     const was = mine();
     S.list = Array.isArray(list) ? list : [];
     const now = mine();
@@ -224,11 +231,11 @@ export async function init(ctx) {
   }
   async function join(id, team) {
     const p = S.list.find((x) => x.id === id);
-    if (!p || (p.state === 'play' && p.live && !(await leaveGame()))) return;
+    if (!ready() || !p || (p.state === 'play' && p.live && !(await leaveGame()))) return;
     op({ op: 'join', id, team: team ?? smaller(p) });
   }
   const kind = (d) => ({ live: !!d.live, race: !!d.lowerIsBetter });
-  function create(game, opts = 0, team = 0) { const d = G.parties.get(game); if (d) op({ op: 'create', game, opts, team, ...kind(d) }); }
+  function create(game, opts = 0, team = 0) { const d = G.parties.get(game); if (d && ready()) op({ op: 'create', game, opts, team, ...kind(d) }); }
   const start = () => { const p = mine(); if (p?.host === net.id) op({ op: 'start' }); };
 
   let drawn = '', menu = '';   // menu: the member whose buttons (mute, remove) are shown
@@ -331,10 +338,11 @@ export async function init(ctx) {
       choices.push({ label: 'Start a party', value: 'new' });
     }
     const v = await ui.choose(d.title, choices);
-    if (v === 'solo') return true;
+    if (v == null || v === 'solo') return !!v;
+    if (!ready()) return false;   // the connection went while the question was open
     if (v === 'mine') { op({ op: 'game', game: id, opts: p.game === id ? p.opts : d.options?.[0].value || 0, ...kind(d) }); start(); }
     else if (v === 'new') { create(id, d.options?.[0].value || 0, team); setOpen(true); }
-    else if (v != null) join(v, team);
+    else join(v, team);
     return false;
   }
 
@@ -349,7 +357,7 @@ export async function init(ctx) {
     progress(v) { if (S.playing && Number.isFinite(v)) S.progress = v; },
   };
 
-  ctx.on('state', ({ to }) => { if (to !== 'play') setOpen(false); });
+  ctx.on('state', ({ to }) => { if (to !== 'play') setOpen(false); if (to === 'title') S.list = []; });   // the title screen: multiplayer.js has hung up
   ctx.on('mp:chat', () => setOpen(false));
   let t = 0;
   return {
@@ -360,6 +368,7 @@ export async function init(ctx) {
       }
       if ((t += dt) < 0.5) return;
       t = 0;
+      if (net.id !== from) dropped();
       // The server still waits for a result: this player's start or result fell into a lost connection.
       const p = mine(), m = me(p);
       S.lost = p?.state === 'play' && !m.done && !m.wait && !S.playing ? S.lost + 0.5 : 0;

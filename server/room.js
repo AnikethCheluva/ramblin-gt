@@ -98,7 +98,7 @@ export class CampusRoom extends Room {
       }
       this.broadcast('poses', poses);
       this.pendingPoses.clear();
-    }, 1000 / 30);
+    }, 1000 / 30);   // 20 times a second: the room's clock ticks every 50 ms, and a timer of just 50 ms would skip some ticks
     this.onMessage('look', (client, value) => {
       const player = this.players.get(client.sessionId);
       const now = Date.now();
@@ -221,6 +221,8 @@ export class CampusRoom extends Room {
   sendSnapshot(client) {
     client.send('snapshot', [...this.players].filter(([id, player]) => id !== client.sessionId && player.pose)
       .map(([id, player]) => ({ id, ...player.pose, ...(player.look ? { look: player.look } : {}), ...(player.name ? { name: player.name } : {}) })));
+    // The page drops every name it knows with a snapshot. Those without a pose yet are not in it: they would stay nameless.
+    for (const [id, player] of this.players) if (id !== client.sessionId && player.name && !player.pose) client.send('name', { id, name: player.name });
     client.send('online', this.players.size);
     client.send('time', this.time());
     client.send('parties', this.parties.view());

@@ -1,4 +1,5 @@
 import { requireFreePorts } from '../test/ports.js';
+import { PROTOCOL_VERSION } from '../server/room.js';
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 import { Client } from '@colyseus/sdk';
@@ -56,7 +57,7 @@ try {
   const { roomId } = await (await fetch('http://localhost:28675/session')).json();
   let seq = 1;
   for (let i = 0; i < 39; i++) {
-    const room = await client.joinById(roomId, { version: 2 });
+    const room = await client.joinById(roomId, { version: PROTOCOL_VERSION });
     room.onMessage('snapshot', () => {});
     room.onMessage('joined', () => {});
     room.onMessage('left', () => {});

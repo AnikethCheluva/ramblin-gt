@@ -1788,13 +1788,13 @@ export async function init(ctx) {
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     const placed = [...(fm.hud || [])];
     const free = (x0, y0, x1, y1) => { for (const r of placed) if (x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]) return false; placed.push([x0, y0, x1, y1]); return true; };
+    const text = (x, y, t, f) => { g.font = FONTS[f]; g.lineWidth = 3.5; g.strokeStyle = 'rgba(2,22,42,.92)'; g.strokeText(t, x, y); g.fillStyle = FILL[f]; g.fillText(t, x, y); };
     const label = (x, y, t, f, dy = 0) => {
       g.font = FONTS[f];
       const w = g.measureText(t).width + 8, h = f === 'd' ? 18 : 15;
       if (x - w / 2 < 2 || x + w / 2 > W - 2 || y + dy - h / 2 < 2 || y + dy + h / 2 > H - 2) return false;
       if (!free(x - w / 2, y + dy - h / 2, x + w / 2, y + dy + h / 2)) return false;
-      g.lineWidth = 3.5; g.strokeStyle = 'rgba(2,22,42,.92)'; g.strokeText(t, x, y + dy);
-      g.fillStyle = FILL[f]; g.fillText(t, x, y + dy);
+      text(x, y + dy, t, f);
       return true;
     };
     // Scale bar, above any bottom HUD box under it (the tip; on small screens the legend too).
@@ -1810,13 +1810,15 @@ export async function init(ctx) {
       g.font = FONTS[f]; const hw = g.measureText(t).width / 2 + 4;
       for (const [ox, oy] of [[0, -o], [0, o + 1], [o + hw - 4, 0], [4 - o - hw, 0], [hw - 6, o + 1], [6 - hw, o + 1], [hw - 6, -o], [6 - hw, -o]]) if (label(x + ox, y, t, f, oy)) break;
     };
-    // You.
+    // You, and where the others are now: drawn after the pins, but no name may lie under an arrow.
     const A = ctx.avatar, px = (A.pos.x - ox) * s, pz = (A.pos.z - oz) * s;
-    g.save(); g.translate(px, pz); g.rotate(hdg);
-    g.beginPath(); g.moveTo(0, -12); g.lineTo(8.5, 9); g.lineTo(0, 4.5); g.lineTo(-8.5, 9); g.closePath();
-    g.fillStyle = '#EAAA00'; g.strokeStyle = '#001c36'; g.lineWidth = 2; g.fill(); g.stroke(); g.restore();
     free(px - 12, pz - 12, px + 12, pz + 12);
-    label(px, pz, 'YOU', 'm', 20);
+    const you = label(px, pz, 'YOU', 'm', 20), others = [];
+    for (const p of ctx.multiplayer?.players || []) {
+      const x = (p.x - ox) * s, y = (p.z - oz) * s;
+      if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+      others.push([p, x, y]); placed.push([x - 7, y - 7, x + 7, y + 7]);
+    }
     // Names keep off every pin. Important landmarks first, so their names win over markers and game pins.
     const gold = fm.labels.filter((l) => l.f === 'l');
     for (const p of fm.pins || []) if (p.by) { const o = Math.max(0, 14 - p.by.d * s); p.dx = p.by.x * o; p.dy = p.by.z * o; }
@@ -1848,13 +1850,12 @@ export async function init(ctx) {
       if (p.cat === 'game') { g.fillStyle = '#001a33'; g.beginPath(); g.arc(x, y, 2, 0, Math.PI * 2); g.fill(); }
       if (p.t && !(s < p.min)) name(x, y, p.t, 'm', 16);
     }
-    for (const p of ctx.multiplayer?.players || []) {   // where the others are now
-      const x = (p.x - ox) * s, y = (p.z - oz) * s;
-      if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
-      playerArrow(g, x, y, p.yaw, 0.8);
-      placed.push([x - 7, y - 7, x + 7, y + 7]);
-      name(x, y, p.name, 'm', 16);
-    }
+    for (const [p, x, y] of others) playerArrow(g, x, y, p.yaw, 0.8);
+    g.save(); g.translate(px, pz); g.rotate(hdg);
+    g.beginPath(); g.moveTo(0, -12); g.lineTo(8.5, 9); g.lineTo(0, 4.5); g.lineTo(-8.5, 9); g.closePath();
+    g.fillStyle = '#EAAA00'; g.strokeStyle = '#001c36'; g.lineWidth = 2; g.fill(); g.stroke(); g.restore();
+    if (you) text(px, pz + 20, 'YOU', 'm');
+    for (const [p, x, y] of others) name(x, y, p.name, 'm', 16);
     for (const l of fm.labels) {
       if (s < l.min) continue;
       const x = (l.x - ox) * s, y = (l.z - oz) * s;

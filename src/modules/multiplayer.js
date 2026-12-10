@@ -3,7 +3,7 @@ import { PoseBuffer } from './pose-buffer.js';
 
 const VERSION = 3;
 const INTERVAL = 1 / 15;
-const DELAY = 170;   // ms others are shown late: one pose interval, the server's 30 Hz and some jitter
+const DELAY = 170;   // ms others are shown late: one pose interval, the server's 20 Hz and some jitter
 // Passengers: free seats per vehicle mode (server/room.js has the same). at: [right, up, back] m, where they show on the car;
 // cars without it have dark glass, so only the name is drawn.
 const SEATS = { wreck: 3, 'veh:solar': 3, 'veh:ecocar': 4, 'veh:wreckracing': 1 };
@@ -20,6 +20,7 @@ export async function init(ctx) {
   const peers = new Map();
   const looks = new Map();
   let room = null;
+  let parties = false;   // this server has sent 'parties'. An older one does not know 'party', 'pm' and 'report' and cuts off who sends them
   let connecting = false;
   let retryQuiet = false;
   let generation = 0;
@@ -198,12 +199,13 @@ export async function init(ctx) {
       }
       return list;
     },
-    // For src/modules/party.js: the connection itself. on() handlers outlive a reconnect; online counts this player too.
+    // For src/modules/party.js: the connection itself, null and silent on a server without parties. on() handlers outlive a
+    // reconnect; online counts this player too.
     net: {
-      get id() { return room?.sessionId || null; },
-      get up() { return !!room?.connection.isOpen; },   // false while it reconnects
+      get id() { return (parties && room?.sessionId) || null; },
+      get up() { return parties && !!room?.connection.isOpen; },   // false while it reconnects
       get online() { return peers.size + 1; },
-      send(type, message) { room?.send(type, message); },
+      send(type, message) { if (parties) room?.send(type, message); },
       on(type, fn) { handlers.set(type, fn); },
       nameOf: (id) => (id === room?.sessionId ? myName : muted.has(id) ? anon(id) : nameOf(id)),
       posOf: (id) => peers.get(id)?.poses.samples.at(-1) || null,
@@ -247,6 +249,7 @@ export async function init(ctx) {
   }
   // Mute works on this page only: it hides the player's messages, name tag and name. Report also tells the server.
   function mute(id, report) {
+    report &&= parties;
     const name = nameOf(id);
     muted.add(id);
     peerTag(id, false);
@@ -579,6 +582,8 @@ export async function init(ctx) {
         }
       });
       room.onMessage('unseat', unseat);
+      parties = false;
+      room.onMessage('parties', () => { parties = true; });   // before party.js reads it
       for (const [type, fn] of handlers) room.onMessage(type, fn);
       room.onMessage('look', ({ id, look }) => {
         looks.set(id, look);

@@ -456,7 +456,7 @@ export async function init(ctx) {
     return hash(x, z, 52) * TAU;
   }
   for (const p of world.props) {
-    if (treeless(p.x, p.z)) continue;   // the landmark there places its own
+    if (p.k === 'lamp' && treeless(p.x, p.z)) continue;   // the landmark there places its own
     if (p.k === 'lamp') putProp('lamp', p.x, p.z, 0);
     else if (p.k === 'bench') putProp('bench', p.x, p.z, faceWalk(p.x, p.z));
     else if (p.k === 'bin') putProp('bin', p.x, p.z, hash(p.x, p.z, 51) * TAU);
