@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PoseBuffer } from '../src/modules/pose-buffer.js';
+import { lateAt, PoseBuffer } from '../src/modules/pose-buffer.js';
+import { LATE, RANGE } from '../server/wire.js';
 
 test('interpolates position and takes the shortest path across north', () => {
   const buffer = new PoseBuffer(0);
@@ -20,4 +21,24 @@ test('teleports discard older samples', () => {
   const result = {};
   buffer.sample(200, result);
   assert.equal(result.x, 100);
+});
+
+// A player walks or drives away from you and back. The server sends every pose near you, then 3 a second, then one in 1.8 s.
+test('far players move smoothly although their poses come seldom', () => {
+  const buffer = new PoseBuffer(LATE[0]), out = {}, speed = 14, posAt = (t) => (t < 5000 ? 90 : t < 45000 ? 90 + (t - 5000) / 1000 * speed : Math.max(90, 650 - (t - 45000) / 1000 * speed));
+  let next = 0, seq = 0, was = null, worst = 0, stalls = 0, lateNear = 0;
+  for (let t = 0; t < 84000; t += 16) {
+    const x = posAt(t), rate = x < RANGE[0] ? 0 : x < RANGE[1] ? 1 : 2;
+    if (t >= next && (t <= 5000 ? t === 0 : true)) { buffer.add({ seq: ++seq, x, y: 0, z: 0, yaw: 0, mode: 'walk', teleport: false, late: LATE[rate] }, t + 40); next = t + [67, 300, 1800][rate]; }
+    if (!buffer.sample(t, out)) continue;
+    buffer.ease(Math.max(LATE[rate], lateAt(out.x)), 16);
+    const v = was === null ? 0 : Math.abs(out.x - was) / 0.016;
+    worst = Math.max(worst, v);
+    if (t > 6000 && t < 83000 && Math.abs(t - 45000) > 3000 && v < speed * 0.5) stalls++;
+    if (x < 100 && t > 80000) lateNear = Math.max(lateNear, buffer.delay);
+    was = out.x;
+  }
+  assert.ok(worst < speed * 1.6, 'never jumps: ' + worst.toFixed(1) + ' m/s');
+  assert.ok(stalls < 20, 'hardly ever stops: ' + stalls + ' frames');
+  assert.ok(lateNear < LATE[0] + 30, 'near again: shown as before, ' + lateNear.toFixed(0) + ' ms late');
 });

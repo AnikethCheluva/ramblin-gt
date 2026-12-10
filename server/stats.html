@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>GT Simulator: players and server</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:dark;--bg:#001a30;--card:#002240;--line:#1c3f5f;--axis:#3b5c79;--ink:#fff;--soft:#b7c5d2;--gold:#b3a369;--multi:#c98f00;--single:#3987e5;--refused:#d55181}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:24px 20px 48px}
+header{display:flex;flex-wrap:wrap;gap:4px 20px;align-items:baseline;justify-content:space-between;border-bottom:1px solid var(--gold);padding-bottom:12px}
+h1{font-size:20px;margin:0;font-weight:650}
+h2{font-size:16px;margin:0;font-weight:650}
+p{margin:0}
+.soft,small{color:var(--soft);font-size:13px}
+#status.bad{color:var(--ink);font-weight:600}
+#status.bad::before{content:'\26A0\FE0E  '}
+#all.old{opacity:.55}
+.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:16px 0 12px}
+.tile,.card{background:var(--card);border-radius:8px;padding:14px 16px;min-width:0}
+.tile b{display:block;font-size:30px;line-height:1.2;font-weight:650}
+.tile:first-child b{font-size:48px;line-height:1.05}
+.tile{display:flex;flex-direction:column}
+.tile b{margin:auto 0 2px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px}
+.read{display:flex;flex-wrap:wrap;gap:2px 16px;margin:4px 0 6px;font-size:13px;color:var(--soft);min-height:20px}
+.read b{color:var(--ink);font-weight:650;font-variant-numeric:tabular-nums}
+.read i{display:inline-block;width:14px;height:0;border-top:2px solid;border-radius:1px;vertical-align:middle;margin-right:6px}
+svg{display:block;width:100%;touch-action:pan-y;border-radius:4px}
+svg:focus-visible,summary:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+svg text{fill:var(--soft);font-size:12px;font-variant-numeric:tabular-nums}
+.card small{display:block;margin-top:8px}
+.meter{height:8px;border-radius:4px;background:#3a3a1e;margin-top:10px;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--multi);border-radius:4px}
+.lobbies{list-style:none;padding:0;margin:8px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 28px}
+.lobbies li{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding:5px 0}
+details{margin-top:12px}
+summary{cursor:pointer;font-weight:650}
+.wide{overflow-x:auto;margin-top:8px}
+table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:5px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--soft);font-weight:500}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+@media(max-width:900px){.grid{grid-template-columns:1fr}.tiles{grid-template-columns:1fr 1fr}.tile:first-child{grid-column:1/-1}}
+@media(max-width:500px){main{padding:16px 12px 40px}.tile,.card{padding:12px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>GT Simulator: players and server</h1><p id="status" class="soft" role="status">Loading…</p></header>
+<div id="all" hidden>
+  <div class="tiles">
+    <div class="tile"><span>In multiplayer now</span><b id="online"></b><small id="rooms"></small></div>
+    <div class="tile"><span>In single player now</span><b id="solo"></b><small>Estimate, no ids are kept</small></div>
+    <div class="tile"><span>Most at once today</span><b id="peak"></b><small>Multiplayer, Atlanta day</small></div>
+    <div class="tile"><span>Different browsers today</span><b id="browsers"></b><small>Multiplayer, Atlanta day</small></div>
+    <div class="tile"><span>Typical visit</span><b id="median"></b><small id="visits"></small></div>
+  </div>
+  <p class="soft" id="since"></p>
+  <section class="card" style="margin-top:12px"><h2>How many people are playing?</h2><div id="players"></div></section>
+  <div class="grid">
+    <section class="card"><h2>Do people get in?</h2><div id="joins"></div><small id="joinNote"></small></section>
+    <section class="card"><h2>How much data goes out?</h2><div id="data"></div><div class="meter"><i id="used"></i></div><small id="dataNote"></small></section>
+    <section class="card"><h2>Does the server keep up?</h2><div id="cpu"></div><small id="cpuNote"></small></section>
+  </div>
+  <section class="card" style="margin-top:12px"><h2>Lobbies now</h2><ul class="lobbies" id="lobbies"></ul></section>
+  <details class="card"><summary>Numbers by hour</summary><div class="wide"><table><thead><tr><th>Hour from</th><th>Most in multiplayer</th><th>Most in single player</th><th>Asked for a lobby</th><th>Joins</th><th>Refused</th><th>Data, MB</th><th>Processor</th></tr></thead><tbody id="hours"></tbody></table></div></details>
+</div>
+</main>
+<script type="module">
+const $ = (id) => document.getElementById(id), MIN = 60000, DAY = 1440;
+const T = 0, ONLINE = 1, SOLO = 2, OPENS = 3, JOINS = 4, REFUSED = 5, MB = 6, CPU = 7;   // columns of a row: FIELDS in stats.js
+const clock = (ms, more) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', ...more });
+const when = (ms) => (new Date(ms).toDateString() === new Date().toDateString() ? '' : new Date(ms).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) + ', ') + clock(ms);
+const num = (x, digits = 0) => x.toLocaleString([], { maximumFractionDigits: digits });
+const mega = (mb) => mb > 0 && mb < .1 ? 'Less than 0.1 MB' : mb >= 1000 ? num(mb / 1000, 2) + ' GB' : num(mb, mb < 10 ? 1 : 0) + ' MB';
+const lasted = (s) => s < 60 ? num(s) + ' s' : s < 3600 ? num(s / 60, s < 600 ? 1 : 0) + ' min' : num(s / 3600, 1) + ' h';
+const REASON = { full: 'lobby full', busy: 'server overloaded', rush: 'too many at the same moment', data: 'data limit reached', gone: 'lobby closed', version: 'old page' };   // Lobbies.refusal in lobbies.js
+const el = (tag, text, more = {}) => Object.assign(document.createElement(tag), { textContent: text ?? '' }, more);
+const svg = (tag, attributes, text) => {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const k in attributes) node.setAttribute(k, attributes[k]);
+  if (text != null) node.textContent = text;
+  return node;
+};
+
+// One line chart. points: [{ t, v: [number per series] }], t in ms. Where minutes are missing the line has a gap.
+function chart(id, o) {
+  const box = $(id), read = el('div', '', { className: 'read' });
+  const root = svg('svg', { tabindex: 0, role: 'img' });
+  box.append(read, root);
+  let pick = null, d = null;
+  const say = (p, at) => {
+    read.replaceChildren(...(at ? [el('span', at)] : []));
+    o.series.forEach((s, i) => {
+      const item = el('span'), key = el('i');
+      key.style.borderColor = s.color;
+      item.append(...(s.name ? [key, s.name + ' '] : []), el('b', p ? o.show(p.v[i]) : 'no data yet'));
+      read.append(item);
+    });
+  };
+  function draw() {
+    const W = box.clientWidth, H = o.height, { points, x0, x1, from, step } = d, L = o.left || 34, R = 8, top = 10, bottom = 22;
+    if (!W) return;
+    const X = (t) => L + (t - x0) / (x1 - x0) * (W - L - R);
+    const most = Math.max(o.least, ...points.flatMap((p) => p.v));
+    let unit = 10 ** Math.floor(Math.log10(most / 4));
+    unit *= [1, 2, 5, 10].find((k) => most / (unit * k) <= 4);
+    if (o.whole) unit = Math.max(1, unit);
+    const yMax = Math.ceil(most / unit - 1e-9) * unit, Y = (v) => H - bottom - v / yMax * (H - top - bottom);
+    root.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    root.setAttribute('height', H);
+    root.setAttribute('aria-label', o.label);
+    root.replaceChildren();
+    for (let v = 0; v <= yMax + unit / 2; v += unit) {
+      root.append(svg('line', { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: v ? 'var(--line)' : 'var(--axis)' }),
+        svg('text', { x: L - 6, y: Y(v) + 4, 'text-anchor': 'end' }, o.tick(v)));
+    }
+    const hours = [1 / 6, .25, .5, 1, 2, 3, 4, 6, 12, 24].find((h) => (x1 - x0) / (h * 60 * MIN) <= (W - L - R) / 78) || 24;
+    for (let t = new Date(x0).setHours(0, 0, 0, 0); t <= x1; t += hours * 60 * MIN) {
+      if (X(t) < L + 4 || X(t) > W - R - 22) continue;
+      const midnight = new Date(t).getHours() + new Date(t).getMinutes() === 0;
+      root.append(svg('line', { x1: X(t), x2: X(t), y1: H - bottom, y2: H - bottom + 4, stroke: 'var(--axis)' }),
+        svg('text', { x: Math.max(X(t), L + 14), y: H - 5, 'text-anchor': 'middle' }, midnight ? new Date(t).toLocaleDateString([], { weekday: 'long' }) : clock(t)));
+    }
+    // Before the server started nothing is known. That is not zero.
+    if (X(from) > L + 2) {
+      root.append(svg('rect', { x: L, y: top, width: X(from) - L, height: H - top - bottom, fill: 'var(--bg)' }));
+      if (X(from) - L > 130) root.append(svg('text', { x: (L + X(from)) / 2, y: (top + H - bottom) / 2 + 4, 'text-anchor': 'middle' }, 'No data before ' + clock(from)));
+    }
+    o.series.forEach((s, i) => {
+      let path = '', last = null, alone = [];
+      points.forEach((p, k) => {
+        const joined = last && p.t - last.t <= step * 1.5, next = points[k + 1];
+        path += `${joined ? 'L' : 'M'}${X(p.t).toFixed(1)} ${Y(p.v[i]).toFixed(1)}`;
+        if (!joined && !(next && next.t - p.t <= step * 1.5)) alone.push(p);
+        last = p;
+      });
+      root.append(svg('path', { d: path, fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+      for (const p of alone) root.append(svg('circle', { cx: X(p.t), cy: Y(p.v[i]), r: 4, fill: s.color }));
+    });
+    const p = pick != null && points.find((q) => q.t === pick);
+    if (p) {
+      root.append(svg('line', { x1: X(p.t), x2: X(p.t), y1: top, y2: H - bottom, stroke: 'var(--soft)' }));
+      o.series.forEach((s, i) => root.append(svg('circle', { cx: X(p.t), cy: Y(p.v[i]), r: 5, fill: s.color, stroke: 'var(--card)', 'stroke-width': 2 })));
+      say(p, o.span ? `${when(p.t)} to ${clock(p.t + step)}` : when(p.t));
+    } else say(points.at(-1), points.length ? (o.span && step > MIN ? `${clock(points.at(-1).t)} to ${clock(points.at(-1).t + step)}` : 'Last minute') : '');
+    draw.at = (x) => points.reduce((a, b) => Math.abs(X(b.t) - x) < Math.abs(X(a.t) - x) ? b : a, points[0])?.t ?? null;
+  }
+  const point = (event) => { pick = draw.at?.(event.clientX - root.getBoundingClientRect().left) ?? null; draw(); };
+  const clear = () => { pick = null; draw(); };
+  root.addEventListener('pointermove', point);
+  root.addEventListener('pointerdown', point);
+  root.addEventListener('pointerleave', clear);
+  root.addEventListener('blur', clear);
+  root.addEventListener('keydown', (event) => {
+    const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (!move || !d.points.length) return;
+    event.preventDefault();
+    const i = pick == null ? d.points.length - 1 : d.points.findIndex((p) => p.t === pick) + move;
+    pick = d.points[Math.max(0, Math.min(d.points.length - 1, i))].t;
+    draw();
+  });
+  new ResizeObserver(() => d && draw()).observe(box);
+  return (data) => { d = data; draw(); };
+}
+
+const GOLD = 'var(--multi)';
+const players = chart('players', { height: 260, least: 4, whole: true, show: num, tick: num, label: 'Players over time. The same numbers are in the table below.',
+  series: [{ name: 'Multiplayer', color: GOLD }, { name: 'Single player', color: 'var(--single)' }] });
+const joins = chart('joins', { height: 170, least: 4, whole: true, span: true, show: num, tick: num, label: 'Joins and refused joins over time.',
+  series: [{ name: 'Joined', color: GOLD }, { name: 'Refused', color: 'var(--refused)' }] });
+const data = chart('data', { height: 170, least: .4, left: 40, span: true, show: (v) => num(v, v < 10 ? 2 : 0) + ' MB a minute', tick: (v) => num(v, 2), label: 'Megabytes sent a minute over time.', series: [{ color: GOLD }] });
+const cpu = chart('cpu', { height: 170, least: 100, left: 46, span: true, show: (v) => num(v) + ' % of its processor time', tick: (v) => num(v) + ' %', label: 'Processor use over time.', series: [{ color: GOLD }] });
+
+let rows = [], started = 0, shown = 0;
+function render(d) {
+  const now = d.now, first = Math.max(Math.floor(d.started / MIN) * MIN, now - DAY * MIN), x0 = Math.min(first, now - 30 * MIN);
+  const frame = { x0, x1: now, from: first };
+  // Sums and averages over 1, 5 or 10 minutes by the clock. Only whole ones are drawn: half a one would look like a drop.
+  const span = (now - x0) / MIN, size = span <= 90 ? 1 : span <= 360 ? 5 : 10, groups = new Map();
+  for (const row of rows) { const k = Math.floor(row[T] / size); (groups.get(k) || groups.set(k, []).get(k)).push(row); }
+  const whole = [...groups].filter(([k]) => size === 1 || (k * size * MIN >= first && (k + 1) * size * MIN <= now && rows.at(-1)[T] >= (k + 1) * size - 1));
+  const sum = (list, column) => list.reduce((s, row) => s + row[column], 0);
+  const grouped = (...get) => ({ ...frame, step: size * MIN, points: whole.map(([k, list]) => ({ t: k * size * MIN, v: get.map((g) => g(list)) })) });
+  players({ ...frame, step: MIN, points: rows.filter((row) => row[T] * MIN >= x0).map((row) => ({ t: row[T] * MIN, v: [row[ONLINE], row[SOLO]] })) });
+  joins(grouped((l) => sum(l, JOINS), (l) => sum(l, REFUSED)));
+  data(grouped((l) => sum(l, MB) / l.length));
+  const share = (l) => sum(l, CPU) / l.length / d.cpuShare * 100;
+  cpu(grouped(share));
+
+  const places = d.lobbies.reduce((s, l) => s + l.max, 0), since = when(d.started);
+  $('online').textContent = num(d.online);
+  $('rooms').textContent = d.lobbies.length ? `${d.lobbies.length} ${d.lobbies.length === 1 ? 'lobby' : 'lobbies'}, ${num(places)} places` : 'No lobby is open';
+  $('solo').textContent = num(d.solo);
+  $('peak').textContent = num(d.peak);
+  $('browsers').textContent = num(d.browsers);
+  $('median').textContent = d.median == null ? 'No data' : lasted(d.median);
+  $('visits').textContent = d.median == null ? 'No visit has ended yet' : `Median of ${num(d.totals.visits)} ended ${d.totals.visits === 1 ? 'visit' : 'visits'}`;
+  $('since').textContent = `All numbers start at ${since}, when the server last started: pages asked for a lobby ${num(d.totals.opens)} times, ${num(d.totals.joins)} joins, ${num(d.totals.refused)} refused. Times are in your time zone. The charts show the last 24 hours at most.`;
+  const why = Object.entries(d.reasons).map(([k, n]) => `${num(n)} ${REASON[k] || k}`).join(', ');
+  $('joinNote').textContent = `${size === 1 ? 'Each minute' : `Every ${size} minutes`}. ${why ? 'Refused: ' + why + '.' : 'Nobody has been refused.'}`;
+  const part = d.totals.mb / d.allowance * 100;
+  $('used').style.width = Math.min(100, part) + '%';
+  $('dataNote').textContent = `${mega(d.totals.mb)} since ${since}. That is ${part < .1 && part > 0 ? 'less than 0.1' : num(part, 1)} % of the ${num(d.allowance / 1000)} GB that Render includes each month. What went out before is not counted here.${part >= 100 ? ' The allowance is used up.' : ''}${d.load.mb >= .01 ? ` Right now: ${mega(d.load.mb * 60)} an hour.` : ''}`;
+  $('cpuNote').textContent = d.load.lag == null ? 'The first measurement takes 20 seconds.' : `100 % is all the processor time of the free plan. Right now the server answers ${num(d.load.lag)} ms late.`;
+  $('lobbies').replaceChildren(...(d.lobbies.length ? d.lobbies.map((l) => { const li = el('li', l.name); li.append(el('span', `${l.n} of ${l.max}`)); return li; }) : [el('li', 'No lobby is open.')]));
+
+  const hours = new Map();
+  for (const row of rows) { const h = new Date(row[T] * MIN).setMinutes(0, 0, 0); (hours.get(h) || hours.set(h, []).get(h)).push(row); }
+  $('hours').replaceChildren(...[...hours].reverse().map(([h, l]) => {
+    const tr = el('tr');
+    tr.append(...[when(h), num(Math.max(...l.map((r) => r[ONLINE]))), num(Math.max(...l.map((r) => r[SOLO]))), num(sum(l, OPENS)), num(sum(l, JOINS)), num(sum(l, REFUSED)), num(sum(l, MB), 1), num(share(l)) + ' %'].map((x) => el('td', x)));
+    return tr;
+  }));
+}
+
+async function refresh() {
+  if (document.hidden) return;
+  try {
+    const get = async (query) => { const r = await fetch('stats.json' + query, { signal: AbortSignal.timeout(12000) }); if (!r.ok) throw new Error(r.status); return r.json(); };
+    let d = await get(rows.length ? '?since=' + rows.at(-1)[T] : '');
+    if (started && d.started !== started) { rows = []; d = await get(''); }   // the server restarted and knows nothing from before
+    started = d.started;
+    const last = rows.at(-1)?.[T] || 0;
+    rows = [...rows, ...d.rows.filter((row) => row[T] > last)].filter((row) => row[T] * MIN > d.now - DAY * MIN);
+    $('all').hidden = false;
+    $('all').className = $('status').className = '';
+    $('status').classList.add('soft');
+    render(d);
+    shown = d.now;
+    $('status').textContent = 'Updated ' + clock(Date.now(), { second: '2-digit' });
+  } catch (error) {
+    console.warn(error);
+    $('status').className = 'bad';
+    $('all').className = 'old';
+    $('status').textContent = shown ? `The server does not answer. These are the numbers from ${when(shown)}.` : 'The server does not answer. Trying again every 15 seconds.';
+  }
+}
+refresh();
+setInterval(refresh, 15000);
+document.addEventListener('visibilitychange', refresh);
+</script>
+</body>
+</html>

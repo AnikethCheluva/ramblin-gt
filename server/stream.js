@@ -1,0 +1,119 @@
+// Who is told about whose place, and how often. The bytes themselves: wire.js. One Stream per lobby, no network in here.
+import { encodeFields, encodeText, put, quantise, JUMP, RANGE } from './wire.js';
+
+const SIZE = 256;         // player numbers are one byte
+const KEEP = 16;          // the last places of a player, to tell only the difference to those who know one of them
+const EVERY = 2, MIDDLE = 6, FAR = 36, ASLEEP = 120;   // ticks of 50 ms; multiples of EVERY. ASLEEP: a hidden tab sends no pose and gets only FAR
+const METRO = 3000;       // m: above it lies only the MARTA room, where trains and platforms stand at other places than they show
+const NEAR2 = RANGE[0] ** 2, MIDDLE2 = RANGE[1] ** 2;
+
+export class Stream {
+  // send(id, bytes): to one player with a page that reads them. The bytes are only valid during the call.
+  constructor(send) {
+    Object.assign(this, { send, players: [], of: new Map(), tick: 0, buf: new Uint8Array(SIZE * 700) });
+  }
+
+  // lite: this player reads the stream. Others are only told about.
+  join(id, lite) {
+    let n = 0;
+    while (this.players.some((p) => p.n === n)) n++;
+    const p = { id, n, lite, idText: encodeText(id), next: null, pose: null, x: 0, y: 0, z: 0, mode: '', modeText: null, driver: '', party: null, heard: this.tick,
+      index: 0, modeAt: 0, jumpAt: 0, places: new Array(KEEP).fill(null), made: new Map(),   // index: how many different places so far
+      sent: new Uint32Array(SIZE), rate: new Uint8Array(SIZE) };   // by number: the index this player was told last, and at what rate
+    for (const other of this.players) other.sent[n] = 0;
+    this.players.push(p);
+    this.of.set(id, p);
+  }
+
+  leave(id) {
+    const p = this.of.get(id);
+    if (!p) return;
+    this.of.delete(id);
+    this.players.splice(this.players.indexOf(p), 1);
+  }
+
+  // This page starts anew (a snapshot, a new connection): tell it everything again.
+  reset(id) { this.of.get(id)?.sent.fill(0); }
+
+  // Of those that arrive within one tick the newest goes out; a jump in an older one still counts.
+  add(id, pose, t) {
+    const p = this.of.get(id);
+    p.next = { id, seq: pose.seq, x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw, mode: pose.mode, teleport: pose.teleport || !!p.next?.teleport, t };
+    p.heard = this.tick;
+  }
+
+  // Every 50 ms. roundOf(id): what puts players together wherever they are. Returns the new poses, for pages without the stream.
+  step(roundOf) {
+    this.tick++;
+    const moved = [];
+    for (const p of this.players) {
+      p.party = roundOf(p.id);
+      if (p.next && this.#take(p)) moved.push(p.pose);
+      p.next = null;
+    }
+    for (const p of this.players) if (p.lite && (this.tick + p.n) % EVERY === 0) this.#tell(p);
+    return moved;
+  }
+
+  #take(p) {
+    const pose = p.next, q = quantise(pose, pose.t), was = p.places[p.index % KEEP], changed = pose.mode !== p.mode;
+    if (was && !changed && !pose.teleport && q[1] === was[1] && q[2] === was[2] && q[3] === was[3] && q[4] === was[4]) return false;
+    p.places[++p.index % KEEP] = q;
+    p.made.clear();
+    if (changed) { p.mode = pose.mode; p.modeText = encodeText(pose.mode); p.modeAt = p.index; p.driver = pose.mode.startsWith('ride:') ? pose.mode.slice(5, -2) : ''; }
+    if (pose.teleport) p.jumpAt = p.index;
+    p.pose = pose; p.x = pose.x; p.y = pose.y; p.z = pose.z;
+    return true;
+  }
+
+  #tell(v) {
+    const k = this.tick + v.n, far = k % FAR === 0, middle = k % MIDDLE === 0, n0 = v.n, { sent, rate: rates } = v;
+    if (this.tick - v.heard > ASLEEP && !far) return;
+    let o = 0;
+    for (const p of this.players) {
+      const n = p.n, last = sent[n];
+      if (last === p.index || n === n0) continue;
+      const rate = this.#rate(v, p);
+      let due = Math.min(rate, rates[n]);   // someone who jumps or drives away is seen to go
+      if (p.driver && last >= p.modeAt) due = 2;   // drawn on the car, wherever their own pose is
+      if (last && due !== 0 && !far && !(due === 1 && middle)) continue;
+      if (!last || p.index - last >= KEEP) o = this.#put(p, o, last, p.index, rate, true);
+      else if (due || straight(p, last)) o = this.#put(p, o, last, p.index, rate, false);
+      else for (let i = last; i < p.index; i++) o = this.#put(p, o, i, i + 1, rate, false);
+      sent[n] = p.index;
+      rates[n] = rate;
+    }
+    if (o) this.send(v.id, this.buf.subarray(0, o));
+  }
+
+  #put(p, o, from, to, rate, full) {
+    const key = full ? -1 : from * KEEP + (to - from);
+    let made = p.made.get(key);
+    if (!made) p.made.set(key, made = encodeFields(p.places[to % KEEP], full ? null : p.places[from % KEEP]));
+    const jump = from < p.jumpAt && p.jumpAt <= to ? JUMP : 0, mode = from < p.modeAt && p.modeAt <= to ? p.modeText : null;
+    return put(this.buf, o, p.n, made[0] | rate | jump, from ? null : p.idText, mode, made[1]);
+  }
+
+  // 0 near, 1 middle, 2 far
+  #rate(v, p) {
+    if (!v.index) return 2;
+    if (v.driver === p.id || (v.y > METRO && p.y > METRO)) return 0;
+    const d = (v.x - p.x) ** 2 + (v.y - p.y) ** 2 + (v.z - p.z) ** 2;
+    return d < NEAR2 ? 0 : d < MIDDLE2 || (v.party && v.party === p.party) ? 1 : 2;
+  }
+}
+
+// Whether everything since `from` lies on the line the page will draw to the newest place: within 2 cm and half a degree.
+function straight(p, from) {
+  const key = 'straight' + from;
+  let yes = p.made.get(key);
+  if (yes !== undefined) return yes;
+  yes = p.jumpAt <= from && p.modeAt <= from;
+  const a = p.places[from % KEEP], b = p.places[p.index % KEEP], span = (b[0] - a[0] + 65536) % 65536, turn = (d) => ((d + 3072) % 2048) - 1024;
+  for (let i = from + 1; yes && i < p.index; i++) {
+    const c = p.places[i % KEEP], f = ((c[0] - a[0] + 65536) % 65536) / span;
+    yes = f <= 1 && [1, 2, 3].every((j) => Math.abs(a[j] + (b[j] - a[j]) * f - c[j]) <= 2) && Math.abs(turn(c[4] - a[4]) - turn(b[4] - a[4]) * f) <= 3;
+  }
+  p.made.set(key, yes);
+  return yes;
+}

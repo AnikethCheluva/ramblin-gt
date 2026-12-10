@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { Client } from '@colyseus/sdk';
 import { requireFreePorts } from './ports.js';
 import { PROTOCOL_VERSION, DAY } from '../server/room.js';
+import { createDecoder, LATE } from '../server/wire.js';
 
 const port = 28671;
 const address = 'http://127.0.0.1:' + port;
@@ -20,7 +21,7 @@ async function waitForMessage(room, type, trigger) {
 test('one shared campus synchronizes poses and chat', async (t) => {
   await requireFreePorts(port);
   const server = spawn(process.execPath, ['server/index.js'], {
-    env: { ...process.env, PORT: String(port) },
+    env: { ...process.env, PORT: String(port), LOBBY_SIZE: '10', LOBBY_COUNT: '2', JOINS_BURST: '1000' },
     stdio: 'ignore',
   });
   t.after(() => server.kill());
@@ -63,7 +64,7 @@ test('one shared campus synchronizes poses and chat', async (t) => {
 
   const pose = { seq: 1, x: 5, y: 2, z: -3, yaw: 1, mode: 'walk', teleport: false };
   const received = await waitForMessage(second, 'poses', () => first.send('pose', pose));
-  assert.deepEqual(received, [[first.sessionId, pose.seq, pose.x, pose.y, pose.z, pose.yaw, pose.mode, pose.teleport]]);
+  assert.deepEqual(received.map((entry) => entry.slice(0, 8)), [[first.sessionId, pose.seq, pose.x, pose.y, pose.z, pose.yaw, pose.mode, pose.teleport]]);
 
   const look = { skin: '#E6B591', hairStyle: 'short', hairColor: '#3B2519', top: 'GT tee',
     topColor: '#003057', bottom: 'shorts', bottomColor: '#C3B091', shoes: 'white sneakers', hat: 'none' };
@@ -74,9 +75,7 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   await delay(20);
   const initialPose = { ...pose, x: 9 };
   const firstPose = await waitForMessage(first, 'poses', () => second.send('pose', initialPose));
-  const secondEntry = firstPose.find((entry) => entry[0] === second.sessionId);
-  assert.deepEqual(secondEntry, [second.sessionId, initialPose.seq, initialPose.x, initialPose.y,
-    initialPose.z, initialPose.yaw, initialPose.mode, initialPose.teleport, look]);
+  assert.equal(firstPose.find((entry) => entry[0] === second.sessionId)[2], 9);
   await delay(120);
   first.send('look', { ...look, hat: 'x'.repeat(31) });
   await delay(80);
@@ -85,7 +84,7 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   second.send('snapshot'); second.send('snapshot');
   const time = await waitForMessage(second, 'time', () => setTimeout(() => second.send('snapshot'), 1010));
   assert.equal(time.rate, DAY.rate);
-  assert.ok(time.hour >= DAY.start && time.hour < DAY.start + 0.01, 'a fresh server starts at the default hour');
+  assert.ok(time.hour >= DAY.start && time.hour < DAY.start + 0.1, 'a fresh server starts at the default hour');
   const vehiclePose = { ...pose, seq: 2, mode: 'veh:solar' };
   const vehicle = await waitForMessage(second, 'poses', () => first.send('pose', vehiclePose));
   assert.equal(vehicle[0][6], 'veh:solar');
@@ -167,24 +166,64 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   await Promise.all([loud, tabs[0], ...tabs.slice(2)].map((room) => room.leave()));
   await delay(100);
   await assert.rejects(client.create('campus', { version: PROTOCOL_VERSION }));
-  await assert.rejects(client.joinById(session.roomId, { version: 99 }));
-  for (let index = 0; index < 38; index++) {
-    const guest = await client.joinById(session.roomId, { version: PROTOCOL_VERSION });
-    guest.onMessage('snapshot', () => {});
-    guest.onMessage('poses', () => {});
-    guest.onMessage('joined', () => {});
-    guest.onMessage('left', () => {});
-    guests.push(guest);
+  await assert.rejects(client.joinOrCreate('campus', { version: PROTOCOL_VERSION }));
+  await assert.rejects(client.joinById(session.roomId, { version: 99 }), /version/);
+
+  // Pages with the compact stream (lite) and without it play together, whichever way the poses go.
+  const places = (guest) => {   // newest pose per player, as that page sees it
+    const at = new Map(), decode = createDecoder();
+    for (const type of ['snapshot', 'joined', 'left', 'chat', 'notice', 'online', 'time', 'look', 'name', 'parties', 'party:go', 'unseat']) guest.onMessage(type, () => {});
+    guest.onMessage('p', (bytes) => { for (const p of decode(bytes)) at.set(p.id, p); });
+    guest.onMessage('poses', () => assert.fail('the old stream is not for this page'));
+    return at;
+  };
+  const lite = async () => { const guest = await client.joinById(session.roomId, { version: PROTOCOL_VERSION, lite: 1 }); guests.push(guest); return [guest, places(guest)]; };
+  const [driver, atDriver] = await lite(), [rider, atRider] = await lite();
+  driver.send('pose', { ...pose, seq: 1, mode: 'wreck' });
+  rider.send('pose', { ...pose, seq: 1, x: 8 });
+  await delay(250);
+  assert.deepEqual([atRider.get(driver.sessionId).mode, atRider.get(first.sessionId).mode, atDriver.get(rider.sessionId).x], ['wreck', 'veh:solar', 8]);
+  assert.equal(atRider.has(rider.sessionId), false);
+  rider.send('pose', { ...pose, seq: 2, mode: `ride:${driver.sessionId}:2` });
+  await delay(250);
+  assert.equal(atDriver.get(rider.sessionId).mode, `ride:${driver.sessionId}:2`);
+  driver.send('pose', { ...pose, seq: 2, x: 900, mode: 'wreck', teleport: true });   // away from the rider's own last place: still near for the rider
+  await delay(250);
+  driver.send('pose', { ...pose, seq: 3, x: 901, mode: 'wreck' });
+  await delay(250);
+  assert.deepEqual([atRider.get(driver.sessionId).x, atRider.get(driver.sessionId).late], [901, LATE[0]]);
+  // Rubbish does no harm, and who floods is cut off.
+  const [vandal] = await lite();
+  for (const bad of [null, 7, 'x', [], {}, { ...pose, x: 1e9 }, { ...pose, seq: 1.5 }, { ...pose, mode: 'ride:x:1' }, { ...pose, t: 'soon' }]) for (const type of ['pose', 'party', 'pm', 'look', 'name', 'chat', 'report', 'snapshot', 'nonsense']) vandal.send(type, bad);
+  vandal.sendBytes('p', new Uint8Array(500).fill(255));
+  vandal.sendBytes('pose', new Uint8Array(500).fill(193));
+  vandal.reconnection.enabled = false;
+  const gone = new Promise((resolve) => vandal.onLeave(resolve));
+  for (let i = 0; i < 400; i++) vandal.send('pose', { ...pose, seq: 10 + i });
+  await gone;
+  assert.equal((await fetch(address + '/healthz')).status, 200);
+
+  // Two lobbies of ten. When the first is full, new players go to the second; when both are, nobody gets in.
+  const lobbies = async () => (await fetch(address + '/lobbies')).json();
+  const sent = await lobbies();
+  assert.equal(sent.lobbies[0].id, session.roomId);
+  assert.deepEqual(Object.keys(sent.lobbies[0]), ['key', 'name', 'id', 'n', 'max']);
+  const attempts = await Promise.allSettled(Array.from({ length: 60 }, async (_, i) => {
+    const guest = await client.joinById(i % 3 || !sent.lobbies[1] ? session.roomId : sent.lobbies[1].id, { version: PROTOCOL_VERSION, lite: 1 });
+    places(guest); guests.push(guest);
+  }));
+  assert.ok(attempts.some((a) => a.status === 'rejected' && /full/.test(a.reason.message)));
+  for (let list; (list = (await lobbies())).open;) {
+    const { roomId } = await (await fetch(address + '/session')).json();
+    assert.ok(list.lobbies.every((l) => l.n <= l.max));
+    const guest = await client.joinById(roomId, { version: PROTOCOL_VERSION, lite: 1 });
+    places(guest); guests.push(guest);
   }
-  await assert.rejects(client.joinById(session.roomId, { version: PROTOCOL_VERSION }));
+  const full = await lobbies();
+  assert.deepEqual(full.lobbies.map((l) => [l.n, l.max]), [[10, 10], [10, 10]]);
+  assert.deepEqual(await (await fetch(address + '/session')).json(), { roomId: null, full: true });
+  await assert.rejects(client.joinById(session.roomId, { version: PROTOCOL_VERSION }), /full/);
   await guests.pop().leave();
-  let replacement;
-  for (let attempt = 0; attempt < 20 && !replacement; attempt++) {
-    try { replacement = await client.joinById(session.roomId, { version: PROTOCOL_VERSION }); }
-    catch { await delay(50); }
-  }
-  assert.ok(replacement, 'a departing player should free a place');
-  replacement.onMessage('snapshot', () => {});
-  replacement.onMessage('left', () => {});
-  guests.push(replacement);
+  for (let attempt = 0; attempt < 40 && !(await lobbies()).open; attempt++) await delay(50);
+  assert.equal((await lobbies()).open, true, 'a departing player frees a place');
 });

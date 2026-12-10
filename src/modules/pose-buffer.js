@@ -1,18 +1,36 @@
-// Render slightly behind incoming samples so jitter does not stop remote movement.
+import { LATE, RANGE } from '../../server/wire.js';
+
+// Render behind incoming samples, so that there is always a newer one to move towards: 170 ms when all poses come (an older
+// server); with the compact stream by distance, since far players come seldom. Grows before the poses get rarer there.
+const STEPS = [[0, LATE[0]], [RANGE[0] - 30, LATE[0]], [RANGE[0], LATE[1]], [RANGE[1] * 0.55, LATE[1]], [RANGE[1], LATE[2]]];   // m, ms
+export function lateAt(d) {
+  let i = 1;
+  while (i < STEPS.length - 1 && d > STEPS[i][0]) i++;
+  const [d0, a] = STEPS[i - 1], [d1, b] = STEPS[i];
+  return a + (b - a) * Math.max(0, Math.min(1, (d - d0) / (d1 - d0)));
+}
+
 export class PoseBuffer {
   constructor(delay = 125) {
     this.delay = delay;
     this.samples = [];
   }
 
+  // pose.late (compact stream): how late the server wants this player shown; its poses are up to late - 150 ms apart.
   add(pose, now) {
     const last = this.samples.at(-1);
     if (last && pose.seq <= last.seq) return false;
+    const late = Math.max(pose.late || 0, last?.late || 0);
     if (pose.teleport) this.samples.length = 0;
+    // Who stands still sends nothing: they set off one interval ago, not at their last pose.
+    else if (late > LATE[0] && now - last.time > late * 1.5) this.samples.push({ ...last, time: now - late + 150 });
     this.samples.push({ ...pose, time: now });
-    if (this.samples.length > 16) this.samples.shift();
+    if (this.samples.length > 48) this.samples.shift();   // 15 a second, 2 s late at most
     return true;
   }
+
+  // Towards a new delay without a jump: time runs a little faster or slower for this player. dt: ms
+  ease(delay, dt) { this.delay += Math.max(-0.3 * dt, Math.min(0.25 * dt, delay - this.delay)); }
 
   sample(now, out) {
     const samples = this.samples;

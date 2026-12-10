@@ -6,11 +6,12 @@
 // - Four species (willow oak, southern magnolia, crepe myrtle, loblolly pine): a branching skeleton with
 //   leaf-cluster cards, spherical normals, darker toward the heart. Tiers: full (near), simplified crown (mid),
 //   billboard blob (far, one static mesh), crossfaded per tree with screen dither; near and mid re-picked every
-//   25 m of camera travel. Shadows: leaf cards within ~45 m, a lumpy crown stand-in beyond (shadow pass only).
+//   25 m of camera travel, and only what the camera can see is drawn. Shadows: leaf cards within ~45 m, a lumpy crown stand-in beyond (shadow pass only).
 // - Grass tufts in clumps near the camera. GT lamp posts (some with navy and Tech Gold banners), benches, bins and
 //   bike racks. Every lamp goes into the lamp map (U.uLampMap), from which look.js lights all that stands near it.
 import * as THREE from 'three';
 import { inRing } from '../ui/places.js';
+import { createView } from '../core/view.js';
 
 const TAU = Math.PI * 2;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -150,6 +151,10 @@ const TREE_VWORLD = /* glsl */ `
   vec4 foot = projectionMatrix * viewMatrix * vec4(base, 1.0);
   vCut = vec3(floor((foot.xy * 0.5 + 0.5) / uShadowParams.x), clamp((dCam - uCardR - (vSeed - 0.5) * 16.0) / 6.0 + 1.0, 0.0, 1.0));
   if (vCut.z == 1.0 - float(SHADOW)) wp.xyz = base;
+#elif TIER == 0
+  if (vFadeA == 1.0) wp.xyz = base;   // tierCut would drop every pixel
+#else
+  if (vFadeA == 0.0 || vFadeB == 1.0) wp.xyz = base;
 #endif`;
 const TREE_FPARS = /* glsl */ `
 uniform sampler2D uLeaf;
@@ -1028,7 +1033,7 @@ export async function init(ctx) {
     }
   }
   const nc = [0, 0, 0, 0], mc = [0, 0, 0, 0], pc = [0, 0, 0, 0], cc = [0, 0, 0, 0];
-  let shReach = 460, shHalf = 230, pickHour = ctx.clock.hour;
+  let shReach = 460, shHalf = 230;
   // The shadow map (src/core/shadow.js) is an ortho box along uSunDir, +-shadowHalf across, centred on the focus
   // main.js gives it. Stand-ins and cards outside it cannot reach the map; SH_PAD covers 25 m of focus travel, 1 degree
   // of sun (11 m at 650 m), a 33 m crown and sway between picks.
@@ -1040,23 +1045,41 @@ export async function init(ctx) {
     out.y = ctx.heightAt(out.x, out.z);
     return out;
   }
-  function pickTrees(open = false) {   // open: skip the shadow-box test (the sun is about to jump)
-    const p = camera.position, L = uLod.value, M = 27, S = ctx.U.uSunDir.value;   // M: the 25 m of travel between picks
-    if (open) shSun.set(0, 0, 0); else shSun.copy(S);   // open: force the boxed re-pick next frame, once the new sun is set
+  // pickTrees gathers the trees near enough to be drawn or to cast a shadow, every 25 m; fillTrees puts those of them
+  // into the meshes that the camera can see (or whose shadow it can), again whenever it has moved 10 m or turned 10
+  // degrees. reach: the ball round a tree of size 1 (middle above the foot, radius).
+  const around = new Uint32Array(n), view = createView(10, Math.PI / 18), ball = new THREE.Sphere();
+  const reach = SPECIES.map((s) => { s.near.computeBoundingBox(); const b = s.near.boundingBox; return [b.max.y / 2, Math.hypot(b.max.y / 2, Math.max(b.max.x, -b.min.x, b.max.z, -b.min.z)) + 2]; });
+  let aroundN = 0;
+  function pickTrees() {
+    const p = lastPick, L = uLod.value, r2 = (L.z + L.w / 2 + 8 + 27) ** 2;   // 27: the 25 m of travel between picks
+    shSun.copy(ctx.U.uSunDir.value); shadowFocus(shFocus);
+    aroundN = 0;
+    for (let i = 0; i < n; i++) {
+      const dx = TX[i] - p.x, dy = TY[i] - p.y, dz = TZ[i] - p.z;
+      if (dx * dx + dy * dy + dz * dz < r2) around[aroundN++] = i;
+    }
+  }
+  function fillTrees() {
+    const p = lastPick, L = uLod.value, M = 27, S = shSun, sun = ctx.U.uSunDir.value;
     shR.set(0, Math.abs(S.y) > 0.995 ? 0 : 1, Math.abs(S.y) > 0.995 ? -1 : 0).cross(S).normalize();   // shadow camera right and up
     shU.crossVectors(S, shR);
-    const fx = shadowFocus(shFocus).dot(shR), fy = shFocus.dot(shU), H = shHalf + SH_PAD;
+    const fx = shFocus.dot(shR), fy = shFocus.dot(shU), H = shHalf + SH_PAD;
     const nearMax = (L.x + L.y / 2 + 3 + M) ** 2, midMin = Math.max(0, L.x - L.y / 2 - 3 - M) ** 2;
-    const midMax = (L.z + L.w / 2 + 8 + M) ** 2;
     const shMax = (shReach + M) ** 2, cardMax = (uCardR.value + 8 + M) ** 2;   // stand-ins past shMax miss the shadow map
     nc.fill(0); mc.fill(0); pc.fill(0); cc.fill(0);
-    for (let i = 0; i < n; i++) {
-      const dx = TX[i] - p.x, dy = TY[i] - p.y, dz = TZ[i] - p.z, d2 = dx * dx + dy * dy + dz * dz, sp = TS[i];
-      if (d2 < nearMax && nc[sp] < NEAR_CAP) putTree(near[sp], nc[sp]++, i);
-      if (d2 > midMin && d2 < midMax && mc[sp] < MID_CAP) putTree(mid[sp], mc[sp]++, i);
-      if (d2 >= shMax || d2 >= midMax) continue;
-      const x = TX[i], y = TY[i], z = TZ[i];
-      if (!open && (Math.abs(x * shR.x + y * shR.y + z * shR.z - fx) >= H || Math.abs(x * shU.x + y * shU.y + z * shU.z - fy) >= H)) continue;
+    for (let j = 0; j < aroundN; j++) {
+      const i = around[j], x = TX[i], y = TY[i], z = TZ[i], sp = TS[i];
+      const dx = x - p.x, dy = y - p.y, dz = z - p.z, d2 = dx * dx + dy * dy + dz * dz;
+      ball.center.x = x; ball.center.y = y + reach[sp][0] * TH[i]; ball.center.z = z;
+      ball.radius = (reach[sp][1] * TH[i]) / 0.88;   // (as tall as 0.88 to 1.12 times its width)
+      if (view.sees(ball)) {
+        if (d2 < nearMax && nc[sp] < NEAR_CAP) putTree(near[sp], nc[sp]++, i);
+        if (d2 > midMin && mc[sp] < MID_CAP) putTree(mid[sp], mc[sp]++, i);
+      }
+      if (d2 >= shMax) continue;
+      if (Math.abs(x * shR.x + y * shR.y + z * shR.z - fx) >= H || Math.abs(x * shU.x + y * shU.y + z * shU.z - fy) >= H) continue;
+      if (!view.sees(ball, sun)) continue;
       if (pc[sp] < MID_CAP) putTree(proxy[sp], pc[sp]++, i);
       if (d2 < cardMax && cc[sp] < NEAR_CAP) putTree(cards[sp], cc[sp]++, i);
     }
@@ -1135,6 +1158,8 @@ export async function init(ctx) {
           const d2 = dx * dx + dz * dz;
           if (d2 > R * R) continue;
           const a = chunk(ci, cj);
+          ball.center.set((ci + 0.5) * CH, a[1], (cj + 0.5) * CH); ball.radius = 16;   // half its diagonal, and slopes
+          if (!a.length || !view.sees(ball)) continue;
           for (let i = 0; i < a.length && cnt < GRASS_CAP; i += 4) {
             const r = R * tuftR(a[i + 3]) + 3, x = a[i] - p.x, y = a[i + 1] - p.y, z = a[i + 2] - p.z;   // + 3 m: the travel until the next pick
             if (d2 > r * r) break;
@@ -1212,7 +1237,7 @@ export async function init(ctx) {
     fragmentMain: 'albedo *= 1.0 - 0.5 * uNight * vGlow; emissive = vec3(1.0, 0.74, 0.42) * 2.4 * uNight * vGlow;',
   });
   // Mulch rings at the trunks on campus lawns: one low cone each, every corner just over the ground (which folds every
-  // 5 m). pickProps copies the ones near the camera into one mesh. (A changing index stalled frames for 0.5 s.)
+  // 5 m). pickMulch copies the ones near the camera into one mesh. (A changing index stalled frames for 0.5 s.)
   const MU = 14, MCAP = 400, mulchP = [], mulchN = [];   // corners round a ring, rings drawn, positions and normals of all rings
   const mulch = [], ringed = new Uint8Array(n), mulchR = (i) => (TS[i] === OAK ? 1.6 : 1) * Math.hypot(TA[i], TB[i]);   // tree indices; an oak's root flare is wide
   for (let i = 0; i < n; i++) {
@@ -1291,20 +1316,25 @@ export async function init(ctx) {
   freeze(propGroup);
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
   let propR = 300;
-  function pickProps() {
-    const p = camera.position, R2 = propR * propR;
-    for (const [k, list] of Object.entries(PROPS)) {
-      const m = propMesh[k];
+  function fillProps() {   // those in view, or whose shadow is
+    const p = lastPick, R2 = propR * propR, sun = ctx.U.uSunDir.value;
+    for (const k in PROPS) {
+      const m = propMesh[k], list = PROPS[k], at = m.instanceMatrix;
       let c = 0;
       for (let i = 0; i < list.length; i += 4) {
         const dx = list[i] - p.x, dy = list[i + 1] - p.y, dz = list[i + 2] - p.z;
         if (dx * dx + dy * dy + dz * dz > R2) continue;
+        ball.center.x = list[i]; ball.center.y = list[i + 1] + 4.4; ball.center.z = list[i + 2]; ball.radius = 5.5;   // the tallest: 8.8 m
+        if (!view.sees(ball, sun)) continue;
         _q.setFromAxisAngle(_s.set(0, 1, 0), -list[i + 3]);
         m.setMatrixAt(c++, _m.compose(_p.set(list[i], list[i + 1], list[i + 2]), _q, _s.set(1, 1, 1)));
       }
       m.count = c;
-      m.instanceMatrix.needsUpdate = true;
+      at.clearUpdateRanges(); at.addUpdateRange(0, Math.max(1, c) * 16); at.needsUpdate = true;
     }
+  }
+  function pickMulch() {
+    const p = lastPick;
     const P = mulchGeo.getAttribute('position'), N = mulchGeo.getAttribute('normal'), L = MU * 6;
     const MR = 120;   // at every quality: nearer, a ring would pop in before a walker's eyes
     let c = 0;
@@ -1369,19 +1399,15 @@ export async function init(ctx) {
   }
   ctx.trees = { count: n, x: TX, z: TZ, species: TS, props: PROPS, pushOut };   // read-only positions for other modules
 
-  return {
-    update() {
-      const p = camera.position, h = ctx.clock.hour;
-      // main.js sets uSunDir after the updaters, so on a jump of the hour (settings slider, rb.hour, multiplayer sync)
-      // the box would follow the old sun: pick without the box this frame; the sun test re-picks with it next frame.
-      // Normal running moves the clock at most ~0.007 h per frame, so only real jumps take the open pick.
-      const jump = Math.abs(h - pickHour) > 0.02;
-      pickHour = h;
-      if (jump || p.distanceToSquared(lastPick) > 625 || shadowFocus(_f).distanceToSquared(shFocus) > 625 || ctx.U.uSunDir.value.dot(shSun) < 0.99985) {
-        lastPick.copy(p); pickTrees(jump); pickProps();
-      }
-      if (p.distanceToSquared(farAt) > FAR_MOVE * FAR_MOVE) sortFar();
-      if (p.distanceToSquared(lastGrass) > 9) { lastGrass.copy(p); pickGrass(); }
-    },
+  // Before each render, when the places of the camera and the sun are final: a cut to another view shows no gap.
+  const before = ctx.scene.onBeforeRender;
+  ctx.scene.onBeforeRender = (...a) => {
+    before(...a);
+    const p = camera.position, picked = p.distanceToSquared(lastPick) > 625 || shadowFocus(_f).distanceToSquared(shFocus) > 625 || ctx.U.uSunDir.value.dot(shSun) < 0.99985;
+    if (picked) { lastPick.copy(p); pickTrees(); pickMulch(); }
+    const fill = picked || view.stale(camera);
+    if (fill) { view.set(camera); fillTrees(); fillProps(); }
+    if (fill || p.distanceToSquared(lastGrass) > 9) { lastGrass.copy(p); pickGrass(); }
+    if (p.distanceToSquared(farAt) > FAR_MOVE * FAR_MOVE) sortFar();
   };
 }

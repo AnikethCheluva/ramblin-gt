@@ -6,6 +6,7 @@ import { U, updateLook, litMaterial, unlitMaterial, depthMaterial, lin, linV, GT
 import { createSky } from './core/sky.js';
 import { shareMaterials, packGeometry, freeCanvases } from './core/share.js';
 import { createShadow, SHADOW_LAYER } from './core/shadow.js';
+import { createCells } from './core/cells.js';
 import { createCollide } from './core/collide.js';
 import { createInput } from './core/input.js';
 import { createAudio } from './core/audio.js';
@@ -292,7 +293,8 @@ async function main() {
   // Landmarks and props that would cover only a few pixels (radius under 0.25% of their distance) leave the main pass
   // and come back at 0.3%, so nothing flickers at the limit. Only layer 0 changes: `visible` belongs to the modules and
   // shadows are cast on layer 1.
-  const small = [], ball = new THREE.Sphere();
+  let small = [], cells = null;   // cells: the wide meshes, cut into squares (after the first frame)
+  const ball = new THREE.Sphere();
   scene.traverse((o) => {
     if (!o.isMesh || o.isInstancedMesh || !o.frustumCulled || !(o.layers.mask & 1)) return;
     if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
@@ -374,8 +376,9 @@ async function main() {
     else { U.uCamPos.value.copy(camera.position); U.uTime.value = ctx.time; }
     if (ctx.state === 'play' || ctx.state === 'pause') focus.copy(ctx.avatar.pos);
     else { camera.getWorldDirection(fwd); focus.copy(camera.position).addScaledVector(fwd, 120); focus.y = t.heightAt(focus.x, focus.z); }
-    shadow.update(focus);
+    shadow.update(focus, camera);
     skipSmall();
+    cells?.look(camera);
     renderer.render(scene, camera);
     input.endFrame();
   }
@@ -467,6 +470,8 @@ async function main() {
   still.forEach(packGeometry);
   scene.updateMatrixWorld();
   shadow.bake([...still, ctx.layers.get('buildings'), ctx.layers.get('ground')].filter(Boolean));
+  const squares = createCells(gl), wide = squares.cut([ctx.layers.get('signals'), ctx.layers.get('buildings'), ...(ctx.layers.get('ground')?.children || []).filter((o) => !/:tile:/.test(o.name))].filter(Boolean));   // (a tile changes its geometry with the distance)
+  small = small.filter((o) => !wide.has(o));
   // The first frame draws everything there is, whatever the view, into one pixel: all geometry and textures are on the
   // GPU before the player turns round.
   const culled = [];
@@ -475,6 +480,7 @@ async function main() {
   frame(1 / 60);
   renderer.setScissorTest(false);
   for (const o of culled) o.frustumCulled = true;
+  cells = squares;
   freeCanvases(renderer, still);
   frame(1 / 60);
   boot.set(1, 'Hive ready');

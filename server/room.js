@@ -1,10 +1,11 @@
 import { Room } from '@colyseus/core';
-import { randomBytes } from 'node:crypto';
 import { cleanText, moderate, nameAllowed } from './moderation.js';
 import { Parties } from './party.js';
+import { stats } from './stats.js';
+import { Stream } from './stream.js';
 
 export const PROTOCOL_VERSION = 3;
-export const CREATION_KEY = randomBytes(32).toString('hex');
+const AWAY = 600000;   // ms without a pose (a hidden tab): the seat goes to somebody else. The page comes back when it is looked at
 const LOOK_KEYS = ['skin', 'hairStyle', 'hairColor', 'top', 'topColor', 'bottom', 'bottomColor', 'shoes', 'hat'];
 // Player names: 1-20 printable characters, no control characters.
 export const cleanName = (value) => cleanText(value, 20);
@@ -30,11 +31,9 @@ export function validPose(pose, previousSequence = -1) {
 }
 
 export class CampusRoom extends Room {
-  maxClients = 40;
   maxMessagesPerSecond = 300;   // beyond this the sender is cut off; play sends up to 60, and a phone's stalled connection delivers seconds of it at once
   autoDispose = false;
   players = new Map();
-  pendingPoses = new Map();
   records = new Map();   // browser id -> record, kept only for players with a strike or a report
 
   recordOf(player) {
@@ -73,9 +72,13 @@ export class CampusRoom extends Room {
     return `Message not sent. You are muted for ${SAFETY.strikeMute / MIN} min.`;
   }
 
-  onCreate(options) {
-    if (options.creationKey !== CREATION_KEY) throw new Error('This server has one shared campus.');
+  // key: which lobby (lobbies.js)
+  onCreate({ key, max }) {
+    this.key = key;
+    this.maxClients = max;
     this.epoch = Date.now();
+    this.stream = new Stream((id, bytes) => this.clients.getById(id)?.sendBytes('p', bytes));
+    const roundOf = (id) => { const party = this.parties.of.get(id); return party?.state === 'play' ? party : null; };
     this.parties = new Parties({
       send: (id, type, message) => this.clients.getById(id)?.send(type, message),
       everyone: (type, message) => this.broadcast(type, message),
@@ -86,18 +89,18 @@ export class CampusRoom extends Room {
     this.onMessage('pm', (client, message) => this.parties.relay(client.sessionId, message));
     this.clock.setInterval(() => this.parties.publish(), 100);
     this.clock.setInterval(() => this.parties.tick(), 1000);
-    this.clock.setInterval(() => this.broadcast('time', this.time()), 10000);
+    this.clock.setInterval(() => this.broadcast('time', this.time()), 30000);
     this.clock.setInterval(() => {
-      if (!this.pendingPoses.size) return;
-      const poses = [];
-      for (const pose of this.pendingPoses.values()) {
-        const packed = [pose.id, pose.seq, pose.x, pose.y, pose.z, pose.yaw, pose.mode, pose.teleport];
-        if (pose.look || pose.t != null) packed.push(pose.look);
-        if (pose.t != null) packed.push(pose.t);
-        poses.push(packed);
-      }
-      this.broadcast('poses', poses);
-      this.pendingPoses.clear();
+      const now = Date.now();
+      for (const client of this.clients) if (now - this.players.get(client.sessionId)?.lastUpdate > AWAY) client.leave(4000);
+    }, 10000);
+    this.clock.setInterval(() => {
+      const moved = this.stream.step(roundOf);
+      if (!moved.length) return;
+      const lite = this.clients.filter((client) => this.players.get(client.sessionId)?.lite);
+      if (lite.length === this.clients.length) return;
+      // pages from before the compact stream get everyone's poses
+      this.broadcast('poses', moved.map(({ id, seq, x, y, z, yaw, mode, teleport, t }) => [id, seq, x, y, z, yaw, mode, teleport, undefined, t]), { except: lite });
     }, 1000 / 30);   // 20 times a second: the room's clock ticks every 50 ms, and a timer of just 50 ms would skip some ticks
     this.onMessage('look', (client, value) => {
       const player = this.players.get(client.sessionId);
@@ -107,8 +110,6 @@ export class CampusRoom extends Room {
       player.lastLook = now;
       const look = Object.fromEntries(LOOK_KEYS.map((key) => [key, value[key]]));
       player.look = look;
-      const pending = this.pendingPoses.get(client.sessionId);
-      if (pending?.look) pending.look = look;
       this.broadcast('look', { id: client.sessionId, look }, { except: client });
     });
     this.onMessage('name', (client, value) => {
@@ -166,30 +167,20 @@ export class CampusRoom extends Room {
       const now = Date.now();
       if (!player || !validPose(pose, player.pose?.seq)) return;   // of those that arrive together the newest goes out
       if (RIDE.test(pose.mode) && !this.seatFree(client.sessionId, pose.mode)) { client.send('unseat', pose.mode); return; }
-      const isFirstPose = !player.pose;
       player.lastUpdate = now;
       player.pose = { seq: pose.seq, x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw, mode: pose.mode, teleport: pose.teleport };
-      const previous = this.pendingPoses.get(client.sessionId);
-      this.pendingPoses.set(client.sessionId, {
-        id: client.sessionId, ...player.pose,
-        teleport: player.pose.teleport || !!previous?.teleport,
-        t: Number.isSafeInteger(pose.t) ? pose.t : null,   // ms on the sender's clock: the receivers space the poses by it
-        ...((isFirstPose && player.look) || previous?.look ? { look: previous?.look || player.look } : {}),
-      });
+      this.stream.add(client.sessionId, player.pose, Number.isSafeInteger(pose.t) ? pose.t : now);   // t: ms on the sender's clock: the receivers space the poses by it
     });
-  }
-
-  onAuth(client, options) {
-    if (options.version !== PROTOCOL_VERSION) throw new Error('Game version changed. Refresh the page.');
-    return true;
   }
 
   onJoin(client, options) {
     const browser = typeof options?.browser === 'string' && /^[\w-]{8,64}$/.test(options.browser) ? options.browser : client.sessionId;
     this.players.set(client.sessionId, {
-      pose: null, look: null, name: '', lastUpdate: 0, lastChat: 0, lastLook: 0, lastName: 0, lastSnapshot: 0,
+      pose: null, look: null, name: '', lite: options?.lite === 1, joined: Date.now(), lastUpdate: Date.now(), lastChat: 0, lastLook: 0, lastName: 0, lastSnapshot: 0,
       browser, lastReport: 0, lastText: '', chats: [], said: [],   // chat safety; `browser` is never sent to anyone
     });
+    this.stream.join(client.sessionId, options?.lite === 1);
+    stats.join(this.key, browser);
     this.sendSnapshot(client);
     this.broadcast('joined', { id: client.sessionId }, { except: client });
     this.broadcastCount();
@@ -219,10 +210,14 @@ export class CampusRoom extends Room {
   }
 
   sendSnapshot(client) {
+    this.stream.reset(client.sessionId);
     client.send('snapshot', [...this.players].filter(([id, player]) => id !== client.sessionId && player.pose)
       .map(([id, player]) => ({ id, ...player.pose, ...(player.look ? { look: player.look } : {}), ...(player.name ? { name: player.name } : {}) })));
-    // The page drops every name it knows with a snapshot. Those without a pose yet are not in it: they would stay nameless.
-    for (const [id, player] of this.players) if (id !== client.sessionId && player.name && !player.pose) client.send('name', { id, name: player.name });
+    // The page drops every name and look it knows with a snapshot. Those without a pose yet are not in it: they would stay nameless.
+    for (const [id, player] of this.players) if (id !== client.sessionId && !player.pose) {
+      if (player.name) client.send('name', { id, name: player.name });
+      if (player.look) client.send('look', { id, look: player.look });
+    }
     client.send('online', this.players.size);
     client.send('time', this.time());
     client.send('parties', this.parties.view());
@@ -233,9 +228,11 @@ export class CampusRoom extends Room {
   }
 
   removePlayer(client) {
-    this.pendingPoses.delete(client.sessionId);
+    const player = this.players.get(client.sessionId);
+    this.stream.leave(client.sessionId);
     this.parties.forget(client.sessionId);
     if (this.players.delete(client.sessionId)) {
+      stats.leave(this.key, (Date.now() - player.joined) / 1000);
       this.broadcast('left', { id: client.sessionId });
       this.broadcastCount();
     }
