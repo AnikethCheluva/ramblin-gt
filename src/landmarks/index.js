@@ -71,5 +71,6 @@ export const LANDMARKS = [
   { key: 'hill_halls', load: () => import('./hill_halls.js') },
   { key: 'biotech_quad', load: () => import('./biotech_quad.js') },
   { key: 'engineering_west', load: () => import('./engineering_west.js') },
+  { key: 'marta', load: () => import('./marta.js') },
   { key: 'interiors', load: () => import('./interiors.js') },
 ];

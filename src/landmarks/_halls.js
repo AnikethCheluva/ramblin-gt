@@ -17,7 +17,8 @@
 //   sill, head          of the glass above the storey's floor; sp: height of a trim-coloured panel under the sill
 //   frame, mull         frame width; mullion spacing (0 = none)
 //   arch                rise of an arched window head, m (0 = flat; w / 2 = half round)
-//   corner              blank wall kept at both ends of each facade; lit: share of windows lit at night
+//   corner              blank wall kept at both ends of each facade; lit: share of windows lit at night (a wall without
+//                       windows, or a sign: over 1 it glows at night by what is over)
 // Rings: flat [x, z, ...] like the world data, positive area (wrap hand-copied ones in ccw()); y is world height.
 // A facade runs a -> b ([x, z]) with the outside on its left seen from above going that way (OSM outer order).
 //   facade(a, b, y0, y1, st, v0 = y0)            one wall; storeys count up from v0, no windows below it
@@ -42,8 +43,9 @@
 //   disc(a, b, s, y, r, d, st)                   round plate standing d off a wall: vents, medallions, louvres
 //                                                (gable, vault and hip bring their own colliders, in terraces up the slope)
 //   hip(ring, y, rise, run, roofSt, eaveSt, o)   hipped roof on eaves o.over m wide, its slopes run m deep in plan; flat on top
-//   sign(text, a, b, s, y, cap, st, hex)         raised letters cap metres high from s (null = centred) along a wall of
-//                                                style st; plain sans, no logos. All halls share 32 rows of text, 1 per sign
+//   sign(text, a, b, s, y, cap, st, hex, up)     raised letters cap metres high from s (null = centred) along a wall of
+//                                                style st; plain sans, no logos. All halls share 32 rows, 1 per different text.
+//                                                up: the text climbs from y, its baseline at s
 //   use(st)                                      style for direct calls to the skyline kit (quad, cap, beam)
 //   collide(ring, top, bottom, o)                a collider of your own (id = key); o.walkable: false for posts
 // Seats: h.seat(ring) sets h.pad to the median ground under a ring and returns a safe base y.
@@ -253,14 +255,15 @@ export function halls(ctx, key) {
     terraces(y + t, rise - t, (f) => inset(r, f * (run + over) - over));
   }
 
-  function sign(text, a, b, s, y, cap, st, hex = '#F2EFE8') {
-    const t = writeSign(ctx, text), { L, ux, uz, nx, nz } = frame(a, b), w = t.w * cap, H = cap * 1.5, o = 0.12;
+  function sign(text, a, b, s, y, cap, st, hex = '#F2EFE8', up = false) {
+    const t = writeSign(ctx, text), { L, ux, uz, nx, nz } = frame(a, b), w = t.w * cap, H = cap * 1.5, o = up ? 0.02 : 0.12;
     if (s === null) s = (L - w) / 2;
     const P = (q, yy) => [a[0] + ux * q + nx * o, yy, a[1] + uz * q + nz * o];
     use({ ...st, n: 0, surf: SIGN, trim: hex, sp: st.surf });
-    const y0 = y - cap * 0.25;
+    const y0 = y - cap * 0.25, s0 = s - cap * 0.25;
     // text reads left to right for someone facing the wall: against a -> b
-    k.quad([P(s, y0), P(s + w, y0), P(s + w, y0 + H), P(s, y0 + H)], [nx, 0, nz], [[t.u1, t.v0], [0, t.v0], [0, t.v1], [t.u1, t.v1]]);
+    if (up) k.quad([P(s0, y), P(s0, y + w), P(s0 + H, y + w), P(s0 + H, y)], [nx, 0, nz], [[0, t.v0], [t.u1, t.v0], [t.u1, t.v1], [0, t.v1]]);
+    else k.quad([P(s, y0), P(s + w, y0), P(s + w, y0 + H), P(s, y0 + H)], [nx, 0, nz], [[t.u1, t.v0], [0, t.v0], [0, t.v1], [t.u1, t.v1]]);
     return w;
   }
 
@@ -294,10 +297,12 @@ function atlas(ctx) {
   cv.width = cv.height = SN;
   const tex = new ctx.THREE.CanvasTexture(cv);
   tex.anisotropy = 4;
-  return (signs = { g: cv.getContext('2d'), tex, row: 0 });
+  return (signs = { g: cv.getContext('2d'), tex, row: 0, rows: new Map() });
 }
 function writeSign(ctx, text) {
-  const s = atlas(ctx), y = (s.row++ % (SN / ROW)) * ROW;
+  const s = atlas(ctx), old = s.rows.get(text);
+  if (old) return old;
+  const y = (s.row++ % (SN / ROW)) * ROW;
   s.g.font = `700 ${PX / 0.72}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
   s.g.textBaseline = 'alphabetic'; s.g.fillStyle = '#fff';
   const w = Math.min(SN, Math.ceil(s.g.measureText(text).width) + 8);
@@ -305,7 +310,9 @@ function writeSign(ctx, text) {
   s.tex.needsUpdate = true;
   // 1.5 cap heights tall, baseline a quarter cap above the bottom; canvas y runs down, texture v up
   const bot = y + 5 + PX * 1.25, top = bot - PX * 1.5;
-  return { w: w / PX, u1: w / SN, v0: 1 - bot / SN, v1: 1 - top / SN };
+  const t = { w: w / PX, u1: w / SN, v0: 1 - bot / SN, v1: 1 - top / SN };
+  s.rows.set(text, t);
+  return t;
 }
 
 // ------------------------------------------------------------------ the one material
@@ -385,7 +392,8 @@ if (surf == 4) {
     float farLit = 0.5 * dens * mix(vS.y * gw / bay * gh / sh * above, bayLit * strip, mid);
     emissive += wc * mix(farLit, lit * pane * (0.34 + 0.42 * hash2(cell + 23.0)), fine) * uNight;
   }
-}`,
+}
+if (vF.z < 0.5) emissive += albedo * max(vS.y - 1.0, 0.0) * uNight;`,
   });
   return MAT;
 }

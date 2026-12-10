@@ -14,6 +14,7 @@ const FMAIN = /* glsl */ `
   int k = int(vKind + 0.5);
   vec3 an = abs(vLocalN);
   vec2 q = an.y > 0.5 ? vLocal.xz : an.x > 0.5 ? vLocal.zy : vLocal.xy;   // the face's own plane (u along, v up)
+  float px = max(fwidth(q.x), fwidth(q.y));              // metres per pixel on it
   if (k == 1) {                                         // tiles, 0.6 m, grout lines
     vec2 f = fract(q / 0.6);
     float e = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * 0.6;
@@ -28,8 +29,9 @@ const FMAIN = /* glsl */ `
   } else if (k == 4) {                                  // running-bond brick, light mortar
     float row = floor(q.y / 0.075), u = q.x + 0.12 * mod(row, 2.0);
     float e = min(min(fract(u / 0.24), 1.0 - fract(u / 0.24)) * 0.24, min(fract(q.y / 0.075), 1.0 - fract(q.y / 0.075)) * 0.075);
-    albedo *= 0.84 + 0.24 * hash2(vec2(floor(u / 0.24), row));
-    albedo = mix(vec3(0.42, 0.4, 0.37), albedo, smoothstep(0.004, 0.007, e));
+    float far = clamp(px / 0.075 - 0.35, 0.0, 1.0);     // courses thinner than a pixel or two would shimmer: their mean
+    albedo *= mix(0.84 + 0.24 * hash2(vec2(floor(u / 0.24), row)), 0.96, far);
+    albedo = mix(vec3(0.42, 0.4, 0.37), albedo, mix(smoothstep(0.004, 0.007, e), 0.82, clamp(px / 0.012 - 0.5, 0.0, 1.0)));   // and joints, 11 mm
   } else if (k == 5) {                                  // light panel
     emissive = vColor * 1.25; albedo *= 0.15;
   } else if (k == 6) {                                  // window: today's sky, mullions every pane (uv counts panes)
@@ -355,15 +357,15 @@ export function createKit(ctx, { key, origin, rot }) {
   }
 
   // ------------------------------------------------ signs: one canvas atlas for the room
-  const AW = 1024, AH = 1024, atlas = document.createElement('canvas');
-  atlas.width = AW; atlas.height = AH;
-  const g2 = atlas.getContext('2d');
+  const AW = 1024, AH = 1024;
+  let atlas = null, g2 = null;   // made by the first sign
   let ax0 = 0, ay0 = 0, rowH = 0;
   // Sign centred at (x, y, z) facing heading yaw. Generic text only (no logos). o: { yaw, w = 2, h = 0.5, bg, fg, glow, font }
   function sign(text, x, y, z, o = {}) {
     const w = o.w ?? 2, h = o.h ?? 0.5, ph = 96, pw = Math.min(AW, Math.round((ph * w) / h));
     if (ax0 + pw > AW) { ax0 = 0; ay0 += rowH; rowH = 0; }
     if (ay0 + ph > AH) { console.warn(`interior ${key}: sign atlas full, "${text}" skipped`); return; }
+    if (!atlas) { atlas = document.createElement('canvas'); atlas.width = AW; atlas.height = AH; g2 = atlas.getContext('2d'); }
     const px = ax0, py = ay0;
     ax0 += pw; rowH = Math.max(rowH, ph);
     g2.fillStyle = o.bg || '#003057'; g2.fillRect(px, py, pw, ph);
@@ -419,8 +421,8 @@ export function createKit(ctx, { key, origin, rot }) {
     group.name = `interior:${key}`;
     group.position.set(origin.x, origin.y, origin.z);
     group.rotation.y = rot;
-    const tex = new THREE.CanvasTexture(atlas);
-    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const tex = atlas && new THREE.CanvasTexture(atlas);
+    if (tex) { tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; }
     const mat = ctx.look.litMaterial({ vertexColors: true, vertexPars: VPARS, vertexMain: VMAIN, fragmentPars: FPARS, fragmentMain: FMAIN, uniforms: { uAtlas: { value: tex } } });
     const bounds = new THREE.Box3();
     if (solid.p.length) { const g = geometry(solid); bounds.union(g.boundingBox); group.add(new THREE.Mesh(g, mat)); }

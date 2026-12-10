@@ -2,9 +2,10 @@
 // compass, minimap, full map, banners, toasts, prompt, panels), Tech Scan, waypoints, touch buttons, UI blips.
 // DOM and 2D canvas only. Text updates run at 4 Hz; per-frame work (minimap blit, overlay transforms) runs in a rAF
 // callback queued after the core's, so overlays line up with the frame just rendered. See AGENTS.md "ctx.ui".
-import { createMapArt, drawMinimap, hexPath, playerArrow, MAP_COL } from '../ui/map.js';
+import { createMapArt, drawMinimap, hexPath, lineMap, playerArrow, MAP_COL } from '../ui/map.js';
 import { createPlaces, greekLetters } from '../ui/places.js';
 import CSS from '../ui/style.js';
+import { STOPS, MAP_LINES, COLORS as LINE_COLORS } from '../marta/doors.js';
 
 const ELEV0 = 284;   // metres above sea level at the origin (Tech Green), from the terrain bake (world.json h0)
 const DATE = '10 OCT';
@@ -38,7 +39,8 @@ const OPEN = ['tech_green', 'tech_tower', 'student_center'];   // can be travell
 const ROOMS = [['tech_tower', 'Tech Tower'], ['culc', 'Clough Commons'], ['student_center', 'Student Center'], ['library', 'Price Gilbert Library', 'crosland_pg'], ['klaus', 'Klaus Building'], ['crc', 'CRC']];   // landmarks/interiors.js
 // Full-map pin colours (Okabe-Ito sky blue and reddish purple: they stay apart for colour-blind players, and each kind
 // also has its own shape).
-const PIN = { collect: '#56B4E9', game: '#CC79A7' };
+const PIN = { collect: '#56B4E9', game: '#CC79A7', station: '#009E73' };
+const PIN_KIND = { collect: 'Collectible', game: 'Minigame', station: 'MARTA station' };
 const ACTIONS = [
   [['forward', 'left', 'back', 'right'], 'Move'], [['sprint'], 'Sprint'], [['jump'], 'Jump'], [['down'], 'Descend (Buzz)'],
   [['interact'], 'Interact'], [['inventory'], 'Inventory'], [['logbook'], 'Logbook'], [['transform'], 'Become Buzz'], [['fire'], 'Throw food / Sting'], [['ability'], 'Swarm (Buzz)'],
@@ -159,7 +161,7 @@ const MARKUP = `
     <div class="rb-map-btns"><button data-z="in" title="Zoom in">+</button><button data-z="out" title="Zoom out">−</button><button data-z="me" title="Centre on you">ME</button><button data-z="close" title="Close (M)">CLOSE</button></div>
   </div>
   <div class="rb-map-legend rb-panel">
-    <div class="p"><i style="--c:#EAAA00" class="h"></i>Landmark</div><div class="p"><i style="--c:${PIN.collect}" class="d"></i>Collectible</div><div class="p"><i style="--c:${PIN.game}" class="o"></i>Minigame</div><div class="p rb-lg-mp"><i style="--c:#ffffff" class="t"></i>Player</div>
+    <div class="p"><i style="--c:#EAAA00" class="h"></i>Landmark</div><div class="p"><i style="--c:${PIN.collect}" class="d"></i>Collectible</div><div class="p"><i style="--c:${PIN.game}" class="o"></i>Minigame</div><div class="p"><i style="--c:${PIN.station};width:11px;height:11px;clip-path:polygon(0 0,100% 0,100% 100%,62% 100%,62% 42%,82% 42%,82% 20%,18% 20%,18% 42%,38% 42%,38% 100%,0 100%)"></i>MARTA</div><div class="p rb-lg-mp"><i style="--c:#ffffff" class="t"></i>Player</div>
     <div><i style="--c:${MAP_COL.landmark}"></i>Landmark building</div><div><i style="--c:${MAP_COL.greek}"></i>Greek house</div>
     <div><i style="--c:${MAP_COL.campusBld}"></i>Georgia Tech building</div><div><i style="--c:${MAP_COL.campus}" class="l"></i>Campus boundary</div>
   </div>
@@ -378,9 +380,8 @@ export async function init(ctx) {
   }
   const row = (act) => $(`.rb-mi[data-act="${act}"]`);
   function pauseMenu() {
-    const a = ctx.activity, stop = row('stop');
-    stop.hidden = !a;
-    if (a) setText(stop.querySelector('.rb-mi-t'), ctx.inside ? `Leave ${ctx.inside.name}` : `Quit ${a.name}`);
+    const a = ctx.activity;
+    row('stop').hidden = !a;
     row('unstuck').hidden = !!a || !canTravel();
     row('noguide').hidden = !guideOn();
     const t = logTotal(logRows());
@@ -1524,18 +1525,20 @@ export async function init(ctx) {
   let hdg = 0, lastPX = NaN, lastPZ = NaN, lastImp = -1, lastBanner = '', lastBannerAt = -1e9;
   const shownAt = new Map();
   function placeLines() {
+    if (ctx.inside?.key === 'marta' && !ctx.mapPos) return [null, ctx.inside.name, 'MARTA'];   // its name, not that of what stands above
     const best = places.best >= 0 ? places.list[places.best] : null, imp = places.imp >= 0 ? places.list[places.imp] : null;
     return [best, best ? best.name : 'Atlanta', imp && imp !== best ? imp.name : best ? best.sub || (imp ? '' : 'Atlanta, Georgia') : 'Georgia, USA'];
   }
+  const here = () => ctx.mapPos || ctx.avatar.pos;   // aboard a train the maps follow the train, not the room you stand in
   function placeTick() {
-    const A = ctx.avatar;
-    places.query(A.pos.x, A.pos.z);
+    const P = here();
+    places.query(P.x, P.z);
     const [best, l1, l2] = placeLines();
     setText(ro.em, best && best.letters ? best.letters : '');
     setText(ro.name, l1);
     setText(ro.sub, l2.length > 30 ? l2.split(/[,;:·]/)[0].trim() : l2);   // the first clause: the line has room for about 30
     const imp = places.imp >= 0 ? places.list[places.imp] : null, now = performance.now();
-    if (imp && imp.kind !== 'district' && (forceBanner || (places.imp !== lastImp && !(lastPX === lastPX && places.contains(imp, lastPX, lastPZ))))) {
+    if (imp && imp.kind !== 'district' && ctx.inside?.key !== 'marta' && (forceBanner || (places.imp !== lastImp && !(lastPX === lastPX && places.contains(imp, lastPX, lastPZ))))) {
       const recent = now - (shownAt.get(imp) ?? -1e9) < 45000 || (imp.name === lastBanner && now - lastBannerAt < 45000);
       if (forceBanner || !recent) {
         showBanner(imp.name, imp.letters || imp.sub || '', 3800, imp.kind === 'landmark' ? 'Landmark' : 'Entering', true);
@@ -1544,23 +1547,24 @@ export async function init(ctx) {
     }
     if (imp && IMPORTANT.has(imp.lm) && !ctx.inside) markLog('seen', imp.lm);
     forceBanner = false;
-    lastImp = places.imp; lastPX = A.pos.x; lastPZ = A.pos.z;
+    lastImp = places.imp; lastPX = P.x; lastPZ = P.z;
   }
   function readoutTick() {
-    const A = ctx.avatar, m = A.modes?.get?.(A.mode);
+    const A = ctx.avatar, P = here(), m = A.modes?.get?.(A.mode);
     setText(ro.clock, clockStr());
     setText(ro.mode, String((m && m.label) || A.mode || 'walk').toUpperCase());
-    setText(ro.coords, coordStr(A.pos.x, A.pos.z));
+    setText(ro.coords, coordStr(P.x, P.z));
     const deg = Math.round((((hdg * 180) / Math.PI) % 360 + 360) % 360) % 360;
     setText(cmp.hdg, `${String(deg).padStart(3, '0')}°`);
-    setText(ro.tele,`ELEV ${Math.round(ELEV0 + (ctx.inside ? ctx.heightAt(A.pos.x, A.pos.z) : A.pos.y))} m · ${A.vel.length().toFixed(1)} m/s · ${CARD[Math.round(deg / 45) % 8]}`);
+    setText(ro.tele,`ELEV ${Math.round(ELEV0 + (ctx.inside ? ctx.heightAt(P.x, P.z) : A.pos.y))} m · ${A.vel.length().toFixed(1)} m/s · ${CARD[Math.round(deg / 45) % 8]}`);
   }
   function pauseTick() {
-    const A = ctx.avatar;
-    places.query(A.pos.x, A.pos.z);
+    const P = here();
+    places.query(P.x, P.z);
     const [best, l1, l2] = placeLines();
     setText(pw.a, `${best && best.letters ? `${best.letters} ` : ''}${l1}${l2 ? ` · ${l2}` : ''}`);
-    setText(pw.b, `${clockStr()} EDT · ${DATE} · ${coordStr(A.pos.x, A.pos.z)}`);
+    if (ctx.activity) setText(row('stop').querySelector('.rb-mi-t'), ctx.inside ? `Leave ${ctx.inside.name}` : `Quit ${ctx.activity.name}`);   // a train takes you to the next station while you pause
+    setText(pw.b, `${clockStr()} EDT · ${DATE} · ${coordStr(P.x, P.z)}`);
   }
 
   // ---------------------------------------------------------------- compass tape
@@ -1600,13 +1604,13 @@ export async function init(ctx) {
       miniC.width = miniC.height = mini.size;
       miniSized = true; mini.x = NaN;
     }
-    const A = ctx.avatar, target = A.mode === 'buzz' || A.mode.startsWith('rocket:') ? 420 : A.mode === 'wreck' ? 240 : 140;
+    const A = ctx.avatar, P = here(), target = A.mode === 'buzz' || A.mode.startsWith('rocket:') ? 420 : A.mode === 'wreck' ? 240 : 140;
     mini.r += (target - mini.r) * 0.06;
     const others = ctx.multiplayer?.players || [], has = ctx.markers.size > 0 || others.length > 0;
-    if (Math.abs(A.pos.x - mini.x) < 0.25 && Math.abs(A.pos.z - mini.z) < 0.25 && Math.abs(hdg - mini.h) < 0.003 && Math.abs(A.yaw - mini.yaw) < 0.01
+    if (Math.abs(P.x - mini.x) < 0.25 && Math.abs(P.z - mini.z) < 0.25 && Math.abs(hdg - mini.h) < 0.003 && Math.abs(A.yaw - mini.yaw) < 0.01
       && Math.abs(mini.r - mini.rr) < 0.5 && !(has && ++mini.n % 6 === 0)) return;
-    mini.x = A.pos.x; mini.z = A.pos.z; mini.h = hdg; mini.yaw = A.yaw; mini.rr = mini.r;
-    drawMinimap(miniG, art, mini.size, A.pos.x, A.pos.z, hdg, A.yaw, mini.r, ctx.markers, markerColor, others);
+    mini.x = P.x; mini.z = P.z; mini.h = hdg; mini.yaw = A.yaw; mini.rr = mini.r;
+    drawMinimap(miniG, art, mini.size, P.x, P.z, hdg, A.yaw, mini.r, ctx.markers, markerColor, others);
     setText(miniR, `${Math.round(mini.r * 2 / 10) * 10} m`);
   }
 
@@ -1614,7 +1618,7 @@ export async function init(ctx) {
   const fm = {
     c: $('.rb-map-c'), cur: $('.rb-map-cur'), s: 1, at: 0, vx: 0, vz: 0, W: 0, H: 0, dpr: 1, dirty: false, labels: [], ptrs: new Map(), down: null,
     open() {
-      fm.vx = ctx.avatar.pos.x; fm.vz = ctx.avatar.pos.z; fm.s = touch() ? 0.7 : 0.95;
+      fm.vx = here().x; fm.vz = here().z; fm.s = touch() ? 0.7 : 0.95;
       fm.resize(); fm.labels = buildLabels(); fm.pins = gamePins(); fm.dirty = true;   // the world is paused while the map is open
       // A pin on a landmark's own spot (Field goals, Late for Class, Steal the T) is drawn beside the gold one: fmDraw sets dx dy (px).
       for (const p of fm.pins) for (const l of fm.labels) {
@@ -1649,7 +1653,7 @@ export async function init(ctx) {
   function fmItems() {
     const L = [];
     for (const l of fm.labels) if (l.f === 'l') L.push({ x: l.x, z: l.z, name: ctx.landmarks.get(l.k)?.meta.name || l.t, lm: l.k, kind: 'Landmark', text: ctx.landmarks.get(l.k)?.meta.facts?.[0] || '' });
-    for (const p of fm.pins) L.push({ x: p.x, z: p.z, name: p.title || p.t, kind: p.cat === 'game' ? 'Minigame' : 'Collectible', text: p.text || '', pin: p });
+    for (const p of fm.pins) L.push({ x: p.x, z: p.z, name: p.title || p.t, kind: PIN_KIND[p.cat], text: p.text || '', pin: p });
     for (const [k, m] of ctx.markers) if (k !== 'ui:pin' && !pinned(k)) L.push({ x: m.x, z: m.z, name: String(m.label || 'Marker'), kind: 'Place', text: '' });
     return L;
   }
@@ -1676,9 +1680,9 @@ export async function init(ctx) {
     card.hidden = !q;
     $('.rb-map').classList.toggle('sel', !!q);
     if (!q) return;
-    const A = ctx.avatar, g = goal(q);
+    const A = ctx.avatar, P = here(), g = goal(q);
     setText(card.querySelector('.rb-k'), q.kind); setText(card.querySelector('h2'), q.name); setText(card.querySelector('p'), q.text || '');
-    setText(card.querySelector('.rb-map-d'), `${fmtDist(Math.hypot(g.x - A.pos.x, g.z - A.pos.z))} from you`);
+    setText(card.querySelector('.rb-map-d'), `${fmtDist(Math.hypot(g.x - P.x, g.z - P.z))} from you`);
     setText(cardPin, pinIsAt(q) ? 'Clear waypoint' : 'Set waypoint');
     cardGo.hidden = !ARRIVE[q.lm];
     const no = cardGo.hidden ? '' : ctx.activity && !ctx.inside ? `Finish ${ctx.activity.name} first` : ctx.inside ? 'Step outside first' : A.mode !== 'walk' && A.mode !== 'rocket-bike' ? 'Land or get out first'
@@ -1771,12 +1775,16 @@ export async function init(ctx) {
       else if (t && a) { const d = Math.hypot(t[0] - a[0], t[1] - a[1]) || 1; game([a[0] + (t[0] - a[0]) / d * 14, a[1] + (t[1] - a[1]) / d * 14], 'Steal the T'); }
       else game(t, 'Steal the T');
     }
+    for (const s of STOPS) {
+      const lines = s.key === 'five_points' ? 'Red, Gold, Blue and Green Lines' : s.net === 'ns' ? 'Red and Gold Lines' : 'Blue and Green Lines';
+      P.push({ x: s.x, z: s.z, t: s.name, min: 0.35, cat: 'station', title: `${s.name} Station`, text: `${lines}. Trains every 2 minutes here, every 5 to 6 in real life.` });
+    }
     return P;
   }
   ctx.ui.mapPins = gamePins;   // debug / tests: what the full map pins right now
   // Markers the static pins already show (the full map skips them; the minimap and waypoints keep them).
   // The Wreck and the nearest Stinger stop are no places, games or collectibles: not on the full map either.
-  const PINNED = new Set(['scc', 'trad:cake', 'trad:mini', 'trad:t', 'dining:join-nav', 'dining:join-willage', 'wreck', 'stingers:stop']);
+  const PINNED = new Set(['scc', 'trad:cake', 'trad:mini', 'trad:t', 'dining:join-nav', 'dining:join-willage', 'wreck', 'stingers:stop', 'marta:stop']);
   const pinned = (k) => PINNED.has(k) || k.startsWith('game:');
   const FONTS = { d: '700 13px "RB Mono", ui-monospace, monospace', l: '700 12px "RB Mono", ui-monospace, monospace', a: '500 12px "RB Mono", ui-monospace, monospace', g: '700 12px "RB Mono", ui-monospace, monospace', b: '500 12px "RB Mono", ui-monospace, monospace', m: '700 12px "RB Mono", ui-monospace, monospace' };
   const FILL = { d: '#ffffff', l: '#ffffff', a: 'rgba(255,255,255,.8)', g: '#ffffff', b: 'rgba(255,255,255,.66)', m: '#ffffff' };
@@ -1785,6 +1793,7 @@ export async function init(ctx) {
     art.draw(g, s * dpr, ox, oz, Math.round(W * dpr), Math.round(H * dpr));
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    lineMap(g, MAP_LINES, LINE_COLORS, s, ox, oz);
     const placed = [...(fm.hud || [])];
     const free = (x0, y0, x1, y1) => { for (const r of placed) if (x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]) return false; placed.push([x0, y0, x1, y1]); return true; };
     const text = (x, y, t, f) => { g.font = FONTS[f]; g.lineWidth = 3.5; g.strokeStyle = 'rgba(2,22,42,.92)'; g.strokeText(t, x, y); g.fillStyle = FILL[f]; g.fillText(t, x, y); };
@@ -1810,7 +1819,7 @@ export async function init(ctx) {
       for (const [ox, oy] of [[0, -o], [0, o + 1], [o + hw - 4, 0], [4 - o - hw, 0], [hw - 6, o + 1], [6 - hw, o + 1], [hw - 6, -o], [6 - hw, -o]]) if (label(x + ox, y, t, f, oy)) break;
     };
     // You, and where the others are now: drawn after the pins, but no name may lie under an arrow.
-    const A = ctx.avatar, px = (A.pos.x - ox) * s, pz = (A.pos.z - oz) * s;
+    const P = here(), px = (P.x - ox) * s, pz = (P.z - oz) * s;
     free(px - 12, pz - 12, px + 12, pz + 12);
     const you = label(px, pz, 'YOU', 'm', 20), others = [];
     for (const p of ctx.multiplayer?.players || []) {
@@ -1838,15 +1847,17 @@ export async function init(ctx) {
       free(x - 9, y - 9, x + 9, y + 9);
       if (m.label) label(x, y, String(m.label), 'm', 19);
     }
-    // Collectibles (blue diamonds) and minigames (purple circles with a navy dot).
+    // Collectibles (blue diamonds), minigames (purple circles with a navy dot) and MARTA stations (green squares with a navy T).
     for (const p of fm.pins || []) {
       const x = (p.x - ox) * s + (p.dx || 0), y = (p.z - oz) * s + (p.dy || 0);
       if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
       g.strokeStyle = '#001a33'; g.lineWidth = 1.5; g.beginPath();
       if (p.cat === 'collect') { g.fillStyle = PIN.collect; g.moveTo(x, y - 7); g.lineTo(x + 7, y); g.lineTo(x, y + 7); g.lineTo(x - 7, y); g.closePath(); }
+      else if (p.cat === 'station') { g.fillStyle = PIN.station; g.rect(x - 6, y - 6, 12, 12); }
       else { g.fillStyle = PIN.game; g.arc(x, y, 6, 0, Math.PI * 2); }
       g.fill(); g.stroke();
       if (p.cat === 'game') { g.fillStyle = '#001a33'; g.beginPath(); g.arc(x, y, 2, 0, Math.PI * 2); g.fill(); }
+      if (p.cat === 'station') { g.fillStyle = '#001a33'; g.fillRect(x - 3.5, y - 3.5, 7, 2); g.fillRect(x - 1, y - 3.5, 2, 7.5); }
       if (p.t && !(s < p.min)) name(x, y, p.t, 'm', 16);
     }
     for (const [p, x, y] of others) playerArrow(g, x, y, p.yaw, 0.8);
@@ -1885,7 +1896,7 @@ export async function init(ctx) {
   });
   fm.c.addEventListener('pointermove', (e) => {
     const p = fm.ptrs.get(e.pointerId);
-    setText(fm.cur, coordStr(fm.vx + (e.clientX - fm.W / 2) / fm.s, fm.vz + (e.clientY - fm.H / 2) / fm.s) + `  ·  ${fmtDist(Math.hypot(fm.vx + (e.clientX - fm.W / 2) / fm.s - ctx.avatar.pos.x, fm.vz + (e.clientY - fm.H / 2) / fm.s - ctx.avatar.pos.z))} from you`);
+    setText(fm.cur, coordStr(fm.vx + (e.clientX - fm.W / 2) / fm.s, fm.vz + (e.clientY - fm.H / 2) / fm.s) + `  ·  ${fmtDist(Math.hypot(fm.vx + (e.clientX - fm.W / 2) / fm.s - here().x, fm.vz + (e.clientY - fm.H / 2) / fm.s - here().z))} from you`);
     if (!p) return;
     if (fm.ptrs.size === 2) {
       const [a, b] = [...fm.ptrs.values()], d0 = Math.hypot(a.x - b.x, a.y - b.y);
@@ -1923,7 +1934,7 @@ export async function init(ctx) {
     const z = e.target.closest('[data-z]')?.dataset.z;
     if (z === 'in') zoomAt(fm.W / 2, fm.H / 2, 1.6);
     if (z === 'out') zoomAt(fm.W / 2, fm.H / 2, 1 / 1.6);
-    if (z === 'me') { fm.vx = ctx.avatar.pos.x; fm.vz = ctx.avatar.pos.z; fm.dirty = true; }
+    if (z === 'me') { fm.vx = here().x; fm.vz = here().z; fm.dirty = true; }
     if (z === 'close') return closeMap();
     if (z) sfx.tick();
   });
@@ -2110,7 +2121,7 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- waypoints (ctx.markers in the view)
   const wp = { slots: [] };
-  const IDLE = new Set(['wreck', 'scc', 'stingers:stop', 'beltline:trailhead', 'trad:hint']);   // free-roam hints: off during a game
+  const IDLE = new Set(['wreck', 'scc', 'stingers:stop', 'marta:stop', 'beltline:trailhead', 'trad:hint']);   // free-roam hints: off during a game
   for (let i = 0; i < 8; i++) {
     const r = el('div', 'rb-wp mute', arBox);
     r.style.zIndex = 8 - i;   // the cell whose label shows lies on top
@@ -2204,7 +2215,7 @@ export async function init(ctx) {
         hdg = l > 0.03 ? Math.atan2(_dir.x, -_dir.z) : ctx.avatar.camYaw;
         miniFrame(); compassFrame(); wpFrame();
         if (scan.on) scanFrame();
-      } else if (overlay === 'map' && (fm.dirty || (ctx.time - fm.at > 0.25 && ctx.multiplayer?.players.length))) { fm.dirty = false; fm.at = ctx.time; fmDraw(); }
+      } else if (overlay === 'map' && (fm.dirty || (ctx.time - fm.at > 0.25 && (ctx.mapPos || ctx.multiplayer?.players.length)))) { fm.dirty = false; fm.at = ctx.time; fmDraw(); }
     } catch (e) { if (!frameErr) { frameErr = true; ctx.report('ui frame', e); } }
   }
   function update(dt) {
@@ -2230,7 +2241,7 @@ export async function init(ctx) {
       const el4 = tick;
       tick = 0;
       const st = ctx.state;
-      if (st === 'play') { noteSpot(); placeTick(); readoutTick(); wpSelect(); guideTick(); if (scan.on) scanSelect(); if (res) resultsTick(el4); } else if (st === 'title') teleTick();
+      if (st === 'play') { noteSpot(); placeTick(); readoutTick(); wpSelect(); guideTick(); if (scan.on) scanSelect(); if (res) resultsTick(el4); } else if (st === 'title') teleTick(); else if (st === 'pause' && ctx.mapPos) pauseTick();   // you ride on
       if (sheetName === 'settings') settingsTick();
     }
   }

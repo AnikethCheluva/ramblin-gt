@@ -2,10 +2,10 @@
 //
 // Every character, the player and any NPC, is one instance of ONE instanced mesh. Rigid parts (pelvis, spine, head,
 // arms, legs; hair, hats and clothes as variants) are merged into one geometry whose vertices carry (joint, colour
-// slot, variant conditions). Each character owns a row of a float texture: 13 joint matrices, a colour palette and
-// its chosen variants, so dozens of students cost one draw call plus one shadow call. Three more matrices per row place
-// soft dark quads (contact shadows): the student's own and two spare ones for vehicles, all drawn in one more call with
-// the same shader. The gait is keyframed per
+// slot, variant conditions). Each visible character gets a row of a float texture, packed anew every frame so that nobody
+// hidden is drawn: 13 joint matrices, a colour palette and its chosen variants. Dozens of students cost one draw call
+// plus one shadow call. Three more matrices per row place soft dark quads (contact shadows): the student's own and two
+// spare ones for vehicles, all drawn in one more call with the same shader. The gait is keyframed per
 // joint and blended idle / walk / run / air / landing. Its phase advances by distance (stride measured from the
 // keyframes), and the pelvis height comes from the legs' own forward kinematics, so planted feet stay planted.
 //
@@ -351,18 +351,18 @@ bool chOn(float code, vec4 s0, float s4) {
   const chars = new Set(), free = [];
   let next = 0, synced = -1;
 
-  function writeLook(slot, look) {
-    const d = data, O = LOOK_OPTIONS, sh = SHOE[look.shoes], ht = HAT[look.hat];
+  // What a look puts in a row, after the joints: the palette and the chosen variants. sync() copies it into the row of the frame.
+  function writeLook(d, look) {
+    const O = LOOK_OPTIONS, sh = SHOE[look.shoes], ht = HAT[look.hat];
     const cols = [look.skin, look.hairColor, look.topColor, lumaHex(look.topColor) < 0.4 ? '#B3A369' : '#003057', look.bottomColor, sh[0], sh[1], ht[0], ht[1], '#1C1817'];
-    let o = (slot * TW + COL0) * 4;
+    let o = 0;
     for (const h of cols) { _c.set(h); d[o] = _c.r; d[o + 1] = _c.g; d[o + 2] = _c.b; d[o + 3] = 1; o += 4; }
-    o = (slot * TW + VAR0) * 4;
     d[o] = O.hairStyle.indexOf(look.hairStyle); d[o + 1] = O.hat.indexOf(look.hat); d[o + 2] = O.top.indexOf(look.top);
     d[o + 3] = O.bottom.indexOf(look.bottom); d[o + 4] = O.shoes.indexOf(look.shoes);
   }
-  function zeroJoints(slot) {
-    data.fill(0, slot * TW * 4, (slot * TW + COL0) * 4);
-    data.fill(0, (slot * TW + DISC * 3) * 4, (slot * TW + DISC * 3 + 3) * 4);
+  function zeroJoints(row) {
+    data.fill(0, row * TW * 4, (row * TW + COL0) * 4);
+    data.fill(0, (row * TW + DISC * 3) * 4, (row * TW + DISC * 3 + 3) * 4);
   }
 
   // A contact quad in column k of a row: centre, heading, half width and length, ground slope (dy/dx, dy/dz), strength.
@@ -384,14 +384,14 @@ bool chOn(float code, vec4 s0, float s4) {
 
   function make(look) {
     let slot = free.length ? free.pop() : next++;
-    if (slot >= cap) makeTextures(cap *= 2);                              // grow the textures, keep the rows
+    if (slot >= cap) makeTextures(cap *= 2);                              // a row for everybody
     const c = {
-      slot, object: new THREE.Group(), look: null,
+      slot, object: new THREE.Group(), look: null, paint: new Float32Array((DISC * 3 - COL0) * 4),
       phase: Math.random(), t: Math.random() * 60, speed: 0, moveW: 0, runW: 0, airW: 0, airT: 0, air: false, vy: 0,
       landT: 9, landK: 0, lean: 0, roll: 0, yaw: 0, step: false, hidden: true, pelvisY: 0.93, rot: new Float32Array(NJ * 3),
       update(dt, speed = 0, airborne = false, vy) { animate(c, dt, speed, airborne, vy); },
-      setLook(l) { c.look = normLook(l); writeLook(slot, c.look); return c.look; },
-      dispose() { if (!chars.delete(c)) return; zeroJoints(slot); free.push(slot); c.object.removeFromParent(); },
+      setLook(l) { c.look = normLook(l); writeLook(c.paint, c.look); return c.look; },
+      dispose() { if (!chars.delete(c)) return; free.push(slot); c.object.removeFromParent(); },
     };
     c.object.name = 'character';
     c.setLook(look || randomLook());
@@ -490,14 +490,15 @@ bool chOn(float code, vec4 s0, float s4) {
     const d = data, dt = Math.max(ctx.dt, 1e-3);
     let top = 0, near = 0;
     for (const c of chars) {
-      if (!shown(c.object)) { if (!c.hidden) { zeroJoints(c.slot); c.hidden = true; } continue; }
+      if (!shown(c.object)) { c.hidden = true; continue; }
       c.object.updateWorldMatrix(true, false);
       const w = c.object.matrixWorld.elements, yaw = Math.atan2(-w[8], w[10]);
       const roll = c.hidden ? 0 : clamp(-wrap(yaw - c.yaw) / dt * c.speed * 0.03, -0.2, 0.2);
       c.roll += (roll - c.roll) * (1 - Math.exp(-6 * dt));
       c.yaw = yaw; c.hidden = false;
       pose(c);
-      const r = c.rot, base = c.slot * TW * 4;
+      const r = c.rot, row = top++, base = row * TW * 4;
+      d.set(c.paint, base + COL0 * 4);
       for (let j = 0; j < NJ; j++) {
         mL.makeRotationFromEuler(eul.set(r[j * 3], r[j * 3 + 1], r[j * 3 + 2]));
         const e = mL.elements;
@@ -507,7 +508,6 @@ bool chOn(float code, vec4 s0, float s4) {
         d[o + 4] = m[1]; d[o + 5] = m[5]; d[o + 6] = m[9]; d[o + 7] = m[13];
         d[o + 8] = m[2]; d[o + 9] = m[6]; d[o + 10] = m[10]; d[o + 11] = m[14];
       }
-      top = Math.max(top, c.slot + 1);
       // the contact shadow: none on a seat (riders hold landT at 0), smaller and fainter up to a 1.5 m jump, gone by 80 m
       const x = w[12], y = w[13], z = w[14], far = Math.hypot(x - camera.position.x, z - camera.position.z), lift = c.air ? Math.max(0, y - col.groundAt(x, z, y)) / 1.5 : 0;
       const a = c.landT === 0 ? 0 : 0.45 * Math.max(0, 1 - lift) * (1 - smooth(50, 80, far));
@@ -519,8 +519,9 @@ bool chOn(float code, vec4 s0, float s4) {
         fy = Math.max(fy, g0);
       }
       const k = a > 0 ? 1 - 0.4 * lift : 0;
-      disc(c.slot, 0, x, fy + 0.02, z, yaw, 0.42 * k, 0.36 * k, sx, sz, a);
+      disc(row, 0, x, fy + 0.02, z, yaw, 0.42 * k, 0.36 * k, sx, sz, a);
     }
+    for (let i = top; i < geo.instanceCount; i++) zeroJoints(i);            // the discs of vehicles may reach past the last student
     geo.instanceCount = top; ctx.characters.near = near;
     for (let i = nExtra; i < wasExtra; i++) disc(i >> 1, 1 + (i & 1), 0, 0, 0, 0, 0, 0, 0, 0, 0);
     cgeo.instanceCount = Math.max(top, (nExtra + 1) >> 1);
