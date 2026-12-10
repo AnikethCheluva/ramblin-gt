@@ -1089,14 +1089,40 @@ export async function init(ctx) {
     get state() { return xf.on ? 'transform' : F.state; },
     get swarm() { return SW.on; },
     object: rig,
-    // Other players' Buzz (multiplayer): body and wings in a flying rest pose, own uniforms, the same geometry.
+    // Other players' Buzz (multiplayer): own uniforms, the same geometry.
     makeVisual() {
       const bm = bodyMat.clone(), wm = wingMat.clone(), g = new THREE.Group();
       bm.uniforms = { ...bodyMat.uniforms, uHead: v4(), uAnt: v4(), uArm: v4(), uLeg: v4(), uAbd: v4(), uFx: v4() };
       wm.uniforms = { ...wingMat.uniforms, uWing: { value: new THREE.Vector4(0.38, 0.62, 0, 0.85) }, uWing2: { value: new THREE.Vector4(1, WTILT, 0, 0) } };
-      const b = new THREE.Mesh(body.geometry, bm), w = new THREE.Mesh(wings.geometry, wm);
-      b.position.y = CY; w.position.set(0, HINGE[1], HINGE[2]); w.renderOrder = 1;
-      g.add(b, w);
+      const b = new THREE.Mesh(body.geometry, bm), w = new THREE.Mesh(wings.geometry, wm), r = new THREE.Group(), u = bm.uniforms;
+      w.position.set(0, HINGE[1] - CY, HINGE[2]); w.renderOrder = 1;
+      r.position.y = CY; r.add(b, w); g.add(r);
+      // pose() above without the transform, dash and sting, driven by the motion the network gives
+      const f = { fw: 1, pitch: 0, roll: 0, walk: 0, wing: 0 };
+      Object.assign(g.userData, { size: [0.4, 0.4], animate(dt, m) {
+        const t = ctx.time;
+        f.fw += ((m.air ? 1 : 0) - f.fw) * damp(7, dt);
+        const fw = f.fw, grd = 1 - fw, sE = smooth(0, 1, m.speed / SPD.sprint), vyN = clamp(m.vy / SPD.climbFast, -1, 1), hov = fw * (1 - sE), fast = fw * sE;
+        f.pitch += (fw * (0.12 + 1.15 * sE - 0.3 * vyN * (1 - 0.6 * sE)) + grd * 0.07 * Math.min(1, m.speed / 6) - f.pitch) * damp(6, dt);
+        f.roll += (fw * clamp(-m.turn * (1.5 + m.speed) * 0.045, -1.05, 1.05) - f.roll) * damp(5, dt);
+        f.walk = (f.walk + (grd * m.speed * dt) / 1.1) % 1;
+        const wW = Math.min(1, m.speed / 1.4) * grd, sw = Math.sin(TAU * f.walk);
+        const arm = hov * (0.55 + 0.14 * Math.sin(t * 3.1)) + fast * 2.85 + grd * 0.12, ao = grd * 0.16 + hov * 0.62 + fast * 0.14;
+        u.uArm.value.set(arm - 0.5 * sw * wW, ao, arm + 0.5 * sw * wW, ao);
+        u.uLeg.value.set(0.5 * sw * wW + hov * (-0.18 + 0.14 * Math.sin(t * 2.4)), -0.5 * sw * wW + hov * (-0.28 + 0.14 * Math.sin(t * 2.4 + 1.5)), 0.04 * fw, 0.04 * fw);
+        u.uAbd.value.set(hov * (0.22 + 0.07 * Math.sin(t * 2.2)) + fast * 0.62, fw * clamp(m.turn * 0.12, -0.3, 0.3), 0, 0);
+        u.uHead.value.set(fw * f.pitch * 0.62, clamp(-m.turn * 0.14, -0.45, 0.45), -f.roll * 0.25, 0);
+        const an = 0.08 * Math.sin(t * 2.6) + 0.5 * fast;
+        u.uAnt.value.set(an, 0.06 * Math.sin(t * 3.3), an, -0.06 * Math.sin(t * 3.1));
+        f.wing = (f.wing + dt * TAU * fw * (15 + 5 * sE)) % (TAU * 64);
+        wm.uniforms.uWing.value.set(fw * mix(0.38, 0.14, sE) + grd * 0.95, fw * mix(0.62, 0.42, sE), f.wing, 0.85);
+        wm.uniforms.uWing2.value.x = fw;
+        r.position.y = CY + hov * 0.07 * Math.sin(t * 3.1) + wW * 0.035 * Math.abs(sw);
+        r.rotation.z = f.roll;
+        const c = Math.cos(-f.pitch), s = Math.sin(-f.pitch), hy = HINGE[1] - CY, hz = HINGE[2];
+        b.rotation.x = -f.pitch;
+        w.position.set(0, hy * c - hz * s, hy * s + hz * c); w.rotation.x = -f.pitch * 0.35;
+      } });
       return g;
     },
     get debug() {

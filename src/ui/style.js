@@ -316,6 +316,7 @@ export default String.raw`
 .rb-sting { display: inline-block; width: .34em; height: .6em; margin-left: .03em; vertical-align: .32em; overflow: visible; }
 .rb-t-sub { font-size: clamp(14px, 1.5vw, 18px); color: var(--rb-t2); letter-spacing: .06em; margin-bottom: 28px; }
 .rb-t-sub::before { content: ''; display: inline-block; width: 34px; height: 1px; margin-right: 12px; vertical-align: middle; background: var(--rb-gold); }
+.rb-t-by { display: block; margin-top: 7px; font-size: 13px; color: var(--rb-buzz); }
 .rb-title .rb-menu { width: 300px; position: relative; z-index: 1; }
 /* the lazy swarm orbits the menu (CSS only; it stops when the title is hidden). It flies under the menu glass. */
 .rb-menuwrap { position: relative; width: 300px; }
@@ -429,6 +430,7 @@ export default String.raw`
 .rb-map-legend i.h { width: 10px; height: 11.5px; clip-path: var(--rb-hexclip); }
 .rb-map-legend i.l { height: 2px; }
 .rb-map-legend i.d { width: 11px; height: 11px; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.rb-map-legend i.t { width: 11px; height: 12px; clip-path: polygon(50% 0, 100% 100%, 50% 76%, 0 100%); }
 .rb-map-legend i.o { width: 11px; height: 11px; border-radius: 50%; box-shadow: inset 0 0 0 3.5px var(--c); background: #001a33; }
 .rb-x { position: absolute; right: 2px; top: 2px; width: 44px; height: 44px; text-align: center; font-size: 15px; color: var(--rb-t2); }
 .rb-map-card { position: absolute; right: calc(var(--rb-pad) + var(--sar)); top: calc(92px + var(--sat)); width: 300px; padding: 14px 16px; background: #01203d; }

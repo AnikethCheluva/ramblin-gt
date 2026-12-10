@@ -94,6 +94,44 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   await delay(1010);
   const longChat = await waitForMessage(second, 'chat', () => first.send('chat', 'x'.repeat(300)));
   assert.equal(longChat.text.length, 240);
+
+  // Safety: stars for everyone, refusals for the sender only, spam limits, names, reports.
+  await delay(1010);
+  const starred = await waitForMessage(second, 'chat', () => first.send('chat', 'well shit, see discord.gg/abc'));
+  assert.equal(starred.text, 'well ****, see [link]');
+  const heard = [];
+  second.onMessage('chat', (message) => heard.push(message.text));
+  const notice = (trigger) => waitForMessage(first, 'notice', trigger);
+  await delay(1010);
+  assert.match((await notice(() => first.send('chat', 'well shit, see discord.gg/abc'))).text, /just said/);
+  assert.match((await notice(() => first.send('name', 'Admin'))).text, /name/);
+  for (const reply of [/friendly/, /friendly/, /muted for 5/, /muted for 5/]) {
+    await delay(1010);
+    assert.match((await notice(() => first.send('chat', 'k y s'))).text, reply);
+  }
+  assert.deepEqual(heard, []);
+  // A refresh does not lift a mute; three different browsers can mute, one browser in three tabs cannot.
+  const join = async (browser) => {
+    const guest = await client.joinById(session.roomId, { version: PROTOCOL_VERSION, browser });
+    for (const type of ['snapshot', 'poses', 'joined', 'left', 'chat', 'notice', 'online', 'time', 'look', 'name']) guest.onMessage(type, () => {});
+    return guest;
+  };
+  let loud = await join('loud-browser');
+  loud.send('chat', 'buy my stuff');
+  await delay(50);
+  const tabs = await Promise.all(['tab-browser', 'tab-browser', 'tab-browser', 'other-browser', 'third-browser'].map(join));
+  for (const tab of tabs.slice(0, 4)) tab.send('report', { id: loud.sessionId });
+  loud.send('report', { id: loud.sessionId });
+  await delay(1010);
+  const free = await waitForMessage(tabs[0], 'chat', () => loud.send('chat', 'still here'));
+  assert.equal(free.text, 'still here');
+  assert.match((await waitForMessage(loud, 'notice', () => tabs[4].send('report', { id: loud.sessionId }))).text, /muted for 10/);
+  await loud.leave();
+  loud = await join('loud-browser');
+  assert.match((await waitForMessage(loud, 'notice', () => loud.send('chat', 'back again'))).text, /muted for 10/);
+  for (const bad of [null, 7, {}, { id: 'nobody' }, { id: { a: 1 } }]) tabs[0].send('report', bad);
+  await Promise.all([loud, ...tabs].map((room) => room.leave()));
+  await delay(100);
   await assert.rejects(client.create('campus', { version: PROTOCOL_VERSION }));
   await assert.rejects(client.joinById(session.roomId, { version: 99 }));
   for (let index = 0; index < 38; index++) {

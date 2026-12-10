@@ -991,7 +991,13 @@ export async function init(ctx) {
       m.uniforms = { ...mesh.material.uniforms, uM: { value: DEFS.map(() => new THREE.Matrix4()) }, uA: { value: DEFS.map(() => new THREE.Vector4(0, 0, 0, 0)) },   // a bare Vector4 has w = 1, here a radian of body roll
         uS: { value: DEFS.map(() => new THREE.Vector4()) }, uDrv: { value: -1 }, uLights: { value: 0 }, uBrake: { value: 0 }, uPlate: { value: 0 } };
       const o = new THREE.Mesh(g, m);
-      o.userData.tagY = DEFS[i].top + 0.4;   // the shared bounding box spans all seven cars
+      const d = DEFS[i], u = m.uniforms;
+      u.uDrv.value = i;   // its lamps work
+      Object.assign(o.userData, { tagY: d.top + 0.4, base: [d.wb / 2, d.hx], size: [d.hw, (d.len[0] + d.len[1]) / 2], animate(dt, r) {   // tagY: the shared bounding box spans all seven cars
+        const a = u.uA.value[i];
+        a.x = (a.x - (r.v / d.rw) * dt) % (Math.PI * 2); a.y = -r.steer(d.wb);
+        u.uLights.value = r.night; u.uBrake.value = r.brake;
+      } });
       return o;
     },
     getOut: () => { if (drv && !drv.wantExit) getOut(); },   // pull over (at speed) or step out

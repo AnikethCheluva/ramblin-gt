@@ -2,7 +2,7 @@
 // compass, minimap, full map, banners, toasts, prompt, panels), Tech Scan, waypoints, touch buttons, UI blips.
 // DOM and 2D canvas only. Text updates run at 4 Hz; per-frame work (minimap blit, overlay transforms) runs in a rAF
 // callback queued after the core's, so overlays line up with the frame just rendered. See AGENTS.md "ctx.ui".
-import { createMapArt, drawMinimap, hexPath, MAP_COL } from '../ui/map.js';
+import { createMapArt, drawMinimap, hexPath, playerArrow, MAP_COL } from '../ui/map.js';
 import { createPlaces, greekLetters } from '../ui/places.js';
 import CSS from '../ui/style.js';
 
@@ -102,7 +102,7 @@ const MARKUP = `
   <div class="rb-t-main">
     <div class="rb-k"><i class="rb-hexi"></i>33.7747° N · 84.3973° W · Atlanta, Georgia</div>
     <h1 class="rb-wordmark" aria-label="RAMBLIN'">RAMBLIN<svg class="rb-sting" viewBox="-2 -1 18 32" aria-hidden="true"><use href="#rb-sting"/></svg></h1>
-    <div class="rb-t-sub">a walkable Georgia Tech</div>
+    <div class="rb-t-sub">a walkable Georgia Tech<span class="rb-t-by">made by @anikethcheluva</span></div>
     <div class="rb-menuwrap"><div class="rb-menu rb-panel" data-menu="title">
       <button class="rb-mi" data-act="play"><span class="rb-mi-i"></span><span class="rb-mi-t">Play</span><span class="rb-mi-x"></span></button>
       <button class="rb-mi" data-act="restart" hidden><span class="rb-mi-i"></span>Start at Tech Green</button>
@@ -159,7 +159,7 @@ const MARKUP = `
     <div class="rb-map-btns"><button data-z="in" title="Zoom in">+</button><button data-z="out" title="Zoom out">−</button><button data-z="me" title="Centre on you">ME</button><button data-z="close" title="Close (M)">CLOSE</button></div>
   </div>
   <div class="rb-map-legend rb-panel">
-    <div class="p"><i style="--c:#EAAA00" class="h"></i>Landmark</div><div class="p"><i style="--c:${PIN.collect}" class="d"></i>Collectible</div><div class="p"><i style="--c:${PIN.game}" class="o"></i>Minigame</div>
+    <div class="p"><i style="--c:#EAAA00" class="h"></i>Landmark</div><div class="p"><i style="--c:${PIN.collect}" class="d"></i>Collectible</div><div class="p"><i style="--c:${PIN.game}" class="o"></i>Minigame</div><div class="p rb-lg-mp"><i style="--c:#ffffff" class="t"></i>Player</div>
     <div><i style="--c:${MAP_COL.landmark}"></i>Landmark building</div><div><i style="--c:${MAP_COL.greek}"></i>Greek house</div>
     <div><i style="--c:${MAP_COL.campusBld}"></i>Georgia Tech building</div><div><i style="--c:${MAP_COL.campus}" class="l"></i>Campus boundary</div>
   </div>
@@ -323,9 +323,6 @@ export async function init(ctx) {
   let art = mkArt();
   ctx.on('ready', () => {
     if (ctx.anchors.beltline?.lines) art = mkArt();   // landmarks build after this module
-    // The rockets marker keeps one object for the whole game, so recolouring it once makes the minimap and the
-    // waypoint use the collectible colour too.
-    const yj = ctx.markers.get('yjsp'); if (yj) yj.color = PIN.collect;
     restoreSpot();
     const pin = ctx.save.get('pin', null);
     if (pin && !ctx.params.has('snap') && Number.isFinite(pin.x) && Number.isFinite(pin.z)) setPin(pin);
@@ -358,6 +355,7 @@ export async function init(ctx) {
     root.dataset.state = to;
     if (to === 'pause') pausedAt = ctx.frame;
     if (from === 'play') closeResults(null);
+    if (to === 'play' && modal) { const md = modal; modal = null; delete root.dataset.modal; md.resolve(null); }   // a party round starts under an open question
     if (to !== 'pause' && overlay) { if (overlay === 'map') fm.close(); if (overlay === 'inv') invReset(); overlay = null; delete root.dataset.overlay; }
     if (to === 'play') {
       closeSheet(false);
@@ -1577,21 +1575,22 @@ export async function init(ctx) {
     }
     const A = ctx.avatar, target = A.mode === 'buzz' || A.mode.startsWith('rocket:') ? 420 : A.mode === 'wreck' ? 240 : 140;
     mini.r += (target - mini.r) * 0.06;
-    const has = ctx.markers.size > 0;
+    const others = ctx.multiplayer?.players || [], has = ctx.markers.size > 0 || others.length > 0;
     if (Math.abs(A.pos.x - mini.x) < 0.25 && Math.abs(A.pos.z - mini.z) < 0.25 && Math.abs(hdg - mini.h) < 0.003 && Math.abs(A.yaw - mini.yaw) < 0.01
       && Math.abs(mini.r - mini.rr) < 0.5 && !(has && ++mini.n % 6 === 0)) return;
     mini.x = A.pos.x; mini.z = A.pos.z; mini.h = hdg; mini.yaw = A.yaw; mini.rr = mini.r;
-    drawMinimap(miniG, art, mini.size, A.pos.x, A.pos.z, hdg, A.yaw, mini.r, ctx.markers, markerColor);
+    drawMinimap(miniG, art, mini.size, A.pos.x, A.pos.z, hdg, A.yaw, mini.r, ctx.markers, markerColor, others);
     setText(miniR, `${Math.round(mini.r * 2 / 10) * 10} m`);
   }
 
   // ---------------------------------------------------------------- full map (M)
   const fm = {
-    c: $('.rb-map-c'), cur: $('.rb-map-cur'), s: 1, vx: 0, vz: 0, W: 0, H: 0, dpr: 1, dirty: false, labels: [], ptrs: new Map(), down: null,
+    c: $('.rb-map-c'), cur: $('.rb-map-cur'), s: 1, at: 0, vx: 0, vz: 0, W: 0, H: 0, dpr: 1, dirty: false, labels: [], ptrs: new Map(), down: null,
     open() {
       fm.vx = ctx.avatar.pos.x; fm.vz = ctx.avatar.pos.z; fm.s = touch() ? 0.7 : 0.95;
       fm.resize(); fm.labels = buildLabels(); fm.pins = gamePins(); fm.dirty = true;   // the world is paused while the map is open
       fm.kb = false; pick(null);
+      $('.rb-lg-mp').style.display = ctx.multiplayer ? '' : 'none';   // that module loads after this one
       setText(fm.cur, coordStr(fm.vx, fm.vz));
       $('.rb-map-tip').textContent = touch() ? 'Drag to pan · pinch to zoom · tap a place' : 'Drag or arrows to pan · wheel or + - to zoom · click a place';
       fm.hud = [...root.querySelectorAll('.rb-map-head, .rb-map-legend, .rb-map-tip')].map((e) => { const b = e.getBoundingClientRect(); return [b.left - 4, b.top - 4, b.right + 4, b.bottom + 4]; });
@@ -1744,7 +1743,7 @@ export async function init(ctx) {
   }
   ctx.ui.mapPins = gamePins;   // debug / tests: what the full map pins right now
   // Markers the static pins already show (the full map skips them; the minimap and waypoints keep them).
-  const PINNED = new Set(['yjsp', 'scc', 'trad:cake', 'trad:mini', 'trad:t', 'dining:join-nav', 'dining:join-willage']);
+  const PINNED = new Set(['scc', 'trad:cake', 'trad:mini', 'trad:t', 'dining:join-nav', 'dining:join-willage']);
   const pinned = (k) => PINNED.has(k) || k.startsWith('game:');
   const FONTS = { d: '700 13px "RB Mono", ui-monospace, monospace', l: '700 12px "RB Mono", ui-monospace, monospace', a: '500 12px "RB Mono", ui-monospace, monospace', g: '700 12px "RB Mono", ui-monospace, monospace', b: '500 12px "RB Mono", ui-monospace, monospace', m: '700 12px "RB Mono", ui-monospace, monospace' };
   const FILL = { d: '#ffffff', l: '#ffffff', a: 'rgba(255,255,255,.8)', g: '#ffffff', b: 'rgba(255,255,255,.66)', m: '#ffffff' };
@@ -1813,6 +1812,13 @@ export async function init(ctx) {
       g.fill(); g.stroke();
       if (p.cat === 'game') { g.fillStyle = '#001a33'; g.beginPath(); g.arc(x, y, 2, 0, Math.PI * 2); g.fill(); }
       if (p.t && !(s < p.min)) name(x, y, p.t, 'm', 16);
+    }
+    for (const p of ctx.multiplayer?.players || []) {   // where the others are now
+      const x = (p.x - ox) * s, y = (p.z - oz) * s;
+      if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+      playerArrow(g, x, y, p.yaw, 0.8);
+      placed.push([x - 7, y - 7, x + 7, y + 7]);
+      name(x, y, p.name, 'm', 16);
     }
     for (const l of fm.labels) {
       if (s < l.min) continue;
@@ -2069,7 +2075,7 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- waypoints (ctx.markers in the view)
   const wp = { slots: [] };
-  const IDLE = new Set(['wreck', 'yjsp', 'scc', 'stingers:stop', 'beltline:trailhead', 'trad:hint']);   // free-roam hints: off during a game
+  const IDLE = new Set(['wreck', 'scc', 'stingers:stop', 'beltline:trailhead', 'trad:hint']);   // free-roam hints: off during a game
   for (let i = 0; i < 8; i++) {
     const r = el('div', 'rb-wp mute', arBox);
     r.style.zIndex = 8 - i;   // the cell whose label shows lies on top
@@ -2163,7 +2169,7 @@ export async function init(ctx) {
         hdg = l > 0.03 ? Math.atan2(_dir.x, -_dir.z) : ctx.avatar.camYaw;
         miniFrame(); compassFrame(); wpFrame();
         if (scan.on) scanFrame();
-      } else if (overlay === 'map' && fm.dirty) { fm.dirty = false; fmDraw(); }
+      } else if (overlay === 'map' && (fm.dirty || (ctx.time - fm.at > 0.25 && ctx.multiplayer?.players.length))) { fm.dirty = false; fm.at = ctx.time; fmDraw(); }
     } catch (e) { if (!frameErr) { frameErr = true; ctx.report('ui frame', e); } }
   }
   function update(dt) {

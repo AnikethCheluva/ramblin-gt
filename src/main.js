@@ -33,6 +33,7 @@ const MODULES = [
   ['stingers', () => import('./modules/stingers.js')],
   ['buzz', () => import('./modules/buzz.js')],
   ['games', () => import('./modules/games.js')],   // before every game: they register with ctx.games
+  ['party', () => import('./modules/party.js')],
   ['dining_wars', () => import('./modules/dining_wars.js')],
   ['traditions', () => import('./modules/traditions.js')],
   ['field_goal', () => import('./modules/field_goal.js')],
