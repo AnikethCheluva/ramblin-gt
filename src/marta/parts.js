@@ -1,4 +1,4 @@
-// Building parts shared by the eight MARTA stations (stations.js): thin helpers over the interior kit. Station-local
+// Building parts shared by the eight MARTA stations (stations/): thin helpers over the interior kit. Station-local
 // metres, y 0 = platform floor, -z = the way a southbound (westbound) train goes. No three.js and no DOM in here.
 const { sin, cos, abs, hypot, round, min, max, PI } = Math;
 export const END = 91.5, BED = -1.35, EDGE = 1.66;          // half platform length, track bed, platform edge from the track centre
@@ -160,6 +160,17 @@ export function makeParts(kit, atlas = { cells: new Map(), x: 0, y: 0 }) {
     for (let i = 1; i < lanes; i++) side(w * (i / lanes - 0.5), 0.85, 0.3, '#A9ABAA', undefined, y0, true, '#191B1D');
     return { x: x + fx * L, z: z + fz * L, L, P };
   }
+  // Bank of `lanes` escalators, placed like a flight: steel balustrades with black handrails, dark grooved steps.
+  function escalator(x, z, y0, y1, yaw, { len, lanes = 1, w = 1.35 * lanes, color = '#4A4C4F', riser = '#36383A', base } = {}) {
+    return flight(x, z, y0, y1, yaw, { len, w, rise: 0.2, color, riser, lanes, cheeks: [-1, 1], cheek: '#A9ABAA', hp: 0.85, t: 0.3, rail: '#191B1D', base });
+  }
+  // Lift doors flat against a wall, facing yaw, with their frame and call button.
+  function lift(x, z, yaw, y, { w = 1.1, h = 2.1, color = '#A9ABAA' } = {}) {
+    const rx = cos(yaw), rz = sin(yaw), f = (d) => [x + sin(yaw) * d, z - cos(yaw) * d];
+    let [a, b] = f(0.03); kit.box(a, y, b, w + 0.3, h + 0.15, 0.06, '#4A4C4E', { yaw, shade: false });
+    [a, b] = f(0.05); for (const s of [-1, 1]) kit.box(a + rx * s * w / 4, y + 0.02, b + rz * s * w / 4, w / 2 - 0.02, h, 0.06, color, { yaw, shade: false });
+    kit.box(a + rx * (w / 2 + 0.4), y + 1, b + rz * (w / 2 + 0.4), 0.14, 0.24, 0.05, '#2A2D31', { yaw, shade: false });
+  }
   // Low wall a -> b with both faces, ends and a top.
   function parapet(ax, az, bx, bz, y, h, t, color, kind) {
     const l = hypot(bx - ax, bz - az), nx = -(bz - az) / l * t / 2, nz = (bx - ax) / l * t / 2, o = { solid: false, ao: [0.85, 1] };
@@ -286,7 +297,7 @@ export function makeParts(kit, atlas = { cells: new Map(), x: 0, y: 0 }) {
     for (const s of [-0.9, 0.9]) kit.box(x + cos(yaw) * s, y + 0.36, z + sin(yaw) * s, 0.035, top - y - 0.36, 0.035, '#55585C', { shade: false, top: false, ao: [1, 1] });
     return [0, PI].map((a) => ({ x: x + sin(yaw + a) * 0.1, y, z: z - cos(yaw + a) * 0.1, yaw: yaw + a, net, dir }));
   }
-  return { atlas, ceil: kit.ceiling, strip, soffit, quad, flat, wall, bar, vault, spandrel, pipe, arc, disc, pieces, rimWalls, deck, platform, tracks, endWall, flight, guard, parapet, post, coffers, slats, sign, hang, bench, bin, gates, tickets, door, board };
+  return { atlas, ceil: kit.ceiling, strip, soffit, quad, flat, wall, bar, vault, spandrel, pipe, arc, disc, pieces, rimWalls, deck, platform, tracks, endWall, flight, escalator, lift, guard, parapet, post, coffers, slats, sign, hang, bench, bin, gates, tickets, door, board };
 }
 
 // The kit seen from a frame turned by a quarter: local -z runs along the station's +x (the Blue and Green level of Five Points).
