@@ -130,8 +130,15 @@ export function hexPath(g, x, y, r) {
   g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + w, y - r / 2); g.lineTo(x + w, y + r / 2); g.lineTo(x, y + r); g.lineTo(x - w, y + r / 2); g.lineTo(x - w, y - r / 2); g.closePath();
 }
 
+// Another player: a white arrow that points where they face.
+export function playerArrow(g, x, y, a, s) {
+  g.save(); g.translate(x, y); g.rotate(a); g.scale(s, s);
+  g.beginPath(); g.moveTo(0, -10); g.lineTo(7.5, 8); g.lineTo(0, 4); g.lineTo(-7.5, 8); g.closePath();
+  g.fillStyle = '#ffffff'; g.strokeStyle = '#001a33'; g.lineWidth = 2.5; g.stroke(); g.fill(); g.restore();
+}
+
 // Heading-up minimap: blit a rotated crop of the raster, then range ring, markers, north and the player arrow.
-export function drawMinimap(g, art, size, x, z, hdg, yaw, radius, markers, color) {
+export function drawMinimap(g, art, size, x, z, hdg, yaw, radius, markers, color, players = []) {
   const c = size / 2, k = c / radius, cos = Math.cos(-hdg), sin = Math.sin(-hdg);
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.fillStyle = MAP_COL.bg; g.fillRect(0, 0, size, size);
@@ -163,6 +170,11 @@ export function drawMinimap(g, art, size, x, z, hdg, yaw, radius, markers, color
     g.fillStyle = color(m.color);
     g.strokeStyle = '#001a33'; g.lineWidth = 1.5 * (size / 176);
     hexPath(g, c + mx, c + mz, r); g.fill(); g.stroke();
+  }
+  // Other players in range: small white arrows.
+  for (const p of players) {
+    const dx = (p.x - x) * k, dz = (p.z - z) * k, mx = cos * dx - sin * dz, mz = sin * dx + cos * dz;
+    if (Math.max(Math.abs(mx), Math.abs(mz)) < edge) playerArrow(g, c + mx, c + mz, p.yaw - hdg, (size / 176) * 0.62);
   }
   // North tick on the rim.
   const nx = c - Math.sin(hdg) * (c - 11), ny = c - Math.cos(hdg) * (c - 11);

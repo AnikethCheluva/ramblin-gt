@@ -1,16 +1,22 @@
 import { Room } from '@colyseus/core';
 import { randomBytes } from 'node:crypto';
+import { cleanText, moderate, nameAllowed } from './moderation.js';
+import { Parties } from './party.js';
 
 export const PROTOCOL_VERSION = 3;
 export const CREATION_KEY = randomBytes(32).toString('hex');
 const LOOK_KEYS = ['skin', 'hairStyle', 'hairColor', 'top', 'topColor', 'bottom', 'bottomColor', 'shoes', 'hat'];
 // Player names: 1-20 printable characters, no control characters.
-export function cleanName(value) {
-  if (typeof value !== 'string') return '';
-  return value.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 20);
-}
+export const cleanName = (value) => cleanText(value, 20);
+// Chat safety. A record belongs to a browser (the random id it joins with), so a page refresh does not lift a mute.
+const MIN = 60000;
+export const SAFETY = { strikes: 3, strikeMute: 5 * MIN, reports: 3, reportMute: 10 * MIN, window: 10 * MIN, burst: 6, burstWindow: 10000, repeat: 10000 };
+const newRecord = () => ({ mutedUntil: 0, strikes: [], reports: new Map() });
 const VALID_MODES = new Set(['walk', 'rocket-bike', 'wreck', 'buzz', 'trike']);
-const validMode = (mode) => VALID_MODES.has(mode) || (typeof mode === 'string' && /^veh:[a-z0-9_]{1,24}$/.test(mode));
+// A passenger's mode names the driver and the seat. SEATS: free seats beside the driver's, per mode (src/modules/multiplayer.js has the same).
+export const SEATS = { wreck: 3, 'veh:solar': 3, 'veh:ecocar': 4, 'veh:wreckracing': 1 };
+const RIDE = /^ride:([\w-]{1,32}):([1-4])$/;
+const validMode = (mode) => VALID_MODES.has(mode) || (typeof mode === 'string' && (/^veh:[a-z0-9_]{1,24}$/.test(mode) || RIDE.test(mode)));
 // The shared clock: every player sees this hour. Same start and 'Normal' speed as the client (src/main.js, ui.js).
 export const DAY = { start: 16.5, rate: 1 / 180 };   // rate: game hours per real second
 export const hourAt = (elapsedMs) => (DAY.start + (elapsedMs / 1000) * DAY.rate) % 24;
@@ -28,10 +34,57 @@ export class CampusRoom extends Room {
   autoDispose = false;
   players = new Map();
   pendingPoses = new Map();
+  records = new Map();   // browser id -> record, kept only for players with a strike or a report
+
+  recordOf(player) {
+    let record = this.records.get(player.browser);
+    if (!record) {
+      if (this.records.size >= 2000) this.records.delete(this.records.keys().next().value);   // oldest first
+      this.records.set(player.browser, record = newRecord());
+    }
+    return record;
+  }
+
+  // A seat is free while its driver is in a car that has it and nobody else sits there.
+  seatFree(id, mode) {
+    const [, driver, seat] = RIDE.exec(mode);
+    if (driver === id || !(+seat <= SEATS[this.players.get(driver)?.pose?.mode])) return false;
+    for (const [other, player] of this.players) if (other !== id && player.pose?.mode === mode) return false;
+    return true;
+  }
+
+  // Null when the message may go out; else the reason, told only to its sender.
+  chatProblem(player, text, now) {
+    const mutedUntil = this.records.get(player.browser)?.mutedUntil || 0;
+    if (mutedUntil > now) return `You are muted for ${Math.ceil((mutedUntil - now) / MIN)} more min.`;
+    player.chats = player.chats.filter((t) => now - t < SAFETY.burstWindow);
+    if (player.chats.length >= SAFETY.burst) return 'Slow down a little. Message not sent.';
+    if (text.toLowerCase() === player.lastText && now - player.lastChat < SAFETY.repeat) return 'You just said that. Message not sent.';
+    return null;
+  }
+
+  strike(player, now) {
+    const record = this.recordOf(player);
+    record.strikes = [...record.strikes.filter((t) => now - t < SAFETY.window), now];
+    if (record.strikes.length < SAFETY.strikes) return 'Message not sent. Please keep chat friendly.';
+    record.strikes = [];
+    record.mutedUntil = now + SAFETY.strikeMute;
+    return `Message not sent. You are muted for ${SAFETY.strikeMute / MIN} min.`;
+  }
 
   onCreate(options) {
     if (options.creationKey !== CREATION_KEY) throw new Error('This server has one shared campus.');
     this.epoch = Date.now();
+    this.parties = new Parties({
+      send: (id, type, message) => this.clients.getById(id)?.send(type, message),
+      everyone: (type, message) => this.broadcast(type, message),
+      active: (id, now) => now - (this.players.get(id)?.lastUpdate || 0) < 4000,   // a running game sends a pose at least every 2 s
+      browserOf: (id) => this.players.get(id)?.browser || id,
+    });
+    this.onMessage('party', (client, message) => { if (this.players.has(client.sessionId)) this.parties.op(client.sessionId, message); });
+    this.onMessage('pm', (client, message) => this.parties.relay(client.sessionId, message));
+    this.clock.setInterval(() => this.parties.publish(), 100);
+    this.clock.setInterval(() => this.parties.tick(), 1000);
     this.clock.setInterval(() => this.broadcast('time', this.time()), 10000);
     this.clock.setInterval(() => {
       if (!this.pendingPoses.size) return;
@@ -62,6 +115,7 @@ export class CampusRoom extends Room {
       const now = Date.now();
       if (!player || !name || name === player.name || now - player.lastName < 1000) return;
       player.lastName = now;
+      if (!nameAllowed(name)) { client.send('notice', { text: 'That name is not allowed here. Others still see your old name.' }); return; }
       player.name = name;
       this.broadcast('name', { id: client.sessionId, name });
     });
@@ -69,16 +123,40 @@ export class CampusRoom extends Room {
       const player = this.players.get(client.sessionId);
       const now = Date.now();
       if (!player || typeof value !== 'string' || now - player.lastChat < 1000) return;
-      const text = value.trim().slice(0, 240);
-      if (!text) return;
+      const clean = cleanText(value, 240);
+      if (!clean) return;
+      let problem = this.chatProblem(player, clean, now);
+      const text = problem ? null : moderate(clean);
+      if (!problem && text === null) problem = this.strike(player, now);
       player.lastChat = now;
+      if (problem) { client.send('notice', { text: problem }); return; }
+      player.lastText = clean.toLowerCase();
+      player.chats.push(now);
+      player.said = [...player.said.slice(-2), text];
       this.broadcast('chat', { id: client.sessionId, text, ...(player.name ? { name: player.name } : {}) });
+    });
+    // Reports count once per browser. Enough of them mute a player for a while; each is logged for the owner.
+    this.onMessage('report', (client, value) => {
+      const reporter = this.players.get(client.sessionId), player = this.players.get(value?.id);
+      const now = Date.now();
+      if (!reporter || !player || player.browser === reporter.browser || !player.said.length || now - reporter.lastReport < 1000) return;
+      reporter.lastReport = now;
+      const record = this.recordOf(player);
+      for (const [browser, t] of record.reports) if (now - t >= SAFETY.window) record.reports.delete(browser);
+      if (record.reports.has(reporter.browser)) return;
+      record.reports.set(reporter.browser, now);
+      console.log('[report]', JSON.stringify({ name: player.name, said: player.said, reports: record.reports.size }));
+      if (record.reports.size < SAFETY.reports) return;
+      record.reports.clear();
+      record.mutedUntil = Math.max(record.mutedUntil, now + SAFETY.reportMute);
+      this.clients.getById(value.id)?.send('notice', { text: `Several players reported your messages. You are muted for ${SAFETY.reportMute / MIN} min.` });
     });
     this.onMessage('snapshot', (client) => this.sendSnapshot(client));
     this.onMessage('pose', (client, pose) => {
       const player = this.players.get(client.sessionId);
       const now = Date.now();
       if (!player || !validPose(pose, player.pose?.seq) || now - player.lastUpdate < 40) return;
+      if (RIDE.test(pose.mode) && !this.seatFree(client.sessionId, pose.mode)) { client.send('unseat', pose.mode); return; }
       const isFirstPose = !player.pose;
       player.lastUpdate = now;
       player.pose = { seq: pose.seq, x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw, mode: pose.mode, teleport: pose.teleport };
@@ -96,14 +174,19 @@ export class CampusRoom extends Room {
     return true;
   }
 
-  onJoin(client) {
-    this.players.set(client.sessionId, { pose: null, look: null, name: '', lastUpdate: 0, lastChat: 0, lastLook: 0, lastName: 0 });
+  onJoin(client, options) {
+    const browser = typeof options?.browser === 'string' && /^[\w-]{8,64}$/.test(options.browser) ? options.browser : client.sessionId;
+    this.players.set(client.sessionId, {
+      pose: null, look: null, name: '', lastUpdate: 0, lastChat: 0, lastLook: 0, lastName: 0,
+      browser, lastReport: 0, lastText: '', chats: [], said: [],   // chat safety; `browser` is never sent to anyone
+    });
     this.sendSnapshot(client);
     this.broadcast('joined', { id: client.sessionId }, { except: client });
     this.broadcastCount();
   }
 
   async onDrop(client) {
+    this.parties.connection(client.sessionId, false);
     try {
       await this.allowReconnection(client, 30);
     } catch {
@@ -112,6 +195,7 @@ export class CampusRoom extends Room {
   }
 
   onReconnect(client) {
+    this.parties.connection(client.sessionId, true);
     this.sendSnapshot(client);
     this.broadcastCount();
   }
@@ -129,6 +213,7 @@ export class CampusRoom extends Room {
       .map(([id, player]) => ({ id, ...player.pose, ...(player.look ? { look: player.look } : {}), ...(player.name ? { name: player.name } : {}) })));
     client.send('online', this.players.size);
     client.send('time', this.time());
+    client.send('parties', this.parties.view());
   }
 
   onLeave(client) {
@@ -137,6 +222,7 @@ export class CampusRoom extends Room {
 
   removePlayer(client) {
     this.pendingPoses.delete(client.sessionId);
+    this.parties.forget(client.sessionId);
     if (this.players.delete(client.sessionId)) {
       this.broadcast('left', { id: client.sessionId });
       this.broadcastCount();

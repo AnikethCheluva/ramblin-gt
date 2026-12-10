@@ -32,6 +32,7 @@ export async function init(ctx) {
     id: 'pi', title: 'Pi Mile 3:14', pin: 'Pi Mile', x: start0.x, z: start0.z, range: 300, unit: 'm', medals: MEDALS,
     hint: 'On foot at the CRC crosswalk on Ferst Drive',
   });
+  G.party({ id: 'pi', title: 'Pi Mile', unit: 'm', start: () => start() });
   ctx.interact.add({
     id: 'pi:start', pos: new THREE.Vector3(start0.x, ctx.heightAt(start0.x, start0.z), start0.z), r: 3, get label() { return `Run the Pi Mile 3:14 · ${G.targets('pi')}`; },
     when: () => A.mode === 'walk' && !ctx.activity, use: () => start(),
@@ -73,8 +74,9 @@ export async function init(ctx) {
   async function start() {
     if (S.on) return;
     if (A.mode !== 'walk') A.setMode('walk');
-    if (!(await G.claim('Pi Mile', () => end(), { timed: true }))) return;
-    G.teleport(start0.x, start0.z, yaw0);
+    if (!(await G.claim('Pi Mile', () => end(), { timed: true, party: 'pi' }))) return;
+    S.at = G.spot(start0.x, start0.z, yaw0);
+    G.teleport(S.at.x, S.at.z, yaw0);
     Object.assign(S, { on: true, t: TIME, s: 0, far: 0, side: 0, st: 100, winded: 0, off: 0, got: 0, next: 1, y: ctx.heightAt(start0.x, start0.z), down: false });
     if (!discs) buildDiscs();
     discs.visible = true;
@@ -133,13 +135,14 @@ export async function init(ctx) {
 
   let t10 = 0;
   function update(dt) {
-    if (!S.on || ctx.state !== 'play') return;
+    if (!S.on || !G.live) return;
     if (A.mode !== 'walk') { end('foot'); return; }
-    if (G.counting > 0) { A.pos.x = start0.x; A.pos.z = start0.z; A.vel.set(0, 0, 0); return; }
+    if (G.counting > 0) { A.pos.x = S.at.x; A.pos.z = S.at.z; A.vel.set(0, 0, 0); return; }
     const v = Math.hypot(A.vel.x, A.vel.z), running = v > JOG_V + 0.5;
     S.t -= dt;
     locate();
     if (S.side < OFF) S.far = Math.max(S.far, S.s);
+    G.progress(S.far);
     if (S.t <= 0) { end('time'); return; }
     if (S.side > OFF) { if ((S.off += dt) > OFF_T) { end('off'); return; } } else S.off = 0;
     S.winded = Math.max(0, S.winded - dt);

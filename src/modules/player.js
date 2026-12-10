@@ -642,7 +642,13 @@ bool chOn(float code, vec4 s0, float s4) {
   bikePart(new THREE.CylinderGeometry(0.12, 0.15, 0.65, 12).rotateX(Math.PI / 2).translate(0, 1.09, 0.87), '#45494B');
   const bikeMesh = new THREE.Mesh(ctx.utils.mergeGeometries(parts), bikeMat);
   bike.add(bikeMesh); bike.visible = false; scene.add(bike); ctx.castShadow(bikeMesh);
-  ctx.characters.makeBikeMesh = () => bikeMesh.clone();
+  ctx.characters.makeBikeMesh = () => {   // other players' bikes; see multiplayer.js for userData
+    const o = bikeMesh.clone(), flame = exhaust.clone();
+    flame.visible = false;
+    o.add(flame);
+    Object.assign(o.userData, { seat: [0.9, 0.15], base: [0.75, 0], size: [0.35, 1.2], animate(dt, m) { flame.visible = m.v > 13; } });   // 10 m/s without the boost
+    return o;
+  };
   const exhaust = new THREE.Group();
   const flameMaterial = (color) => ctx.look.unlitMaterial({
     uniforms: { uFlame: { value: ctx.look.linV(color) } },

@@ -94,6 +94,67 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   await delay(1010);
   const longChat = await waitForMessage(second, 'chat', () => first.send('chat', 'x'.repeat(300)));
   assert.equal(longChat.text.length, 240);
+
+  // Safety: stars for everyone, refusals for the sender only, spam limits, names, reports.
+  await delay(1010);
+  const starred = await waitForMessage(second, 'chat', () => first.send('chat', 'well shit, see discord.gg/abc'));
+  assert.equal(starred.text, 'well ****, see [link]');
+  const heard = [];
+  second.onMessage('chat', (message) => heard.push(message.text));
+  const notice = (trigger) => waitForMessage(first, 'notice', trigger);
+  await delay(1010);
+  assert.match((await notice(() => first.send('chat', 'well shit, see discord.gg/abc'))).text, /just said/);
+  assert.match((await notice(() => first.send('name', 'Admin'))).text, /name/);
+  for (const reply of [/friendly/, /friendly/, /muted for 5/, /muted for 5/]) {
+    await delay(1010);
+    assert.match((await notice(() => first.send('chat', 'k y s'))).text, reply);
+  }
+  assert.deepEqual(heard, []);
+  // A refresh does not lift a mute; three different browsers can mute, one browser in three tabs cannot.
+  const join = async (browser) => {
+    const guest = await client.joinById(session.roomId, { version: PROTOCOL_VERSION, browser });
+    for (const type of ['snapshot', 'poses', 'joined', 'left', 'chat', 'notice', 'online', 'time', 'look', 'name']) guest.onMessage(type, () => {});
+    return guest;
+  };
+  let loud = await join('loud-browser');
+  loud.send('chat', 'buy my stuff');
+  await delay(50);
+  const tabs = await Promise.all(['tab-browser', 'tab-browser', 'tab-browser', 'other-browser', 'third-browser'].map(join));
+  for (const tab of tabs.slice(0, 4)) tab.send('report', { id: loud.sessionId });
+  loud.send('report', { id: loud.sessionId });
+  await delay(1010);
+  const free = await waitForMessage(tabs[0], 'chat', () => loud.send('chat', 'still here'));
+  assert.equal(free.text, 'still here');
+  assert.match((await waitForMessage(loud, 'notice', () => tabs[4].send('report', { id: loud.sessionId }))).text, /muted for 10/);
+  await loud.leave();
+  loud = await join('loud-browser');
+  assert.match((await waitForMessage(loud, 'notice', () => loud.send('chat', 'back again'))).text, /muted for 10/);
+  for (const bad of [null, 7, {}, { id: 'nobody' }, { id: { a: 1 } }]) tabs[0].send('report', bad);
+  // Seats: a real car, a free seat, one player each. The driver is `first`, in a four-seat car.
+  const sit = (guest, seq, mode) => guest.send('pose', { ...pose, seq, mode });
+  const ride = `ride:${first.sessionId}:1`, seen = [];
+  second.onMessage('poses', (poses) => { for (const entry of poses) seen.push(`${entry[0]} ${entry[6]}`); });
+  sit(tabs[0], 1, ride);
+  await delay(80);
+  assert.ok(seen.includes(`${tabs[0].sessionId} ${ride}`));
+  assert.equal(await waitForMessage(tabs[1], 'unseat', () => sit(tabs[1], 1, ride)), ride, 'taken');
+  for (const bad of [`ride:${first.sessionId}:4`, `ride:${second.sessionId}:1`, `ride:${tabs[1].sessionId}:1`, 'ride:nobody:1']) {
+    await delay(50);
+    assert.equal(await waitForMessage(tabs[1], 'unseat', () => sit(tabs[1], 1, bad)), bad);
+  }
+  // A party over the wire: created, joined mid-round with the last state, the host role moves when the host leaves.
+  const parties = (guest, trigger) => waitForMessage(guest, 'parties', trigger);
+  const [party] = await parties(tabs[2], () => tabs[1].send('party', { op: 'create', game: 'dining', live: true }));
+  await waitForMessage(tabs[1], 'party:go', () => tabs[1].send('party', { op: 'start' }));
+  tabs[1].send('pm', ['all', 'state', [1, 2.5]]);
+  await delay(50);
+  assert.deepEqual(await waitForMessage(tabs[2], 'pm', () => tabs[2].send('party', { op: 'join', id: party.id, team: 1 })), [tabs[1].sessionId, 'state', [1, 2.5]]);
+  const [after] = await parties(tabs[3], () => tabs[1].leave());
+  assert.equal(after.host, tabs[2].sessionId);
+  assert.equal(after.state, 'play');
+  assert.deepEqual(await parties(tabs[3], () => tabs[2].send('party', { op: 'leave' })), []);
+  await Promise.all([loud, tabs[0], ...tabs.slice(2)].map((room) => room.leave()));
+  await delay(100);
   await assert.rejects(client.create('campus', { version: PROTOCOL_VERSION }));
   await assert.rejects(client.joinById(session.roomId, { version: 99 }));
   for (let index = 0; index < 38; index++) {

@@ -1231,7 +1231,12 @@ export async function init(ctx) {
       const m = trikeMesh.material.clone();
       m.uniforms = { ...trikeMesh.material.uniforms, uTk: { value: new THREE.Vector4() } };
       const o = new THREE.Mesh(trikeMesh.geometry, m);
-      o.userData.seat = [SEAT + 0.03, -0.08];
+      let crank = 0, spin = 0;
+      Object.assign(o.userData, { seat: [SEAT + 0.03, -0.08], base: [0.5, 0], size: [0.4, 0.8], animate(dt, r, rider) {
+        crank = (crank + (r.v / R_F) * dt) % (TAU * 64); spin = (spin + (r.v / R_R) * dt) % (TAU * 64);
+        m.uniforms.uTk.value.set(r.steer(WB), crank, spin, 0);
+        rider.phase = (((crank / TAU) % 1) + 1) % 1;   // the legs turn with the cranks
+      } });
       return o;
     },
     burdell: { spots: SPOTS, found: () => S.burdell.length },

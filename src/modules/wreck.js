@@ -1036,7 +1036,17 @@ export async function init(ctx) {
       const m = car.material.clone();
       m.uniforms = { ...car.material.uniforms, uBody: { value: new THREE.Matrix3() }, uBodyOff: { value: new THREE.Vector3() },
         uWheel: { value: new THREE.Vector4() }, uWheelY: { value: new THREE.Vector4() }, uFlag: { value: new THREE.Vector4() }, uLights: { value: 0 }, uBrake: { value: 0 }, uPrize: { value: 0 } };
-      return new THREE.Mesh(car.geometry, m);
+      const o = new THREE.Mesh(car.geometry, m), u = m.uniforms;
+      let spin = 0, phase = 0, air = 0;
+      Object.assign(o.userData, { base: [HZ, HX], size: [BOX_HW, (BOX_NOSE + BOX_TAIL) / 2], animate(dt, r) {
+        spin = (spin - (r.v / RW) * dt) % (Math.PI * 2);
+        air += (clamp(r.v / 12, 0, 1) - air) * (1 - Math.exp(-2.5 * dt));
+        phase = (phase + dt * (3 + 20 * air)) % (10 * Math.PI);
+        u.uWheel.value.set(spin, -r.steer(WB), 0, 0);
+        u.uFlag.value.set(phase, air, clamp(-r.v * r.turn * 0.012, -0.35, 0.35), 0);
+        u.uLights.value = r.night; u.uBrake.value = r.brake;
+      } });
+      return o;
     },
   };
   readHome();

@@ -22,7 +22,7 @@ try {
   browser = await chromium.launch({
     executablePath: process.env.CHROME || undefined,
     headless: true,
-    args: process.env.CHROME_GPU
+    args: process.platform === 'darwin' ? ['--use-angle=metal', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] : process.env.CHROME_GPU
       ? ['--no-sandbox', '--use-gl=angle', '--use-angle=vulkan', '--enable-features=Vulkan', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-background-timer-throttling', '--disable-renderer-backgrounding']
       : ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
   });
@@ -93,7 +93,7 @@ try {
   const afterChat = await second.evaluate(() => window.rb.ctx.avatar.pos.toArray());
   assert.ok(Math.hypot(...beforeChat.map((value, i) => value - afterChat[i])) < 0.2);
   await second.locator('button[type="submit"]').click();
-  await first.getByRole('button', { name: 'Campus chat (1)' }).waitFor({ timeout: 10000 });
+  await first.getByRole('button', { name: 'Chat (1)' }).waitFor({ timeout: 10000 });
   await first.locator('[data-toggle]').click();
   await first.getByRole('log').getByText('Hello campus', { exact: false }).waitFor({ timeout: 10000 });
   assert.equal(await first.locator('[data-toggle]').getAttribute('aria-expanded'), 'true');
@@ -102,12 +102,35 @@ try {
   await second.locator('input[aria-label="Message"]').press('Enter');
   await first.getByRole('log').getByText('<img src=x onerror=alert(1)>', { exact: false }).waitFor({ timeout: 10000 });
   assert.equal(await first.locator('[data-messages] img').count(), 0);
+  // Safety: stars for both, a refusal only for the sender, and mute and report from a player's name.
+  const say = async (text) => { await sleep(1100); await second.locator('input[aria-label="Message"]').fill(text); await second.locator('input[aria-label="Message"]').press('Enter'); };
+  const log = first.getByRole('log'), theirs = first.locator('[data-from]'), tagShown = () => first.evaluate(() =>
+    window.rb.ctx.scene.children.find((child) => child.name === 'remote-player').children.find((part) => part.isSprite).visible);
+  await say('well shit');
+  await log.getByText('well ****').waitFor({ timeout: 10000 });
+  await say('well shit');
+  await second.getByRole('log').getByText('You just said that').waitFor({ timeout: 10000 });
+  assert.equal(await log.getByText('You just said that').count(), 0);
+  await theirs.last().locator('button').first().click();
+  if (process.env.SHOTS) await first.screenshot({ path: process.env.SHOTS + '/menu.png' });
+  await first.getByRole('button', { name: 'Report', exact: true }).click();
+  await log.getByText('Reported and muted').waitFor();
+  assert.equal(await theirs.filter({ visible: true }).count(), 0);
+  assert.equal(await tagShown(), false);
+  await say('can you hear me');
+  await second.getByRole('log').getByText('can you hear me').waitFor({ timeout: 10000 });
+  assert.equal(await log.getByText('can you hear me').count(), 0);
+  if (process.env.SHOTS) for (const [page, name] of [[first, 'muted'], [second, 'sender']]) await page.screenshot({ path: process.env.SHOTS + '/' + name + '.png' });
+  await first.getByRole('button', { name: 'Unmute' }).click();
+  assert.equal(await tagShown(), true);
+  await say('hello again');
+  await log.getByText('hello again').waitFor({ timeout: 10000 });
   await second.locator('[data-toggle]').click();
   assert.equal(await second.evaluate(() => document.activeElement === window.rb.ctx.canvas), true);
 
   await second.evaluate(() => window.rb.mode('rocket-bike'));
   await first.waitForFunction(() => window.rb.ctx.scene.children.some((child) =>
-    child.name === 'remote-player' && child.children.some((part) => part.isMesh && part.visible)), null, { timeout: 30000 });
+    child.name === 'remote-player' && child.getObjectsByProperty('isMesh', true).some((part) => part.visible)), null, { timeout: 30000 });
   for (const page of [first, second]) {
     assert.deepEqual(await page.evaluate(() => window.rb.ctx.errors), []);
   }
