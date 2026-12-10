@@ -1754,7 +1754,7 @@ export async function init(ctx) {
     const reg = ctx.games?.list?.() || [], has = (id) => reg.some((g) => g.id === id);
     for (const g of reg) {
       const b = [gameBest(g), medalName(g.id)].filter(Boolean).join(' · '), text = [g.hint, /^\d/.test(b) ? `Best ${b}` : b].filter(Boolean).join('. ');
-      for (const q of [{ x: g.x, z: g.z, pin: g.pin || g.title }, ...(g.pins || [])]) if (Number.isFinite(q.x)) P.push({ x: q.x, z: q.z, t: q.pin || g.title, cat: 'game', title: g.title, text });
+      for (const q of [{ x: g.x, z: g.z, pin: g.pin || g.title }, ...(g.pins || [])]) if (Number.isFinite(q.x) && !P.some((o) => o.x === q.x && o.z === q.z && o.t === (q.pin || g.title))) P.push({ x: q.x, z: q.z, t: q.pin || g.title, cat: 'game', title: g.title, text });
     }
     const game = (xz, t) => { if (xz) P.push({ x: xz[0], z: xz[1], t, cat: 'game' }); };
     const at = (a) => a?.pos && [a.pos.x, a.pos.z];

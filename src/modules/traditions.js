@@ -308,7 +308,8 @@ export async function init(ctx) {
         emissive = vCol * 0.2; alpha = 1.0 - smoothstep(0.75, 1.0, a);
       } else {
         if (r2 > 1.0) discard;
-        emissive = vCol * (0.5 + 0.8 * (1.0 - r2));
+        if (k < 3.5) emissive = vCol * (0.5 + 0.8 * (1.0 - r2));
+        else if (r2 > 0.3 + 0.7 * vnoise(q * 1.5 + vP.z * 50.0)) discard;   // 4: a clod of mud, thrown like the coin but dull and ragged
       }`,
   }));
   fx.frustumCulled = false; fx.visible = false; fx.name = 'traditions:fx';
@@ -1234,7 +1235,7 @@ export async function init(ctx) {
   }
 
   ctx.traditions = {
-    whistle: () => blow(), startCakeRace, startMini500, stealT, collect, setGates, confetti,
+    whistle: () => blow(), startCakeRace, startMini500, stealT, collect, setGates, confetti, fx: emit,
     // Other players' trikes (multiplayer): own uniforms, the same geometry; userData.seat = [pelvis height, z] for the rider.
     makeTrike() {
       const m = trikeMesh.material.clone();
