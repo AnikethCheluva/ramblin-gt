@@ -155,7 +155,9 @@ export function unpackWorld(b) {
     o[f] = take(o[f]);
     if (o.hl) o.hl = o.hl.map((n) => take(n));
   }
+  if (w.decks) { w.decks.rings = w.decks.rings.map(take); w.decks.h = take(w.decks.h); }
   w.trees = take(w.trees); w.campus = w.campus.map((n) => take(n));
+  if (w.grown) { w.grown = take(w.grown); w.bars = take(w.bars); w.marks.p = take(w.marks.p); }
   return w;
 }
 
@@ -372,7 +374,24 @@ export async function loadData(base, onProgress) {
 
 // A second detailed region (tools/bake.py region()): a world of its own, `core` its rectangle, on the terrain of the
 // first. Its file name carries its content's hash (src/regions/<name>.data.js), so a new deploy never meets an old one.
-export const loadRegion = async (url, terrain) => decode(unpackWorld(await gunzip(await fetchBytes(url, () => {}))), terrain);
+// decksOf: src/regions/decks.js. The region's world stands on its decks (terrain: their tops, decks.low: what is under them).
+export async function loadRegion(url, terrain, decksOf, rest = async () => {}) {
+  const b = await gunzip(await fetchBytes(url, () => {}));
+  await rest();
+  const w = unpackWorld(b);
+  await rest();
+  const decks = decksOf({ ...w.decks, rings: w.decks.rings.map(m) }, terrain);
+  await rest();
+  return { ...decode(w, decks.upper), decks };
+}
+
+// Facade types of downtown's ordinary buildings (tools/bake.py `ft`): the archetype of buildings.js, its window [bay m, width,
+// sill, head (fractions)] and whether it is a curtain wall. Sizes read from photographs, +-20 %.
+const FT = {
+  P: ['office', [3.2, 0.41, 0.21, 0.71]], S: ['commercial', [2.4, 0.46, 0.24, 0.72]], A: ['office', [3.6, 0.5, 0.25, 0.81]], D: ['office', [4, 0.6, 0.06, 0.76]], M: ['office', [4, 0.38, 0.15, 0.65]],
+  R: ['office', [1.5, 0.5, 0, 1]], B: ['office', [6, 1, 0.28, 0.8]], G: ['office', [8.5, 0.82, 0.06, 0.94]], L: ['office', [6, 0, 0, 0]],   // ribs, bands, a large grid, blank walls
+  C: ['tower', null, true], K: ['deck'], H: ['church'], W: ['industrial'],
+};
 
 // The packed world in metres: the shapes AGENTS.md "World data" lists.
 function decode(w, terrain) {
@@ -380,12 +399,12 @@ function decode(w, terrain) {
     const ring = m(b.r);
     const { cx, cz, area } = centroidArea(ring);
     const st = terrain.ringStats(ring);
-    const f = FIX[b.id] || {};
+    const t = FT[b.ft], f = { ...(t && { arch: t[0], win: t[1], cw: !!t[2] }), ...FIX[b.id] };
     const h = f.h ?? b.h * 0.1, mh = f.mh ?? (b.mh || (w.region && b.t === 'bridge' ? 50 : 0)) * 0.1;   // downtown's skywalks: 5 m clear (estimated) where OSM has no min_height
     return {
       id: b.id, ring, holes: b.hl ? b.hl.map(m) : null, h, mh, roofH: f.rh ?? (b.rh || 0) * 0.1, levels: f.lv ?? (b.lv || 0),
       type: b.t, name: f.n ?? (b.n || ''), roof: f.roof ?? (b.rs || ''), roofColor: f.rc || b.rc || '', color: f.color || b.bc || '', arch: f.arch || '', win: f.win || null, material: b.bm || '',
-      glass: f.glass || '', cw: f.cw ?? null, crown: f.crown || '',
+      glass: f.glass || b.bg || '', cw: f.cw ?? null, crown: f.crown || '',
       amenity: b.am || '', part: !!b.part, hasParts: !!b.hp, of: b.of || '', campus: !!b.cp, outer: !!b.o, cx, cz, area,
       y0: st.min, pad: st.median, top: st.median + h, bottom: st.median + mh,
     };
@@ -395,13 +414,14 @@ function decode(w, terrain) {
   for (const b of buildings) {
     const o = b.of && byId.get(b.of);
     if (!o) continue;
+    if (w.region) { b.arch ||= o.arch; b.win ||= o.win; b.cw ??= o.cw; }
     b.pad = o.pad; b.y0 = Math.min(b.y0, o.y0); b.top = b.pad + b.h; b.bottom = b.pad + b.mh;
   }
   const roads = w.roads.map((r) => {
     const f = ROAD_FIX[r.id] || {}, bl = f.bl ?? (r.bl || 0), pk = r.pk || 0, cy = r.cy || 0;
     return {
       id: r.id, kind: r.k, name: r.n || '', width: f.w ?? r.w * 0.1, pts: m(r.p), surface: r.s || '', bridge: !!r.br,
-      tunnel: !!r.tn, layer: r.ly || 0, lanes: f.ln ?? (r.ln || 0), oneway: !!r.ow, footway: r.fw || '',
+      tunnel: !!r.tn, low: !!r.lo, layer: r.ly || 0, lanes: f.ln ?? (r.ln || 0), oneway: !!r.ow, footway: r.fw || '',
       // An odd count with no split tagged and no centre turn lane: the extra lane runs forward.
       lanesBack: f.lb ?? (r.lb || (!r.ow && !r.tw && r.ln > 2 && r.ln % 2 ? r.ln >> 1 : 0)), bike: bl, park: pk, marking: r.cm || '',
       // Two-way left-turn lane in the middle; turn lanes by OSM ('l|-|tr', left to right, forward and backward); mph.
@@ -423,7 +443,9 @@ function decode(w, terrain) {
   return {
     origin: w.origin, core: w.core, outer: w.outer, terrain,
     buildings, byId, roads, areas, barriers, stops, busStops, props: (w.props || []).map((p) => ({ k: p.k, x: p.x * 0.1, z: p.z * 0.1 })),
-    trees: m(w.trees), pois: w.pois.filter((p) => POI_FIX[p.src] !== '').map((p) => ({ ...p, n: POI_FIX[p.src] || p.n, x: p.x * 0.1, z: p.z * 0.1 })).concat(w.region ? [] : POI_ADD),
+    // Downtown's measured extras: tree sizes [height in 0.5 m, crown radius in 0.2 m], painted stop bars [x1, z1, x2, z2], painted arrows.
+    trees: m(w.trees), grown: w.grown, bars: w.bars && m(w.bars), marks: w.marks && [...w.marks.k].map((k, i) => ({ k, x: w.marks.p[i * 2] * 0.1, z: w.marks.p[i * 2 + 1] * 0.1, a: w.marks.a[i] * Math.PI / 90 })),
+    pois: w.pois.filter((p) => POI_FIX[p.src] !== '').map((p) => ({ ...p, n: POI_FIX[p.src] || p.n, x: p.x * 0.1, z: p.z * 0.1 })).concat(w.region ? [] : POI_ADD),
     campus: w.campus ? w.campus.map(m) : [],
   };
 }

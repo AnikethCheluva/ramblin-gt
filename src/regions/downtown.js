@@ -9,7 +9,7 @@
 // - show(): which picture of RECT is drawn. Near: the region. Far: the one the campus run made (its `far` meshes).
 // - LANDMARKS below are built with it. Their code and data load with the region, never at the start.
 import { FILE, RECT } from './downtown.data.js';
-import { viaducts } from './viaducts.js';
+import { makeDecks } from './decks.js';
 import { loadRegion } from '../core/data.js';
 import { shareMaterials, packGeometry, freeCanvases } from '../core/share.js';
 
@@ -30,6 +30,7 @@ export const LANDMARKS = [
 
 const NEAR = 420, FAR = 520;   // metres from RECT: shown inside, put away outside
 const STREETS = 900;           // from downtown, campus street blocks further off than this are not drawn
+const LOW = ['sculptures', 'scc', 'wreck_home', 'stingers'];   // nor are these low things of the campus: 15 draw calls for a few pixels
 const WALK_IN = 750;           // phones: the download starts here
 const BUDGET = 5;              // ms of building per frame
 
@@ -63,7 +64,7 @@ export function start(ctx, { shadow, farSet, updaters, small }) {
     const mods = LANDMARKS.map((L) => L.load().then((mod) => ({ key: L.key, mod }), (e) => { ctx.report(`landmark ${L.key} import`, e); return null; }));
     // The same module objects main.js loaded: no second download.
     const [world, ground, buildings, trees, ...lms] = await Promise.all([
-      loadRegion('./' + FILE, ctx.terrain), import('../modules/ground.js'), import('../modules/buildings.js'), ctx.trees, ...mods]);
+      loadRegion('./' + FILE, ctx.terrain, makeDecks, rest), import('../modules/ground.js'), import('../modules/buildings.js'), ctx.trees, ...mods]);
     mark('decoded');
     await rest();
     const W = ctx.world;
@@ -80,7 +81,8 @@ export function start(ctx, { shadow, farSet, updaters, small }) {
     // Colliders wait for the swap, in order.
     const queue = [], later = (f) => (...a) => { queue.push([f, a]); };
     const rctx = Object.assign(Object.create(ctx), {
-      world, due, rest, region: { ground: ctx.ground, buildings: ctx.buildings, viaducts },
+      world, due, rest, terrain: world.terrain, heightAt: world.terrain.heightAt,   // (the tops of the decks; ctx.region.decks.low: the earth)
+      region: { ground: ctx.ground, buildings: ctx.buildings, decks: world.decks },
       collide: Object.assign(Object.create(collide), { addPolygon: later('addPolygon'), addCircle: later('addCircle'), addBox: later('addBox'), remove: later('remove') }),
       addLayer(name, o) { o.name ||= name; group.add(o); return o; },
     });
@@ -173,12 +175,14 @@ export function start(ctx, { shadow, farSet, updaters, small }) {
   }
   const lazy = ctx.isTouch || ctx.quality.name === 'low' || navigator.connection?.saveData;
   updaters.push({ name: 'downtown', fn: tick });
-  let wait = 2;   // seconds of play before a laptop starts on it
+  let wait = 2, lowOn = true;   // seconds of play before a laptop starts on it; the LOW things are drawn
   function tick(dt) {
     const p = camera.position, d = distance(p.x, p.z);
     if (D.state === 'idle') { wait -= dt; if (d < WALK_IN || (!lazy && wait < 0)) load(); }
     if (D.state !== 'ready') return;
     if (D.shown !== d < (D.shown ? FAR : NEAR)) show(!D.shown);
+    const low = !D.shown || p.z < ctx.world.core[3] + STREETS / 2;
+    if (low !== lowOn) { lowOn = low; for (const k of LOW) { const g = ctx.landmarks.get(k)?.group || ctx.layers.get(k); if (g) g.visible = low; } }
     // From downtown the campus' far streets are the paint on the ground: their ribbons, a million triangles, rest.
     for (const { m, box: b } of ctx.ground.blocks) m.visible = !D.shown || Math.hypot(Math.max(b[0] - p.x, 0, p.x - b[2]), Math.max(b[1] - p.z, 0, p.z - b[3])) < STREETS;
   }

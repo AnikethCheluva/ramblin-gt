@@ -410,10 +410,23 @@ async function place(ctx) {
   // ty: the height a tree stands at, or NaN for the terrain. Only landmark trees on a lid set it (the 5th Street
   // Bridge's planters stand on the deck, not on the motorway under it). Under a road bridge (BeltLine trees under
   // Highland Ave) a tree stays on the ground, so plain bridge decks do not count.
-  const tx = [], tz = [], tsp = [], tsc = [], ty = [];
+  const tx = [], tz = [], tsp = [], tsc = [], ty = [], th = [];   // th: the stretch in height, where it was measured
   const lids = (ctx.ground?.decks || []).filter((d) => d.kind === 'lid');
   const lidY = (x, z) => { for (const d of lids) if (inRing(d.ring, x, z)) return d.heightAt(x, z); return NaN; };
+  // A tree of the lidar, h metres tall with a crown of radius r: the species whose shape is nearest, stretched to fit.
+  const SHAPE = [[7.5, 16.5], [4.6, 14], [3, 6.8], [4, 25]];   // crown radius and height at scale 1, as SPEC
+  function grow(x, z, h, r) {
+    const o = offRoad(x, z);
+    if (!o || treeless(o[0], o[1]) || (clsAt(o[0], o[1]) & 15) >= K_WATER || !roomFor(o[0], o[1], Math.min(1.5, r * 0.6))) return;
+    [x, z] = o;
+    const off = (k) => Math.abs(Math.log((h / r) / (SHAPE[k][1] / SHAPE[k][0]))) + (k === PINE ? (h > 14 ? 0.8 : 9) : k === MAG ? 0.25 : 0) + (k === CREPE ? h > 9 ? 2 : 0 : h < 5 ? 1 : 0) + 0.3 * hash(x, z, 11 + k);
+    const sp = [0, 1, 2, 3].reduce((a, k) => (off(k) < off(a) ? k : a));
+    const s = clamp(r / SHAPE[sp][0], 0.3, 1.5);
+    occupy(x, z, 1.5);
+    tx.push(x); tz.push(z); tsp.push(sp); tsc.push(s); ty.push(NaN); th[tx.length - 1] = clamp(h / SHAPE[sp][1], 0.6 * s, 1.8 * s);
+  }
   function plant(x, z, mix, mapped = false, grate = false) {   // grate: a street tree in a paved sidewalk
+    if (world.grown && !mapped && z > 950) return false;   // nothing made up where every tree was measured
     [x, z] = offStrip(x, z);
     if (treeless(x, z) || !Number.isNaN(lidY(x, z))) return false;   // generic trees would stand under a lid, at the terrain
     let h = hash(x, z, 11), sp = 0;
@@ -436,7 +449,7 @@ async function place(ctx) {
   }
 
   // Street furniture first, so trees keep clear of it.
-  const PROPS = { lamp: [], banner: [], street: [], bench: [], bin: [], bikes: [] };   // flat [x, y, z, yaw]
+  const PROPS = { lamp: [], banner: [], street: [], tear: [], kiosk: [], bench: [], bin: [], bikes: [] };   // flat [x, y, z, yaw]
   const lamps = new Map(), LG = 18;   // generated lamps keep LG metres from any other lamp
   function putProp(type, x, z, yaw) {
     const o = offRoad(x, z);
@@ -448,7 +461,7 @@ async function place(ctx) {
     // not inside a building (landmarks and corrected footprints reach past the class raster); posts are narrower
     if (ctx.collide.shapesAt(x, z).some((s) => s.bottom < y + 1 && s.top > y + 3 && Math.max(s.maxx - s.minx, s.maxz - s.minz) > 1.5)) return;
     PROPS[type].push(x, y, z, yaw); occupy(x, z, 1.2);
-    if (type === 'lamp' || type === 'banner' || type === 'street') { const k = Math.floor(x / LG) * 65536 + Math.floor(z / LG), l = lamps.get(k); if (l) l.push(x, z); else lamps.set(k, [x, z]); }
+    if (/^(lamp|banner|street|tear)$/.test(type)) { const k = Math.floor(x / LG) * 65536 + Math.floor(z / LG), l = lamps.get(k); if (l) l.push(x, z); else lamps.set(k, [x, z]); }
   }
   function lampRoom(x, z) {
     const a = Math.floor(x / LG), b = Math.floor(z / LG);
@@ -468,6 +481,7 @@ async function place(ctx) {
   }
   for (const p of world.props) {
     if (due()) await ctx.rest();
+    if (p.k === 'kiosk') putProp('kiosk', p.x, p.z, faceWalk(p.x, p.z));
     if (p.k === 'lamp' && treeless(p.x, p.z)) continue;   // the landmark there places its own
     if (p.k === 'lamp') putProp('lamp', p.x, p.z, 0);
     else if (p.k === 'bench') putProp('bench', p.x, p.z, faceWalk(p.x, p.z));
@@ -543,15 +557,18 @@ async function place(ctx) {
       along(p, (s > 0 ? 0 : 17.5) + hash(p[0], p[1], 72) * 6, () => 35, (x, z, ux, uz) => {
         const ox = x - uz * s * (hw + 1.0), oz = z + ux * s * (hw + 1.0);
         if (!cityZone(ox, oz) || clsAt(ox, oz) & F_CAMPUS || !furnOk(ox, oz) || treeless(ox, oz) || !lampRoom(ox, oz) || nearLandmarkLamp(ox, oz)) return;
-        putProp('street', ox, oz, Math.atan2(uz * s, ux * s));   // the arm reaches out over the street
+        // Downtown's posts by street, read from photographs of 2024: black lanterns, black teardrops, plain masts on the viaducts.
+        const type = !region || region.decks.on(x, z) ? 'street' : /^(Marietta|Ivan Allen|Peters|Walker|Nelson)/.test(r.name) ? 'lamp' : /^(Peachtree Street|Centennial Olympic|Baker|Edgewood)/.test(r.name) ? 'tear' : 'street';
+        putProp(type, ox, oz, Math.atan2(uz * s, ux * s));   // the arm reaches out over the street
       });
     }
   }
 
   // Trees: mapped first, then streets, campus walks and the area scatter.
-  const T = world.trees;
+  const T = world.trees, G0 = world.grown || [];
   for (let q = 0; q < T.length; q += 2) {
     if (due()) await ctx.rest();
+    if (q < G0.length) { grow(T[q], T[q + 1], G0[q] / 2, G0[q + 1] / 5); continue; }
     const c = clsAt(T[q], T[q + 1]) & 15;
     if (c === K_ROAD || c === K_WATER || c === K_BLDG) continue;
     plant(T[q], T[q + 1], clsAt(T[q], T[q + 1]) & F_CAMPUS ? MIX.campus : MIX.street, true);
@@ -560,7 +577,7 @@ async function place(ctx) {
   // spot, so no class or wall-clearance test; only keep clear of street furniture and the mapped trees.
   // Tech Green's rows, plus trees other landmarks list in ctx.anchors.landmarkTrees (same [x, z, species, scale] groups).
   // On a lid the roads under it (the motorway) are no reason to move a tree.
-  for (const LT of region ? [] : [ctx.anchors.techGreenTrees, ctx.anchors.landmarkTrees]) if (LT) for (let q = 0; q < LT.length; q += 4) {
+  for (const LT of region ? [region.trees, ctx.anchors.regionTrees] : [ctx.anchors.techGreenTrees, ctx.anchors.landmarkTrees]) if (LT) for (let q = 0; q < LT.length; q += 4) {
     const ly = lidY(LT[q], LT[q + 1]);
     const o = Number.isNaN(ly) ? offRoad(LT[q], LT[q + 1]) : [LT[q], LT[q + 1]];
     if (!o) continue;
@@ -638,7 +655,7 @@ async function place(ctx) {
   }
   for (const G of GRIDS) G.bld = null;   // placement done; the cover rasters and hard fields stay for the grass
   occ.clear();   // the functions returned keep this scope alive
-  return { tx, tz, tsp, tsc, ty, PROPS, cover, clsAt, onHard, ringsAt, gridAt, cellOf };
+  return { tx, tz, tsp, tsc, ty, th, PROPS, cover, clsAt, onHard, ringsAt, gridAt, cellOf };
 }
 
 export async function init(ctx) {
@@ -652,7 +669,7 @@ export async function init(ctx) {
 
   let n = 0, TX = new Float32Array(0), TZ = TX, TY = TX, TA = TX, TB = TX, TH = TX, TINT = TX, TS = new Uint8Array(0);
   // Adds the trees of a place(), first in the slots of those `drop` says are gone.
-  function addTrees({ tx, tz, tsp, tsc, ty }, drop = null) {
+  function addTrees({ tx, tz, tsp, tsc, ty, th }, drop = null) {
     const free = [];
     if (drop) for (let i = 0; i < n; i++) if (drop(TX[i], TZ[i])) { free.push(i); TY[i] = -1e4; }
     const m = n + Math.max(0, tx.length - free.length), grow = (A, k = 1) => { const B = new A.constructor(m * k); B.set(A); return B; };
@@ -662,7 +679,7 @@ export async function init(ctx) {
       const x = tx[q], z = tz[q], s = tsc[q], a = hash(x, z, 13) * TAU, sp = tsp[q];
       TX[i] = x; TZ[i] = z; TS[i] = sp;
       TY[i] = Number.isNaN(ty[q]) ? ctx.heightAt(x, z) : ty[q];
-      TA[i] = Math.cos(a) * s; TB[i] = Math.sin(a) * s; TH[i] = s * (0.88 + 0.24 * hash(x, z, 17));
+      TA[i] = Math.cos(a) * s; TB[i] = Math.sin(a) * s; TH[i] = th[q] || s * (0.88 + 0.24 * hash(x, z, 17));
       const v = 0.86 + 0.26 * hash(x, z, 14), hu = hash(x, z, 15);
       let r = v, g = v, b = v;
       if (hu < 0.3) { r *= 1.08; g *= 1.03; b *= 0.84; } else if (hu > 0.72) { r *= 0.9; g *= 0.98; b *= 1.07; }
@@ -1221,6 +1238,23 @@ export async function init(ctx) {
     box(G, 0, 8.64, -2.2, 0.26, 0.04, 0.52, GLASS, 1);   // the lens glows at night
     return G.build();
   }
+  function tearGeo() {   // downtown's teardrop light: a black pole of 8.4 m, a bent arm, the lamp hanging from it (size estimated)
+    const G = new Geo(), arc = [0, 1, 2, 3, 4].map((k) => V(0, 8.2 + 0.75 * Math.sin(k * 0.6), -0.95 * (1 - Math.cos(k * 0.6))));
+    lathe(G, [[0.24, 0], [0.24, 0.5], [0.13, 1.1]], 8, IRON);
+    tube(G, V(0, 1.1, 0), arc[0], 0.11, 0.07, 6, IRON, IRON);
+    for (let k = 0; k < 4; k++) tube(G, arc[k], arc[k + 1], 0.05, 0.05, 4, IRON, IRON);
+    const at = G.p.length, e = arc[4];
+    lathe(G, [[0.04, 0.1], [0.16, -0.05], [0.24, -0.3]], 8, IRON);
+    lathe(G, [[0.24, -0.3], [0.2, -0.52], [0.05, -0.66]], 8, GLASS, 1);
+    for (let i = at; i < G.p.length; i += 3) { G.p[i] += e.x; G.p[i + 1] += e.y; G.p[i + 2] += e.z; }
+    return G.build();
+  }
+  function kioskGeo() {   // the city's digital kiosks: a black slab, 2.5 x 0.9 m, a screen on both faces
+    const G = new Geo(), SCREEN = lin('#3E5C7C');
+    box(G, 0, 1.25, 0, 0.9, 2.5, 0.3, lin('#141414'));
+    box(G, 0, 1.5, 0, 0.76, 1.5, 0.32, SCREEN, 0.35);
+    return G.build();
+  }
   function benchGeo() {
     const G = new Geo(), wood = lin('#8a6a4a');
     for (const sx of [-0.82, 0.82]) {
@@ -1276,7 +1310,7 @@ export async function init(ctx) {
     }
   }
   const propGroup = new THREE.Group();
-  const KINDS = { lamp: lampGeo(false), banner: lampGeo(true), street: streetGeo(), bench: benchGeo(), bin: binGeo(), bikes: bikesGeo() };
+  const KINDS = { lamp: lampGeo(false), banner: lampGeo(true), street: streetGeo(), tear: tearGeo(), kiosk: kioskGeo(), bench: benchGeo(), bin: binGeo(), bikes: bikesGeo() };
   const propMesh = {};
   const propMat = (k) => {
     const old = propMesh[k], m = (propMesh[k] = new THREE.InstancedMesh(KINDS[k], furnMat, Math.max(1, PROPS[k].length / 4)));
@@ -1309,7 +1343,7 @@ export async function init(ctx) {
       }
     };
     for (const k of ['lamp', 'banner']) for (let i = 0, l = PROPS[k]; i < l.length; i += 4) light(l[i], l[i + 1], l[i + 2], false);
-    for (let i = 0, l = PROPS.street; i < l.length; i += 4) light(l[i] + Math.sin(l[i + 3]) * 2.2, l[i + 1], l[i + 2] - Math.cos(l[i + 3]) * 2.2, true);   // under the head
+    for (const l of [PROPS.street, PROPS.tear]) for (let i = 0; i < l.length; i += 4) light(l[i] + Math.sin(l[i + 3]) * 2.2, l[i + 1], l[i + 2] - Math.cos(l[i + 3]) * 2.2, true);   // under the head
     // Lamp posts that landmarks built: colliders named '<key>:lamp...', as tall as the post.
     ctx.collide.forEach?.((s) => {
       if (!/:lamp/.test(s.id)) return;
@@ -1422,7 +1456,8 @@ export async function init(ctx) {
   // that stood there (the same meshes draw them: no more calls), in small steps; show() puts them in the picture.
   ctx.trees = { count: n, x: TX, z: TZ, species: TS, props: PROPS, pushOut, async extend(rctx) {
     const P = await place(rctx), keep = P.tx.map((x, i) => inRect(x, P.tz[i]));
-    for (const k of ['tx', 'tz', 'tsp', 'tsc', 'ty']) { const a = P[k].filter((_, i) => keep[i]); P[k].length = 0; for (const v of a) P[k].push(v); }
+    P.th.length = P.tx.length;
+    for (const k of ['tx', 'tz', 'tsp', 'tsc', 'ty', 'th']) { const a = P[k].filter((_, i) => keep[i]); P[k].length = 0; for (const v of a) P[k].push(v); }
     return async () => {
       P1 = P;
       addTrees(P, inRect);

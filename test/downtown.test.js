@@ -1,4 +1,4 @@
-// The downtown region: its pack, and the heights of its viaducts (src/regions/).
+// The downtown region: its pack, and the heights of its decks (src/regions/).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { unpackTerrain, unpackWorld } from '../src/core/data.js';
 import { makeTerrain } from '../src/core/terrain.js';
 import { FILE, BYTES, RECT } from '../src/regions/downtown.data.js';
-import { viaducts } from '../src/regions/viaducts.js';
+import { makeDecks } from '../src/regions/decks.js';
 
 const file = (n) => readFileSync(new URL('../' + n, import.meta.url));
 
@@ -18,17 +18,27 @@ test('the downtown pack is the one its name file says, and holds every record of
   assert.ok(plain(w) === plain(want));
 });
 
-test('viaducts meet at one height, stand over the gulch and are no steeper than streets', async () => {
+test('the decks meet the streets without a step and stand at the surveyed heights', () => {
   const t = JSON.parse(file('data/world.json')).terrain, T = makeTerrain(t, unpackTerrain(gunzipSync(file('data/terrain.v2.bin.gz')), t.nx));
-  const roads = JSON.parse(file('data/downtown.json')).roads.map((r) => ({ id: r.id, kind: r.k, name: r.n || '', bridge: !!r.br, tunnel: !!r.tn, width: r.w / 10, pts: r.p.map((v) => v / 10) }));
-  const out = await viaducts(roads, T.heightAt), at = new Map();
-  for (const { road, line, hs } of out) for (let i = 0; i < hs.length; i++) {
-    assert.ok(hs[i] > T.heightAt(line[i * 2], line[i * 2 + 1]) - 0.01, `${road.id} under the ground`);
-    const k = `${line[i * 2].toFixed(1)},${line[i * 2 + 1].toFixed(1)}`;
-    if (at.has(k)) assert.ok(Math.abs(at.get(k) - hs[i]) < 0.02, `${road.id} steps at ${k}`);
-    at.set(k, hs[i]);
-    if (i && /ary$/.test(road.kind)) assert.ok(Math.abs(hs[i] - hs[i - 1]) / Math.hypot(line[i * 2] - line[i * 2 - 2], line[i * 2 + 1] - line[i * 2 - 1]) < 0.105, `${road.id} too steep`);
+  const w = unpackWorld(gunzipSync(file(FILE))), m = (a) => Float32Array.from(a, (v) => v / 10), D = makeDecks({ ...w.decks, rings: w.decks.rings.map(m) }, T), H = D.upper.heightAt;
+  // Andrew Young International Plaza, Centennial Yards, Centennial Olympic Park Drive at State Farm Arena, Ted Turner Drive, Mitchell Street (m; lidar of 2018/19)
+  for (const [x, z, y, name] of [[-120, 1900, 38, 'International Plaza'], [60, 2150, 42, 'Centennial Yards'], [-3, 2066, 41.8, 'COP Drive'], [340, 2100, 41.7, 'Ted Turner'], [60, 2390, 39, 'Mitchell']]) {
+    assert.ok(D.on(x, z) && Math.abs(H(x, z) - y) < 1, `${name}: ${H(x, z)}`);
+    assert.ok(H(x, z) - D.low(x, z) > 3, `${name} has nothing under it`);
   }
-  const top = (name) => Math.max(...out.filter((v) => v.road.name.startsWith(name)).flatMap((v) => v.hs.map((h, i) => h - T.heightAt(v.line[i * 2], v.line[i * 2 + 1]))));
-  for (const name of ['Martin Luther King', 'Ted Turner', 'Mitchell', 'Centennial Olympic Park']) assert.ok(top(name) > 3, `${name}: ${top(name)}`);
+  // along every street that runs on to a deck: no step over 0.6 m (the ribbon lays 3 m of slope over it); West Peachtree goes on over a
+  // bridge of its own, and at RECT's edge the campus' bridge or the end of the world takes over
+  const steps = [];
+  for (const r of w.roads) {
+    if (r.lo || r.tn || !/primary|secondary|tertiary|residential|unclassified/.test(r.k) || /_link/.test(r.k)) continue;
+    const p = m(r.p);
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const L = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]), n = Math.ceil(L);
+      for (let k = 0; k < n; k++) {
+        const at = (f) => [p[i] + (p[i + 2] - p[i]) * f, p[i + 1] + (p[i + 3] - p[i + 1]) * f], a = at(k / n), b = at((k + 1) / n);
+        if (D.on(...a) !== D.on(...b) && Math.abs(H(...a) - H(...b)) > 0.6 && a[0] < 1395 && a[1] < 2635 && r.n !== 'West Peachtree Street Northwest') steps.push(`${r.id} ${r.n || ''} at ${a.map(Math.round)}: ${(H(...b) - H(...a)).toFixed(2)}`);
+      }
+    }
+  }
+  assert.deepEqual(steps, []);
 });
