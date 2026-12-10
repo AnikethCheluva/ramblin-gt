@@ -28,7 +28,7 @@ const CARS = ['kart', 'gtm', 'hytech'];   // a party's cars, easy to fast
 const CONE_S = 2, MISS_S = 20, LIMIT = 120, RUNS = 2, CONE_R = 0.17;
 
 // Seconds without penalties of a plain test driver that steers at the next gate. Gold x 1.10, silver x 1.25, bronze x 1.5.
-const BOT = { wreckracing: 28.7, solar: 37.4, hytech: 23.9, gtm: 25.2, baja: 29, ecocar: 34.2, kart: 30.5 };
+const BOT = { wreckracing: 28.7, solar: 44, hytech: 23.9, gtm: 25.2, baja: 29, ecocar: 34.2, kart: 29.5 };
 
 export async function init(ctx) {
   const G = ctx.games, V = ctx.teamVehicles, T = ctx.traditions, A = ctx.avatar, { ui } = ctx, GT = ctx.look.GT;

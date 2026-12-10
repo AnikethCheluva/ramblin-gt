@@ -147,19 +147,22 @@ vec3 horizonColor(vec3 dir) {
   return mix(uHorizon, uHorizonSun, toSun);
 }
 
-vec3 applyFog(vec3 col, vec3 worldPos) {
+float fogAmount(vec3 worldPos) {
   vec3 v = worldPos - uCamPos;
   float d = max(length(v), 1e-3);
-  float fd = 1.0 - exp(-uFog.x * d);
+  float fd = 1.0 - exp(-uFog.x * d / (1.0 + max(uCamPos.y - 1000.0, 0.0) / 1500.0));   // thinner air seen from a rocket
   float k = uFog.z, dy = v.y;
   float hInt = abs(dy) > 0.01
     ? (exp(-k * uCamPos.y) - exp(-k * worldPos.y)) / (k * dy) * d
     : exp(-k * uCamPos.y) * d;
   float fh = 1.0 - exp(-uFog.y * max(hInt, 0.0));
-  float f = min(1.0 - (1.0 - fd) * (1.0 - fh), uFog.w);
+  return min(1.0 - (1.0 - fd) * (1.0 - fh), uFog.w);
+}
+vec3 applyFog(vec3 col, vec3 worldPos) {
+  float f = fogAmount(worldPos);
   vec3 grey = vec3(dot(col, vec3(0.299, 0.587, 0.114)));
   col = mix(col, grey, uFogDesat * f);
-  return mix(col, horizonColor(v / d), f);
+  return mix(col, horizonColor(normalize(worldPos - uCamPos)), f);
 }
 
 // Soft-shoulder tone curve, then linear -> sRGB. Every material ends here.

@@ -662,7 +662,7 @@ export async function init(ctx) {
         // rocket modes go out as 'veh:yjsp_<id>', with '_c' while its parachute is out (the server accepts veh:<key>
         // modes); y is the rocket's middle
         const rk = a.mode.startsWith('rocket:') ? a.mode.slice(7) : null;
-        const pose = { x: a.pos.x, y: a.pos.y, z: a.pos.z, yaw: a.yaw, mode: rk ? 'veh:yjsp_' + rk + (ctx.rockets?.state(rk)?.phase === 'chute' ? '_c' : '') : a.mode === 'stinger' ? BUS : a.mode === 'ride' ? ride.mode : a.mode };
+        const pose = { x: a.pos.x, y: Math.min(a.pos.y, 4990) /* the server drops poses over 5000 */, z: a.pos.z, yaw: a.yaw, mode: rk ? 'veh:yjsp_' + rk + (ctx.rockets?.state(rk)?.phase === 'chute' ? '_c' : '') : a.mode === 'stinger' ? BUS : a.mode === 'ride' ? ride.mode : a.mode };
         if (!lastSent || teleport || heartbeat >= 2 || Math.hypot(pose.x - lastSent.x, pose.y - lastSent.y, pose.z - lastSent.z) > 0.01 ||
             Math.abs(pose.yaw - lastSent.yaw) > 0.01 || pose.mode !== lastSent.mode) {
           room.send('pose', { ...pose, seq: ++sequence, teleport, t: Math.round(performance.now()) });

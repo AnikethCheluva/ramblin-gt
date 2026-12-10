@@ -11,10 +11,14 @@
 //                 park(pos, yaw), pushOut(p, r) -> hit (trunks and street furniture, for the other vehicles) }
 //   avatar mode 'wreck' (label 'Wreck'); event 'wreck:horn' { x, z } whenever the klaxon sounds.
 import * as THREE from 'three';
+import { drag, pull } from '../core/motion.js';
 
 const WB = 2.63, TRACK = 1.42, RW = 0.36, HX = 0.71, HZ = 1.315;   // wheelbase, track, wheel radius, hub x / z (m)
-const V_CRUISE = 14, V_OPEN = 22, V_REV = 5;                       // top speeds (m/s): normal, "open it up", reverse
-const ACC = 6, ACC_REV = 3.4, BRAKE = 10.5, GRIP = 8, G = 14;      // m/s²
+// A 1930 Model A (40 hp, about 1,150 kg with two aboard): 0-30 mph in about 8 s and 58 mph flat out, as in Motor Trend's old
+// test of one; drum brakes and narrow tyres. SHIFT: the time a change through the sliding-gear box takes off the throttle.
+const V_CRUISE = 14, V_OPEN = 26, V_REV = 4;                       // top speeds (m/s): normal, "open it up", reverse
+const CAR = { acc: 2.6, pw: 21, cd: 0.0009 }, SHIFT = 0.7;         // src/core/motion.js
+const ACC_REV = 2, BRAKE = 6, GRIP = 7, G = 14;                    // m/s²
 // Collision body: circles along the axis (centre offsets ahead of the axle midpoint, radius).
 // ponytail: three circles, not an oriented box, so a corner can graze a wall by ~10 cm; sweep an OBB if that shows.
 const CIRCLES = [0.95, -0.15, -1.25], CR = 0.83;
@@ -528,7 +532,7 @@ export async function init(ctx) {
   // ---------------------------------------------------------------- state
   const S = {
     pos: new THREE.Vector3(), x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, vy: 0, vf: 0, w: 0, aLong: 0, slip: 0,
-    pitch: 0, roll: 0, air: false, steer: 0, spin: 0, thr: 0, brake: 0, hand: false,
+    pitch: 0, roll: 0, air: false, steer: 0, spin: 0, thr: 0, brake: 0, hand: false, shift: 0,
     bp: 0, bpv: 0, br: 0, brv: 0, bb: 0, bbv: 0, shake: 0, ephase: 0, rpm: 600, gear: 0,
     occupied: false, wantExit: false, exitFrame: -1, enterFrame: -1, settle: 0, driven: false, told: false,
     odo: Number(ctx.save.get('wreck:odo', 0)) || 0, lights: 0, brakeL: 0, flagPh: 0, flagSp: 0, sway: 0,
@@ -722,14 +726,15 @@ export async function init(ctx) {
     const vmax = open ? V_OPEN : V_CRUISE;
     let a = 0, braking = false;
     if (!S.air) {                        // the stick's travel sets the speed it settles at; the pedal tops out at vmax
-      if (thr > 0.05 && vf > -0.3 && vf < vmax * thr) a = ACC * (open ? 1.2 : 1) * Math.pow(1 - vf / (vmax * thr), 0.7);
+      if (thr > 0.05 && vf > -0.3 && vf < vmax * thr) a = S.shift > 0 ? 0 : pull(CAR, v, vmax * thr);
       else if (thr < -0.05 && vf < 0.3 && vf > V_REV * thr) a = -ACC_REV * Math.pow(1 - vf / (V_REV * thr), 0.7);
       else {
         if (thr * vf < 0 && Math.abs(thr) > 0.05) { a = -Math.sign(vf) * BRAKE * Math.abs(thr); braking = true; }
-        a -= Math.sign(vf) * (0.3 + 0.0042 * vf * vf);                    // rolling resistance and air
+        a -= Math.sign(vf) * 0.9;                                         // engine braking
       }
       if (hand || pbrake) { a -= Math.sign(vf) * (pbrake ? 8 : 5); braking = braking || v > 0.5; }
-      if (vf > vmax) a -= (vf - vmax) * 1.2;
+      a -= Math.sign(vf) * drag(CAR, vf);                                 // rolling resistance and air
+      if (vf > vmax) a -= Math.min(1.5, (vf - vmax) * 1.2);
       a -= 9.8 * Math.sin(S.pitch) * (pbrake && v < 0.5 ? 0 : 0.7);           // hills; the parking brake holds it
       if (v > 4 && over > 0.8) a -= Math.sign(vf) * 2.5 * (over - 0.8);     // tyre scrub: a long hard turn bleeds speed
     }
@@ -787,7 +792,8 @@ export async function init(ctx) {
     S.bbv += (-S.bb * 110 - S.bbv * 8) * dt; S.bb += S.bbv * dt;
     S.spin = (S.spin - (S.vf / RW) * dt) % (Math.PI * 2);
     uni.uWheel.value.set(S.spin, -S.steer, 0, 0);
-    if (S.gear < 2 && vv > (S.gear ? 11.5 : 6.2)) S.gear++;
+    S.shift -= dt;
+    if (S.gear < 2 && vv > (S.gear ? 11.5 : 6.2)) { S.gear++; S.shift = SHIFT; }
     else if (S.gear > 0 && vv < (S.gear === 2 ? 9.5 : 4.6)) S.gear--;
     const rpm = Math.max(600 + (vv < 2 ? 700 * Math.max(0, thr) : 0), vv * 98.1 * GEARS[S.gear]);   // 0.442 rev/m x 60 x 3.7 final drive
     S.rpm += (rpm - S.rpm) * (1 - Math.exp(-7 * dt));

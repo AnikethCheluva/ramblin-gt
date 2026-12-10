@@ -12,6 +12,7 @@
 //     gold: true letters all seven in gold (the autocross reward) }
 //   save key 'teamVehicles': { got: [keys] }
 import * as THREE from 'three';
+import { drag, pull } from '../core/motion.js';
 
 const NV = 7, G = 14;
 // Fallback bays [x, z, yaw] when the sccBays anchor (matched by key) is missing: "Team Row" in the SCC's west front lot (research/scc.md),
@@ -23,40 +24,43 @@ const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-// Handling (m/s, m/s²) relative to the Wreck (14 / 22 m/s). kLat: sideways grip (low = slides), hand: kLat on the drift
+// Handling (m/s, m/s², W/kg; vc, vo, acc, pw, cd: src/core/motion.js; eb: engine braking off the throttle). From the teams
+// (research/scc_vehicles.md): HT09 80 kW, 188 kg, 1.15 g off the line, 1.8 g in a bend, 77 mph; SR-4 65 mph; Conquest 2,774 lb
+// with the 340 hp S4 drivetrain. Road tests: LYRIQ AWD 0-60 mph in 4.6 s, quarter mile in 13 s, 118 mph. Class figures:
+// GTM about 80 hp and 70 mph, Baja 15 hp and 37 mph, kart 30 mph. Weights with the driver; the rest is estimated. kLat: sideways grip (low = slides), hand: kLat on the drift
 // button, susp: body spring stiffness, slope: how much hills slow it, regen: one-pedal decel, snd: engine voice.
 const DEFS = [
   { key: 'wreckracing', team: 'Wreck Racing', name: 'Conquest TS4', num: '42', short: 'Conquest', sub: '1987 Chrysler Conquest · Audi 4.2 V8 · AWD',
     wb: 2.44, hx: 0.74, rw: 0.31, len: [2.27, 2.08], hw: 0.88, top: 1.3, cam: [7.2, 2.0],
-    h: { vc: 20, vo: 28, acc: 7.5, brake: 11, grip: 10, kLat: 9, hand: 1.0, handYaw: 1.55, lock: 0.6, susp: 100, slope: 0.7 },
+    h: { vc: 20, vo: 67, acc: 8, pw: 120, cd: 0.00035, eb: 1.1, brake: 10, grip: 10.5, kLat: 9, hand: 1.0, handYaw: 1.55, lock: 0.6, susp: 100, slope: 0.7 },
     snd: { wave: 'sawtooth', f0: 34, f1: 105, gears: 6, lp: 520, gain: 0.07, peak: 90 },
     band: [0.66, 0.70, 0, 0], lo: '#14284B', mid: '#B3A369', edge: '#FFFFFF' },
   { key: 'solar', team: 'GT Solar Racing', name: 'SR-4 Aurora', num: '49', short: 'Aurora', sub: 'Solar multi-occupant car · 4 seats',
     wb: 3.0, hx: 0.68, rw: 0.28, len: [2.5, 2.5], hw: 0.92, top: 1.22, cam: [8.0, 2.1],
-    h: { vc: 12, vo: 16, acc: 2.6, brake: 7, grip: 7, kLat: 16, hand: 6, handYaw: 1.1, lock: 0.5, susp: 90, slope: 0.7, sun: 1.15 },
+    h: { vc: 13, vo: 29, acc: 1.7, pw: 20, cd: 0.00023, eb: 0.15, brake: 6, grip: 7, kLat: 16, hand: 6, handYaw: 1.1, lock: 0.5, susp: 90, slope: 0.7, sun: 1.05 },
     snd: { wave: 'sine', f0: 260, f1: 720, gears: 1, lp: 2000, gain: 0.012 } },
   { key: 'hytech', team: 'HyTech Racing', name: 'HT09', num: '204', short: 'HT09', sub: 'Formula SAE Electric · 4 in-wheel motors',
     wb: 1.535, hx: 0.6, rw: 0.235, len: [1.55, 1.42], hw: 0.74, top: 1.25, cam: [5.4, 1.45],
-    h: { vc: 24, vo: 32, acc: 11, brake: 15, grip: 17, kLat: 22, hand: 7, handYaw: 1.15, lock: 0.7, susp: 160, slope: 0.6 },
+    h: { vc: 22, vo: 34.4, acc: 11.3, pw: 285, cd: 0.0033, eb: 1.5, brake: 16, grip: 17.7, kLat: 22, hand: 7, handYaw: 1.15, lock: 0.7, susp: 160, slope: 0.6 },
     snd: { wave: 'triangle', f0: 140, f1: 1500, gears: 1, lp: 3200, gain: 0.03 },
     band: [0.30, 0.38, 0.014, 0.10], lo: '#0E0E10', mid: '#C9A85C', edge: '#F2F2EE' },
   { key: 'gtm', team: 'GT Motorsports', name: '2025 FSAE car', num: '38', short: 'GTM 38', sub: 'Formula SAE · 600 cc four-cylinder',
     wb: 1.535, hx: 0.6, rw: 0.235, len: [1.55, 1.42], hw: 0.74, top: 1.25, cam: [5.4, 1.45],
-    h: { vc: 22, vo: 30, acc: 9.5, brake: 14, grip: 14, kLat: 10, hand: 2.2, handYaw: 1.35, lock: 0.7, susp: 160, slope: 0.6 },
+    h: { vc: 22, vo: 31.5, acc: 9, pw: 175, cd: 0.0031, eb: 2, brake: 15, grip: 15, kLat: 10, hand: 2.2, handYaw: 1.35, lock: 0.7, susp: 160, slope: 0.6 },
     snd: { wave: 'sawtooth', f0: 110, f1: 460, gears: 6, lp: 2600, gain: 0.05 } },
   { key: 'baja', team: 'GT Off-Road', name: 'Baja car', num: '149', short: 'Baja 149', sub: 'Baja SAE · 15 hp single · CVT',
     wb: 1.5, hx: 0.68, rw: 0.30, len: [1.1, 1.0], hw: 0.82, top: 1.5, cam: [5.6, 1.9],
-    h: { vc: 13, vo: 17, acc: 6.5, brake: 9, grip: 8.5, kLat: 9, hand: 2.5, handYaw: 1.3, lock: 0.66, susp: 38, slope: 0.25, g: 10, off: true },
+    h: { vc: 13, vo: 16.5, acc: 5, pw: 32, cd: 0.0027, eb: 1.2, brake: 7, grip: 7, kLat: 9, hand: 2.5, handYaw: 1.3, lock: 0.66, susp: 38, slope: 0.25, g: 10, off: true },
     snd: { wave: 'square', f0: 38, f1: 120, gears: 1, lp: 900, gain: 0.04 },
     band: [0.62, 0.62, 0, 0], lo: '#5E4630', mid: '#5E4630', edge: '#000000' },
   { key: 'ecocar', team: 'EcoCAR', name: 'Cadillac LYRIQ', num: '', short: 'LYRIQ', sub: 'EV Challenge · AWD · one-pedal driving',
     wb: 3.09, hx: 0.85, rw: 0.38, len: [2.5, 2.5], hw: 1.0, top: 1.62, cam: [8.2, 2.3],
-    h: { vc: 16, vo: 22, acc: 5, brake: 9, grip: 9, kLat: 15, hand: 5, handYaw: 1.15, lock: 0.55, susp: 85, slope: 0.6, regen: 3 },
+    h: { vc: 16, vo: 52.7, acc: 6.5, pw: 110, cd: 0.00019, eb: 0.1, brake: 9, grip: 8.2, kLat: 15, hand: 5, handYaw: 1.15, lock: 0.55, susp: 85, slope: 0.6, regen: 3 },
     snd: { wave: 'sine', f0: 110, f1: 620, gears: 1, lp: 1600, gain: 0.014 },
     band: [0.56, 0.72, 0, 0], lo: '#8E9396', mid: '#3BB3AC', edge: '#000000' },
   { key: 'kart', team: 'RoboJackets', name: 'RoboRacing kart', num: '', short: 'Kart', sub: 'Autonomous electric go-kart',
     wb: 1.05, hx: 0.5, rw: 0.14, len: [0.95, 0.85], hw: 0.62, top: 1.0, cam: [4.2, 1.3],
-    h: { vc: 11, vo: 11, acc: 6, brake: 10, grip: 10, kLat: 14, hand: 3, handYaw: 1.3, lock: 0.8, susp: 200, slope: 0.7, auto: true },
+    h: { vc: 11, vo: 13.4, acc: 4, pw: 40, cd: 0.0018, eb: 0.8, brake: 8, grip: 12, kLat: 14, hand: 3, handYaw: 1.3, lock: 0.8, susp: 200, slope: 0.7, auto: true },
     snd: { wave: 'triangle', f0: 180, f1: 900, gears: 1, lp: 2400, gain: 0.018 } },
 ];
 
@@ -737,15 +741,16 @@ export async function init(ctx) {
     const vmax = (open ? H.vo : H.vc) * S.sunMul;
     let a = 0, braking = false;
     if (!S.air) {
-      if (thr > 0.05 && vf > -0.3 && vf < vmax * thr) a = H.acc * (open ? 1.15 : 1) * Math.pow(1 - vf / (vmax * thr), 0.7);
+      if (thr > 0.05 && vf > -0.3 && vf < vmax * thr) a = pull(H, v, vmax * thr);
       else if (thr < -0.05 && vf < 0.3 && vf > 5 * thr) a = -3.4 * Math.pow(1 - vf / (5 * thr), 0.7);
       else {
         if (thr * vf < 0 && Math.abs(thr) > 0.05) { a = -Math.sign(vf) * H.brake * Math.abs(thr); braking = true; }
-        a -= Math.sign(vf) * (0.3 + 0.0042 * vf * vf);
+        a -= Math.sign(vf) * H.eb;
         if (H.regen && Math.abs(thr) <= 0.05 && v > 0.2) { a -= Math.sign(vf) * H.regen; braking = true; }   // one-pedal driving
       }
       if (hand || pbrake) { a -= Math.sign(vf) * (pbrake ? 8 : 5); braking = braking || v > 0.5; }
-      if (vf > vmax) a -= (vf - vmax) * 1.2;
+      a -= Math.sign(vf) * drag(H, vf);
+      if (vf > vmax) a -= Math.min(2, (vf - vmax) * 1.2);   // Shift let go: it eases down to town speed
       a -= 9.8 * Math.sin(S.pitch) * (pbrake && v < 0.5 ? 0 : H.slope);
       if (v > 4 && over > 0.8) a -= Math.sign(vf) * 2.5 * (over - 0.8);
     }
