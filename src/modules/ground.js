@@ -14,6 +14,7 @@
 //   mesh you see, drawnAt(x, z) -> the same with the street or walk lying on it, decks (road decks and
 //   lids, no footbridges), krogTunnel, MOTORWAY (the motorway cross-section), approaches (where traffic stops before a
 //   junction, below), roadAt(id, x, z) }. collide.groundAt is wrapped here to count the drawn streets and walks.
+//   main.js calls pave(groups) when the landmarks are built: groundAt and drawnAt then count their paving too.
 
 import { TRENCH } from '../core/trench.js';
 import { CY_W } from '../core/data.js';
@@ -298,13 +299,11 @@ function raiseOver(batches, quads, lo, hi, [FX0, FZ0, FX1, FZ1]) {
 // The drawn height of the ribbons, for what stands on them: (x, z, top) -> the highest ribbon at (x, z) not above top, or
 // -Infinity. Paint, kerb faces and street furniture are left out. Reads the batches once and keeps the ribbons' quads
 // (a b c and b d c; d = c for a lone triangle) in 8 m cells, coordinates in 16 bits: 7 cm across, 4 mm up.
-function ribbonHeights(batches, [FX0, FZ0, FX1, FZ1]) {
-  const CS = 8, Y0 = -60, KX = 65535 / (FX1 - FX0), KZ = 65535 / (FZ1 - FZ0), KY = 65535 / 260;
-  const NX = Math.ceil((FX1 - FX0) / CS), NZ = Math.ceil((FZ1 - FZ0) / CS), cell = (v, k, n) => Math.min(n - 1, Math.floor(v / k / CS));
+function ribbonHeights(batches, box) {
+  const put = packer(box);
   let n = 0;
   for (const b of batches) n += b.idx.length / 3;
-  let Q = new Uint16Array(n * 12);
-  const start = new Uint32Array(NX * NZ + 1);
+  const Q = new Uint16Array(n * 12);
   const P = [0, 0, 0, 0];
   n = 0;
   for (const { pos, road, misc, idx } of batches) for (let i = 0; i < idx.length; i += 3) {
@@ -315,39 +314,149 @@ function ribbonHeights(batches, [FX0, FZ0, FX1, FZ1]) {
     if (T === T_ZEBRA || (T === T_PLAIN && (layer < 1 || layer > 3))) continue;
     const area = (o) => Math.abs((pos[b * 3] - pos[o * 3]) * (pos[c * 3 + 2] - pos[o * 3 + 2]) - (pos[b * 3 + 2] - pos[o * 3 + 2]) * (pos[c * 3] - pos[o * 3]));
     if (area(a) < 1e-4 && area(P[3]) < 1e-4) continue;   // upright
-    for (let k = 0, o = n * 12; k < 4; k++) {
-      const v = P[k] * 3;
-      Q[o++] = Math.max(0, Math.min(65535, (pos[v] - FX0) * KX + 0.5)); Q[o++] = (pos[v + 1] - Y0) * KY + 0.5; Q[o++] = Math.max(0, Math.min(65535, (pos[v + 2] - FZ0) * KZ + 0.5));
-    }
+    for (let k = 0; k < 4; k++) put(Q, n * 12 + k * 3, pos, P[k] * 3);
     n++;
   }
+  return quadHeights(Q.slice(0, n * 12), box, 8);
+}
+const QY0 = -60, QKY = 65535 / 260;
+const packer = ([x0, z0, x1, z1]) => {
+  const kx = 65535 / (x1 - x0), kz = 65535 / (z1 - z0);
+  return (Q, o, P, v) => { Q[o] = Math.max(0, Math.min(65535, (P[v] - x0) * kx + 0.5)); Q[o + 1] = (P[v + 1] - QY0) * QKY + 0.5; Q[o + 2] = Math.max(0, Math.min(65535, (P[v + 2] - z0) * kz + 0.5)); };
+};
+// Q: quads packed as above. CS: cell size (m). buckets: fewer lists than cells, which then share them (for quads that
+// lie in a few places of a big box).
+function quadHeights(Q, [FX0, FZ0, FX1, FZ1], CS, buckets) {
+  const Y0 = QY0, KY = QKY, KX = 65535 / (FX1 - FX0), KZ = 65535 / (FZ1 - FZ0), n = Q.length / 12;
+  const NX = Math.ceil((FX1 - FX0) / CS), NZ = Math.ceil((FZ1 - FZ0) / CS), cell = (v, k, n) => Math.min(n - 1, Math.floor(v / k / CS));
+  const M = buckets || NX * NZ, start = new Uint32Array(M + 1);
   const cells = (q, f) => {
     const o = q * 12, x1 = cell(Math.max(Q[o], Q[o + 3], Q[o + 6], Q[o + 9]), KX, NX), z1 = cell(Math.max(Q[o + 2], Q[o + 5], Q[o + 8], Q[o + 11]), KZ, NZ);
-    for (let j = cell(Math.min(Q[o + 2], Q[o + 5], Q[o + 8], Q[o + 11]), KZ, NZ); j <= z1; j++) for (let i = cell(Math.min(Q[o], Q[o + 3], Q[o + 6], Q[o + 9]), KX, NX); i <= x1; i++) f(j * NX + i, q);
+    for (let j = cell(Math.min(Q[o + 2], Q[o + 5], Q[o + 8], Q[o + 11]), KZ, NZ); j <= z1; j++) for (let i = cell(Math.min(Q[o], Q[o + 3], Q[o + 6], Q[o + 9]), KX, NX); i <= x1; i++) f((j * NX + i) % M, q);
   };
   for (let q = 0; q < n; q++) cells(q, (c) => { start[c]++; });
   for (let c = 0, t = 0; c < start.length; c++) start[c] = t += start[c];   // (ends for now: filling counts them down)
-  const list = new Uint32Array(start[NX * NZ]);
+  const list = new (n < 65536 ? Uint16Array : Uint32Array)(start[M]);
   for (let q = 0; q < n; q++) cells(q, (c, q) => { list[--start[c]] = q; });
-  const quads = Q = Q.slice(0, n * 12);   // (Q too: the function below keeps this whole scope alive)
   return (x, z, top) => {
     const X = (x - FX0) * KX, Z = (z - FZ0) * KZ, i = Math.floor((x - FX0) / CS), j = Math.floor((z - FZ0) / CS);
     if (!(i >= 0 && j >= 0 && i < NX && j < NZ)) return -Infinity;
     let y = -1;
-    const lim = (top - Y0) * KY;
-    for (let e = start[j * NX + i], e1 = start[j * NX + i + 1]; e < e1; e++) {
-      const o = list[e] * 12, bx = quads[o + 3], by = quads[o + 4], bz = quads[o + 5], cx = quads[o + 6], cy = quads[o + 7], cz = quads[o + 8];
+    const lim = (top - Y0) * KY, c = (j * NX + i) % M;
+    for (let e = start[c], e1 = start[c + 1]; e < e1; e++) {
+      const o = list[e] * 12, bx = Q[o + 3], by = Q[o + 4], bz = Q[o + 5], cx = Q[o + 6], cy = Q[o + 7], cz = Q[o + 8];
+      const s = (bz - cz) * (X - cx) + (cx - bx) * (Z - cz);
       for (let t = 0; t < 12; t += 9) {   // triangles a b c and d b c
-        const ax = quads[o + t], az = quads[o + t + 2], det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
-        if (!det) continue;
-        const l = ((bz - cz) * (X - cx) + (cx - bx) * (Z - cz)) / det, m = ((cz - az) * (X - cx) + (ax - cx) * (Z - cz)) / det;
-        if (l < -0.001 || m < -0.001 || l + m > 1.001) continue;
-        const h = l * quads[o + t + 1] + m * by + (1 - l - m) * cy;
+        const ax = Q[o + t], az = Q[o + t + 2], det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz), l = s / det;
+        if (!det || l < -0.001 || l > 1.001) continue;
+        const m = ((cz - az) * (X - cx) + (ax - cx) * (Z - cz)) / det;
+        if (m < -0.001 || l + m > 1.001) continue;
+        const h = l * Q[o + t + 1] + m * by + (1 - l - m) * cy;
         if (h > y && h <= lim) y = h;
       }
     }
     return y < 0 ? -Infinity : y / KY + Y0;
   };
+}
+
+// The floors landmarks lay over the ground (paving, plazas, beds, lawns), as quads for quadHeights. A floor is a piece of
+// joined up-facing triangles, level enough to walk on, that has 40 m2 or a quarter of what lies under NEAR also under HI
+// and is wide: benches, rims and low walls have a mean width (twice the area over the length of the outline) under WIDE.
+// A kerb is narrow too, but all of it lies under KERB.
+// Water is blue. What lies less than LO over the ground is left out, and what lies over REACH: there a floor needs a
+// collider. (Where the ground falls away under a plaza, its floor is the same one.)
+const LO = 0.04, HI = 0.35, NEAR = 0.6, REACH = 2, WIDE = 0.6, KERB = 0.25;
+export function pavingQuads(groups, heightAt, box) {
+  const L = levelTriangles(groups, heightAt), { tri, top } = L, n = top.length, { id, part, slots } = joinCorners(tri, n), floor = wide(L, n, id, part, slots);
+  const put = packer(box), Q = new Uint16Array(n * 12), has = (i, v) => id[i * 3] === v || id[i * 3 + 1] === v || id[i * 3 + 2] === v;
+  let q = 0, last = -1;   // last: the triangle of the quad before, while it is alone
+  for (let i = 0; i < n; i++) {
+    if (top[i] < LO || !floor[part[i]]) continue;
+    let a = -1, d = -1, common = 0;   // the corners the two do not share
+    if (last >= 0) for (let k = 0; k < 3; k++) { if (has(i, id[last * 3 + k])) common++; else a = k; if (!has(last, id[i * 3 + k])) d = k; }
+    if (common === 2 && d >= 0) {   // one quad: a b c and d b c
+      for (let k = 0; k < 3; k++) put(Q, q * 12 - 12 + k * 3, tri, last * 9 + ((a + k) % 3) * 3);
+      put(Q, q * 12 - 3, tri, i * 9 + d * 3);
+      last = -1;
+    } else {
+      for (let k = 0; k < 4; k++) put(Q, q * 12 + k * 3, tri, i * 9 + Math.min(k, 2) * 3);
+      last = i; q++;
+    }
+  }
+  return Q.slice(0, q * 12);
+}
+// (These run once, on 0.5M triangles. One loop each: a loop compiles alone, so boot pays for few recompilations.)
+// -> tri: x y z of three corners; mid, top: how far the middle and the highest sample are over the ground.
+const AT = [0.9, 0.05, 0.05, 0.34, 0.05, 0.9, 0.05, 0.33];   // where a triangle is sampled: near the corners, last the middle
+function levelTriangles(groups, heightAt) {
+  const out = { tri: [], mid: [], top: [] };
+  const scan = (o) => {
+    const A = o.geometry?.attributes, P = A?.position?.array;
+    if (!o.isMesh || o.isInstancedMesh || !P || A.position.itemSize !== 3 || [].concat(o.material)[0].transparent) return;
+    const e = o.matrixWorld.elements, I = o.geometry.index?.array;
+    let W = P;   // corners in the world: most landmarks are built there
+    if (e.some((v, k) => v !== (k % 5 ? 0 : 1))) {
+      W = new Float32Array(P.length);
+      for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) W[i + k] = e[k] * P[i] + e[4 + k] * P[i + 1] + e[8 + k] * P[i + 2] + e[12 + k];
+    }
+    levelIn(W, I, A.color, heightAt, out);
+  };
+  for (const g of groups) { g.updateMatrixWorld(); g.traverseVisible(scan); }
+  return out;
+}
+function levelIn(W, I, C, heightAt, { tri, mid, top }) {
+  for (let i = 0, n = I ? I.length : W.length / 3; i + 2 < n; i += 3) {
+    const a = (I ? I[i] : i) * 3, b = (I ? I[i + 1] : i + 1) * 3, c = (I ? I[i + 2] : i + 2) * 3, x = W[a], y = W[a + 1], z = W[a + 2];
+    const ux = W[b] - x, uz = W[b + 2] - z, vx = W[c] - x, vz = W[c + 2] - z, Y = uz * vx - ux * vz;
+    if (Y < 1e-4) continue;
+    const uy = W[b + 1] - y, vy = W[c + 1] - y, X = uy * vz - uz * vy, Z = ux * vy - uy * vx;
+    if (Y * Y < 0.64 * (X * X + Y * Y + Z * Z)) continue;   // over 37 degrees
+    if (y - heightAt(x, z) > REACH + 1.2 * (Math.abs(ux) + Math.abs(uz) + Math.abs(vx) + Math.abs(vz))) continue;   // a roof, a sill: nowhere near
+    let lo = 9, hi = -9, d = 0;
+    for (let k = 0; k < 4; k++) {
+      const s = AT[k], t = AT[k + 4];
+      d = y + s * uy + t * vy - heightAt(x + s * ux + t * vx, z + s * uz + t * vz);
+      if (d < lo) lo = d;
+      if (d > hi) hi = d;
+    }
+    if (lo > REACH || hi < 0 || (C && C.getZ(a / 3) > 2 * C.getX(a / 3) + 0.02)) continue;
+    tri.push(x, y, z, W[b], W[b + 1], W[b + 2], W[c], W[c + 1], W[c + 2]);
+    mid.push(d); top.push(hi);
+  }
+}
+// Triangles with a common corner (2 cm) are one piece. -> part: a triangle of the piece each one is in; id: the first
+// corner at the place of each; slots: a hash table to use again.
+function joinCorners(tri, n) {
+  const part = new Int32Array(n), id = new Int32Array(n * 3), cm = new Int32Array(n * 9), mask = (1 << Math.ceil(Math.log2(n * 6 + 2))) - 1, slots = new Int32Array(mask + 1);
+  const of = (i) => { while (part[i] !== i) i = part[i] = part[part[i]]; return i; };
+  for (let i = 0; i < n * 9; i++) cm[i] = Math.round(tri[i] * 50);
+  for (let i = 0; i < n; i++) part[i] = i;
+  for (let v = 0; v < n * 3; v++) {
+    const x = cm[v * 3], y = cm[v * 3 + 1], z = cm[v * 3 + 2];
+    let h = Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791), f;
+    for (h ^= h >>> 15; (f = slots[h &= mask] - 1) >= 0 && (cm[f * 3] !== x || cm[f * 3 + 1] !== y || cm[f * 3 + 2] !== z); h++);
+    if (f < 0) { slots[h] = v + 1; id[v] = v; } else { id[v] = f; part[of((v / 3) | 0)] = of((f / 3) | 0); }
+  }
+  for (let i = 0; i < n; i++) part[i] = of(i);
+  return { part, id, slots };
+}
+// Which pieces are wide and low enough. An edge of the outline is one that is met once.
+function wide({ tri, mid, top }, n, id, part, slots) {
+  const area = new Float32Array(n), rim = new Float32Array(n), near = new Float32Array(n), low = new Float32Array(n), high = new Float32Array(n), mask = slots.length - 1;
+  slots.fill(0);
+  for (let e = 0; e < n * 3; e++) {
+    const l = e % 3 === 2 ? e - 2 : e + 1, a = id[e], b = id[l], i = (e / 3) | 0, p = part[i], dx = tri[e * 3] - tri[l * 3], dz = tri[e * 3 + 2] - tri[l * 3 + 2], len = Math.sqrt(dx * dx + dz * dz);
+    let h = Math.imul(Math.min(a, b), 73856093) ^ Math.imul(Math.max(a, b), 19349663), f;
+    for (h ^= h >>> 15; (f = slots[h &= mask] - 1) >= 0; h++) { const g = id[f], j = id[f % 3 === 2 ? f - 2 : f + 1]; if ((g === a && j === b) || (g === b && j === a)) break; }
+    if (f < 0) { slots[h] = e + 1; rim[p] += len; } else rim[p] -= len;
+    if (e % 3) continue;
+    const v = i * 9, s = ((tri[v + 5] - tri[v + 2]) * (tri[v + 6] - tri[v]) - (tri[v + 3] - tri[v]) * (tri[v + 8] - tri[v + 2])) / 2;
+    area[p] += s;
+    if (top[i] > high[p]) high[p] = top[i];
+    if (mid[i] < NEAR) near[p] += s;
+    if (mid[i] < HI) low[p] += s;
+  }
+  return area.map((s, p) => ((2 * s >= WIDE * rim[p] || high[p] < KERB) && low[p] > 0 && low[p] >= Math.min(40, near[p] / 4) ? 1 : 0));
 }
 
 // Of the stop lines that traffic in the same lanes meets within 15 m (45 m where sameJunction says they belong to one
@@ -2829,9 +2938,11 @@ export async function init(ctx) {
     });
   }
   const ribbon = ribbonHeights([...batches.values()], fineB);
-  // Feet and wheels stand on the drawn ribbons, not on the terrain 4-10 cm under them.
+  // Feet and wheels stand on the drawn ribbons, not on the terrain 4-10 cm under them, and on the landmarks' paving
+  // (ctx.ground.pave, once they are built).
   const bare = ctx.collide.groundAt;
-  ctx.collide.groundAt = (x, z, y = Infinity, stepUp = 0.5) => Math.max(bare(x, z, y, stepUp), ribbon(x, z, y + stepUp));
+  let paving = () => -Infinity;
+  ctx.collide.groundAt = (x, z, y = Infinity, stepUp = 0.5) => Math.max(bare(x, z, y, stepUp), ribbon(x, z, y + stepUp), paving(x, z, y + stepUp));
   for (const [k, b] of batches) if (b.idx.length) group.add(toMesh(b, `ground:roads:${k}`));
   const nBlocks = batches.size;
   batches.clear();   // the JS arrays are in the meshes now; init's closures would otherwise keep them alive
@@ -3128,7 +3239,13 @@ export async function init(ctx) {
     visibleAt(x, z) { const d = deckAt(x, z); return d && !d.east ? deckH(d, x, z) : inFiveM(x, z) ? levelAt(x, z, H(x, z)) : h20(x, z); },
     // Height of the top of what is drawn: the ribbon lying on `base` (visibleAt, unless the caller knows better: the
     // terrain under a bridge), or base where there is none. collide.groundAt counts the ribbons too.
-    drawnAt(x, z, base = this.visibleAt(x, z)) { return Math.max(base, ribbon(x, z, base + 1)); },
+    // Both count the landmarks' paving.
+    drawnAt(x, z, base = this.visibleAt(x, z)) { return Math.max(base, ribbon(x, z, base + 1), paving(x, z, base + 1)); },
+    // The landmarks are built: groundAt and drawnAt count the floors they lay over the ground from now on (main.js).
+    pave(groups) {
+      const box = [T.x0, T.z0, T.xMax, T.zMax];
+      paving = quadHeights(pavingQuads(groups, H, box), box, 2, 65521);
+    },
     // Height of OSM way `id`'s ribbon at (x, z): the deck it rides (its own bridge, a motorway's approaches to its
     // bridge, the plaza lid), else visibleAt. For traffic, which cannot tell a bridge it drives on from one it passes
     // under by height alone.

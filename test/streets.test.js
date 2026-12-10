@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { laneFor, mayGo } from '../src/modules/npcs.js';
-import { oneLine } from '../src/modules/ground.js';
+import { oneLine, pavingQuads } from '../src/modules/ground.js';
 
 test('a car takes the nearest lane its turn code allows', () => {
   const c = ['l', '-', 'rt'];   // from the left; k counts from the kerb
@@ -48,4 +48,21 @@ test('every way has as many turn codes as lanes that way', () => {
       assert.ok(k === m || (r.tw && k === m + 1), `${r.id} ${code} on ${m} lanes`);
     }
   }
+});
+
+test('people stand on landmark paving and kerbs, not on benches or water', () => {
+  const flat = (x, y, z, w, d) => [x, y, z, x, y, z + d, x + w, y, z + d, x, y, z, x + w, y, z + d, x + w, y, z];   // up-facing rectangle
+  const quads = (pos, blue) => pavingQuads([{ updateMatrixWorld() {}, traverseVisible(f) {
+    f({ isMesh: true, material: {}, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
+      geometry: { index: null, attributes: { position: { array: new Float32Array(pos), itemSize: 3 }, color: { getX: () => 0.1, getZ: () => (blue ? 0.6 : 0.1) } } } });
+  } }], () => 0, [-50, -50, 50, 50]).length / 12;
+  assert.equal(quads(flat(0, 0.15, 0, 4, 4)), 1);   // a slab: its two triangles make one quad
+  assert.equal(quads([...flat(0, 0.15, 0, 0.4, 4), ...flat(0.4, 0.15, 0, 0.4, 4), ...flat(0.8, 0.15, 0, 0.4, 4)]), 3);   // laid in strips
+  assert.equal(quads(flat(0, 0.15, 0, 0.3, 9)), 1);   // a kerb
+  assert.equal(quads(flat(0, 0.3, 0, 0.3, 9)), 0);   // a low wall
+  assert.equal(quads([...flat(0, 0.15, 0, 4, 4), 4, 0.15, 0, 4, 0.15, 4, 9, 1.4, 4, 4, 0.15, 0, 9, 1.4, 4, 9, 1.4, 0]), 2);   // a plaza that the ground falls away from
+  assert.equal(quads(flat(0, 0.45, 0, 2, 2)), 0);   // a bench
+  assert.equal(quads(flat(0, 0.15, 0, 4, -4)), 0);   // faces down
+  assert.equal(quads(flat(0, 0.02, 0, 4, 4)), 0);   // paint
+  assert.equal(quads(flat(0, 0.15, 0, 4, 4), true), 0);   // water
 });

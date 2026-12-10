@@ -161,7 +161,10 @@ area `0.5 * sum(x_i z_{i+1} - x_{i+1} z_i)`, holes negative. Outward normal of a
 
 ### Ground (`ctx.ground`, header of src/modules/ground.js)
 - Heights: `heightAt` is bare terrain, `surfaceAt` terrain or deck, `visibleAt` the mesh you see, `drawnAt` the same
-  with the street or walk lying on it. `collide.groundAt` counts drawn streets, walks and kerbs too. `coverAt` gives the class.
+  with the street or walk lying on it. `collide.groundAt` counts drawn streets, walks and kerbs too, and once the landmarks are
+  built both count the floors these lay up to 35 cm over the ground, and what joins them up to 2 m (`ctx.ground.pave`: pieces
+  on average over 0.6 m wide, or kerbs under 25 cm, and not blue like water), so a plaza needs no collider. People step up
+  0.5 m: a seat wall or planter they should stop at is `walkable: false`. `coverAt` gives the class.
 - `approaches[]`, one per arm of a junction (a service drive can have one): `{ id, node, nx, nz, x, z, tx, tz, hw, l, r,
   lanes, lw, signal, stop (0 none, 1 stop sign, 2 all-way), rx, rz, sk (bar direction and stretch), bikes (gap in the
   bar), fork }`. The module also exports `oneLine`.
