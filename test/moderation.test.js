@@ -8,7 +8,7 @@ const same = (text) => assert.equal(moderate(text), text);
 test('stars swearing, also when disguised', () => {
   assert.equal(moderate('what the fuck'), 'what the ****');
   assert.equal(moderate('FUCKING shit!'), '****ING ****!');
-  for (const text of ['sh1t', 'f.u.c.k', 'f u c k', 'fuuuuck', 'fvck', 'ｆｕｃｋ', 'fúck', 'fuсk', '@sshole']) assert.doesNotMatch(moderate(text), /[a-z0-9ｆｕｃｋúс$@]{2}/i, text);
+  for (const text of ['sh1t', 'f.u.c.k', 'f u c k', 'f _ u _ c _ k', 'f$u$c$k', '$h!t', 'fuuuuck', 'fvck', 'ｆｕｃｋ', 'fúck', 'fuсk', '@sshole']) assert.doesNotMatch(moderate(text), /[a-z0-9ｆｕｃｋúс$@]{2}/i, text);
   assert.equal(moderate('🐝 shit 🐝'), '🐝 **** 🐝');
 });
 
@@ -44,7 +44,8 @@ test('names: no swearing, links or staff names', () => {
 });
 
 test('stays fast on hostile text', () => {
-  const start = performance.now();
-  for (const c of ['a', 's', 'n1', 'f.', 'k ', '1', '1 ', 'a.', '-a.', '$', '!|']) moderate(c.repeat(240).slice(0, 240));
-  assert.ok(performance.now() - start < 200, `${performance.now() - start} ms`);
+  const start = process.cpuUsage();   // CPU time: wall time fails on a busy machine
+  for (const c of ['a', 's', 'n1', 'f.', 'k ', '1', '1 ', 'a.', '-a.', '$', '$s', '+', '!|']) moderate(c.repeat(240).slice(0, 240));
+  const ms = process.cpuUsage(start).user / 1000;
+  assert.ok(ms < 80, `${ms} ms`);
 });

@@ -17,16 +17,18 @@ const ALLOW = /snigger|shii?take|scunthorpe/g;   // words that contain one of th
 // Look-alikes, after fold(): digits and symbols used as letters.
 const LOOK = { a: 'a4@', b: 'b8', e: 'e3', g: 'g9', i: 'i1!|', l: 'l1|', o: 'o0', s: 's5$', t: 't7+', u: 'uv' };
 const HOMOGLYPH = Object.fromEntries([...'аaеeіiоoрpсcуyхxкkмmтtһhѕsјjԁdӏlαaοoρpνvιiκkτtυuıiɡgøo'].reduce((all, c, i, s) => (i % 2 ? all : [...all, [c, s[i + 1]]]), []));
+const symbols = (c) => (LOOK[c] || '').replace(/[a-z0-9]/g, '');
 const EDGE = ['(?<![a-z0-9])', '(?![a-z0-9])'];
 function compile(entry) {
   const whole = entry[0] === '=', word = entry.replace(/^[=^]/, '');
   const letters = [...word].map((c) => (c === ' ' ? ' ' : `[${LOOK[c] || c}]+`));
-  const join = (gap) => letters.map((l, i) => (l === ' ' ? '[^a-z0-9]+' : l + (i < letters.length - 1 && letters[i + 1] !== ' ' ? gap : ''))).join('');
+  // A gap never holds a symbol that also counts as one of the letters beside it: otherwise a row of $ takes seconds.
+  const join = (gap, n) => letters.map((l, i) => (l === ' ' ? '[^a-z0-9]+' : l + (gap && i < letters.length - 1 && letters[i + 1] !== ' ' ? `[^a-z0-9${gap}${symbols(word[i])}${symbols(word[i + 1])}]${n}` : ''))).join('');
   const end = whole ? EDGE[1] : '';
   return [
     (/^[=^]/.test(entry) ? EDGE[0] : '') + join('') + end,       // plain, with repeated letters
-    EDGE[0] + join('[^a-z0-9\\s]*') + end,                       // f.u.c.k
-    EDGE[0] + join('[^a-z0-9]+') + EDGE[1],                      // f u c k
+    EDGE[0] + join('\\s', '*') + end,                            // f.u.c.k
+    EDGE[0] + join('a', '+') + EDGE[1],                          // f u c k
   ].join('|');
 }
 const starRe = new RegExp(STAR.map(compile).join('|'), 'g'), refuseRe = new RegExp(REFUSE.map(compile).join('|'), 'g');

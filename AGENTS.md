@@ -256,7 +256,16 @@ Shared named things. The owner sets them; readers must cope with them missing.
   when yours starts and set it back to `null` when yours ends or is stopped.
 - `ctx.camOverride = { pos, look }` (Vector3s) is a fixed or game camera; `null` gives the view back. `camera.fov` may change
   with it.
-- `ctx.multiplayer` (only where there is a server): `{ name, setName(text) }`.
+- `ctx.multiplayer` (only where there is a server): `{ name, setName(text), players, net }`. `players` lists the others online as
+  `{ id, x, y, z, yaw, mode, name }`; `net` sends and receives messages (`send`, `on`), for party.js.
+- Other players are drawn by the module that owns their vehicle. `makeVisual()` returns the object, and its
+  `userData.animate(dt, motion, character)` turns wheels, flaps wings and lights flames from the motion multiplayer.js estimates. A new
+  vehicle needs both, a mode `veh:<key>`, and its passenger seats in `SEATS` (room.js) and `SEAT_AT` (multiplayer.js).
+- A passenger's mode is `ride:<driver id>:<seat>`. Their browser follows the driver's car; the server only checks the seat.
+- `ctx.party` (party.js, described in its header; missing without a server): several players in one minigame. A game joins in
+  with `ctx.games.party({...})`, reports with `ctx.games.progress(v)`, and draws random numbers from `ctx.games.rand()` so that
+  everyone gets the same round. Numbers that arrive with `on()` come from another browser: check them.
+- Chat and names pass `server/moderation.js`. Keep it mild: strong swearing becomes stars, slurs are refused.
 - Save keys in use: look, hour, quality, autoQuality, settings, hotbar, pin, log, pos, guide, hints, games, dining, traditions, rockets,
   teamVehicles.
 - `ctx.wreck` (wreck.js): `{ object, pos, yaw, speed, occupied, park(pos, yaw) }`.

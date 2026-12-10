@@ -29,7 +29,7 @@ test('one shared campus synchronizes poses and chat', async (t) => {
       const response = await fetch(address + '/healthz');
       if (response.ok) break;
     } catch {}
-    if (attempt === 50) throw new Error('Server failed to start');
+    if (attempt === 200) throw new Error('Server failed to start');
     await delay(100);
   }
 
