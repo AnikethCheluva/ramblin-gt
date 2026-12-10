@@ -83,7 +83,7 @@ export async function init(ctx) {
     ui.results({
       kicker: `${name} · result`, title: g.title, value: g.show ?? (done ? show(value, unit) : null), medal, next,
       lines: s.old ? [...g.lines, { k: 'Old rules record', v: show(s.old, unit) }] : g.lines,
-      best: g.best ?? (isNew || (s.best == null ? null : show(s.best, unit))), again: g.retry && !party ? 'Retry' : false, map: g.x == null ? null : { x: g.x, z: g.z, name },
+      best: g.best ?? (isNew || (s.best == null ? null : show(s.best, unit))), again: g.retry && !(party && ctx.party.mine?.members.length > 1) ? 'Retry' : false, map: g.x == null ? null : { x: g.x, z: g.z, name },
     }).then((v) => { if (v === 'again') { again = true; g.retry(); again = false; } });
     ctx.emit('games:finish', { id, value, medal, isNew });
     return { medal, isNew };
@@ -116,8 +116,8 @@ export async function init(ctx) {
     if (c.t <= 0) { cd = null; c.go?.(); }
   }
   // ---------------------------------------------------------------- parties (src/modules/party.js)
-  // A party's round goes on under this player's pause menu or map.
-  const live = () => ctx.state === 'play' || (ctx.state === 'pause' && !!ctx.party?.playing);
+  // A party's round goes on under this player's pause menu or map, unless nobody else is in it.
+  const live = () => ctx.state === 'play' || (ctx.state === 'pause' && !!ctx.party?.playing && ctx.party.mine?.members.length > 1);
   let seeded = 0;
   function rand() {   // mulberry32: the same numbers for everyone in a party's round
     if (!ctx.party?.playing) return Math.random();

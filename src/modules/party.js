@@ -17,13 +17,18 @@
 //   isHost changes when the host leaves or hides the tab: whoever has it runs the world.
 //
 //   mine: the party this player is in, as the server sends it, or null.  playing: this player's round is on.
+//   host(id, opts, team): nobody else is online (ask() said 'open'): a round of one, which others may join later.
 //   list, seed, slot (this player's place among the members), others() -> [{ id, name, team, pos }] still in the round
 export async function init(ctx) {
   const net = ctx.multiplayer?.net, G = ctx.games, A = ctx.avatar, ui = ctx.ui;
   if (!net) return;
   const D = document, el = (tag, cls, text) => { const e = D.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  const btn = (text, onclick, cls = 'rb-btn') => Object.assign(el('button', cls, text), { type: 'button', onclick });
-  const S = { list: [], round: 0, playing: false, idle: 0, seed: 0, sentT: 0, sent: null, progress: null, starting: false };
+  const btn = (text, onclick, cls = 'rb-btn', key = text) => {   // key: the button keeps the focus under this name when the panel is drawn again
+    const b = Object.assign(el('button', cls, text), { type: 'button', onclick });
+    b.dataset.k = key;
+    return b;
+  };
+  const S = { list: [], id: 0, round: 0, value: null, lost: 0, playing: false, idle: 0, seed: 0, sentT: 0, sent: null, progress: null, starting: false };
   const scores = new Map();     // player id -> progress in this round
   const handlers = new Map();
   const mine = () => S.list.find((p) => p.members.some((m) => m.id === net.id)) || null;
@@ -45,16 +50,20 @@ export async function init(ctx) {
     if (was?.id === now?.id && was?.state === 'play' && now.state === 'lobby') closed(now);
     if (was?.id === now?.id && now && was.host !== now.host && now.host === net.id) ui.toast(now.state === 'play' && now.live ? 'You are the host now. Keep this tab open.' : 'You are the host now.', 3200);
     if (now && was?.id === now.id) for (const m of now.members) if (m.id !== net.id && !was.members.some((w) => w.id === m.id)) ui.toast(`${net.nameOf(m.id)} joined the party`, 2200);
-    if (now && invited?.id === now.id) invite(null);
+    if (invited && (now || !S.list.some((p) => p.id === invited.id))) invite(null);
     render(); standings();
   });
   net.on('party:go', (msg) => go(msg));
-  net.on('party:invite', ({ id, from }) => { if (from !== net.id && !net.muted(from) && !mine() && S.list.some((p) => p.id === id)) invite({ id, from }); });
+  net.on('party:invite', ({ id, from }) => {
+    if (from === net.id || mine()?.id === id) { sent = { t: performance.now(), id, from }; render(); }
+    if (from === net.id) ui.toast('Invitation sent', 1800);
+    if (from !== net.id && !net.muted(from) && !mine() && S.list.some((p) => p.id === id)) invite({ id, from });
+  });
   net.on('party:out', ({ why }) => ui.toast(why === 'kicked' ? 'The host removed you from that party' : 'That party is over', 2800));
   net.on('pm', (msg) => {
     if (!S.playing || !Array.isArray(msg)) return;
     const [from, type, numbers] = msg;
-    if (type === 'prog') { if (Number.isFinite(numbers[0])) scores.set(from, numbers[0]); return; }
+    if (type === 'prog') { if (numbers[0] >= 0 && numbers[0] <= 1e6) scores.set(from, numbers[0]); return; }
     handlers.get(type)?.(from, numbers);
   });
 
@@ -64,7 +73,7 @@ export async function init(ctx) {
     if (!p || p.id !== id || ctx.state === 'title' || ctx.state === 'loading') return;
     if (!d) { op({ op: 'finish', round, value: null }); ui.toast('Refresh the page to play this game', 3200); return; }
     scores.clear();
-    Object.assign(S, { round, seed, playing: true, idle: 0, progress: null, sent: null });
+    Object.assign(S, { id, round, seed, value: null, playing: true, idle: 0, progress: null, sent: null });
     setOpen(false);
     if (ctx.state !== 'play') ctx.setState('play');
     try { ctx.activity?.stop(); } catch (e) { ctx.report('party', e); }
@@ -78,13 +87,17 @@ export async function init(ctx) {
   function finish(value) {
     if (!S.playing) return false;
     S.playing = false;
-    op({ op: 'finish', round: S.round, value: Number.isFinite(value) ? value : null });
+    S.value = Number.isFinite(value) ? value : null;
+    op({ op: 'finish', round: S.round, value: S.value });
     return true;
   }
   function closed(now) {
     if (S.playing) { S.playing = false; try { ctx.activity?.stop(); } catch (e) { ctx.report('party', e); } }
-    const rows = ranked(now);
-    if (!now.live && rows.length > 1 && rows[0].done && rows[0].value != null) ui.toast(`${rows[0].id === net.id ? 'You win' : `${net.nameOf(rows[0].id)} wins`} · ${title(now)}`, 4200);
+    const rows = ranked(now), best = rows[0]?.value;
+    if (!now.live && rows.length > 1 && best != null && (best || def(now)?.lowerIsBetter)) {   // 0 points: nobody won
+      const who = rows[1].value === best ? 'Draw' : rows[0].id === net.id ? 'You win' : `${net.nameOf(rows[0].id)} wins`;
+      ui.toast(`${who} · ${title(now)}`, 4200);
+    }
     boardUntil = ctx.time + 20;
     unseen = true;
   }
@@ -93,15 +106,13 @@ export async function init(ctx) {
   let boardUntil = 0, unseen = false;
   const show = (p, v) => { const d = def(p); return d?.unit === 's' ? G.fmt(v) : `${Math.round(v * 10) / 10}${d?.unit ? ` ${v === 1 ? d.unit.replace(/(?<=ss)es$|(?<!s)s$/, '') : d.unit}` : ''}`; };
   // Finishers first in a race; by score otherwise. Those who did not finish go last.
-  function ranked(p) {
-    const low = def(p)?.lowerIsBetter, play = p.state === 'play';
-    const key = (m) => {
-      const prog = m.id === net.id ? S.progress : scores.get(m.id);
-      if (low) return m.done ? (m.value == null ? [2, 0] : [0, m.value]) : [1, -(prog || 0)];
-      return m.done ? (m.value == null ? [1, 0] : [0, -m.value]) : [0, -(prog || 0)];
-    };
-    return p.members.filter((m) => !m.wait && (play || m.done)).map((m) => [m, key(m)]).sort(([, a], [, b]) => a[0] - b[0] || a[1] - b[1]).map(([m]) => m);
+  function key(p, m) {
+    const prog = (m.id === net.id ? S.progress : scores.get(m.id)) || 0;
+    if (def(p)?.lowerIsBetter) return m.done ? (m.value == null ? [2, 0] : [0, m.value]) : [1, -prog];
+    return m.done ? (m.value == null ? [1, 0] : [0, -m.value]) : [0, -prog];
   }
+  const cmp = (p, m, n) => { const a = key(p, m), b = key(p, n); return a[0] - b[0] || a[1] - b[1]; };
+  const ranked = (p) => p.members.filter((m) => !m.wait && (p.state === 'play' || m.done)).sort((m, n) => cmp(p, m, n));
   function score(p, m) {
     if (m.done) return m.value == null ? 'out' : show(p, m.value);
     const v = m.id === net.id ? S.progress : scores.get(m.id);
@@ -110,10 +121,14 @@ export async function init(ctx) {
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   function standings() {
     const p = mine(), on = p && p.members.length > 1 && !p.live && (p.state === 'play' ? me(p) && !me(p).wait : ctx.time < boardUntil);
-    if (!on) { ui.panel('party', null); return; }
-    const rows = ranked(p), at = rows.findIndex((m) => m.id === net.id), n = p.state === 'play' && innerHeight > innerWidth ? 2 : 5, top = rows.slice(0, n);   // (upright phone: the game needs the room)
+    const rows = on ? ranked(p) : [];
+    if (!rows.length) { ui.panel('party', null); return; }   // also in the lobby once the host has picked another game
+    // On a phone the game's own panel needs the room: upright two rows, sideways only this player's place, on the button.
+    const at = rows.findIndex((m) => m.id === net.id), n = p.state === 'play' && innerHeight > innerWidth ? 2 : 5, top = rows.slice(0, n);
+    const place = (m) => 1 + rows.findIndex((o) => !cmp(p, o, m));   // a tie shares it
+    if (p.state === 'play' && innerHeight < 520) { ui.panel('party', null); open.textContent = `Party ${place(rows[at])}/${rows.length}`; return; }
     if (at >= n) top[n - 1] = rows[at];
-    ui.panel('party', `<div class="rb-k">${p.state === 'play' ? 'Party' : 'Party result'}</div>${top.map((m) => `<div class="rb-prow${m.id === net.id ? ' me' : ''}"><b>${rows.indexOf(m) + 1}</b><span>${esc(m.id === net.id ? 'You' : net.nameOf(m.id))}</span><i>${esc(score(p, m))}</i></div>`).join('')}`);
+    ui.panel('party', `<div class="rb-k">${p.state === 'play' ? 'Party' : 'Party result'}</div>${top.map((m) => `<div class="rb-prow${m.id === net.id ? ' me' : ''}"><b>${place(m)}</b><span>${esc(m.id === net.id ? 'You' : net.nameOf(m.id))}</span><i>${esc(score(p, m))}</i></div>`).join('')}`);
   }
 
   // ---------------------------------------------------------------- the panel
@@ -124,15 +139,19 @@ export async function init(ctx) {
     .rb-party { pointer-events: auto; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 12px; background: #01203d; box-sizing: border-box; overflow: auto;
       max-height: calc(100dvh / var(--ui) - var(--mp-top) - 58px - var(--sat, 0px) - var(--sab, 0px)); }
     .rb-touchui .rb-party { max-height: calc(100dvh - var(--mp-top) - 66px - var(--sat, 0px) - var(--sab, 0px)); }
+    @media (orientation: portrait) { .rb-touchui .rb-party { max-height: max(170px, calc(100dvh - var(--mp-top) - 212px - var(--sat, 0px) - var(--sab, 0px))); } }   /* above the touch buttons */
     .rb-party[hidden] { display: none; }
+    .rb-party:focus { outline: none; }
+    .rb-party :disabled { opacity: .7; cursor: default; }
     .rb-party h3 { margin: 0; font-size: 14px; }
     .rb-party p { margin: 0; color: var(--rb-t2); }
     .rb-party .row { display: flex; align-items: center; gap: 8px; min-height: 36px; }
     .rb-party .row > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .rb-party .row small { display: block; font-size: 12px; color: var(--rb-t2); overflow: hidden; text-overflow: ellipsis; }
+    .rb-party .row small { display: block; white-space: normal; font-size: 12px; color: var(--rb-t2); overflow: hidden; text-overflow: ellipsis; }
     .rb-party .row i { font-style: normal; color: var(--rb-t2); }
     .rb-party .acts { display: flex; flex-wrap: wrap; gap: 8px; }
     .rb-party .rb-btn, .rb-party select { min-height: 36px; padding: 0 12px; text-transform: none; letter-spacing: .04em; }
+    .rb-party .acts .rb-btn { padding: 0 10px; }   /* Start, Invite and Leave in one row */
     .rb-touchui .rb-party .rb-btn, .rb-touchui .rb-party select { min-height: 44px; }
     :is(.rb-party, .rb-invite) .go { background: var(--rb-buzz); color: #001c36; font-weight: 700; }
     .rb-party select { width: 100%; font: inherit; color: #fff; background: #001a33; border: 1px solid var(--rb-gold); border-radius: 0; }
@@ -149,10 +168,9 @@ export async function init(ctx) {
   const open = btn('Party', () => setOpen(box.hidden));
   open.dataset.party = ''; open.setAttribute('aria-expanded', 'false');
   net.panel.querySelector('.rb-mp-bar').appendChild(open);
-  const box = el('div', 'rb-panel rb-party'); box.hidden = true; box.tabIndex = -1;
+  const box = el('div', 'rb-panel rb-party'); box.hidden = true; box.tabIndex = -1; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Party');
   const card = el('div', 'rb-panel rb-invite'); card.hidden = true; card.setAttribute('role', 'status');
   net.panel.append(card, box);
-  let relock = false;
   function setOpen(on) {
     if (box.hidden !== on) return;
     box.hidden = !on;
@@ -160,27 +178,29 @@ export async function init(ctx) {
     D.documentElement.classList.toggle('rb-mp-open', on);
     if (on) {
       net.setChat(false, true);
-      unseen = false;
-      relock = ctx.input.state.locked;
+      unseen = false; menu = '';
+      net.relock = ctx.input.state.locked;
       render();
-      (box.querySelector('button, select') || box).focus();
+      box.focus();   // not a button: the next key may be meant for the game
       ctx.input.exitLock();
     } else if (box.contains(D.activeElement) || D.activeElement === open || D.activeElement === D.body) {
       ctx.canvas.focus();
-      if (relock && ctx.state === 'play') ctx.input.requestLock();
+      if (net.relock && ctx.state === 'play') ctx.input.requestLock();
     }
     open.classList.toggle('new', unseen);
   }
+  ctx.canvas.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') setOpen(false); });
   net.panel.addEventListener('keydown', (e) => { if (e.code === 'Escape' && !box.hidden) { setOpen(false); e.preventDefault(); e.stopPropagation(); } });
   addEventListener('keydown', (e) => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || ctx.state !== 'play' || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || ctx.state !== 'play' || (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !box.contains(e.target))) return;
     if (e.code === 'KeyP' && net.id) { e.preventDefault(); setOpen(box.hidden); }
     else if (e.code === 'KeyY' && invited) { e.preventDefault(); accept(); }
     else if (e.code === 'KeyN' && invited) { e.preventDefault(); invite(null); }
   });
 
-  // An invitation: a card under the chat bar for 20 s.
-  let invited = null, inviteT = 0;
+  // An invitation: a card under the chat bar for 20 s. sent: the last one from this player or party, one in 20 s.
+  let invited = null, inviteT = 0, sent = { t: -1e9, id: 0, from: '' };
+  const resting = (p) => performance.now() - sent.t < 20000 && (sent.from === net.id || sent.id === p.id);
   function invite(v) {
     invited = v; clearTimeout(inviteT);
     card.hidden = !v;
@@ -188,7 +208,7 @@ export async function init(ctx) {
     if (!v) return;
     const p = S.list.find((x) => x.id === v.id), touch = ctx.isTouch;
     card.append(el('span', '', `${net.nameOf(v.from)} invites you: ${title(p)}${p.state === 'play' && p.live ? ' (round on)' : ''}`),
-      btn(touch ? 'Join' : 'Y  Join', accept, 'rb-btn go'), btn(touch ? 'Not now' : 'N  Not now', () => invite(null)));
+      btn(touch ? 'Join' : 'Y  Join', accept, 'rb-btn go'), btn(touch ? 'Not now' : 'N  Not now', () => invite(null)), btn('Mute', () => { net.mute(v.from); invite(null); }));
     inviteT = setTimeout(() => invite(null), 20000);
   }
   function accept() { const v = invited; invite(null); if (v) join(v.id); }
@@ -211,7 +231,7 @@ export async function init(ctx) {
   function create(game, opts = 0, team = 0) { const d = G.parties.get(game); if (d) op({ op: 'create', game, opts, team, ...kind(d) }); }
   const start = () => { const p = mine(); if (p?.host === net.id) op({ op: 'start' }); };
 
-  let drawn = '';
+  let drawn = '', menu = '';   // menu: the member whose buttons (mute, remove) are shown
   function render() {
     const p = mine(), n = S.list.length;
     open.textContent = p ? `Party ${p.members.length}` : n ? `Party (${n})` : 'Party';
@@ -219,17 +239,18 @@ export async function init(ctx) {
     open.hidden = !net.id;
     if (!net.id) { setOpen(false); invite(null); }
     if (box.hidden) { drawn = ''; return; }
-    const key = JSON.stringify([S.list, net.online, p && p.members.map((m) => net.nameOf(m.id))]);
+    const key = JSON.stringify([S.list, net.online, S.playing, menu, p && [resting(p), p.members.map((m) => [net.nameOf(m.id), net.muted(m.id)])]]);
     if (key === drawn) return;
     drawn = key;
-    const at = [...box.querySelectorAll('button, select')].indexOf(D.activeElement), scroll = box.scrollTop;   // keep the keyboard's place
+    const focus = box.contains(D.activeElement) ? D.activeElement.dataset.k || '' : null, scroll = box.scrollTop;   // keep the keyboard's place
     box.textContent = '';
     if (p) inParty(p); else noParty();
     box.scrollTop = scroll;
-    if (at >= 0) (box.querySelectorAll('button, select')[at] || box.querySelector('button') || box).focus();
+    if (focus != null) (box.querySelector(`[data-k="${focus}"]:enabled`) || box).focus({ preventScroll: true });
   }
   function gamePicker(value) {
-    const s = el('select'); s.setAttribute('aria-label', 'Game');
+    const s = el('select'); s.setAttribute('aria-label', 'Game'); s.dataset.k = 'game';
+    s.onkeydown = (e) => { if (e.key.length === 1 && e.key !== ' ') e.preventDefault(); else if (/^Arrow/.test(e.key)) e.stopPropagation(); };   // W walks, it does not pick Wreck Parade
     for (const d of G.parties.values()) for (const o of d.options || [null]) s.append(new Option(d.title + (o ? ` · ${o.label}` : ''), `${d.id}:${o ? o.value : 0}`));
     s.value = value || s.options[0]?.value;
     return s;
@@ -240,7 +261,7 @@ export async function init(ctx) {
       const row = el('div', 'row'), who = el('span', '', title(p)), d = def(p), live = p.state === 'play' && p.live;
       who.append(el('small', '', `${net.nameOf(p.host)}${p.members.length > 1 ? ` +${p.members.length - 1}` : ''} · ${p.state === 'lobby' ? 'waiting to start' : live ? 'round on, join in' : 'playing, next round'}`));
       row.append(who);
-      if (d?.teams) d.teams.forEach((t, i) => row.append(btn(t, () => join(p.id, i)))); else row.append(btn('Join', () => join(p.id)));
+      if (d?.teams) d.teams.forEach((t, i) => row.append(btn(t, () => join(p.id, i), 'rb-btn', `${i}:${p.id}`))); else row.append(btn('Join', () => join(p.id), 'rb-btn', `join:${p.id}`));
       box.append(row);
     }
     if (!S.list.length) box.append(el('p', '', 'No parties yet. Pick a game, then invite everyone.'));
@@ -256,22 +277,37 @@ export async function init(ctx) {
       s.onchange = () => { const [g, o] = s.value.split(':'); op({ op: 'game', game: g, opts: +o, ...kind(G.parties.get(g)) }); };
       box.append(s);
     } else if (d?.options) box.append(el('p', '', d.options.find((o) => o.value === p.opts)?.label || ''));
+    // the buttons first: the list of members may be long
+    if (host) acts.append(lobby ? btn(p.round ? 'Play again' : 'Start', start, 'rb-btn go', 'start') : btn('End the round', () => op({ op: 'end' })));
+    else if (lobby) box.append(el('p', '', `Waiting for ${net.nameOf(p.host)} to start.`));
+    if (p.live && !lobby && !p.ending && me(p).done && !S.playing) acts.append(btn('Join again', () => join(p.id, me(p).team), 'rb-btn go'));
+    const rest = net.online - p.members.length;
+    if (rest > 0) {
+      const b = btn(resting(p) ? 'Invited' : rest > 1 ? `Invite all ${rest}` : 'Invite', () => op({ op: 'invite' }), 'rb-btn', 'invite');
+      b.disabled = resting(p);
+      acts.append(b);
+    }
+    acts.append(btn('Leave', leave));
+    box.append(acts);
     const order = p.round ? [...ranked(p), ...p.members.filter((m) => !ranked(p).includes(m))] : p.members;
     for (const m of order) {
-      const row = el('div', 'row'), self = m.id === net.id, who = el('span', '', self ? 'You' : net.nameOf(m.id));
+      const row = el('div', 'row'), self = m.id === net.id, name = net.nameOf(m.id), who = el('span', '', self ? 'You' : name);
       const note = [m.id === p.host && 'host', d?.teams?.[m.team], m.off && 'reconnecting', m.wait && 'plays next round'].filter(Boolean).join(' · ');
       if (note) who.append(el('small', '', note));
       row.append(who);
       if (m.done) row.append(el('i', '', m.value == null ? 'out' : show(p, m.value)));
-      if (self && d?.teams && lobby) row.append(btn(`Join ${d.teams[1 - m.team]}`, () => op({ op: 'team', team: 1 - m.team })));
-      if (host && !self) { const x = btn('✕', () => op({ op: 'kick', id: m.id })); x.setAttribute('aria-label', `Remove ${net.nameOf(m.id)}`); row.append(x); }
+      if (self && d?.teams && lobby) row.append(btn(`Join ${d.teams[1 - m.team]}`, () => op({ op: 'team', team: 1 - m.team }), 'rb-btn', 'team'));
       box.append(row);
+      if (self) continue;
+      const more = btn('⋯', () => { menu = menu === m.id ? '' : m.id; render(); }, 'rb-btn', `more:${m.id}`);
+      more.setAttribute('aria-label', host ? `Mute or remove ${name}` : `Mute ${name}`); more.setAttribute('aria-expanded', String(menu === m.id));
+      row.append(more);
+      if (menu !== m.id) continue;
+      const own = el('div', 'acts');
+      own.append(btn(net.muted(m.id) ? 'Unmute' : 'Mute', () => { net.mute(m.id); render(); }, 'rb-btn', `mute:${m.id}`));
+      if (host) own.append(btn('Remove from the party', () => op({ op: 'kick', id: m.id }), 'rb-btn', `kick:${m.id}`));
+      box.append(own);
     }
-    if (host) acts.append(lobby ? btn(p.round ? 'Play again' : 'Start', start, 'rb-btn go') : btn('End the round', () => op({ op: 'end' })));
-    else if (lobby) box.append(el('p', '', `Waiting for ${net.nameOf(p.host)} to start.`));
-    if (net.online > p.members.length) acts.append(btn(`Invite everyone (${net.online - p.members.length})`, () => { op({ op: 'invite' }); ui.toast('Invitation sent', 1800); }));
-    acts.append(btn('Leave', leave));
-    box.append(acts);
   }
   function leave() {
     const playing = S.playing;
@@ -280,19 +316,20 @@ export async function init(ctx) {
     if (playing) try { ctx.activity?.stop(); } catch (e) { ctx.report('party', e); }
   }
 
-  // games.js asks before a solo start while others are online: true: play alone; false: a party took over.
+  // games.js asks before a solo start while others are online: true: play alone; false: a party took over. 'open': a live game
+  // and nobody else online, so start it with host() and whoever comes later can join.
   // team: the side whose door they stand at, if the game has sides.
   async function ask(id, team) {
     const d = G.parties.get(id), p = mine();
-    if (!d || !net.id || net.online < 2) return true;
+    if (!d || !net.up) return true;
     if (p && (p.host !== net.id || p.state !== 'lobby')) return true;   // waiting in a lobby: play alone meanwhile
+    if (net.online < 2) return d.live ? 'open' : true;
     const choices = [{ label: 'Play solo', value: 'solo' }];
-    if (p) { if (p.members.length > 1) choices.push({ label: `Start for the party (${p.members.length})`, value: 'mine' }); }
+    if (p?.members.length > 1) choices.push({ label: `Start for the party (${p.members.length})`, value: 'mine' });
     else {
-      for (const q of S.list) if (q.game === id) choices.push({ label: `Join ${net.nameOf(q.host)}'s party (${q.members.length})`, value: q.id });
+      for (const q of S.list) if (q.game === id && q !== p) choices.push({ label: `Join ${net.nameOf(q.host)}'s party (${q.members.length})`, value: q.id });
       choices.push({ label: 'Start a party', value: 'new' });
     }
-    if (choices.length < 2) return true;
     const v = await ui.choose(d.title, choices);
     if (v === 'solo') return true;
     if (v === 'mine') { op({ op: 'game', game: id, opts: p.game === id ? p.opts : d.options?.[0].value || 0, ...kind(d) }); start(); }
@@ -306,7 +343,7 @@ export async function init(ctx) {
     get isHost() { return !S.playing || mine()?.host === net.id; },
     get seed() { return S.seed; }, get slot() { return Math.max(0, mine()?.members.findIndex((m) => m.id === net.id) ?? 0); },
     others: () => (S.playing ? mine()?.members || [] : []).filter((m) => m.id !== net.id && !m.done && !m.wait && !m.off).map((m) => ({ id: m.id, name: net.nameOf(m.id), team: m.team, pos: net.posOf(m.id) })),
-    create, join, leave, start, ask, finish, setOpen,
+    create, join, leave, start, ask, host(id, opts, team) { create(id, opts, team); op({ op: 'start' }); }, finish, setOpen,
     send(type, numbers, to = 'all') { if (S.playing) net.send('pm', [to, type, numbers]); },
     on(type, fn) { handlers.set(type, fn); },
     progress(v) { if (S.playing && Number.isFinite(v)) S.progress = v; },
@@ -323,6 +360,10 @@ export async function init(ctx) {
       }
       if ((t += dt) < 0.5) return;
       t = 0;
+      // The server still waits for a result: this player's start or result fell into a lost connection.
+      const p = mine(), m = me(p);
+      S.lost = p?.state === 'play' && !m.done && !m.wait && !S.playing ? S.lost + 0.5 : 0;
+      if (S.lost > 3) { S.lost = 0; op({ op: 'finish', round: p.round, value: S.id === p.id && S.round === p.round ? S.value : null }); }
       if (S.playing && S.progress !== S.sent) { S.sent = S.progress; ctx.party.send('prog', [S.progress]); }
       open.classList.toggle('new', unseen && box.hidden);
       render(); standings();

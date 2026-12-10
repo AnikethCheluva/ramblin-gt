@@ -82,12 +82,19 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   await delay(80);
   const snapshot = await waitForMessage(second, 'snapshot', () => second.send('snapshot'));
   assert.deepEqual(snapshot, [{ id: first.sessionId, ...pose, look }]);
-  const time = await waitForMessage(second, 'time', () => second.send('snapshot'));
+  second.send('snapshot'); second.send('snapshot');
+  const time = await waitForMessage(second, 'time', () => setTimeout(() => second.send('snapshot'), 1010));
   assert.equal(time.rate, DAY.rate);
   assert.ok(time.hour >= DAY.start && time.hour < DAY.start + 0.01, 'a fresh server starts at the default hour');
   const vehiclePose = { ...pose, seq: 2, mode: 'veh:solar' };
   const vehicle = await waitForMessage(second, 'poses', () => first.send('pose', vehiclePose));
   assert.equal(vehicle[0][6], 'veh:solar');
+  // The sender's clock goes out with the pose; of two that arrive together the newest counts, the other's teleport too.
+  const both = await waitForMessage(second, 'poses', () => {
+    first.send('pose', { ...vehiclePose, seq: 3, teleport: true });
+    first.send('pose', { ...vehiclePose, seq: 4, x: 8, t: 1234 });
+  });
+  assert.deepEqual(both, [[first.sessionId, 4, 8, pose.y, pose.z, pose.yaw, 'veh:solar', true, undefined, 1234]]);
   first.onMessage('chat', () => {});
   const chat = await waitForMessage(second, 'chat', () => first.send('chat', ' Hello campus '));
   assert.deepEqual(chat, { id: first.sessionId, text: 'Hello campus' });
@@ -107,7 +114,7 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   assert.match((await notice(() => first.send('name', 'Admin'))).text, /name/);
   for (const reply of [/friendly/, /friendly/, /muted for 5/, /muted for 5/]) {
     await delay(1010);
-    assert.match((await notice(() => first.send('chat', 'k y s'))).text, reply);
+    assert.match((await notice(() => first.send('chat', 'kys'))).text, reply);
   }
   assert.deepEqual(heard, []);
   // A refresh does not lift a mute; three different browsers can mute, one browser in three tabs cannot.

@@ -544,8 +544,9 @@ export async function init(ctx) {
         o.add(f);
         o.userData.animate = (dt, r) => {
           const s = Math.hypot(r.speed, r.vy);
-          on = s - sp > 2 * dt && r.vy > 0.5 ? 0.3 : on - dt;
-          sp = s; f.visible = on > 0; f.scale.y = 0.9 + 0.2 * Math.random();
+          sp += (s - sp) * (1 - Math.exp(-dt / 0.3));   // its speed some 0.3 s ago: from frame to frame it trembles
+          on = s - sp > 0.6 && r.vy > 0.5 ? 0.3 : on - dt;
+          f.visible = on > 0; f.scale.y = 0.9 + 0.2 * Math.random();
         };
       }
       if (chute) {

@@ -3,6 +3,7 @@ import { PoseBuffer } from './pose-buffer.js';
 
 const VERSION = 3;
 const INTERVAL = 1 / 15;
+const DELAY = 170;   // ms others are shown late: one pose interval, the server's 30 Hz and some jitter
 // Passengers: free seats per vehicle mode (server/room.js has the same). at: [right, up, back] m, where they show on the car;
 // cars without it have dark glass, so only the name is drawn.
 const SEATS = { wreck: 3, 'veh:solar': 3, 'veh:ecocar': 4, 'veh:wreckracing': 1 };
@@ -29,7 +30,7 @@ export async function init(ctx) {
   let teleport = false;
   let heartbeat = 0;
   let unread = 0;
-  let lookDirty = true;
+  let lookDirty = true;   // the look to send: the saved one under a round's outfit (A.worn, player.js)
   let lastLookSent = 0;
   let carT = 0;
   const names = new Map();
@@ -53,7 +54,8 @@ export async function init(ctx) {
   }
   const handlers = new Map();   // message type -> function, from ctx.multiplayer.net.on
   const muted = new Set();   // player ids hidden on this page
-  const nameOf = (id) => names.get(id) || 'Player ' + id.slice(-4);
+  const anon = (id) => 'Player ' + id.slice(-4);
+  const nameOf = (id) => names.get(id) || anon(id);
 
   // Shared time of day: while connected the server's clock sets the hour (not with ?hour= or ?snap, which pin it).
   const pinned = ctx.params.has('snap') || ctx.params.has('hour');
@@ -132,14 +134,16 @@ export async function init(ctx) {
   }
   ctx.vehicles = { make: makeForm };
 
-  // Nametag: a canvas sprite above the head, drawn on top of the world, constant size on screen.
+  // Nametag: a canvas sprite above the head, drawn on top of the world, constant size on screen (a share of its height, more on low screens).
+  const tagSize = (sprite) => { const k = Math.max(1, 700 / innerHeight); sprite.scale.set(0.16 * k, 0.03 * k, 1); };
+  ctx.on('resize', () => { for (const p of peers.values()) tagSize(p.tag); });
   function makeTag(text) {
     const c = document.createElement('canvas');
     c.width = 256; c.height = 48;
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, sizeAttenuation: false }));
-    sprite.scale.set(0.16, 0.03, 1);
+    tagSize(sprite);
     sprite.position.y = 2.15;
     sprite.renderOrder = 10;
     sprite.userData.draw = (t) => {
@@ -197,13 +201,16 @@ export async function init(ctx) {
     // For src/modules/party.js: the connection itself. on() handlers outlive a reconnect; online counts this player too.
     net: {
       get id() { return room?.sessionId || null; },
+      get up() { return !!room?.connection.isOpen; },   // false while it reconnects
       get online() { return peers.size + 1; },
       send(type, message) { room?.send(type, message); },
       on(type, fn) { handlers.set(type, fn); },
-      nameOf: (id) => (id === room?.sessionId ? myName : nameOf(id)),
+      nameOf: (id) => (id === room?.sessionId ? myName : muted.has(id) ? anon(id) : nameOf(id)),
       posOf: (id) => peers.get(id)?.poses.samples.at(-1) || null,
       muted: (id) => muted.has(id),
+      mute: (id) => (muted.has(id) ? unmute(id) : mute(id, false)),   // and back
       panel, setChat: (open) => setChat(open),
+      get relock() { return relock; }, set relock(v) { relock = v; },
     },
     get name() { return myName; },
     setName(text) {
@@ -216,10 +223,12 @@ export async function init(ctx) {
       return myName;
     },
   };
+  const toEnd = () => { messages.scrollTop = messages.scrollHeight; };
   function addLine(line) {
+    const follow = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 8 && !messages.querySelector('.rb-mp-act');   // not while reading back or muting someone
     messages.appendChild(line);
     while (messages.childElementCount > 50) messages.firstElementChild.remove();
-    messages.scrollTop = messages.scrollHeight;
+    if (follow) toEnd();
     return line;
   }
   function note(text) {
@@ -230,7 +239,13 @@ export async function init(ctx) {
   }
   const button = (text, onclick) => Object.assign(document.createElement('button'), { type: 'button', textContent: text, onclick });
   const peerTag = (id, show) => { const p = peers.get(id); if (p) p.tag.visible = show; };
-  // Mute works on this page only: it hides the player's messages and name tag. Report also tells the server.
+  function unmute(id) {
+    muted.delete(id);
+    peerTag(id, true);
+    for (const l of messages.querySelectorAll('[data-from]')) if (l.dataset.from === id) l.hidden = false;
+    for (const l of messages.querySelectorAll('[data-muted]')) if (l.dataset.muted === id) l.remove();
+  }
+  // Mute works on this page only: it hides the player's messages, name tag and name. Report also tells the server.
   function mute(id, report) {
     const name = nameOf(id);
     muted.add(id);
@@ -238,16 +253,11 @@ export async function init(ctx) {
     for (const line of messages.querySelectorAll('[data-from]')) if (line.dataset.from === id) line.hidden = true;
     if (report) room?.send('report', { id });
     const line = note((report ? 'Reported and muted ' : 'Muted ') + name + '. ');
-    const undo = button('Unmute', () => {
-      muted.delete(id);
-      peerTag(id, true);
-      for (const l of messages.querySelectorAll('[data-from]')) if (l.dataset.from === id) l.hidden = false;
-      line.remove();
-      input.focus();
-    });
+    line.dataset.muted = id;
+    const undo = button('Unmute', () => { unmute(id); input.focus(); });
     line.appendChild(undo);
     undo.focus();
-    messages.scrollTop = messages.scrollHeight;
+    toEnd();
   }
   function chatLine(id, text) {
     const line = document.createElement('div');
@@ -270,7 +280,7 @@ export async function init(ctx) {
   note('Say hi to everyone on campus. Be kind, and keep phone numbers and addresses private. ' + (ctx.isTouch ? 'Tap' : 'Click') + ' a name to mute or report.');
   const setOnline = (n) => { online.textContent = n > 0 ? n + ' online' : ''; };
   const toggle = panel.querySelector('[data-toggle]');
-  let relock = false;   // the mouse was captured when the chat opened: capture it again after
+  let relock = false;   // the mouse was captured when the chat or the party panel opened: capture it again after
   function setChat(open) {
     if (chat.hidden !== open) return;
     chat.hidden = !open;
@@ -281,6 +291,7 @@ export async function init(ctx) {
       unread = 0;
       toggle.textContent = 'Chat';
       relock = ctx.input.state.locked;
+      toEnd();
       (input.disabled ? toggle : input).focus();
       ctx.input.exitLock();
     } else {
@@ -289,8 +300,14 @@ export async function init(ctx) {
     }
   }
   toggle.onclick = () => setChat(chat.hidden);
-  // Freeing the mouse to type is not a pause (main.js listens after this module).
-  document.addEventListener('pointerlockchange', (e) => { if (!document.pointerLockElement && panel.contains(document.activeElement)) e.stopImmediatePropagation(); });
+  // Freeing the mouse for the chat or the party panel is not a pause (main.js listens after this module). A capture asked for
+  // before the panel opened arrives after it: free the mouse again. A click on the world goes back to the game.
+  document.addEventListener('pointerlockchange', (e) => {
+    const open = document.documentElement.classList.contains('rb-mp-open'), locked = !!document.pointerLockElement;
+    if (open && locked) { relock = true; ctx.input.exitLock(); }
+    if (open || (!locked && panel.contains(document.activeElement))) e.stopImmediatePropagation();
+  });
+  ctx.canvas.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') setChat(false); });
   addEventListener('keydown', (e) => {
     if (e.code !== 'Enter' || e.repeat || !room || ctx.state !== 'play' || panel.hidden || !chat.hidden || /^(INPUT|BUTTON|A)$/.test(e.target.tagName)) return;
     e.preventDefault();
@@ -321,7 +338,7 @@ export async function init(ctx) {
   }
 
   // ---------------------------------------------------------------- passengers: mode 'ride:<driver>:<seat>'
-  const A = ctx.avatar, ride = { driver: '', seat: 0, mode: '', place: true }, car = { id: '', pos: new THREE.Vector3() };
+  const A = ctx.avatar, ride = { driver: '', seat: 0, mode: '', place: true, at: new THREE.Vector3(), yaw: 0, retry: 0 }, car = { id: '', pos: new THREE.Vector3() };
   const riders = (driver) => {
     const s = new Set();
     for (const p of peers.values()) if (p.ride?.driver === driver) s.add(p.ride.seat);
@@ -338,15 +355,25 @@ export async function init(ctx) {
     }
     if (car.id) car.pos.copy(peers.get(car.id).root.position);
   }
-  function getIn() {
-    const p = peers.get(car.id);
-    if (!p) return;
-    const taken = riders(car.id);
+  function takeSeat(driver) {   // the first free one; false: none
+    const p = peers.get(driver), taken = riders(driver);
     let seat = 1;
     while (taken.has(seat)) seat++;
-    if (seat > SEATS[p.mode]) return;
-    Object.assign(ride, { driver: car.id, seat, mode: `ride:${car.id}:${seat}`, place: true });
-    A.setMode('ride');
+    if (!(seat <= SEATS[p?.mode])) return false;
+    Object.assign(ride, { driver, seat, mode: `ride:${driver}:${seat}`, place: true, yaw: p.motion.yaw });
+    ride.at.copy(p.root.position);
+    return true;
+  }
+  function getIn() { if (takeSeat(car.id)) A.setMode('ride'); }
+  // The server refused the seat. Why is known when the others' newest poses are here: someone was faster (take the next one),
+  // or the driver is out (followCar says so).
+  function unseat(mode) {
+    if (mode !== ride.mode || ride.retry) return;
+    ride.retry = setTimeout(() => {
+      ride.retry = 0;
+      if (A.mode !== 'ride' || mode !== ride.mode || ![...peers.values()].some((p) => p.mode === mode)) return;
+      if (!takeSeat(ride.driver)) getOut('That seat is taken');
+    }, DELAY + 130);
   }
   function getOut(text) { if (A.mode === 'ride') { A.setMode('walk'); if (text) ctx.ui.toast(text, 2600); } }
   A.modes.set('ride', {
@@ -356,12 +383,14 @@ export async function init(ctx) {
       A.yaw = A.camYaw = p.motion.yaw; A.camPitch = -0.18;
       Object.assign(A.cam, { dist: 7.5, height: 2.05, fov: 60, shoulder: 0, follow: true });
       ctx.ui.toast(`Riding with ${nameOf(ride.driver)}`, 2600);
+      ctx.emit('ui:buttons', { owner: 'ride', buttons: [{ action: 'interact', label: 'GET OUT' }, { action: 'jump', hidden: true }] });
     },
     exit() {
+      ctx.emit('ui:buttons', { owner: 'ride', buttons: [] });
       A.vel.set(0, 0, 0);
       if (!ride.place) return;
       const x0 = A.pos.x, y0 = A.pos.y, z0 = A.pos.z, rx = Math.cos(A.yaw), rz = Math.sin(A.yaw), side = ride.seat === 2 ? -1 : 1;
-      for (const [r, b] of [[1.6 * side, 0], [-1.6 * side, 0], [0, 3.2], [0, -3.2]]) {   // beside the car, level with it, not through a wall
+      for (const [r, b] of [[1.6 * side, 1.2 * (ride.seat >> 1)], [-1.6 * side, 0], [0, 3.2], [0, -3.2]]) {   // beside the car, level with it, not through a wall
         const x = x0 + rx * r - rz * b, z = z0 + rz * r + rx * b, g = ctx.collide.groundAt(x, z, y0 + 0.6);
         if (Math.abs(g - y0) > 0.6 || ctx.collide.segmentHit(x0, y0 + 0.5, z0, x, y0 + 0.5, z) < 1) continue;
         A.pos.set(x, g, z);
@@ -374,7 +403,13 @@ export async function init(ctx) {
   function followCar() {
     if (A.mode !== 'ride') return;
     const p = peers.get(ride.driver);
-    if (!p || !SEATS[p.mode] || ride.seat > SEATS[p.mode]) { getOut(p ? `${nameOf(ride.driver)} got out` : 'The driver left'); return; }
+    if (!p || !SEATS[p.mode] || ride.seat > SEATS[p.mode]) {
+      A.pos.copy(ride.at); A.yaw = ride.yaw;   // beside the car, not beside the driver who walks off
+      getOut(p ? `${nameOf(ride.driver)} got out` : 'The driver left');
+      return;
+    }
+    const last = p.poses.samples[0];   // the last place where the driver was still in it
+    if (SEATS[last.mode]) { ride.at.copy(last); ride.yaw = last.yaw; }
     if (p.root.position.distanceToSquared(A.pos) > 900) teleport = true;
     A.pos.copy(p.root.position); A.yaw = p.motion.yaw;
     A.vel.set(Math.sin(A.yaw) * p.motion.v, 0, -Math.cos(A.yaw) * p.motion.v);
@@ -424,16 +459,17 @@ export async function init(ctx) {
   const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
   function move(peer, dt, dx, dy, dz, yaw) {
     const m = peer.motion, o = peer.root.position, step = Math.max(dt, 0.001), k = ease(12, dt), jump = Math.hypot(dx, dy, dz) > 15;
-    const before = m.v, fx = Math.sin(yaw), fz = -Math.cos(yaw), turn = Math.atan2(Math.sin(yaw - m.yaw), Math.cos(yaw - m.yaw)) / step;
+    const fx = Math.sin(yaw), fz = -Math.cos(yaw), turn = Math.atan2(Math.sin(yaw - m.yaw), Math.cos(yaw - m.yaw)) / step;
     m.yaw = yaw;
-    if (jump) m.v = m.speed = m.vy = m.turn = 0;
+    if (jump) m.v = m.was = m.speed = m.vy = m.turn = 0;
     else {
       m.v += ((dx * fx + dz * fz) / step - m.v) * k;
       m.speed += (Math.hypot(dx, dz) / step - m.speed) * k;
       m.vy += (dy / step - m.vy) * k;
       m.turn += (turn - m.turn) * k;
     }
-    m.brake += ((Math.abs(m.v) > 0.5 && (Math.abs(before) - Math.abs(m.v)) / step > 2.5 ? 1 : 0) - m.brake) * ease(10, dt);
+    m.was += (Math.abs(m.v) - m.was) * ease(1 / 0.3, dt);   // the speed some 0.3 s ago: from frame to frame it trembles
+    m.brake += ((Math.abs(m.v) > 0.5 && m.was - Math.abs(m.v) > 0.3 * 2.5 ? 1 : 0) - m.brake) * ease(10, dt);   // over 2.5 m/s2
     m.night += ((ctx.U.uNight.value > 0.2 ? 1 : 0) - m.night) * ease(6, dt);
     if (o.distanceToSquared(ctx.camera.position) > 200 * 200) { m.air = peer.mode === 'buzz'; return; }
     const at = ctx.collide.groundAt, g = at(o.x, o.z, o.y, 0.5);
@@ -450,7 +486,7 @@ export async function init(ctx) {
     const r = peer.tilt.rotation, kt = ease(14, dt);
     r.x += (pitch - r.x) * kt; r.z += (roll - r.z) * kt;
   }
-  const newMotion = (yaw) => ({ v: 0, speed: 0, vy: 0, turn: 0, yaw, air: false, brake: 0, night: 0,   // m/s forward (signed), level, up; rad/s; 0-1 lamps
+  const newMotion = (yaw) => ({ v: 0, was: 0, speed: 0, vy: 0, turn: 0, yaw, air: false, brake: 0, night: 0,   // m/s forward (signed), level, up; rad/s; 0-1 lamps
     steer(wheelbase) { return Math.abs(this.v) < 0.4 ? 0 : Math.max(-0.55, Math.min(0.55, Math.atan((this.turn * wheelbase) / this.v))); } });
 
   function clearPeers() {
@@ -459,6 +495,15 @@ export async function init(ctx) {
     looks.clear();
     names.clear();
     setOnline(0);
+  }
+
+  // A pose is placed in time by its sender's clock: by its arrival, every hiccup of the network would show as a jerk.
+  // `lag`: from that clock to this one, on average. No t: an older page, or a snapshot.
+  function timeOf(peer, t, now) {
+    if (!Number.isFinite(t)) return now;
+    const d = now - t;
+    peer.lag = Math.abs(d - peer.lag) < 250 ? peer.lag + (d - peer.lag) * 0.1 : d;
+    return t + peer.lag;
   }
 
   function receivePose(pose) {
@@ -477,12 +522,12 @@ export async function init(ctx) {
       root.add(tilt, tag);
       ctx.scene.add(root);
       root.position.set(pose.x, pose.y, pose.z);
-      peer = { root, tilt, character, tag, form: null, poses: new PoseBuffer(), sample: {}, mode: 'walk', motion: newMotion(pose.yaw) };
+      peer = { root, tilt, character, tag, form: null, poses: new PoseBuffer(DELAY), lag: NaN, sample: {}, mode: 'walk', motion: newMotion(pose.yaw) };
       peers.set(pose.id, peer);
       tag.visible = !muted.has(pose.id);
       setForm(peer, pose.mode);
     }
-    if (peer.poses.add(pose, performance.now()) && pose.teleport) {
+    if (peer.poses.add(pose, timeOf(peer, pose.t, performance.now())) && pose.teleport) {
       peer.root.position.set(pose.x, pose.y, pose.z);
     }
   }
@@ -529,11 +574,11 @@ export async function init(ctx) {
         peers.get(id)?.tag.userData.draw(name);
       });
       room.onMessage('poses', (poses) => {
-        for (const [id, seq, x, y, z, yaw, mode, teleport, look] of poses) {
-          receivePose({ id, seq, x, y, z, yaw, mode, teleport, look });
+        for (const [id, seq, x, y, z, yaw, mode, teleport, look, t] of poses) {
+          receivePose({ id, seq, x, y, z, yaw, mode, teleport, look, t });
         }
       });
-      room.onMessage('unseat', (mode) => { if (mode === ride.mode) getOut('That seat is taken'); });
+      room.onMessage('unseat', unseat);
       for (const [type, fn] of handlers) room.onMessage(type, fn);
       room.onMessage('look', ({ id, look }) => {
         looks.set(id, look);
@@ -542,7 +587,7 @@ export async function init(ctx) {
       room.onMessage('left', ({ id }) => { const p = peers.get(id); if (p) dropPeer(p); peers.delete(id); looks.delete(id); names.delete(id); });
       room.onMessage('joined', () => { lastSent = null; });
       room.onMessage('chat', ({ id, name, text }) => {
-        if (id === room?.sessionId) { addLine(Object.assign(document.createElement('div'), { textContent: 'You: ' + text })); return; }
+        if (id === room?.sessionId) { addLine(Object.assign(document.createElement('div'), { textContent: 'You: ' + text })); toEnd(); return; }
         if (name) names.set(id, name);
         if (muted.has(id)) return;
         chatLine(id, text);
@@ -566,7 +611,7 @@ export async function init(ctx) {
         retry = 3;
       });
       sendName();
-      room.send('look', ctx.avatar.look);
+      room.send('look', { ...A.look, ...A.worn });
       lastLookSent = performance.now();
       lookDirty = false;
       room.send('snapshot');
@@ -582,6 +627,8 @@ export async function init(ctx) {
     }
   }
 
+  // Closing or reloading the page is leaving; a lost connection keeps the place for 30 s.
+  addEventListener('pagehide', () => { room?.leave().catch(() => {}); });
   ctx.on('teleport', () => { teleport = true; });
   ctx.on('player:look', () => { lookDirty = true; });
   ctx.on('modeChange', () => { lastSent = null; });
@@ -598,7 +645,7 @@ export async function init(ctx) {
         if (retry <= 0) connect();
       }
       if (room && lookDirty && performance.now() - lastLookSent >= 200) {
-        room.send('look', ctx.avatar.look);
+        room.send('look', { ...A.look, ...A.worn });
         lastLookSent = performance.now();
         lookDirty = false;
       }
@@ -613,7 +660,7 @@ export async function init(ctx) {
         const pose = { x: a.pos.x, y: a.pos.y, z: a.pos.z, yaw: a.yaw, mode: rk ? 'veh:yjsp_' + rk + (ctx.rockets?.state(rk)?.phase === 'chute' ? '_c' : '') : a.mode === 'stinger' ? BUS : a.mode === 'ride' ? ride.mode : a.mode };
         if (!lastSent || teleport || heartbeat >= 2 || Math.hypot(pose.x - lastSent.x, pose.y - lastSent.y, pose.z - lastSent.z) > 0.01 ||
             Math.abs(pose.yaw - lastSent.yaw) > 0.01 || pose.mode !== lastSent.mode) {
-          room.send('pose', { ...pose, seq: ++sequence, teleport });
+          room.send('pose', { ...pose, seq: ++sequence, teleport, t: Math.round(performance.now()) });
           lastSent = pose;
           heartbeat = 0;
           teleport = false;

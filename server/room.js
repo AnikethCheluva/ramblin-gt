@@ -31,6 +31,7 @@ export function validPose(pose, previousSequence = -1) {
 
 export class CampusRoom extends Room {
   maxClients = 40;
+  maxMessagesPerSecond = 300;   // beyond this the sender is cut off; play sends up to 60, and a phone's stalled connection delivers seconds of it at once
   autoDispose = false;
   players = new Map();
   pendingPoses = new Map();
@@ -91,7 +92,8 @@ export class CampusRoom extends Room {
       const poses = [];
       for (const pose of this.pendingPoses.values()) {
         const packed = [pose.id, pose.seq, pose.x, pose.y, pose.z, pose.yaw, pose.mode, pose.teleport];
-        if (pose.look) packed.push(pose.look);
+        if (pose.look || pose.t != null) packed.push(pose.look);
+        if (pose.t != null) packed.push(pose.t);
         poses.push(packed);
       }
       this.broadcast('poses', poses);
@@ -111,10 +113,12 @@ export class CampusRoom extends Room {
     });
     this.onMessage('name', (client, value) => {
       const player = this.players.get(client.sessionId);
-      const name = cleanName(value);
       const now = Date.now();
-      if (!player || !name || name === player.name || now - player.lastName < 1000) return;
+      if (!player || now - player.lastName < 1000) return;
       player.lastName = now;
+      const name = cleanName(value);
+      if (!name || name === player.name) return;
+      if (this.records.get(player.browser)?.mutedUntil > now) { client.send('notice', { text: 'You are muted. Others still see your old name.' }); return; }
       if (!nameAllowed(name)) { client.send('notice', { text: 'That name is not allowed here. Others still see your old name.' }); return; }
       player.name = name;
       this.broadcast('name', { id: client.sessionId, name });
@@ -151,11 +155,16 @@ export class CampusRoom extends Room {
       record.mutedUntil = Math.max(record.mutedUntil, now + SAFETY.reportMute);
       this.clients.getById(value.id)?.send('notice', { text: `Several players reported your messages. You are muted for ${SAFETY.reportMute / MIN} min.` });
     });
-    this.onMessage('snapshot', (client) => this.sendSnapshot(client));
+    this.onMessage('snapshot', (client) => {
+      const player = this.players.get(client.sessionId), now = Date.now();
+      if (!player || now - player.lastSnapshot < 1000) return;
+      player.lastSnapshot = now;
+      this.sendSnapshot(client);
+    });
     this.onMessage('pose', (client, pose) => {
       const player = this.players.get(client.sessionId);
       const now = Date.now();
-      if (!player || !validPose(pose, player.pose?.seq) || now - player.lastUpdate < 40) return;
+      if (!player || !validPose(pose, player.pose?.seq)) return;   // of those that arrive together the newest goes out
       if (RIDE.test(pose.mode) && !this.seatFree(client.sessionId, pose.mode)) { client.send('unseat', pose.mode); return; }
       const isFirstPose = !player.pose;
       player.lastUpdate = now;
@@ -164,6 +173,7 @@ export class CampusRoom extends Room {
       this.pendingPoses.set(client.sessionId, {
         id: client.sessionId, ...player.pose,
         teleport: player.pose.teleport || !!previous?.teleport,
+        t: Number.isSafeInteger(pose.t) ? pose.t : null,   // ms on the sender's clock: the receivers space the poses by it
         ...((isFirstPose && player.look) || previous?.look ? { look: previous?.look || player.look } : {}),
       });
     });
@@ -177,7 +187,7 @@ export class CampusRoom extends Room {
   onJoin(client, options) {
     const browser = typeof options?.browser === 'string' && /^[\w-]{8,64}$/.test(options.browser) ? options.browser : client.sessionId;
     this.players.set(client.sessionId, {
-      pose: null, look: null, name: '', lastUpdate: 0, lastChat: 0, lastLook: 0, lastName: 0,
+      pose: null, look: null, name: '', lastUpdate: 0, lastChat: 0, lastLook: 0, lastName: 0, lastSnapshot: 0,
       browser, lastReport: 0, lastText: '', chats: [], said: [],   // chat safety; `browser` is never sent to anyone
     });
     this.sendSnapshot(client);

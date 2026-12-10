@@ -135,7 +135,7 @@ export async function build(ctx) {
       ctx.ui.toast(`${E.name} is closed for now`, 2500);
       S.busy = false; fade(false); return false;
     }
-    if (ctx.state === 'title') { S.busy = false; fade(false); return false; }   // quit while the room was being built
+    if (ctx.state === 'title' || (ctx.party?.playing && !instant)) { S.busy = false; fade(false); return false; }   // quit, or a party's round began, while the room was being built
     if (A.mode !== 'walk') A.setMode('walk');
     saved = { mask: cam.layers.mask, dist: A.cam.dist, before: ctx.scene.onBeforeRender, after: ctx.scene.onAfterRender };
     cam.layers.set(LAYER);

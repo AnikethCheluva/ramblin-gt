@@ -57,7 +57,7 @@ Plain ES modules + three.js r187 (import map: `three`, `three/addons/`). No buil
 | Different GL programs in a frame | 85 (the M1's frame time jumps at about 95) | 54 |
 | Frame at 2433x1520 on an M1 Pro | 5 ms on a street, 8 ms anywhere | 3.7 to 5.0 ms; the Fox 6.0 ms |
 | GPU buffers / textures | 220 MB / 340 MB | 201 / 324 MB; 229 / 327 MB after a tour of the whole map. A room's sign textures leave the GPU when you leave it |
-| JS heap after a collection / live canvases | 135 MB / 75 MB | 131 MB, 135 MB after all six interiors / 57 MB |
+| JS heap after a collection (MiB: CDP HeapProfiler.collectGarbage four times, then Runtime.getHeapUsage usedSize / 1048576) / live canvases | 140 MiB / 75 MB | 133 MiB, 140 MiB after a 4.5-minute tour with all six interiors / 57 MB |
 | Download, gzipped | JavaScript 1.35 MB, data 0.95 MB | 1.342 MB in 112 files up to the first frame (gzip -9) / 0.948 MB |
 
 Standard views: spawn by day and night, Tech Tower, street level at (725,755) and (210,268), the Fox

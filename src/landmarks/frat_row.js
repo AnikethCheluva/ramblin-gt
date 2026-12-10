@@ -6,6 +6,7 @@
 // Two meshes: one opaque merged mesh (windows, brick, stucco, siding, half-timbering, slate, standing seam, glass, stone
 // and the flag are painted in the shader from per-vertex kinds) and one cut-out mesh for letters (canvas glyph atlas,
 // system fonts) and railings (balusters, Chinese Chippendale, chains, iron pickets).
+import { nearCar, pickCarType, CAR_TYPES } from '../core/cars.js';
 
 export const meta = {
   key: 'frat_row',
@@ -1161,14 +1162,14 @@ export async function build(ctx) {
         if (!(pk & (side > 0 ? 2 : 1))) continue;          // no parking lane on this road: no car
         const off = r.width / 2 - 1.15, x = cx - fz * side * off, z = cz + fx * side * off;
         const hx = side > 0 ? fx : -fx, hz = side > 0 ? fz : -fz, Fc = frame(x, z, -hz, hx, hAt(x, z), 0);
-        const cc = C(CAR_COL[ci++ % CAR_COL.length]), gl = C('#2A3138'), tyre = C('#1C1C1E');
-        box(Fc, -2.25, 2.25, 0.32, 0.95, -0.88, 0.88, cc, KP(0.03));
-        for (const s of [-1, 1]) q(Fc, [[-1.45, 0.95, s * 0.8], [1.15, 0.95, s * 0.8], [0.55, 1.45, s * 0.7], [-1.0, 1.45, s * 0.7]], [0, 0, s], gl, KP(0.02));
-        q(Fc, [[1.15, 0.95, -0.8], [1.15, 0.95, 0.8], [0.55, 1.45, 0.7], [0.55, 1.45, -0.7]], [1, 0.8, 0], gl, KP(0.02));
-        q(Fc, [[-1.45, 0.95, -0.8], [-1.45, 0.95, 0.8], [-1.0, 1.45, 0.7], [-1.0, 1.45, -0.7]], [-1, 0.8, 0], gl, KP(0.02));
-        q(Fc, [[-1.0, 1.45, -0.7], [0.55, 1.45, -0.7], [0.55, 1.45, 0.7], [-1.0, 1.45, 0.7]], [0, 1, 0], cc, KP(0.03));
-        for (const a of [-1.45, 1.45]) for (const s of [-1, 1]) box(Fc, a - 0.32, a + 0.32, 0, 0.62, s * 0.8 - 0.12, s * 0.8 + 0.12, tyre, KP(0.02));
-        col.addBox(x, z, 2.25, 0.9, Fc.yaw, { top: Fc.Y + 1.45, bottom: Fc.Y - 0.5, id: 'frat_row:car' });
+        // the body of the street traffic (src/core/cars.js), without its contact shadow; it faces -z, here +a
+        const T = CAR_TYPES[pickCarType((ci * 0.37 + 0.1) % 1)], m = nearCar(T), cc = C(CAR_COL[ci++ % CAR_COL.length]);
+        const at = (A, i) => [-A[i * 3 + 2], A[i * 3 + 1], A[i * 3]];
+        for (let i = 0; i < m.body; i += 3) {
+          const [u, v, w] = m.I.slice(i, i + 3), t = m.K[u * 4] > 0.5;
+          q(Fc, [at(m.P, u), at(m.P, v), at(m.P, w)], at(m.N, u), t ? cc : { r: m.C[u * 3], g: m.C[u * 3 + 1], b: m.C[u * 3 + 2] }, KP(t ? 0.03 : 0.02));
+        }
+        col.addBox(x, z, T.L / 2, T.W / 2, Fc.yaw, { top: Fc.Y + T.H, bottom: Fc.Y - 0.5, id: 'frat_row:car' });
       }
     }
   });

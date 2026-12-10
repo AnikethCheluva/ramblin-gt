@@ -115,6 +115,69 @@ test('bad messages, floods and kicked players get nowhere', () => {
   P.op('b', { op: 'join', id: 1 }, 60000);
   assert.equal(party().members.length, 1);
   assert.deepEqual(of('party:out', 'b').map((s) => s[2].why), ['kicked', 'kicked']);
-  P.op('a', { op: 'invite' }, 60000); P.op('a', { op: 'invite' }, 61000);
-  assert.equal(of('party:invite').length, 1);
+  const invite = (id, t) => { P.op(id, { op: 'invite' }, t); return of('party:invite').length; };
+  invite('a', 60000);
+  assert.equal(invite('a', 61000), 1);
+  assert.match(of('notice', 'a')[0][2].text, /19 s/);
+  P.op('a', { op: 'leave' }, 62000); P.op('a', { op: 'create', game: 'pi' }, 62000);
+  assert.equal(invite('a', 62000), 1, 'a new party does not lift the limit');
+  P.op('c', { op: 'join', id: 2 }, 62000);
+  assert.equal(invite('c', 63000), 2, 'it belongs to the one who invited');
+  assert.equal(invite('a', 83000), 3);
+});
+
+test('results out of range count as none', () => {
+  const { P, party } = setup();
+  for (const id of ['a', 'b', 'c', 'd', 'e']) P.op(id, id === 'a' ? { op: 'create', game: 'cake', race: true } : { op: 'join', id: 1 }, 0);
+  P.op('a', { op: 'start' }, 0);
+  for (const [id, value] of [['a', -1], ['b', 1e20], ['c', '5'], ['d', 0], ['e', 1e6]]) P.op(id, { op: 'finish', round: 1, value }, 10);
+  assert.deepEqual(party().members.map((m) => m.value), [null, null, null, 0, 1e6]);
+});
+
+test('a member without a connection at the start does not hold the round up', () => {
+  for (const live of [false, true]) {
+    const { P, of, party } = setup();
+    P.op('a', { op: 'create', game: 'pi', live }, 0);
+    P.op('b', { op: 'join', id: 1 }, 0); P.op('c', { op: 'join', id: 1 }, 0);
+    P.connection('c', false, 0);
+    P.op('a', { op: 'start' }, 0);
+    P.relay('a', ['all', 'state', [1]], 10);
+    P.connection('c', true, 20);
+    assert.equal(of('party:go', 'c').length, live ? 1 : 0);
+    assert.equal(of('pm', 'c').length, live ? 1 : 0, 'a live round lets them in');
+    if (live) P.op('c', { op: 'finish', round: 1, value: 1 }, 30);
+    for (const id of ['a', 'b']) P.op(id, { op: 'finish', round: 1, value: 1 }, 30);
+    assert.equal(party().state, 'lobby');
+    P.op('a', { op: 'start' }, 40);
+    assert.equal(of('party:go', 'c').length, live ? 2 : 1);
+  }
+});
+
+test('quitting a live round: the host role moves at once, and the way back is open', () => {
+  const { P, of, party } = setup();
+  P.op('a', { op: 'create', game: 'dining', live: true }, 0);
+  P.op('b', { op: 'join', id: 1, team: 1 }, 0);
+  P.op('a', { op: 'start' }, 0);
+  P.op('a', { op: 'join', id: 1 }, 5);
+  assert.equal(of('party:go', 'a').length, 1, 'still playing: nothing happens');
+  P.op('a', { op: 'finish', round: 1, value: null }, 10);
+  assert.equal(party().host, 'b');
+  P.relay('b', ['all', 'state', [7]], 20);
+  P.op('a', { op: 'join', id: 1, team: 1 }, 30);
+  assert.deepEqual([party().members[0].done, party().members[0].team, party().host], [false, 1, 'b']);
+  assert.equal(of('party:go', 'a').at(-1)[2].late, true);
+  assert.deepEqual(of('pm', 'a').at(-1)[2], ['b', 'state', [7]]);
+  P.op('b', { op: 'finish', round: 1, value: 3 }, 40);
+  assert.equal(party().host, 'b', 'a round that ends with a result keeps its host');
+});
+
+test('a live round survives the lost connection of its only player', () => {
+  const { P, party } = setup();
+  P.op('a', { op: 'create', game: 'dining', live: true }, 0);
+  P.op('a', { op: 'start' }, 0);
+  P.connection('a', false, 10); P.tick(5000);
+  P.connection('a', true, 6000);
+  assert.deepEqual([party().state, party().host, party().members[0].done], ['play', 'a', false]);
+  P.op('a', { op: 'finish', round: 1, value: null }, 7000);
+  assert.equal(party().state, 'lobby');
 });

@@ -8,6 +8,8 @@
 // wheels (the far mesh can drop them), 2 and 3 the two halves of an alloy wheel's spokes.
 // `position` holds a sedan shrunk until it fits inside every type: a plain shadow caster for all of them, no second
 // shader needed (ponytail: a pickup's shadow is 0.4 m short at each end; a depthMaterial with carBody would fix it).
+// near.userData.body: how many indices come before the contact shadow, for who draws a softer one (setDrawRange).
+// nearCar(CAR_TYPES[i]) gives the plain lists of one type (P, N, C, K, I) for cars baked into other geometry.
 // Models face -z, metres, wheels on y = 0.
 import * as THREE from 'three';
 import { linV } from './look.js';
@@ -60,7 +62,7 @@ function shadow(m, T) {
   m.face([...o].reverse(), SHADOW, 0, 0, 1);
 }
 
-function nearCar(T) {
+export function nearCar(T) {
   const m = mesh(), W = T.W / 2, f = T.L / 2, AR = T.wr + 0.07, NA = 5, yb = 0.24;
   // Body: cross-sections at stations front to rear, [z, bottom y, half width]; the bottom follows the wheel arches.
   const arch = (z) => Array.from({ length: NA + 1 }, (_, i) => {
@@ -121,6 +123,7 @@ function nearCar(T) {
   m.panel(-0.26, 0.26, yt - 0.22, yt - 0.1, f + 0.012, 1, '#D8DAD6');
   const [b0, b1] = T.bed || [0, 0], bx = T.bed ? W * 0.78 : 0, by = T.bed ? yAt(T.top, 2) + 0.025 : 0.5;
   m.face([[bx, by, b0], [-bx, by, b0], [-bx, by, b1], [bx, by, b1]], '#17181A');
+  m.body = m.I.length;
   shadow(m, T);
   return m;
 }
@@ -191,6 +194,7 @@ export function carGeometries() {
     g.setAttribute('color', new THREE.Float32BufferAttribute(m.C, 3));
     g.setAttribute('aK', new THREE.Float32BufferAttribute(m.K, 4));
     g.setIndex(m.I);
+    g.userData.body = m.body;
     return g;
   });
   const map = new THREE.DataTexture(tex, cols * 2, CAR_TYPES.length, THREE.RGBAFormat, THREE.FloatType);

@@ -484,7 +484,7 @@ bool chOn(float code, vec4 s0, float s4) {
   function sync() {
     if (synced === ctx.frame) return;
     synced = ctx.frame;
-    if (player.object.parent === scene) {                                 // the player follows the avatar exactly
+    if (player.object.parent === scene && A.mode !== 'ride') {                                 // the player follows the avatar exactly
       player.object.position.copy(A.pos); player.object.rotation.y = -A.yaw; player.object.updateMatrixWorld(true);
     }
     const d = data, dt = Math.max(ctx.dt, 1e-3);
@@ -540,7 +540,7 @@ bool chOn(float code, vec4 s0, float s4) {
   A.LOOK_OPTIONS = LOOK_OPTIONS;
   A.look = player.look;
   A.applyLook = (look) => { const l = player.setLook(look); A.look = l; ctx.save.set('look', l); ctx.emit('player:look', l); return l; };
-  A.wear = (over) => { player.setLook(over ? { ...A.look, ...over } : A.look); };   // a round's outfit; not saved
+  A.wear = (over) => { A.worn = over; player.setLook(over ? { ...A.look, ...over } : A.look); };   // a round's outfit; not saved
   A.buffs = A.buffs || new Map();
 
   // ---------------------------------------------- walking

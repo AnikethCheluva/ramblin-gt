@@ -577,6 +577,7 @@ function createTraffic(ctx) {
   const SIZE = CAR_TYPES.map((t) => new THREE.Vector3(t.W / T0.W, t.H / T0.H, t.L / T0.L));
   const body = carGeometries(), carGeo = body.near.clone(), aCar = new THREE.InstancedBufferAttribute(new Float32Array(MAXC * 2), 2).setUsage(THREE.DynamicDrawUsage);
   carGeo.setAttribute('aCar', aCar);
+  carGeo.setDrawRange(0, carGeo.userData.body);   // without its hard contact shadow: ctx.contact draws a soft one
   const mat = ctx.look.litMaterial({
     vertexColors: true,
     uniforms: body.uniforms,

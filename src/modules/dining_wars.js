@@ -18,6 +18,7 @@
 //   state  host, 5 a second: [time, half, hold x2, 5 x (ctl, owner, n x2), crew x (tag, zone, ox, oz, x, z, stun)]
 //   zone [i]  the zone you stand in, -1: none.   throw [x, y, z, vx, vy, vz, type]
 //   hit [type]  "you got me", to the thrower: you decide what hits you.   bot [tag]  I hit that student
+//   splat []  I was hit, by anyone: nothing hits me for 2 s.   ping [ms], pong [ms]  how long a throw takes to reach you
 // Students you can see still walk, throw and dodge in your own browser; their food only ever hits you, not other players.
 //
 // Draw calls: zone rings, beacons and team pips (1, unlit, uniform-driven), food and crumbs (1, instanced, lit), the
@@ -544,13 +545,13 @@ emissive = albedo * 0.18 * uNight;`,
     const mine = side === NAV ? [n0, n1] : [n1, n0], held = side === NAV ? R.hold : [R.hold[1], R.hold[0]];
     G.finish({
       id: 'dining', title: winner === NONE ? 'Draw' : `${TEAMS[winner].name} wins`, value: R.hits || (R.party ? 0 : null), show: `${mine[0]} – ${mine[1]}`, medal, best: false,   // the best is in hits, the big number in zones: no badge beside it
-      next: goal < 3 ? `Win on ${LEVELS[goal].name} for ${['bronze', 'silver', 'gold'][goal]}` : null,
+      next: goal > 2 ? null : you && !medal ? 'Play a whole round for a medal' : `Win on ${LEVELS[goal].name} for ${['bronze', 'silver', 'gold'][goal]}`,
       lines: [
         { k: 'Splats', v: `${R.hits} given, ${R.hurt} taken` },
         { k: 'Zone time', v: `${mmss(held[0])}, theirs ${mmss(held[1])}`, hi: n0 === n1 && winner !== NONE },   // breaks a tie
         { k: `Best, ${L}`, v: `${record.bests[R.level]} hits`, hi: better }, { k: 'Record', v: `${record.wins} won, ${record.losses} lost` },
       ],
-      retry: R.party ? null : () => {
+      retry: R.party && ctx.party.mine?.members.length > 1 ? null : () => {
         if (A.mode !== 'walk') A.setMode('walk');
         G.teleport(doors[side][0], doors[side][1], Math.atan2(QUICK[side].from[0] - doors[side][0], doors[side][1] - QUICK[side].from[1]));
         join(side, o);
@@ -566,18 +567,21 @@ emissive = albedo * 0.18 * uNight;`,
   const claim = (o) => G.claim(NAME, () => end(!(R.party && ctx.party.mine?.ending)), { allow: ['walk', 'rocket-bike'], maxSpeed: BIKE[o?.quick ? 1 : 0] });
   async function join(side, opts) {
     if (R.on) return false;
+    let how;
     if (!opts) {
-      const p = openRound();
-      if (p) {
-        const v = await ctx.ui.choose(`${TEAMS[0].name} vs ${TEAMS[1].name}`, [{ label: `Join ${net.nameOf(p.host)}'s round for ${TEAMS[side].name}`, value: 'join' }, { label: 'Play solo', value: 'solo' }]);
-        if (v === 'join') ctx.party.join(p.id, side);
+      const rounds = openRounds();
+      if (rounds.length) {
+        const v = await ctx.ui.choose(`${TEAMS[0].name} vs ${TEAMS[1].name}`, [...rounds.map((p) => ({ label: `Join ${net.nameOf(p.host)}'s round for ${TEAMS[side].name}`, value: p.id })), { label: 'Play solo', value: 'solo' }]);
+        if (v && v !== 'solo') ctx.party.join(v, side);
         if (v !== 'solo') return false;
-      } else if (ctx.party && !(await ctx.party.ask('dining', side))) return false;
+      } else if (ctx.party && !(how = await ctx.party.ask('dining', side))) return false;
       // one list, not two questions in a row: the mouse is captured again between them
       opts = await ctx.ui.choose(`Join ${TEAMS[side].name}: Quick is 3 halls, Full is all 5`, [true, false].flatMap((quick) => LEVELS.map((l, level) => ({
         label: `${quick ? 'Quick 2:30' : 'Full 5:00'} · ${l.name}`, value: { quick, level } }))));
       if (!opts) return false;
-    }
+    } else if (net?.online < 2) how = await ctx.party?.ask('dining', side);   // Retry
+    // nobody else is online: a round of one, so that whoever comes later can join it
+    if (how === 'open' && !ctx.activity) { ctx.party.host('dining', OPTS.findIndex((o) => o.quick === opts.quick && o.level === opts.level), side); return true; }
     if (!(await claim(opts))) return false;
     start(side, opts);
     return true;
@@ -700,8 +704,13 @@ emissive = albedo * 0.18 * uNight;`,
     const tgt = lockTarget();
     let v;
     if (tgt) {
-      const n = tgt, d = Math.hypot(n.pos.x - ox, n.pos.z - oz), t = d / 18 + (n.lag || 0);
-      v = aimAt(ox, oy, oz, n.pos.x + n.vx * t, n.pos.y + 1.15, n.pos.z + n.vz * t, 18);
+      const n = tgt, lag = n.lag || 0;
+      let t = Math.hypot(n.pos.x - ox, n.pos.z - oz) / 18;
+      for (let k = lag ? 3 : 1; k > 0; k--) {   // a player gets far ahead in that time: again with the flight to there
+        const x = n.pos.x + n.vx * (t + lag), z = n.pos.z + n.vz * (t + lag);
+        v = aimAt(ox, oy, oz, x, n.pos.y + 1.15, z, 18);
+        t = Math.hypot(x - ox, z - oz) / Math.hypot(v.x, v.z);
+      }
     } else {
       _f.set(fx, fy + 0.3, fz).normalize().multiplyScalar(19);   // a lob that lands about 15 m out
       v = _f;
@@ -726,7 +735,7 @@ emissive = albedo * 0.18 * uNight;`,
       if (s > bs) { bs = s; tgt = n; }
     };
     for (const a of R.agents) if (a.team !== R.side && a.npc && a.stun <= 0 && a.npc.visible) look(a.npc);
-    for (const m of men.values()) if (m.team !== R.side && m.walk) look(m);
+    for (const m of men.values()) if (m.team !== R.side && m.up) look(m);
     return tgt;
   }
   function agentThrow(a) {
@@ -742,7 +751,7 @@ emissive = albedo * 0.18 * uNight;`,
       if (d < bd) { bd = d; bx = b.npc.pos.x; by = b.npc.pos.y; bz = b.npc.pos.z; bvx = b.npc.vx; bvz = b.npc.vz; found = true; a.foe = b.npc.pos; }
     }
     for (const m of men.values()) {
-      if (m.team !== enemy || !m.walk) continue;
+      if (m.team !== enemy || !m.up) continue;
       const d = (m.pos.x - n.pos.x) ** 2 + (m.pos.z - n.pos.z) ** 2;
       if (d < bd) { bd = d * 0.7; bx = m.pos.x; by = m.pos.y; bz = m.pos.z; bvx = m.vx; bvz = m.vz; found = true; a.foe = m.pos; }
     }
@@ -755,6 +764,7 @@ emissive = albedo * 0.18 * uNight;`,
   }
   function hitPlayer(p) {
     R.splat = SPLAT; R.hurt++;
+    if (R.party) ctx.party.send('splat', []);
     if (A.buffs) A.buffs.set('dining_splat', { speedMul: 0.55, until: ctx.time + 1.1 });
     burst(A.pos.x, A.pos.y + 1.55, A.pos.z, CRUMB[p.type], 10, 2.4, 2.6, 1.1);
     sfx.splat(1.2);
@@ -913,7 +923,7 @@ emissive = albedo * 0.18 * uNight;`,
           }
         }
         if (!hit) for (const m of men.values()) {   // a rival player: only the splat, the hit is theirs to report
-          if (m.team === p.team || m.id === p.by || !m.walk || segD2(p, m.pos.x, m.pos.z, m.vx * dt, m.vz * dt) > 0.3 || segY < m.pos.y + 0.2 || segY > m.pos.y + 1.95) continue;
+          if (m.team === p.team || m.id === p.by || !m.up || segD2(p, m.pos.x, m.pos.z, m.vx * dt, m.vz * dt) > 0.3 || segY < m.pos.y + 0.2 || segY > m.pos.y + 1.95) continue;
           burst(p.x, p.y, p.z, CRUMB[p.type], 9, 2.6, 2.4); sfx.splat(near(p.x, p.z, 0.8));
           hit = true;
           break;
@@ -966,11 +976,13 @@ emissive = albedo * 0.18 * uNight;`,
   // ---------------------------------------------------------------- playing together
   const net = ctx.multiplayer?.net;
   // The other players in the round: id -> what students (npcs.js) have too (pos, vx, vz), so both can be aimed at.
-  // zone, zoneT: where they say they stand, and when; near: the zone they are at or heading for; food: throws saved up.
+  // zone, zoneT: where they say they stand, and when; near: the zone they are at or heading for; food: throws saved up;
+  // up: food can hit them (on foot, not just splatted: until stunT); lag: how far behind their own screen they are drawn here,
+  // and a throw of yours arrives there, s (pings the rival you aim at; 0.25 until then); path: their last 0.3 s.
   const men = new Map();
   const P = { first: null, t: 0, zoneT: 0, zone: -1, tag: 0 };
   const runs = () => !R.party || !ctx.party.mine || ctx.party.isHost;   // this browser decides for the crews, the zones and the clock
-  const openRound = () => ctx.party?.list.find((p) => p.game === 'dining' && p.live && p.state === 'play' && !p.ending && p !== ctx.party.mine);
+  const openRounds = () => (ctx.party?.list || []).filter((p) => p.game === 'dining' && p.live && p.state === 'play' && !p.ending && (p !== ctx.party.mine || !ctx.party.playing));   // the own one too after quitting it
 
   const OPTS = [true, false].flatMap((quick) => LEVELS.map((l, level) => ({ quick, level, label: `${quick ? 'Quick 2:30' : 'Full 5:00'} · ${l.name}` })));
   G.party({
@@ -1009,27 +1021,31 @@ emissive = albedo * 0.18 * uNight;`,
     for (const o of list) {
       let m = men.get(o.id);
       if (!m) {
-        men.set(o.id, m = { id: o.id, pos: { x: 0, y: 0, z: 0, isPlayer: true }, vx: 0, vz: 0, lag: 0.25, walk: false, s: null, zone: -1, zoneT: 0, near: -1, food: 4, bots: 4 });
+        men.set(o.id, m = { id: o.id, pos: { x: 0, y: 0, z: 0, isPlayer: true }, vx: 0, vz: 0, lag: 0.25, pingT: 0, pongT: 0, pongs: 0, walk: false, up: false, stunT: 0, s: null, path: [], zone: -1, zoneT: 0, near: -1, food: 4, bots: 4 });
         if (!quiet) ctx.ui.banner(o.name, `joined ${TEAMS[o.team].name}`, 2400);
       }
       m.team = o.team; m.name = o.name;
     }
     for (const m of men.values()) if (!list.some((o) => o.id === m.id)) { men.delete(m.id); toast(`${m.name} left ${TEAMS[m.team].name}.`); }
   }
-  // Every frame: where they are. Poses come 15 times a second and are drawn 125 ms late (multiplayer.js): aim at what is drawn.
+  // Every frame: where they are. Poses come 15 times a second and are drawn 170 ms late (multiplayer.js): aim at what is drawn.
   function track(dt) {
     const now = performance.now();
     for (const m of men.values()) {
-      const s = net.posOf(m.id), old = m.s;
+      const s = net.posOf(m.id), old = m.s, path = m.path;
       m.food = Math.min(4, m.food + dt * 3.5); m.bots = Math.min(4, m.bots + dt * 3.5);
-      m.walk = s?.mode === 'walk';
+      m.walk = s?.mode === 'walk'; m.up = m.walk && now > m.stunT;
       if (!s) continue;
       if (s !== old) {
-        const d = old ? (s.time - old.time) / 1000 : 0, v = Math.hypot(s.x - old?.x, s.z - old?.z) / d;
-        if (d > 0.01 && d < 0.5 && v < 15 && !s.teleport) { m.vx += ((s.x - old.x) / d - m.vx) * 0.5; m.vz += ((s.z - old.z) / d - m.vz) * 0.5; } else m.vx = m.vz = 0;
+        if (!old || s.teleport || s.time - old.time > 500) path.length = 0;
+        path.push(s);
+        while (path.length > 2 && s.time - path[1].time >= 300) path.shift();
+        // they arrive 33 to 100 ms apart, or in a bunch: several at once for the speed, and they were sent at least 1/15 s apart
+        const d = Math.max((s.time - path[0].time) / 1000, (s.seq - path[0].seq) / 15), vx = (s.x - path[0].x) / d, vz = (s.z - path[0].z) / d;
+        if (d > 0.01 && Math.hypot(vx, vz) < 15) { m.vx = vx; m.vz = vz; } else m.vx = m.vz = 0;
         m.s = s;
       } else if (now - s.time > 250) m.vx = m.vz = 0;   // standing still sends nothing
-      const back = Math.max(0, 0.125 - (now - s.time) / 1000);
+      const back = Math.max(0, 0.17 - (now - s.time) / 1000);
       m.pos.x = s.x - m.vx * back; m.pos.y = s.y; m.pos.z = s.z - m.vz * back;
       m.near = m.walk ? nearestZone(s.x, s.z, 70) : -1;
     }
@@ -1107,6 +1123,8 @@ emissive = albedo * 0.18 * uNight;`,
     if ((P.t -= dt) > 0) return;
     P.t = 0.2;
     roll(false);
+    const L = lockTarget(), now = Math.round(performance.now());
+    if (L?.id && now - L.pingT > 1500) ctx.party.send('ping', [L.pingT = now], L.id);
     if (runs()) { crews(); sendState(); }
   }
   // Only numbers, only from players in this round; everything else in them is checked here.
@@ -1129,6 +1147,13 @@ emissive = albedo * 0.18 * uNight;`,
     if (m.team === R.side || R.hits >= R.thrown || !(type in LINES.hit)) return;
     R.hits++; sfx.bonk();
     R.quip = `${LINES.hit[type]} ${esc(m.name)}`; R.quipT = ctx.time + 1.8; slowT = 0;
+  });
+  hear('splat', (m) => { m.stunT = performance.now() + (SPLAT + GRACE) * 1000; });
+  hear('ping', (m, [t]) => { const now = performance.now(); if (now - m.pongT > 1000) { m.pongT = now; ctx.party.send('pong', [t], m.id); } });
+  hear('pong', (m, [t]) => {   // 0.2: drawn 170 ms late, and the waits in between
+    if (t !== m.pingT) return;
+    const lag = clamp(0.2 + (performance.now() - t) / 1000, 0.2, 0.8);
+    m.lag += (lag - m.lag) * (lag < m.lag || !m.pongs++ ? 1 : 0.2);   // a slow answer is mostly a busy browser, not the way there
   });
   hear('bot', (m, [tag]) => {
     const a = R.agents.find((b) => b.tag === tag);
@@ -1172,7 +1197,7 @@ emissive = albedo * 0.18 * uNight;`,
       const n = a.npc;
       uH[k++].set(n.pos.x, n.pos.y + n.hy + 2.25, n.pos.z, a.stun > 0 ? 3 : a.team + 1);
     }
-    for (const m of men.values()) if (m.walk && k < NPIP) uH[k++].set(m.pos.x, m.pos.y + 2.75, m.pos.z, m.team + 1);   // over the name
+    for (const m of men.values()) if (m.walk && k < NPIP) uH[k++].set(m.pos.x, m.pos.y + 2.75, m.pos.z, performance.now() < m.stunT ? 3 : m.team + 1);   // over the name
     for (; k < NPIP; k++) uH[k].w = 0;
   }
 
@@ -1200,12 +1225,14 @@ emissive = albedo * 0.18 * uNight;`,
     const ni = pzone < 0 ? nearestZone(A.pos.x, A.pos.z, 1e5, R.side) : -1, N = zones[ni];   // the way to the nearest zone you do not hold
     const way = N ? `<div style="margin-top:3px;font-size:12px;font-weight:700">${G.way(N.name, N.x, N.z, css.wv)}</div>` : '';
     const names = (t) => [...men.values()].filter((m) => m.team === t).map((m) => esc(m.name)).join(', '), us = names(R.side), them = names(1 - R.side);
-    const who = us || them ? `<div style="margin-top:3px;font-size:12px;opacity:.8;max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${[us && `With ${us}`, them && `against ${them}`].filter(Boolean).join(' · ')}</div>` : '';
+    const tall = innerHeight > innerWidth;   // upright phone: one line for the head, no names, the fight needs the room
+    const who = !tall && (us || them) ? `<div style="margin-top:3px;font-size:12px;opacity:.8;max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${[us && `With ${us}`, them && `against ${them}`].filter(Boolean).join(' · ')}</div>` : '';
     const sq = (c) => `<i style="display:inline-block;width:8px;height:8px;margin-right:5px;background:${c};vertical-align:0"></i>`;
     const ammo = `<span style="letter-spacing:1px">${'▮'.repeat(R.ammo)}<span style="opacity:.3">${'▮'.repeat(AMMO - R.ammo)}</span></span>`;
-    ctx.ui.panel('dining', `<div style="display:flex;align-items:baseline;gap:8px"><span class="rb-k"><i class="rb-hexi"></i>Dining Wars · ${T.name}</span><b style="margin-left:auto;font-size:15px;${left < 30 ? `color:${css.wv}` : ''}">${mmss(left)}</b></div>
-<div style="display:flex;align-items:baseline;gap:8px;margin:2px 0 6px;font-size:14px;font-weight:700"><span>${sq(css.nav)}${TEAMS[0].up} ${n0}</span><span style="opacity:.45">–</span><span>${n1} ${TEAMS[1].up}${sq(css.wv).replace('margin-right', 'margin-left')}</span></div>
-${n0 === n1 && n0 > 0 ? `<div style="margin:-3px 0 5px;font-size:12px;opacity:.8">Tied · ${Math.abs(R.hold[0] - R.hold[1]) <= 1 ? 'hold time even' : `${TEAMS[R.hold[0] > R.hold[1] ? NAV : WV].name} held longer`}</div>` : ''}<div style="display:flex;gap:3px">${zones.map((Z, i) => (Z.off ? '' : chip(Z, i, pzone))).join('')}</div>
+    const clock = `<b style="margin-left:auto;font-size:${tall ? 13 : 15}px;${left < 30 ? `color:${css.wv}` : ''}">${mmss(left)}</b>`, up = (t) => (tall && t !== R.side ? '' : TEAMS[t].up);
+    ctx.ui.panel('dining', `${tall ? '' : `<div style="display:flex;align-items:baseline;gap:8px"><span class="rb-k"><i class="rb-hexi"></i>Dining Wars · ${T.name}</span>${clock}</div>
+`}<div style="display:flex;align-items:baseline;gap:${tall ? 4 : 8}px;margin:2px 0 6px;font-size:${tall ? 13 : 14}px;font-weight:700;white-space:nowrap"><span>${sq(css.nav)}${`${up(NAV)} ${n0}`.trim()}</span><span style="opacity:.45">–</span><span>${`${n1} ${up(WV)}`.trim()}${sq(css.wv).replace('margin-right', 'margin-left')}</span>${tall ? clock : ''}</div>
+${!tall && n0 === n1 && n0 > 0 ? `<div style="margin:-3px 0 5px;font-size:12px;opacity:.8">Tied · ${Math.abs(R.hold[0] - R.hold[1]) <= 1 ? 'hold time even' : `${TEAMS[R.hold[0] > R.hold[1] ? NAV : WV].name} held longer`}</div>` : ''}<div style="display:flex;gap:3px">${zones.map((Z, i) => (Z.off ? '' : chip(Z, i, pzone))).join('')}</div>
 <div style="display:flex;justify-content:space-between;gap:8px;margin-top:6px;font-size:12px"><span><span class="rb-k">Ammo</span> ${ammo}</span></div>
 ${who}${way}
 ${status ? `<div style="margin-top:3px;font-size:12px;font-weight:600">${status}</div>` : ''}`);
@@ -1239,7 +1266,7 @@ ${status ? `<div style="margin-top:3px;font-size:12px;font-weight:600">${status}
 
   // ---------------------------------------------------------------- interactions
   const walking = () => A.mode === 'walk';
-  const joinLabel = (t) => { const p = openRound(); return p ? `Join ${net.nameOf(p.host)}'s round for ${TEAMS[t].name}` : `Join ${TEAMS[t].name}`; };
+  const joinLabel = (t) => { const [p, more] = openRounds(); return p ? `Join ${more ? 'a' : `${net.nameOf(p.host)}'s`} round for ${TEAMS[t].name}` : `Join ${TEAMS[t].name}`; };
   ctx.interact.add({ id: 'dining:join-nav', pos: doorV[NAV], r: 3.2, get label() { return joinLabel(NAV); }, when: () => !ctx.activity && walking(), use: () => join(NAV) });
   ctx.interact.add({ id: 'dining:join-willage', pos: doorV[WV], r: 3.2, get label() { return joinLabel(WV); }, when: () => !ctx.activity && walking(), use: () => join(WV) });
   ctx.interact.add({ id: 'dining:home-nav', pos: doorV[NAV], r: 3.2, label: 'Restock', when: () => R.on && R.side === NAV && R.ammo < AMMO && walking(), use: restock });
@@ -1299,7 +1326,7 @@ ${status ? `<div style="margin-top:3px;font-size:12px;font-weight:600">${status}
       hold: R.hold.map((h) => +h.toFixed(1)), zones: zones.map((Z) => ({ k: Z.key, ctl: +Z.ctl.toFixed(3), owner: Z.owner, n: Z.n.slice() })),
       agents: R.agents.map((a) => ({ t: a.team, zone: a.zone, x: +a.x.toFixed(1), z: +a.z.toFixed(1), stun: +Math.max(0, a.stun).toFixed(2), npc: !!a.npc })),
       flying: proj.filter((p) => p.on).length, crumbs: crumbs.filter((c) => c.on).length, record: { ...record }, final: R.final, party: R.party, boss: R.on && runs(), half: R.half,
-      men: [...men.values()].map((m) => ({ name: m.name, t: m.team, zone: m.zone, x: +m.pos.x.toFixed(1), z: +m.pos.z.toFixed(1), v: +Math.hypot(m.vx, m.vz).toFixed(1) })) }),
+      men: [...men.values()].map((m) => ({ name: m.name, t: m.team, zone: m.zone, x: +m.pos.x.toFixed(1), z: +m.pos.z.toFixed(1), v: +Math.hypot(m.vx, m.vz).toFixed(1), lag: +m.lag.toFixed(2) })) }),
   };
   return { update };
 }

@@ -5,14 +5,15 @@
 //   'party' { op: 'create', game, opts, team, live, race }   live: one shared world run by the host, so joining mid-round is possible
 //                                                                  race: closes `grace` after the first finisher
 //           { op: 'join', id, team } { op: 'team', team } { op: 'leave' } { op: 'invite' }
+//                                                                  join: also back into the own live round after quitting it
 //           { op: 'game', game, opts, live, race } { op: 'start' } { op: 'end' } { op: 'kick', id }          host only
 //           { op: 'finish', round, value }                                  value: number, or null for "did not finish"
 //   'pm'    [to, type, numbers]   to: 'all' (the rest of the party), 'host' or a player id. Numbers only: no text to moderate.
 // Server to client
 //   'parties' every party, on each change: [{ id, game, opts, live, state: 'lobby' | 'play', host, round, seed, ending, members: [...] }]
-//             member: { id, team, value, done, wait, off }   wait: joined mid-round, plays the next one; off: connection lost
+//             member: { id, team, value, done, wait, off }   wait: joined or came back mid-round, plays the next one; off: connection lost
 //   'party:go' { id, round, seed, late }   to each player who takes part, at the start (and on a mid-round join of a live party)
-//   'party:invite' { id, from }      to everyone outside the party
+//   'party:invite' { id, from }      to everyone; the party's own members learn that it went out
 //   'party:out' { why }              to a player who was refused or removed
 //   'pm' [from, type, numbers]
 import { randomInt } from 'node:crypto';
@@ -22,7 +23,8 @@ export const PARTY = {
   ending: 2000,       // the players still in it then have this long to hand in their scores
   longest: 1200000,   // and after this long in any case
   quiet: 4000,        // a live party's host who sends nothing for this long (a hidden tab) hands over
-  invite: 20000,      // one invitation per party in this time
+  invite: 20000,      // one invitation per party, and per browser, in this time
+  value: 1e6,         // results are between 0 and this
   numbers: 240, rate: 45, burst: 90,   // relayed messages: numbers in one, messages per second and player, saved up
 };
 const GAME = /^[A-Za-z0-9_-]{1,20}$/, TYPE = /^[a-z]{1,8}$/;
@@ -31,12 +33,13 @@ const optsOf = (o) => (Number.isInteger(o) && o >= 0 && o < 1000 ? o : 0);
 
 export class Parties {
   // send(id, type, message), everyone(type, message), active(id, now): is that player's game running,
-  // browserOf(id): what a kick remembers
+  // browserOf(id): what a kick and the limit on invitations remember
   constructor({ send, everyone, active = () => true, browserOf = (id) => id }) {
     Object.assign(this, { send, everyone, active, browserOf });
     this.list = new Map();
     this.of = new Map();       // player id -> party
     this.budget = new Map();   // player id -> { left, t }
+    this.invites = new Map();  // browser -> time of its last invitation
     this.next = 1;
     this.dirty = false;
   }
@@ -61,12 +64,18 @@ export class Parties {
       if (typeof msg.game !== 'string' || !GAME.test(msg.game)) return;
       if (mine) this.leave(id, now);
       const party = { id: this.next++, game: msg.game, opts: optsOf(msg.opts), live: msg.live === true, race: msg.race === true, state: 'lobby', host: id, round: 0, seed: 0,
-        members: new Map(), kicked: new Set(), last: null, heard: 0, startedAt: 0, firstDone: 0, ending: 0, invited: 0 };
+        members: new Map(), kicked: new Set(), last: null, heard: 0, startedAt: 0, firstDone: 0, ending: 0, invited: -Infinity };
       this.list.set(party.id, party);
       this.add(party, id, msg.team);
     } else if (msg.op === 'join') {
       const party = this.list.get(msg.id);
-      if (party && party === mine) return;
+      if (party && party === mine) {   // quit, and wants back in
+        const m = mine.members.get(id);
+        if (!m.done || !mine.live || mine.state !== 'play' || mine.ending) return;
+        Object.assign(m, { team: teamOf(msg.team), value: null, done: false });
+        this.letIn(mine, id);
+        return;
+      }
       if (!party) { this.send(id, 'party:out', { why: 'gone' }); return; }
       if (party.kicked.has(this.browserOf(id))) { this.send(id, 'party:out', { why: 'kicked' }); return; }
       if (mine) this.leave(id, now);
@@ -81,13 +90,17 @@ export class Parties {
       const m = mine.members.get(id);
       if (mine.state !== 'play' || msg.round !== mine.round || m.done || m.wait) return;
       m.done = true;
-      m.value = Number.isFinite(msg.value) ? msg.value : null;
+      m.value = Number.isFinite(msg.value) && msg.value >= 0 && msg.value <= PARTY.value ? msg.value : null;
       if (mine.race && m.value != null) mine.firstDone ||= now;
       this.dirty = true;
+      if (mine.live && host && m.value == null && !mine.ending) this.handOver(mine, now);   // quit: the world needs another host at once
       this.settle(mine, now);
     } else if (msg.op === 'invite') {
-      if (now - mine.invited < PARTY.invite) return;
+      for (const [browser, t] of this.invites) if (now - t >= PARTY.invite) this.invites.delete(browser);
+      const wait = Math.max(mine.invited, this.invites.get(this.browserOf(id)) ?? -Infinity) + PARTY.invite - now;
+      if (wait > 0) { this.send(id, 'notice', { text: `You can invite again in ${Math.ceil(wait / 1000)} s.` }); return; }
       mine.invited = now;
+      this.invites.set(this.browserOf(id), now);
       this.everyone('party:invite', { id: mine.id, from: id });
     } else if (host && msg.op === 'game') {   // the party stays together for the next game
       if (mine.state !== 'lobby' || typeof msg.game !== 'string' || !GAME.test(msg.game)) return;
@@ -110,24 +123,31 @@ export class Parties {
     party.members.set(id, { team: teamOf(team), value: null, done: false, wait: party.state === 'play' && !late, off: false });
     this.of.set(id, party);
     this.dirty = true;
-    this.publish();   // before 'party:go' and the state below, which need the member list
-    if (!late) return;
+    if (late) this.letIn(party, id);
+  }
+
+  // Into a live round that is already on.
+  letIn(party, id) {
+    this.dirty = true;
+    this.publish();   // before 'party:go' and the state, which need the member list
     this.send(id, 'party:go', { id: party.id, round: party.round, seed: party.seed, late: true });
     if (party.last) this.send(id, 'pm', party.last);
   }
 
   start(party, now) {
     Object.assign(party, { state: 'play', round: party.round + 1, seed: randomInt(1, 2 ** 31), last: null, heard: now, startedAt: now, firstDone: 0, ending: 0 });
-    for (const m of party.members.values()) Object.assign(m, { value: null, done: false, wait: false });
+    for (const m of party.members.values()) Object.assign(m, { value: null, done: false, wait: m.off });   // no connection: the next round, or letIn below
     this.dirty = true;
     this.publish();
-    for (const [id, m] of party.members) if (!m.off) this.send(id, 'party:go', { id: party.id, round: party.round, seed: party.seed });
+    for (const [id, m] of party.members) if (!m.wait) this.send(id, 'party:go', { id: party.id, round: party.round, seed: party.seed });
   }
 
   // Everyone who is still connected and takes part has finished: back to the lobby, results kept until the next start.
   settle(party, now) {
     if (party.state !== 'play') return;
-    const open = [...party.members.values()].some((m) => !m.done && !m.wait && !m.off);
+    const all = [...party.members.values()];
+    // A live round also outlives the moment when its last players have no connection: they are back soon, or removed after 30 s.
+    const open = all.some((m) => !m.done && !m.wait && !m.off) || (party.live && !all.some((m) => m.done));
     if (!open || (party.ending && now - party.ending >= PARTY.ending)) this.close(party);
     else if (!party.ending && ((party.firstDone && now - party.firstDone > PARTY.grace) || now - party.startedAt > PARTY.longest)) this.wind(party, now);
   }
@@ -168,9 +188,13 @@ export class Parties {
   connection(id, on, now = Date.now()) {
     const party = this.of.get(id);
     if (!party) return;
-    party.members.get(id).off = !on;
+    const m = party.members.get(id);
+    m.off = !on;
     this.dirty = true;
-    if (on) return;
+    if (on) {
+      if (m.wait && party.live && party.state === 'play') { m.wait = false; this.letIn(party, id); }
+      return;
+    }
     if (party.host === id) this.handOver(party, now);
     this.settle(party, now);
   }
