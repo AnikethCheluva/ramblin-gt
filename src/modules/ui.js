@@ -1462,6 +1462,10 @@ export async function init(ctx) {
     const kb = `
       <section><div class="rb-k">Keyboard and mouse</div><table class="rb-keys"><tr><td>Look</td><td><span class="rb-cap">Mouse</span>${S.arrows === 'move' ? '' : '<span class="rb-cap">Arrows</span>'}</td></tr>${rows}<tr><td>Transport hotbar</td><td><span class="rb-cap">1</span> to <span class="rb-cap">0</span></td></tr></table>
         <div class="rb-note">Click the view to capture the mouse. Esc releases it and pauses. In the inventory, drag items onto the hotbar, or hover one and press a number.</div></section>`;
+    const mp = `
+      <section><div class="rb-k">Other players</div><table class="rb-keys">
+        <tr><td>Chat</td><td>${touch() ? 'CHAT, left side' : '<span class="rb-cap">Enter</span>'}</td></tr><tr><td>Party: play a game together</td><td>${touch() ? 'PARTY, beside it' : '<span class="rb-cap">P</span>'}</td></tr>
+        <tr><td>Ride along</td><td>${touch() ? 'USE' : '<span class="rb-cap">Q</span>'} at a player's Wreck, LYRIQ, solar car or Conquest</td></tr></table></section>`;
     const tc = `
       <section><div class="rb-k">Touch</div><table class="rb-keys">
         <tr><td>Move</td><td>Left thumb, anywhere on the left</td></tr><tr><td>Sprint</td><td>Push past the ring</td></tr>
@@ -1476,7 +1480,7 @@ export async function init(ctx) {
         <tr><td>Turn</td><td><span class="rb-cap">A</span><span class="rb-cap">D</span></td></tr>
         <tr><td>Parachute</td><td><span class="rb-cap">Q</span><span class="rb-cap">C</span></td></tr><tr><td>Get out (on the ground)</td><td><span class="rb-cap">Q</span></td></tr></table>
         <div class="rb-note">Fuel only burns with the engine on. Empty, it coasts and falls; the parachute opens near the ground. It refuels after landing.</div></section>`;
-    body.innerHTML = touch() ? tc + kb + rk : kb + rk + tc;
+    body.innerHTML = touch() ? tc + mp + kb + rk : kb + mp + rk + tc;
   }
   function buildCredits(body) {
     body.innerHTML = `<div class="rb-credits"><section>
