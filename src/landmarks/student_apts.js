@@ -168,7 +168,7 @@ export async function build(ctx) {
   }
   // a flat facade panel just in front of face e (curtain-wall strips, storefronts, cladding changes)
   function skin(e, d0, d1, y0, y1, st, off = 0.06) {
-    quad(add(at(e.p, e.q, d0), e.n, off), add(at(e.p, e.q, d1), e.n, off), y0, y1, st, e.n);
+    quad(add(at(e.p, e.q, d0), e.n, off), add(at(e.p, e.q, d1), e.n, off), y0, y1, { ...st, k: [st.k[0] + 0.25, ...st.k.slice(1)] }, e.n);   // kind + 0.25: see `mat`
   }
   // railing / bracing / open frame in the cut-out mesh (bars of half width hw)
   function rail(p, q, yb, yt, h, pat = PICKET, sp = 0.13, hw = 0.022) {
@@ -610,7 +610,9 @@ export async function build(ctx) {
   const mat = L.litMaterial({
     vertexColors: true,
     vertexPars: 'attribute vec4 aK; attribute vec4 aW; attribute vec4 aX; attribute vec3 aC; attribute vec3 aG; varying vec4 vK; varying vec4 vW; varying vec4 vX; varying vec3 vC2; varying vec3 vG;',
-    vertexMain: 'vK = aK; vW = aW; vX = aX; vC2 = aC; vG = aG;',
+    // a skin stands further off its wall with distance, at least four steps of the depth buffer (d * d / 5e6 m each)
+    vertexMain: `vK = aK; vW = aW; vX = aX; vC2 = aC; vG = aG;
+      if (fract(aK.x) > 0.1) { vec3 e = position - cameraPosition; transformed += objectNormal * dot(e, e) * 8e-7; }`,
     fragmentPars: FRAG_PARS,
     fragmentMain: FRAG_MAIN,
     uniforms: { uMortar: { value: L.linV('#B9B4AC') }, uConc: { value: L.linV('#8E918F') } },
@@ -656,6 +658,7 @@ function glyphAtlas(THREE) {
     map.set(ch, { i, adv: g.measureText(ch).width / cap, k: cell / cap });
   });
   const tex = new THREE.CanvasTexture(cv);
+  tex.format = THREE.RedFormat;   // the shader reads one channel: a quarter of the memory
   tex.anisotropy = 4;
   return { map, tex };
 }

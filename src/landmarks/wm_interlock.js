@@ -144,18 +144,10 @@ export async function build(ctx) {
     box(r, y0, y1, bottom);
     return r;
   }
-  // Low-poly tree (trunk + two stacked eight-sided crowns) and street lamp, standing 0.4 m into the visible ground.
-  function tree(x, z, s = 1) {
-    const g = G(x, z);
-    style(PLAIN, '#5A4632'); beam(x, g - 0.4, z, x, g + 2.6 * s, z, 0.28 * s);
-    style(GREEN, '#55713A', (x * 0.37 + z * 0.11) % 1);
-    for (const [yc, r, h] of [[3.9, 2.0, 1.7], [5.3, 1.4, 1.3]]) {
-      const cy = g + yc * s, top = vx(x, cy + h * s, z, 0, 1, 0, 0, 0), bot = vx(x, cy - h * 0.8 * s, z, 0, -1, 0, 0, 0), ring = [];
-      for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + x; ring.push(vx(x + Math.cos(a) * r * s, cy, z + Math.sin(a) * r * s, Math.cos(a), 0.2, Math.sin(a), 0, 0)); }
-      for (let i = 0; i < 6; i++) { const a = ring[i], b = ring[(i + 1) % 6]; I.push(top, b, a, bot, a, b); }
-    }
-    C2.addCircle(x, z, 0.25 * s, { top: g + 2.6 * s, bottom: g - 0.4, id: `wm_interlock:tree${x | 0}_${z | 0}` });
-  }
+  // Street trees: the trees module plants them from ctx.anchors.landmarkTrees ([x, z, species 0 oak, scale]).
+  const trees = [];
+  const tree = (x, z) => trees.push(x, z, 0, 0.36 + 0.06 * Math.abs((x * 0.37 + z * 0.11) % 1));
+  // Street lamp, standing 0.4 m into the visible ground.
   function lamp(x, z, dx, dz) {
     const g = G(x, z);
     style(PLAIN, '#2C2E31'); beam(x, g - 0.4, z, x, g + 6.2, z, 0.18);
@@ -360,7 +352,7 @@ export async function build(ctx) {
       const q = s.map((p) => vx(p[0], p[1], p[2], 0, 1, 0, 0, 0)), r = s.map((p) => vx(p[0], p[1] - 0.06, p[2], 0, -1, 0, 0, 0));
       I.push(q[0], q[1], q[2], q[0], q[2], q[3], r[0], r[2], r[1], r[0], r[3], r[2]);
     }
-    for (const x of [-1292, -1270, -1245, -1222]) tree(x, -1128.5, 0.9);
+    for (const x of [-1292, -1270, -1245, -1222]) tree(x, -1128.5);
     for (const x of [-1284, -1210]) lamp(x, -1127, 0, 1);
     treeless(rect(-1305, -1205, -1145, -1120));
     // The ground steps up about 6 m from the plaza to the Barcelona / Ironworks level (a retaining wall and a paved
@@ -383,10 +375,12 @@ export async function build(ctx) {
 
   // ---------------------------------------------------------------- street trees and lamps (Howell Mill, 14th St)
   {
-    for (let z = -1208; z <= -1140; z += 9) { if (Math.abs(z - -1172) < 2) continue; tree(HMX(z) - 5.0, z, 0.95); }
+    for (let z = -1208; z <= -1140; z += 9) { if (Math.abs(z - -1172) < 2) continue; tree(HMX(z) - 5.0, z); }
     for (const z of [-1194.5, -1167.5, -1149.5]) lamp(HMX(z) - 5.4, z, -0.99, -0.15);
-    for (let x = -1300; x <= -1216; x += 12) tree(x, -1223.8, 0.95);
+    for (const x of [-1300, -1284, -1276, -1264, -1252, -1240, -1228, -1216]) tree(x, -1223.8);   // a street light stands at -1287
     for (const x of [-1294, -1258, -1222]) lamp(x, -1224.2, 0, -1);
+    const prevT = ctx.anchors.landmarkTrees;
+    ctx.anchors.landmarkTrees = prevT ? Float32Array.from([...prevT, ...trees]) : new Float32Array(trees);
   }
 
   // ---------------------------------------------------------------- older one-storey buildings south of Beeline

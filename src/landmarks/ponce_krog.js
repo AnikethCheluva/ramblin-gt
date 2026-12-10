@@ -83,6 +83,7 @@ function textAtlas(THREE) {
     tw.setComponent(i, w / 2048);
   });
   const tex = new THREE.CanvasTexture(c);
+  tex.format = THREE.RedFormat;   // the shader reads one channel: a quarter of the memory
   tex.anisotropy = 4;
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;

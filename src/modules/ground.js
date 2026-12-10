@@ -1,7 +1,7 @@
 // ground: everything you walk on (AGENTS.md, DESIGN.md).
 // - Terrain: 5 m tiles (~500 m) over the core + 150 m and (~1 km) over the east (Piedmont Park, the BeltLine, Ponce
-//   City Market, Krog St), one 20 m outer grid plus a far ring that melts into the horizon. Skirts hide the cracks
-//   where the two resolutions meet.
+//   City Market, Krog St), coarser far from the camera, one 20 m outer grid plus a far ring that melts into the
+//   horizon. Skirts hide the cracks where two resolutions meet.
 // - The Krog Street Tunnel: a lid with side walls over the road bed data.js cuts. Water shores get invisible walls.
 // - Land cover painted into two canvases (1 m/px core, 4 m/px whole map), sampled in world space with three noise
 //   scales on top. The cover's alpha channel is the water mask: water is shaded by the terrain shader itself.
@@ -11,8 +11,10 @@
 // - Footbridges over streets and into buildings: raised decks with railings, ramps and stair flights (fb decks; the
 //   streets under them, surfaceAt and visibleAt look through them). Stop bars at signalised and minor approaches.
 // ctx.ground = { coverAt(x, z) -> class, surfaceAt(x, z) -> terrain or deck height, visibleAt(x, z) -> height of the
-//   mesh you see, decks (road decks and lids, no footbridges), krogTunnel, MOTORWAY (the motorway cross-section),
-//   approaches (where traffic stops before a junction, below), roadAt(id, x, z) }
+//   mesh you see, drawnAt(x, z) -> the same with the street or walk lying on it, decks (road decks and
+//   lids, no footbridges), krogTunnel, MOTORWAY (the motorway cross-section), approaches (where traffic stops before a
+//   junction, below), roadAt(id, x, z) }. collide.groundAt is wrapped here to count the drawn streets and walks.
+//   main.js calls pave(groups) when the landmarks are built: groundAt and drawnAt then count their paving too.
 
 import { TRENCH } from '../core/trench.js';
 import { CY_W } from '../core/data.js';
@@ -244,17 +246,20 @@ function roadStyle(r, H, nearSignal) {
   return { T: T_CONCRETE, F: (green ? F_LANES : 0) | (/^Skiles/.test(r.name || '') ? F_EDGE : 0), col: '#C8C2B4', lift: 0.04, layer: 1.1, hw };
 }
 
+// Grid cells as Map keys: cell (i, j), and the cell a point is in.
+const cellKey = (i, j) => i * 100000 + j, cellAt = (x, z, size) => cellKey(Math.floor(x / size), Math.floor(z / size));
+
 // Ribbons drape on rows of their own, so one that should lie over another can dip under its coarser triangles.
 // Raises each quad [batch, a0, a1, b0, b1] to 2 cm over the drawn ribbons of layers lo..hi (kerb tops left out) wherever
 // it would dip. A function of its own: inside the module's big closure these loops run far slower.
 function raiseOver(batches, quads, lo, hi, [FX0, FZ0, FX1, FZ1]) {
-  // cells of the triangles under the quads: [ax, ay, az, bx, by, bz, cx, cy, cz, det] end to end
-  const CS = 3, cells = new Map(), cellOf = (v) => Math.floor(v / CS), key = (x, z) => cellOf(x) * 100000 + cellOf(z);
-  const MX = cellOf(FX0) - 9, MZ = cellOf(FZ0) - 9, MW = cellOf(FX1) - MX + 9, mask = new Uint8Array(MW * (cellOf(FZ1) - MZ + 9));   // which cells exist
+  // tris: the triangles under the quads, [ax, ay, az, bx, by, bz, cx, cy, cz, det] end to end; lists: where each cell's start
+  const CS = 3, tris = [], lists = [null], cellOf = (v) => Math.floor(v / CS);
+  const MX = cellOf(FX0) - 9, MZ = cellOf(FZ0) - 9, MW = cellOf(FX1) - MX + 9, cells = new Uint32Array(MW * (cellOf(FZ1) - MZ + 9));   // a cell's place in lists, 0: none
   for (const [b, ...q] of quads) {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (const i of q) { const x = b.pos[i * 3], z = b.pos[i * 3 + 2]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-    for (let cx = cellOf(x0); cx <= cellOf(x1); cx++) for (let cz = cellOf(z0); cz <= cellOf(z1); cz++) { const k = cx * 100000 + cz; if (!cells.has(k)) { cells.set(k, []); mask[(cz - MZ) * MW + cx - MX] = 1; } }
+    for (let cx = cellOf(x0); cx <= cellOf(x1); cx++) for (let cz = cellOf(z0); cz <= cellOf(z1); cz++) { const k = (cz - MZ) * MW + cx - MX; if (!cells[k]) cells[k] = lists.push([]) - 1; }
   }
   for (const { pos: P, road, misc, idx } of batches) {
     const kerb = (i) => misc[i * 2] > 0 && Math.abs(road[i * 4]) > road[i * 4 + 2] + 0.01;   // (flush in a junction)
@@ -263,14 +268,16 @@ function raiseOver(batches, quads, lo, hi, [FX0, FZ0, FX1, FZ1]) {
       if (layer < lo || layer > hi || kerb(a) || kerb(b) || kerb(c)) continue;
       const ax = P[a * 3], az = P[a * 3 + 2], bx = P[b * 3], bz = P[b * 3 + 2], cx = P[c * 3], cz = P[c * 3 + 2], det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
       if (Math.abs(det) < 1e-6) continue;
+      let t = -1;
       for (let gx = cellOf(Math.min(ax, bx, cx)); gx <= cellOf(Math.max(ax, bx, cx)); gx++)
-        for (let gz = cellOf(Math.min(az, bz, cz)); gz <= cellOf(Math.max(az, bz, cz)); gz++) if (mask[(gz - MZ) * MW + gx - MX]) cells.get(gx * 100000 + gz).push(ax, P[a * 3 + 1], az, bx, P[b * 3 + 1], bz, cx, P[c * 3 + 1], cz, det);
+        for (let gz = cellOf(Math.min(az, bz, cz)); gz <= cellOf(Math.max(az, bz, cz)); gz++) { const k = cells[(gz - MZ) * MW + gx - MX]; if (k) { if (t < 0) t = tris.push(ax, P[a * 3 + 1], az, bx, P[b * 3 + 1], bz, cx, P[c * 3 + 1], cz, det) - 10; lists[k].push(t); } }
     }
   }
   const over = (x, y, z) => {   // how far they stand over (x, y - 2 cm, z); not one on another level
-    const t = cells.get(key(x, z));
+    const list = lists[cells[(cellOf(z) - MZ) * MW + cellOf(x) - MX]], t = tris;
     let up = 0;
-    for (let i = 0; i < t.length; i += 10) {
+    for (let n = 0; n < list.length; n++) {
+      const i = list[n];
       const cx = t[i + 6], cz = t[i + 8], l = ((t[i + 5] - cz) * (x - cx) + (cx - t[i + 3]) * (z - cz)) / t[i + 9], m = ((cz - t[i + 2]) * (x - cx) + (t[i] - cx) * (z - cz)) / t[i + 9];
       if (l < -0.001 || m < -0.001 || l + m > 1.001) continue;
       const d = l * t[i + 1] + m * t[i + 4] + (1 - l - m) * t[i + 7] + 0.02 - y;
@@ -287,6 +294,169 @@ function raiseOver(batches, quads, lo, hi, [FX0, FZ0, FX1, FZ1]) {
     }
     if (up) for (const i of [a, b, c, d]) P[i * 3 + 1] += up;
   }
+}
+
+// The drawn height of the ribbons, for what stands on them: (x, z, top) -> the highest ribbon at (x, z) not above top, or
+// -Infinity. Paint, kerb faces and street furniture are left out. Reads the batches once and keeps the ribbons' quads
+// (a b c and b d c; d = c for a lone triangle) in 8 m cells, coordinates in 16 bits: 7 cm across, 4 mm up.
+function ribbonHeights(batches, box) {
+  const put = packer(box);
+  let n = 0;
+  for (const b of batches) n += b.idx.length / 3;
+  const Q = new Uint16Array(n * 12);
+  const P = [0, 0, 0, 0];
+  n = 0;
+  for (const { pos, road, misc, idx } of batches) for (let i = 0; i < idx.length; i += 3) {
+    const a = idx[i], b = idx[i + 1], c = idx[i + 2], T = Math.abs(road[a * 4 + 3]) & 7, layer = misc[a * 2 + 1];
+    const quad = idx[i + 3] === b && idx[i + 5] === c && idx[i + 4] === c + 1;
+    P[0] = a; P[1] = b; P[2] = c; P[3] = quad ? c + 1 : c;
+    if (quad) i += 3;
+    if (T === T_ZEBRA || (T === T_PLAIN && (layer < 1 || layer > 3))) continue;
+    const area = (o) => Math.abs((pos[b * 3] - pos[o * 3]) * (pos[c * 3 + 2] - pos[o * 3 + 2]) - (pos[b * 3 + 2] - pos[o * 3 + 2]) * (pos[c * 3] - pos[o * 3]));
+    if (area(a) < 1e-4 && area(P[3]) < 1e-4) continue;   // upright
+    for (let k = 0; k < 4; k++) put(Q, n * 12 + k * 3, pos, P[k] * 3);
+    n++;
+  }
+  return quadHeights(Q.slice(0, n * 12), box, 8);
+}
+const QY0 = -60, QKY = 65535 / 260;
+const packer = ([x0, z0, x1, z1]) => {
+  const kx = 65535 / (x1 - x0), kz = 65535 / (z1 - z0);
+  return (Q, o, P, v) => { Q[o] = Math.max(0, Math.min(65535, (P[v] - x0) * kx + 0.5)); Q[o + 1] = (P[v + 1] - QY0) * QKY + 0.5; Q[o + 2] = Math.max(0, Math.min(65535, (P[v + 2] - z0) * kz + 0.5)); };
+};
+// Q: quads packed as above. CS: cell size (m). buckets: fewer lists than cells, which then share them (for quads that
+// lie in a few places of a big box).
+function quadHeights(Q, [FX0, FZ0, FX1, FZ1], CS, buckets) {
+  const Y0 = QY0, KY = QKY, KX = 65535 / (FX1 - FX0), KZ = 65535 / (FZ1 - FZ0), n = Q.length / 12;
+  const NX = Math.ceil((FX1 - FX0) / CS), NZ = Math.ceil((FZ1 - FZ0) / CS), cell = (v, k, n) => Math.min(n - 1, Math.floor(v / k / CS));
+  const M = buckets || NX * NZ, start = new Uint32Array(M + 1);
+  const cells = (q, f) => {
+    const o = q * 12, x1 = cell(Math.max(Q[o], Q[o + 3], Q[o + 6], Q[o + 9]), KX, NX), z1 = cell(Math.max(Q[o + 2], Q[o + 5], Q[o + 8], Q[o + 11]), KZ, NZ);
+    for (let j = cell(Math.min(Q[o + 2], Q[o + 5], Q[o + 8], Q[o + 11]), KZ, NZ); j <= z1; j++) for (let i = cell(Math.min(Q[o], Q[o + 3], Q[o + 6], Q[o + 9]), KX, NX); i <= x1; i++) f((j * NX + i) % M, q);
+  };
+  for (let q = 0; q < n; q++) cells(q, (c) => { start[c]++; });
+  for (let c = 0, t = 0; c < start.length; c++) start[c] = t += start[c];   // (ends for now: filling counts them down)
+  const list = new (n < 65536 ? Uint16Array : Uint32Array)(start[M]);
+  for (let q = 0; q < n; q++) cells(q, (c, q) => { list[--start[c]] = q; });
+  return (x, z, top) => {
+    const X = (x - FX0) * KX, Z = (z - FZ0) * KZ, i = Math.floor((x - FX0) / CS), j = Math.floor((z - FZ0) / CS);
+    if (!(i >= 0 && j >= 0 && i < NX && j < NZ)) return -Infinity;
+    let y = -1;
+    const lim = (top - Y0) * KY, c = (j * NX + i) % M;
+    for (let e = start[c], e1 = start[c + 1]; e < e1; e++) {
+      const o = list[e] * 12, bx = Q[o + 3], by = Q[o + 4], bz = Q[o + 5], cx = Q[o + 6], cy = Q[o + 7], cz = Q[o + 8];
+      const s = (bz - cz) * (X - cx) + (cx - bx) * (Z - cz);
+      for (let t = 0; t < 12; t += 9) {   // triangles a b c and d b c
+        const ax = Q[o + t], az = Q[o + t + 2], det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz), l = s / det;
+        if (!det || l < -0.001 || l > 1.001) continue;
+        const m = ((cz - az) * (X - cx) + (ax - cx) * (Z - cz)) / det;
+        if (m < -0.001 || l + m > 1.001) continue;
+        const h = l * Q[o + t + 1] + m * by + (1 - l - m) * cy;
+        if (h > y && h <= lim) y = h;
+      }
+    }
+    return y < 0 ? -Infinity : y / KY + Y0;
+  };
+}
+
+// The floors landmarks lay over the ground (paving, plazas, beds, lawns), as quads for quadHeights. A floor is a piece of
+// joined up-facing triangles, level enough to walk on, that has 40 m2 or a quarter of what lies under NEAR also under HI
+// and is wide: benches, rims and low walls have a mean width (twice the area over the length of the outline) under WIDE.
+// A kerb is narrow too, but all of it lies under KERB.
+// Water is blue. What lies less than LO over the ground is left out, and what lies over REACH: there a floor needs a
+// collider. (Where the ground falls away under a plaza, its floor is the same one.)
+const LO = 0.04, HI = 0.35, NEAR = 0.6, REACH = 2, WIDE = 0.6, KERB = 0.25;
+export function pavingQuads(groups, heightAt, box) {
+  const L = levelTriangles(groups, heightAt), { tri, top } = L, n = top.length, { id, part, slots } = joinCorners(tri, n), floor = wide(L, n, id, part, slots);
+  const put = packer(box), Q = new Uint16Array(n * 12), has = (i, v) => id[i * 3] === v || id[i * 3 + 1] === v || id[i * 3 + 2] === v;
+  let q = 0, last = -1;   // last: the triangle of the quad before, while it is alone
+  for (let i = 0; i < n; i++) {
+    if (top[i] < LO || !floor[part[i]]) continue;
+    let a = -1, d = -1, common = 0;   // the corners the two do not share
+    if (last >= 0) for (let k = 0; k < 3; k++) { if (has(i, id[last * 3 + k])) common++; else a = k; if (!has(last, id[i * 3 + k])) d = k; }
+    if (common === 2 && d >= 0) {   // one quad: a b c and d b c
+      for (let k = 0; k < 3; k++) put(Q, q * 12 - 12 + k * 3, tri, last * 9 + ((a + k) % 3) * 3);
+      put(Q, q * 12 - 3, tri, i * 9 + d * 3);
+      last = -1;
+    } else {
+      for (let k = 0; k < 4; k++) put(Q, q * 12 + k * 3, tri, i * 9 + Math.min(k, 2) * 3);
+      last = i; q++;
+    }
+  }
+  return Q.slice(0, q * 12);
+}
+// (These run once, on 0.5M triangles. One loop each: a loop compiles alone, so boot pays for few recompilations.)
+// -> tri: x y z of three corners; mid, top: how far the middle and the highest sample are over the ground.
+const AT = [0.9, 0.05, 0.05, 0.34, 0.05, 0.9, 0.05, 0.33];   // where a triangle is sampled: near the corners, last the middle
+function levelTriangles(groups, heightAt) {
+  const out = { tri: [], mid: [], top: [] };
+  const scan = (o) => {
+    const A = o.geometry?.attributes, P = A?.position?.array;
+    if (!o.isMesh || o.isInstancedMesh || !P || A.position.itemSize !== 3 || [].concat(o.material)[0].transparent) return;
+    const e = o.matrixWorld.elements, I = o.geometry.index?.array;
+    let W = P;   // corners in the world: most landmarks are built there
+    if (e.some((v, k) => v !== (k % 5 ? 0 : 1))) {
+      W = new Float32Array(P.length);
+      for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) W[i + k] = e[k] * P[i] + e[4 + k] * P[i + 1] + e[8 + k] * P[i + 2] + e[12 + k];
+    }
+    levelIn(W, I, A.color, heightAt, out);
+  };
+  for (const g of groups) { g.updateMatrixWorld(); g.traverseVisible(scan); }
+  return out;
+}
+function levelIn(W, I, C, heightAt, { tri, mid, top }) {
+  for (let i = 0, n = I ? I.length : W.length / 3; i + 2 < n; i += 3) {
+    const a = (I ? I[i] : i) * 3, b = (I ? I[i + 1] : i + 1) * 3, c = (I ? I[i + 2] : i + 2) * 3, x = W[a], y = W[a + 1], z = W[a + 2];
+    const ux = W[b] - x, uz = W[b + 2] - z, vx = W[c] - x, vz = W[c + 2] - z, Y = uz * vx - ux * vz;
+    if (Y < 1e-4) continue;
+    const uy = W[b + 1] - y, vy = W[c + 1] - y, X = uy * vz - uz * vy, Z = ux * vy - uy * vx;
+    if (Y * Y < 0.64 * (X * X + Y * Y + Z * Z)) continue;   // over 37 degrees
+    if (y - heightAt(x, z) > REACH + 1.2 * (Math.abs(ux) + Math.abs(uz) + Math.abs(vx) + Math.abs(vz))) continue;   // a roof, a sill: nowhere near
+    let lo = 9, hi = -9, d = 0;
+    for (let k = 0; k < 4; k++) {
+      const s = AT[k], t = AT[k + 4];
+      d = y + s * uy + t * vy - heightAt(x + s * ux + t * vx, z + s * uz + t * vz);
+      if (d < lo) lo = d;
+      if (d > hi) hi = d;
+    }
+    if (lo > REACH || hi < 0 || (C && C.getZ(a / 3) > 2 * C.getX(a / 3) + 0.02)) continue;
+    tri.push(x, y, z, W[b], W[b + 1], W[b + 2], W[c], W[c + 1], W[c + 2]);
+    mid.push(d); top.push(hi);
+  }
+}
+// Triangles with a common corner (2 cm) are one piece. -> part: a triangle of the piece each one is in; id: the first
+// corner at the place of each; slots: a hash table to use again.
+function joinCorners(tri, n) {
+  const part = new Int32Array(n), id = new Int32Array(n * 3), cm = new Int32Array(n * 9), mask = (1 << Math.ceil(Math.log2(n * 6 + 2))) - 1, slots = new Int32Array(mask + 1);
+  const of = (i) => { while (part[i] !== i) i = part[i] = part[part[i]]; return i; };
+  for (let i = 0; i < n * 9; i++) cm[i] = Math.round(tri[i] * 50);
+  for (let i = 0; i < n; i++) part[i] = i;
+  for (let v = 0; v < n * 3; v++) {
+    const x = cm[v * 3], y = cm[v * 3 + 1], z = cm[v * 3 + 2];
+    let h = Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791), f;
+    for (h ^= h >>> 15; (f = slots[h &= mask] - 1) >= 0 && (cm[f * 3] !== x || cm[f * 3 + 1] !== y || cm[f * 3 + 2] !== z); h++);
+    if (f < 0) { slots[h] = v + 1; id[v] = v; } else { id[v] = f; part[of((v / 3) | 0)] = of((f / 3) | 0); }
+  }
+  for (let i = 0; i < n; i++) part[i] = of(i);
+  return { part, id, slots };
+}
+// Which pieces are wide and low enough. An edge of the outline is one that is met once.
+function wide({ tri, mid, top }, n, id, part, slots) {
+  const area = new Float32Array(n), rim = new Float32Array(n), near = new Float32Array(n), low = new Float32Array(n), high = new Float32Array(n), mask = slots.length - 1;
+  slots.fill(0);
+  for (let e = 0; e < n * 3; e++) {
+    const l = e % 3 === 2 ? e - 2 : e + 1, a = id[e], b = id[l], i = (e / 3) | 0, p = part[i], dx = tri[e * 3] - tri[l * 3], dz = tri[e * 3 + 2] - tri[l * 3 + 2], len = Math.sqrt(dx * dx + dz * dz);
+    let h = Math.imul(Math.min(a, b), 73856093) ^ Math.imul(Math.max(a, b), 19349663), f;
+    for (h ^= h >>> 15; (f = slots[h &= mask] - 1) >= 0; h++) { const g = id[f], j = id[f % 3 === 2 ? f - 2 : f + 1]; if ((g === a && j === b) || (g === b && j === a)) break; }
+    if (f < 0) { slots[h] = e + 1; rim[p] += len; } else rim[p] -= len;
+    if (e % 3) continue;
+    const v = i * 9, s = ((tri[v + 5] - tri[v + 2]) * (tri[v + 6] - tri[v]) - (tri[v + 3] - tri[v]) * (tri[v + 8] - tri[v + 2])) / 2;
+    area[p] += s;
+    if (top[i] > high[p]) high[p] = top[i];
+    if (mid[i] < NEAR) near[p] += s;
+    if (mid[i] < HI) low[p] += s;
+  }
+  return area.map((s, p) => ((2 * s >= WIDE * rim[p] || high[p] < KERB) && low[p] > 0 && low[p] >= Math.min(40, near[p] / 4) ? 1 : 0));
 }
 
 // Of the stop lines that traffic in the same lanes meets within 15 m (45 m where sameJunction says they belong to one
@@ -416,7 +586,8 @@ function mulberry(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = 
 
 // ------------------------------------------------------------------ GLSL
 const GLSL_GROUND = /* glsl */ `
-// Ground break-up at three scales, all in world space: macro patches (~50 m), mid clumps (~5 m), fine brush (~0.5 m).
+// Ground break-up, all in world space: macro patches (~50 m), mid clumps (~5 m), fine brush (~0.5 m), and blades and
+// grit (17, 5 and 2 cm), each gone before it gets smaller than two pixels.
 vec3 groundVariation(vec3 c, vec2 p, float dist) {
   float veg = clamp((c.g - max(c.r, c.b)) * 10.0, 0.0, 1.0);
   float m1 = fbm3(p * 0.017);
@@ -432,6 +603,11 @@ vec3 groundVariation(vec3 c, vec2 p, float dist) {
   c = mix(c, mix(lush, dry, pick), veg * 0.9) * (1.0 - 0.08 * veg);
   c *= 1.0 + (m2 - 0.5) * (0.10 + 0.36 * veg) * mk + (m3 - 0.5) * 0.30 * fk * (0.35 + 0.65 * veg);
   c *= 1.0 - (1.0 - veg) * 0.10 * smoothstep(0.45, 0.8, m1);
+  vec2 q = mat2(0.8, 0.6, -0.6, 0.8) * p;
+  vec3 k = 1.0 - smoothstep(0.22, 0.5, max(length(dFdx(p)), length(dFdy(p))) * vec3(6.0, 17.0, 43.0));
+  float g1 = (vnoise(q * 6.0) - 0.5) * k.x, g2 = (vnoise(q * vec2(23.0, 11.0) + 9.0) - 0.5) * k.y, g3 = (vnoise(p * vec2(31.0, 55.0)) - 0.5) * k.z;
+  c *= 1.0 + (g1 * 0.24 + g2 * 0.34 + g3 * 0.5) * (0.22 + 0.78 * veg);
+  c = mix(c, c * vec3(1.18, 1.06, 0.80), veg * smoothstep(0.15, 0.4, g2 + 0.5 * g1));   // a few dry blades
   return c;
 }
 `;
@@ -442,6 +618,7 @@ uniform sampler2D uCovC;
 uniform vec4 uRF;
 uniform vec4 uRC;
 uniform vec3 uWater;
+uniform vec3 uWaterTrees;
 ${GLSL_GROUND}
 vec3 farCover(vec2 p) {
   float m = fbm3(p * 0.0035 + 3.1);
@@ -474,20 +651,22 @@ vec4 cv = mix(cc, cf, wf);
 float a = mix(1.0, cv.a, wc);
 vec3 gc = mix(farCover(p), clamp(cv.rgb / max(cv.a, 0.02), 0.0, 1.0), wc);
 gc = groundVariation(gc, p, dist);
-// Water: the cover's alpha is 0 on water. Sky reflection, gentle ripples, a sun glint.
+// Water: the cover's alpha is 0 on water. It reflects the sky, with a dark band of trees near the horizon; a slow swell
+// and two crossing ripples, each gone before it gets smaller than two pixels; darker along the shore; a sun glint.
 float wet = 1.0 - a;
 float wm = clamp((wet - 0.5) / max(fwidth(wet) * 1.5, 0.002) + 0.5, 0.0, 1.0);
 if (wm > 0.0) {
   vec3 V = toCam / max(dist, 1e-3);
-  vec2 tq = p * 0.9 + vec2(uTime * 0.35, uTime * 0.21);
-  float r1 = vnoise(tq), r2 = vnoise(p * 1.7 - vec2(uTime * 0.27, -uTime * 0.33) + 17.0);
-  float b1 = vnoise(p * 0.07 + vec2(uTime * 0.04, 3.0)), b2 = vnoise(p * 0.07 + vec2(11.0, uTime * 0.03));
-  float rk = 1.0 - smoothstep(25.0, 160.0, dist);   // small ripples only up close (far away they alias into speckle)
-  vec3 N = normalize(vec3(((r1 - 0.5) * rk + (b1 - 0.5) * 0.6) * 0.14, 1.0, ((r2 - 0.5) * rk + (b2 - 0.5) * 0.6) * 0.14));
+  vec2 w0 = p * 0.3 + uTime * 0.05, w1 = mat2(0.8, 0.6, -0.6, 0.8) * p * vec2(1.2, 0.8) + uTime * vec2(0.48, 0.05), w2 = mat2(0.6, -0.8, 0.8, 0.6) * p * vec2(3.5, 2.4) - uTime * vec2(2.45, 0.2);
+  vec3 rk = 1.0 - smoothstep(0.2, 0.5, max(length(dFdx(p)), length(dFdy(p))) * vec3(0.3, 1.2, 3.5));
+  vec2 rp = (vec2(vnoise(w0), vnoise(w0 + 57.0)) - 0.5) * 0.07 * rk.x + (vec2(vnoise(w1), vnoise(w1 + 37.0)) - 0.5) * 0.15 * rk.y + (vec2(vnoise(w2), vnoise(w2 + 17.0)) - 0.5) * 0.13 * rk.z;
+  vec3 N = normalize(vec3(rp.x, 1.0, rp.y));
   vec3 R = reflect(V, N);
   float fres = 0.05 + 0.95 * pow(1.0 - max(dot(-V, N), 0.0), 5.0);
   vec3 skyR = mix(horizonColor(R), uSkyMid, smoothstep(0.0, 0.6, R.y));
-  vec3 wcol = mix(uWater, skyR, clamp(0.12 + fres, 0.0, 1.0));
+  skyR = mix(uWaterTrees * skyR, skyR, smoothstep(0.03, 0.20, R.y));
+  float shore = 1.0 - smoothstep(0.0, 0.16, mix(cc.a, textureLod(uCovF, uf, 2.0).a, wf));   // 1 = open water
+  vec3 wcol = mix(uWater, skyR, clamp(0.12 + fres, 0.0, 1.0)) * (0.65 + 0.35 * shore);
   gc = mix(gc, wcol, wm);
   n = normalize(mix(n, vec3(0.0, 1.0, 0.0), wm));
   emissive += uSunColor * pow(max(dot(R, uSunDirSky), 0.0), 400.0) * 1.5 * wm * (1.0 - uNight);
@@ -1014,14 +1193,14 @@ export async function init(ctx) {
     const g = new Map();
     for (const d of decks) {
       for (let i = Math.floor(d.bb[0] / DG); i <= Math.floor(d.bb[2] / DG); i++) for (let j = Math.floor(d.bb[1] / DG); j <= Math.floor(d.bb[3] / DG); j++) {
-        const k = i * 65536 + j, l = g.get(k);
+        const k = cellKey(i, j), l = g.get(k);
         if (l) l.push(d); else g.set(k, [d]);
       }
     }
     return g;
   };
   const deckAt = (x, z, fb = false) => {
-    const l = (deckGrid || (deckGrid = deckGridOf())).get(Math.floor(x / DG) * 65536 + Math.floor(z / DG));
+    const l = (deckGrid || (deckGrid = deckGridOf())).get(cellAt(x, z, DG));
     if (l) for (const d of l) if ((fb || !d.fb) && x >= d.bb[0] && x <= d.bb[2] && z >= d.bb[1] && z <= d.bb[3] && inRing(x, z, d.ring)) return d;
     return null;
   };
@@ -1123,25 +1302,26 @@ export async function init(ctx) {
   const nearSignal = ({ pts: p }) => signalWithin((p[0] + p[p.length - 2]) / 2, (p[1] + p[p.length - 1]) / 2, 25, signals);
   const styles = new Map(drawn.map((r) => [r, roadStyle(r, H, nearSignal)]));
   const nodeKey = (x, z) => `${Math.round(x * 10)},${Math.round(z * 10)}`;
-  // Vehicle segments in 50 m cells: [ax, az, bx, bz, hw, rank, parking lanes, way].
-  const VC = 50, vehCells = new Map();
+  // Vehicle segments in 24 m cells, each in every cell within 12 m of its kerbs: [ax, az, bx, bz, hw, rank, parking lanes, way].
+  const VC = 24, vehCells = new Map();
   for (const r of drawn) {
     const st = styles.get(r);
     if (!st || !st.vehicle) continue;
     for (let i = 0; i < r.pts.length - 2; i += 2) {
-      const ax = r.pts[i], az = r.pts[i + 1], bx = r.pts[i + 2], bz = r.pts[i + 3], e = st.hw + 12;
+      const ax = r.pts[i], az = r.pts[i + 1], bx = r.pts[i + 2], bz = r.pts[i + 3], e = st.hw + 12, q = [ax, az, bx, bz, st.hw, st.rank, st.park || 0, r];
       for (let cx = Math.floor((Math.min(ax, bx) - e) / VC); cx <= Math.floor((Math.max(ax, bx) + e) / VC); cx++)
         for (let cz = Math.floor((Math.min(az, bz) - e) / VC); cz <= Math.floor((Math.max(az, bz) + e) / VC); cz++) {
-          const k = `${cx},${cz}`;
+          const k = cellKey(cx, cz);
           if (!vehCells.has(k)) vehCells.set(k, []);
-          vehCells.get(k).push([ax, az, bx, bz, st.hw, st.rank, st.park || 0, r]);
+          vehCells.get(k).push(q);
         }
     }
   }
-  // Nearest vehicle segment to (x, z) of a road ranked above minRank: { d (distance minus its half width), q, t }.
+  // Nearest vehicle segment to (x, z) of a road ranked above minRank: { d (distance minus its half width), q, t }. Sure
+  // to be found up to d = 12.
   const nearVeh = (x, z, minRank = -1) => {
     let best = null;
-    for (const q of vehCells.get(`${Math.floor(x / VC)},${Math.floor(z / VC)}`) || []) {
+    for (const q of vehCells.get(cellAt(x, z, VC)) || []) {
       if (q[5] <= minRank) continue;
       const dx = q[2] - q[0], dz = q[3] - q[1], L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - q[0]) * dx + (z - q[1]) * dz) / L2));
       const d = Math.hypot(q[0] + dx * t - x, q[1] + dz * t - z) - q[4];
@@ -1392,7 +1572,7 @@ export async function init(ctx) {
   // other, 0 when there is none.
   const sideAt = (x, z, tx, tz) => {
     let best = 12, sd = 0;
-    for (const q of vehCells.get(`${Math.floor(x / VC)},${Math.floor(z / VC)}`) || []) {
+    for (const q of vehCells.get(cellAt(x, z, VC)) || []) {
       const dx = q[2] - q[0], dz = q[3] - q[1], L = Math.hypot(dx, dz) || 1;
       if (Math.abs(dx * tx + dz * tz) / L < 0.6) continue;
       const t = Math.max(0, Math.min(1, ((x - q[0]) * dx + (z - q[1]) * dz) / (L * L))), qx = q[0] + dx * t - x, qz = q[1] + dz * t - z;
@@ -1501,13 +1681,14 @@ export async function init(ctx) {
       g.beginPath(); trace(g, b.ring); g.fill();
     }
     if (cls) {  // what you stand on, on top of a deck
+      const ids = new Set(decks.flatMap((d) => [...d.src])), onDecks = drawn.filter((r) => ids.has(r.id));
       for (const d of decks) {
         if (d.fb) continue;   // footbridges stand over the ground; what is under them stays
         fillAreas(d.ring, null, d.kind === 'lid' ? (d.plaza ? 'plaza' : 'yard') : d.veh && d.east ? 'road' : 'concrete');
         for (const lr of lawnRings(d)) fillAreas(lr, null, 'lawn');
         for (const [pr, key] of plazaPanels(d)) fillAreas(pr, null, key);
         g.strokeStyle = style('road');
-        for (const r of drawn) if (d.src.has(r.id)) { g.lineWidth = r.width; strokeLine(g, r.pts); }
+        for (const r of onDecks) if (d.src.has(r.id)) { g.lineWidth = r.width; strokeLine(g, r.pts); }
       }
     }
   }
@@ -1647,11 +1828,12 @@ export async function init(ctx) {
     g.setTransform(w / (x1 - x0), 0, 0, h / (z1 - z0), (-x0 * w) / (x1 - x0), (-z0 * h) / (z1 - z0));
     paint(g, true, bounds, false);
     const px = g.getImageData(0, 0, w, h).data, data = new Uint8Array(w * h);
+    const codes = Uint8Array.from({ length: 256 }, (_, R) => { const k = Math.round(R / 25); return Math.abs(R - k * 25) <= 5 && k < CLASSES.length ? k : 255; });
     let last = CLS.grass;
     for (let i = 0; i < w * h; i++) {          // antialiased edges blend codes: keep the last clean one
       // (a blend can land on a third code, parking + none = water, so a code counts only where a neighbour agrees)
-      const R = px[i * 4], k = Math.round(R / 25);
-      if (Math.abs(R - k * 25) <= 5 && k < CLASSES.length && (R === px[(i - 1) * 4] || R === px[(i - w) * 4])) last = k;
+      const R = px[i * 4], k = codes[R];
+      if (k !== 255 && (R === px[(i - 1) * 4] || R === px[(i - w) * 4])) last = k;
       data[i] = last;
     }
     c.width = c.height = 1;
@@ -1671,7 +1853,7 @@ export async function init(ctx) {
       uCovF: { value: texF }, uCovC: { value: texC },
       uRF: { value: new THREE.Vector4(FX0, FZ0, 1 / (FX1 - FX0), 1 / (FZ1 - FZ0)) },
       uRC: { value: new THREE.Vector4(T.x0, T.z0, 1 / (T.xMax - T.x0), 1 / (T.zMax - T.z0)) },
-      uWater: { value: look.linV('#4C7F95') },
+      uWater: { value: look.linV('#4C7F95') }, uWaterTrees: { value: look.linV('#24402E') },
     },
     fragmentPars: TERRAIN_PARS,
     fragmentMain: TERRAIN_MAIN,
@@ -1693,29 +1875,32 @@ export async function init(ctx) {
   const gridPt = (i, j) => [T.x0 + i * T.dx, T.H[j * T.nx + i], T.z0 + j * T.dx];
   const edge = (i0, j0, i1, j1, st) => { const o = []; const n = Math.max(Math.abs(i1 - i0), Math.abs(j1 - j0)) / st; for (let k = 0; k <= n; k++) o.push(...gridPt(i0 + Math.sign(i1 - i0) * k * st, j0 + Math.sign(j1 - j0) * k * st)); return o; };
 
-  // Fine tiles: 5 m grid, at most `size` cells a side (core about 500 m; each east box is one mesh, so the east costs
-  // 3 calls at most), skirts on each region's boundary.
-  let fineTris = 0;
   // Static meshes: once a geometry is on the GPU, drop its JS arrays (nothing reads them later; bounding spheres are
   // computed first, and a lost GL context reloads the page).
   const freeAfterUpload = (g) => { for (const a of [...Object.values(g.attributes), g.index]) a.onUpload(function () { this.array = null; }); };
+  // Fine tiles: at most `size` cells a side (core about 500 m), split on multiples of 4 cells. Each is drawn at one of
+  // three levels by its distance from the camera, 5, 10 or 20 m cells, built when first needed.
+  const tiles = [], LEVELS = [1, 2, 4];
   function fineTiles(I0, J0, I1, J1, size, tag) {
-    const NTX = Math.ceil((I1 - I0) / size), NTZ = Math.ceil((J1 - J0) / size);
+    const NTX = Math.ceil((I1 - I0) / size), NTZ = Math.ceil((J1 - J0) / size), cut = (a, b, k, n) => a + Math.round((k * (b - a)) / n / 4) * 4;
     for (let a = 0; a < NTX; a++) for (let b = 0; b < NTZ; b++) {
-      const i0 = I0 + Math.round((a * (I1 - I0)) / NTX), i1 = I0 + Math.round(((a + 1) * (I1 - I0)) / NTX);
-      const j0 = J0 + Math.round((b * (J1 - J0)) / NTZ), j1 = J0 + Math.round(((b + 1) * (J1 - J0)) / NTZ);
-      const parts = [T.gridGeometry(i0, j0, i1, j1, 1)];
-      if (b === 0) parts.push(skirtGeometry(edge(i0, j0, i1, j0, 1), 4));
-      if (b === NTZ - 1) parts.push(skirtGeometry(edge(i0, j1, i1, j1, 1), 4));
-      if (a === 0) parts.push(skirtGeometry(edge(i0, j0, i0, j1, 1), 4));
-      if (a === NTX - 1) parts.push(skirtGeometry(edge(i1, j0, i1, j1, 1), 4));
-      const geo = parts.length > 1 ? ctx.utils.mergeGeometries(parts) : parts[0];
-      geo.computeBoundingSphere();
-      freeAfterUpload(geo);
-      fineTris += geo.index.count / 3;
-      const m = new THREE.Mesh(geo, terrainMat);
+      const i0 = cut(I0, I1, a, NTX), i1 = cut(I0, I1, a + 1, NTX), j0 = cut(J0, J1, b, NTZ), j1 = cut(J0, J1, b + 1, NTZ);
+      const m = new THREE.Mesh(undefined, terrainMat);
       m.name = `ground:tile:${tag}${a},${b}`;
       group.add(m);
+      tiles.push({ m, at: [i0, j0, i1, j1], box: [T.x0 + i0 * T.dx, T.z0 + j0 * T.dx, T.x0 + i1 * T.dx, T.z0 + j1 * T.dx], level: -1, geo: [] });
+    }
+  }
+  function setLevels(x, z) {
+    const [d1, d2] = ctx.isTouch || ctx.quality.detail < 0.7 ? [250, 700] : [500, 1200];
+    for (const t of tiles) {
+      const b = t.box, d = Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - z, 0, z - b[3]));
+      // (a finer level already shown holds on 10% further out, so a walk along the border does not switch back and forth)
+      const l = d > d2 * (t.level < 2 ? 1.1 : 1) ? 2 : d > d1 * (t.level < 1 ? 1.1 : 1) ? 1 : 0;
+      if (l === t.level) continue;
+      t.level = l;
+      if (!t.geo[l]) { const g = (t.geo[l] = T.gridGeometry(...t.at, LEVELS[l], 5)); g.computeBoundingSphere(); freeAfterUpload(g); }
+      t.m.geometry = t.geo[l];
     }
   }
   // West Midtown (x < -1172) in 1 km tiles, the rest in 500 m ones (split on the 100-cell tiling): fewer draw calls when
@@ -1724,6 +1909,15 @@ export async function init(ctx) {
   if (IW > I0) fineTiles(I0, J0, IW, J1, 200, 'w');
   fineTiles(IW, J0, I1, J1, 100, '');
   EAST.forEach(([i0, j0, i1, j1], k) => fineTiles(i0, j0, i1, j1, 200, `e${k}:`));
+  setLevels(ctx.avatar.pos.x, ctx.avatar.pos.z);
+  // Before each render, when the camera's place is final (interiors.js puts its own hook here while inside and then
+  // gives this one back).
+  let lx = 1e9, lz = 1e9;
+  ctx.scene.onBeforeRender = () => {
+    const c = ctx.camera.position;
+    if (Math.hypot(c.x - lx, c.z - lz) > 10) setLevels((lx = c.x), (lz = c.z));
+  };
+  ctx.on('quality', () => { lx = 1e9; });
 
   // Outer: one 20 m grid over the whole map with the fine regions cut out, their skirts, and a far ring to ~9 km.
   {
@@ -1819,17 +2013,19 @@ export async function init(ctx) {
   }
 
   // Paths that cross a road without sharing a node (crosswalks mapped curb to curb) also get curb cuts.
-  const PC = 50, pathCells = new Map();
+  // pathCells: their segments, each in every 20 m cell its ribbon touches.
+  const PC = 20, pathCells = new Map();
   for (const r of drawn) {
     const st = styles.get(r);
     if (!st || st.vehicle || fbSrc.has(r.id)) continue;   // a footbridge passes over the curb
     for (let i = 0; i < r.pts.length - 2; i += 2) {
-      const ax = r.pts[i], az = r.pts[i + 1], bx = r.pts[i + 2], bz = r.pts[i + 3];
-      for (let cx = Math.floor(Math.min(ax, bx) / PC); cx <= Math.floor(Math.max(ax, bx) / PC); cx++)
-        for (let cz = Math.floor(Math.min(az, bz) / PC); cz <= Math.floor(Math.max(az, bz) / PC); cz++) {
-          const k = `${cx},${cz}`;
+      const ax = r.pts[i], az = r.pts[i + 1], bx = r.pts[i + 2], bz = r.pts[i + 3], e = st.hw + 0.2;
+      const q = [ax, az, bx, bz, st.hw, r, i === 0, i + 4 >= r.pts.length, st];   // (6, 7: a way's own ends)
+      for (let cx = Math.floor((Math.min(ax, bx) - e) / PC); cx <= Math.floor((Math.max(ax, bx) + e) / PC); cx++)
+        for (let cz = Math.floor((Math.min(az, bz) - e) / PC); cz <= Math.floor((Math.max(az, bz) + e) / PC); cz++) {
+          const k = cellKey(cx, cz);
           if (!pathCells.has(k)) pathCells.set(k, []);
-          pathCells.get(k).push([ax, az, bx, bz, st.hw, r, i === 0, i + 4 >= r.pts.length]);   // the last two: a way's own ends
+          pathCells.get(k).push(q);
         }
     }
   }
@@ -1839,7 +2035,7 @@ export async function init(ctx) {
       const ax = p[i], az = p[i + 1], bx = p[i + 2], bz = p[i + 3], L = Math.hypot(bx - ax, bz - az), seen = new Set();
       for (let cx = Math.floor(Math.min(ax, bx) / PC); cx <= Math.floor(Math.max(ax, bx) / PC); cx++)
         for (let cz = Math.floor(Math.min(az, bz) / PC); cz <= Math.floor(Math.max(az, bz) / PC); cz++)
-          for (const q of pathCells.get(`${cx},${cz}`) || []) {
+          for (const q of pathCells.get(cellKey(cx, cz)) || []) {
             if (seen.has(q)) continue;
             seen.add(q);
             const rx = bx - ax, rz = bz - az, sx = q[2] - q[0], sz = q[3] - q[1], den = rx * sz - rz * sx;
@@ -1861,11 +2057,10 @@ export async function init(ctx) {
       const ax = p[i], az = p[i + 1], bx = p[i + 2], bz = p[i + 3], L = Math.hypot(bx - ax, bz - az), seen = new Set();
       for (let cx = Math.floor(Math.min(ax, bx) / PC); cx <= Math.floor(Math.max(ax, bx) / PC); cx++)
         for (let cz = Math.floor(Math.min(az, bz) / PC); cz <= Math.floor(Math.max(az, bz) / PC); cz++)
-          for (const q of pathCells.get(`${cx},${cz}`) || []) {
+          for (const q of pathCells.get(cellKey(cx, cz)) || []) {
             if (seen.has(q) || q[5] === r) continue;
             seen.add(q);
-            const qs = styles.get(q[5]);
-            if (q[5].footway === 'crossing' || qs.layer >= layer) continue;
+            if (q[5].footway === 'crossing' || q[8].layer >= layer) continue;
             const rx = bx - ax, rz = bz - az, sx = q[2] - q[0], sz = q[3] - q[1], den = rx * sz - rz * sx;
             if (Math.abs(den) < 1e-9) continue;
             const t = ((q[0] - ax) * sz - (q[1] - az) * sx) / den, u = ((q[0] - ax) * rz - (q[1] - az) * rx) / den;
@@ -1964,7 +2159,7 @@ export async function init(ctx) {
       if (along >= S.length * 0.5 && tilt >= S.length * 0.3) levelSt.add(r);
     }
   }
-  const levelSegs = [];   // [ax, az, bx, bz, ya, yb, hw, id]: level street lanes, for collision and surfaceAt
+  const levelSegs = [];   // [ax, az, bx, bz, ya, yb, hw, id]: level street lanes, for collision and surfaceAt (ya, yb: the heights at the left edge, centre and right edge)
 
   // Walk ends stop at the edge of the walk or street they run into. A branch walk drawn on to its junction node lies
   // over the through walk's ribbon a few millimetres off (each drapes on its own rows), so the two showed in ragged
@@ -1983,14 +2178,12 @@ export async function init(ctx) {
   // Two crosswalks that meet at a corner: the one with the lower id stops at the other's edge, or their bars pile up into
   // a white wedge. Pieces of one crossing that run on into each other are left alone.
   const onLadder = (r, o) => {
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of pathCells.get(`${Math.floor(o.x / PC) + i},${Math.floor(o.z / PC) + j}`) || []) {
-      const w = styles.get(q[5]);
-      if (w.T !== T_ZEBRA || w.hide || q[5].id <= r.id) continue;
-      const dx = q[2] - q[0], dz = q[3] - q[1], L = Math.hypot(dx, dz) || 1;
-      if (Math.abs(q[0] - o.x) + Math.abs(q[1] - o.z) > L * 1.5 + 5 || Math.abs(dx * o.tx + dz * o.tz) / L > 0.7) continue;
-      for (const u of [-XW, 0, XW]) {
-        const x = o.x - o.tz * u, z = o.z + o.tx * u, t = ((x - q[0]) * dx + (z - q[1]) * dz) / L / L, e = (x - q[0]) * dz - (z - q[1]) * dx;
-        if (t > 0 && t < 1 && Math.abs(e) / L < XW + 0.1 && (nearVeh(q[0] + dx * t, q[1] + dz * t)?.d ?? 1) < -0.3) return true;
+    for (const u of [-XW, 0, XW]) {
+      const x = o.x - o.tz * u, z = o.z + o.tx * u;
+      for (const q of pathCells.get(cellAt(x, z, PC)) || []) {
+        if (q[8].T !== T_ZEBRA || q[8].hide || q[5].id <= r.id) continue;
+        const dx = q[2] - q[0], dz = q[3] - q[1], L = Math.hypot(dx, dz) || 1, t = ((x - q[0]) * dx + (z - q[1]) * dz) / L / L, e = (x - q[0]) * dz - (z - q[1]) * dx;
+        if (t > 0 && t < 1 && Math.abs(e) / L < XW + 0.1 && Math.abs(dx * o.tx + dz * o.tz) / L <= 0.7 && (nearVeh(q[0] + dx * t, q[1] + dz * t)?.d ?? 1) < -0.3) return true;
       }
     }
     return false;
@@ -2005,13 +2198,11 @@ export async function init(ctx) {
   };
   const inOther = (r, x, z, ends, rk) => {   // (x, z) on a carriageway, or on another (non-crossing) walk's ribbon
     if ((nearVeh(x, z)?.d ?? 1) < 0) return true;
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of pathCells.get(`${Math.floor(x / PC) + i},${Math.floor(z / PC) + j}`) || []) {
-      if (q[5] === r || ends.has(q[5]) || styles.get(q[5]).T === T_ZEBRA) continue;
+    for (const q of pathCells.get(cellAt(x, z, PC)) || []) {
+      const dx = q[2] - q[0], dz = q[3] - q[1], t0 = ((x - q[0]) * dx + (z - q[1]) * dz) / (dx * dx + dz * dz || 1), t = Math.max(0, Math.min(1, t0));
+      if (Math.hypot(q[0] + dx * t - x, q[1] + dz * t - z) >= q[4] || q[5] === r || ends.has(q[5]) || q[8].T === T_ZEBRA) continue;
       // a way that carries on from r's far end ends square there (no round cap), so a point past that end is not on it
-      const dx = q[2] - q[0], dz = q[3] - q[1], t0 = ((x - q[0]) * dx + (z - q[1]) * dz) / (dx * dx + dz * dz || 1);
-      if ((t0 < 0 && q[6] && rk.has(nodeKey(q[0], q[1]))) || (t0 > 1 && q[7] && rk.has(nodeKey(q[2], q[3])))) continue;
-      const t = Math.max(0, Math.min(1, t0));
-      if (Math.hypot(q[0] + dx * t - x, q[1] + dz * t - z) < q[4]) return true;
+      if (!(t0 < 0 && q[6] && rk.has(nodeKey(q[0], q[1]))) && !(t0 > 1 && q[7] && rk.has(nodeKey(q[2], q[3])))) return true;
     }
     return false;
   };
@@ -2142,15 +2333,15 @@ export async function init(ctx) {
       return C && [...C, (a[0] - b[0]) / L, (a[1] - b[1]) / L];
     };
     // The street the point C lies on that the approach (its legs) crosses, if any (on a deck, what lies there runs below).
-    const crossed = (C, legs) => !deckAt(C[0], C[1]) && (vehCells.get(`${Math.floor(C[0] / VC)},${Math.floor(C[1] / VC)}`) || []).find((q) => {
+    const crossed = (C, legs) => !deckAt(C[0], C[1]) && (vehCells.get(cellAt(C[0], C[1], VC)) || []).find((q) => {
       const dx = q[2] - q[0], dz = q[3] - q[1], L = Math.hypot(dx, dz) || 1, t = ((C[0] - q[0]) * dx + (C[1] - q[1]) * dz) / L / L;
       return q[5] > 1 && t > 0 && t < 1 && Math.abs(dx * C[2] + dz * C[3]) / L < 0.96 && Math.abs((C[0] - q[0]) * dz - (C[1] - q[1]) * dx) / L < q[4] - 0.2 && !legs.some((g) => g.r === q[7] || (g.r.name && g.r.name === q[7].name));
     })?.[7];
-    const xCells = new Map();
+    const XC = 50, xCells = new Map();   // by their middle
     for (const r of drawn) {
       if (r.footway !== 'crossing') continue;
       for (let i = 0; i + 3 < r.pts.length; i += 2) {
-        const k = `${Math.floor((r.pts[i] + r.pts[i + 2]) / 2 / PC)},${Math.floor((r.pts[i + 1] + r.pts[i + 3]) / 2 / PC)}`;
+        const k = cellAt((r.pts[i] + r.pts[i + 2]) / 2, (r.pts[i + 1] + r.pts[i + 3]) / 2, XC);
         if (!xCells.has(k)) xCells.set(k, []);
         xCells.get(k).push([r.pts[i], r.pts[i + 1], r.pts[i + 2], r.pts[i + 3]]);
       }
@@ -2197,9 +2388,9 @@ export async function init(ctx) {
           let sX = Infinity, acc = 0, xq = null;
           for (let j = 0; j + 3 < away.length && acc < 30; j += 2) {
             const ax = away[j], az = away[j + 1], bx = away[j + 2], bz = away[j + 3], L = Math.hypot(bx - ax, bz - az);
-            for (let cx = Math.floor(Math.min(ax, bx) / PC) - 1; cx <= Math.floor(Math.max(ax, bx) / PC) + 1; cx++)
-              for (let cz = Math.floor(Math.min(az, bz) / PC) - 1; cz <= Math.floor(Math.max(az, bz) / PC) + 1; cz++)
-                for (const q of xCells.get(`${cx},${cz}`) || []) { const t = segT(ax, az, bx, bz, q); if (t >= 0 && acc + t * L > oHw * 0.5 && acc + t * L < sX) { sX = acc + t * L; xq = q; } }
+            for (let cx = Math.floor(Math.min(ax, bx) / XC) - 1; cx <= Math.floor(Math.max(ax, bx) / XC) + 1; cx++)
+              for (let cz = Math.floor(Math.min(az, bz) / XC) - 1; cz <= Math.floor(Math.max(az, bz) / XC) + 1; cz++)
+                for (const q of xCells.get(cellKey(cx, cz)) || []) { const t = segT(ax, az, bx, bz, q); if (t >= 0 && acc + t * L > oHw * 0.5 && acc + t * L < sX) { sX = acc + t * L; xq = q; } }
             acc += L;
           }
           let d = sX < 30 ? sX + XW + 1.2 + 0.25 : oHw + 2.75, C = along(away, d), on;
@@ -2310,9 +2501,39 @@ export async function init(ctx) {
       ctx.collide.addBox(x, z, hw, 1.2, Math.atan2(o.tx, o.tz), { top: y + 0.95, bottom: y - 0.5, id: 'ground:planter', walkable: false });
     }
   }
+  // A street's edge well inside another street's carriageway (where a divided road splits, or a ramp joins): its kerb
+  // lies flush there and its edge line is gone. A kerb barely over the other's, a narrow median's, stands.
+  const onStreet = (r, x, z) => (vehCells.get(cellAt(x, z, VC)) || []).some((q) => {
+    if (q[7] === r || q[5] < 2 || q[7].bridge || q[7].tunnel) return false;
+    const dx = q[2] - q[0], dz = q[3] - q[1], L2 = dx * dx + dz * dz || 1, t = ((x - q[0]) * dx + (z - q[1]) * dz) / L2;
+    return t > 0 && t < 1 && Math.abs((x - q[0]) * dz - (z - q[1]) * dx) / Math.sqrt(L2) < q[4] - 1.2;
+  });
+  // The rows worth drawing: one that lies within 1-2 cm of the straight line between its neighbours, with the same
+  // markings, adds nothing (about a tenth of all ribbon triangles). At most 24 m apart.
+  function thin(rows, plain) {
+    const out = [rows[0]], same = (A, B) => A.inside === B.inside && A.mk === B.mk && A.col === B.col;
+    for (let a = 0, c = 1; c < rows.length; a = c++) {
+      const A = rows[a];
+      if (plain(A)) for (let e = c + 1; e < rows.length && e - a <= 8 && plain(rows[e - 1]) && plain(rows[e]) && same(A, rows[e]) && same(A, rows[e - 1]); e++) {
+        const B = rows[e];
+        if (!rows.slice(a + 1, e).every((R) => {
+          const f = (R.o.s - A.o.s) / (B.o.s - A.o.s);
+          return R.v.every((q, i) => {
+            const p = A.v[i], n = B.v[i], dy = q[1] - p[1] - (n[1] - p[1]) * f;
+            return dy < 0.01 && dy > -0.02 && Math.abs(q[0] - p[0] - (n[0] - p[0]) * f) < 0.02 && Math.abs(q[2] - p[2] - (n[2] - p[2]) * f) < 0.02 && Math.abs(q[3] - p[3] - (n[3] - p[3]) * f) < 0.02 && q[4] === p[4] && q[4] === n[4];
+          });
+        })) break;
+        c = e;
+      }
+      out.push(rows[c]);
+    }
+    return out;
+  }
+  let tYield = performance.now();
   for (const r of drawn) {
     const st = styles.get(r);
     if (!st || st.hide || !roadIn(r) || fbSrc.has(r.id)) continue;   // footbridges: the deck is the walk
+    if (performance.now() - tYield > 40) { await new Promise((f) => setTimeout(f, 0)); tYield = performance.now(); }   // the boot bar moves on
     let P = r.pts, s0 = 0;
     const zebra = st.T === T_ZEBRA, apron = st.vehicle && st.T !== T_ASPHALT;
     // Crosswalk paint stays on the carriageway: sampled every 0.5 m, kept where a vehicle road is under it. Concrete
@@ -2331,6 +2552,15 @@ export async function init(ctx) {
     for (const [c, , , h] of boxes) if (h) for (const d of [c - h, c + h]) P = withPoint(P, d);   // a row at its edges
     const S = resample(P, zebra ? 0.5 : apron || bikeway ? 1 : steps ? 0.34 : 3);
     if (S.length < 2) continue;
+    // Two ways that meet end to end in a bend both stop on its mitre line, as a corner inside a way does: square ends lie
+    // over each other inside the bend and leave a wedge open outside it.
+    if (!zebra && !steps) for (const [o, i, sg] of [[S[0], 0, -1], [S[S.length - 1], P.length - 2, 1]]) {
+      const e = nodes.get(nodeKey(P[i], P[i + 1])), q = e?.deg === 2 && e.dir?.length === 2 && e.dir.find((d) => d[2] !== r);
+      if (!q || !styles.get(q[2]).vehicle !== !st.vehicle) continue;
+      const ax = o.tx + sg * q[0], az = o.tz + sg * q[1], l = Math.hypot(ax, az);
+      if (l < 1) continue;   // turns back by more than 120 degrees
+      o.m = 2 / l; o.tx = ax / l; o.tz = az / l;
+    }
     const hw = st.hw, curb = (st.F & F_CURB) !== 0;
     // cross-section: [u, dy, curbShare]
     const prof = [];
@@ -2354,6 +2584,14 @@ export async function init(ctx) {
       if (!e || e.deg < 3) continue;
       const ow = e.w1 === hw ? e.w2 : e.w1;
       cuts.push([o.s, paved ? ow + 0.5 : ow + filletR(hw, ow) - 2]);   // curb back in full where the curb return ends
+      // Two walks that part at a sharp angle (a Y, so neither end is trimmed) lie over each other for longer: no pattern as far as that goes.
+      if (paved) for (const sg of [-1, 1]) {
+        const i = o.node * 2, j = i + sg * 2, dx = P[j] - P[i], dz = P[j + 1] - P[i + 1], l = Math.hypot(dx, dz);
+        if (l) for (const [x, z, w] of e.dir) {
+          const q = styles.get(w), c = (dx * x + dz * z) / l, R = Math.min(25, (q.hw + hw * c) / Math.sqrt(Math.max(1 - c * c, 1e-3))) / 2;
+          if (w !== r && q.layer === st.layer && c > 0) cuts.push([o.s + sg * R, R]);
+        }
+      }
     }
     if (curb) pathCuts(P, cuts);
     if (TABLES[r.id]) cuts.push([TABLES[r.id] - s0, 3]);
@@ -2368,7 +2606,8 @@ export async function init(ctx) {
     // Taper factor on the half width at arc length s (taperAt); markings keep the untapered u so they squeeze too.
     const L = S[S.length - 1].s, kAt = (s) => taperAt(st, L, s);
     // Samples are up to a few metres apart: lift a row by how far the ground between it and its neighbours bulges
-    // above the straight line, so ribbons never dip under a crest (off decks; motorways in the trench never lift).
+    // above the straight line, so ribbons never dip under a crest (off decks; the main line in the trench never lifts).
+    const overBulge = r.kind !== 'motorway' && !drawTunnel.has(r.id);
     const bump = (k) => { let e = 0; for (const q of [k - 1, k + 1]) { const o2 = S[q]; if (!o2) continue; const mx = (S[k].x + o2.x) / 2, mz = (S[k].z + o2.z) / 2; e = Math.max(e, H(mx, mz) - (H(S[k].x, S[k].z) + H(o2.x, o2.z)) / 2); } return e; };
     // brick band side per row; rows with no street alongside take their neighbours' side
     const sds = st.T === T_CONCRETE && (st.F & F_EDGE) ? S.map((o) => sideAt(o.x, o.z, o.tx, o.tz)) : null;
@@ -2404,7 +2643,7 @@ export async function init(ctx) {
     const endH = (k, u) => { const E = S[S[k].s < L / 2 ? 0 : S.length - 1]; return H(E.x - E.tz * u, E.z + E.tx * u); };
     const yAt = (k, x, z, u = 0) => { const g = H(x, z); if (!level) return g; const w = lvW(S[k]); return Math.max(g, w * LY[k] + (1 - w) * Math.max(g, endH(k, u))); };
     let rows = S.map((o, k) => {
-      const bk = lift ? bump(k) : 0, sd = sds ? sds[k] : 1, xl = lift ? xLift(o.s) : 0;
+      const bk = overBulge ? bump(k) : 0, sd = sds ? sds[k] : 1, xl = lift ? xLift(o.s) : 0;
       const on = ons[k];
       const jf = st.vehicle || paved ? jfAt(o.s) : 1;
       const sx = -o.tz, sz = o.tx, kk = kAt(o.s);
@@ -2421,6 +2660,7 @@ export async function init(ctx) {
         if (hi - lo < 0.5) { const { d, q } = nearVeh(o.x, o.z); gone = d < -0.3 && Math.abs((q[2] - q[0]) * o.tx + (q[3] - q[1]) * o.tz) > 0.9 * Math.hypot(q[2] - q[0], q[3] - q[1]); lo = -hw; hi = hw; }
       }
       const cr = (cw * kk * o.m * (hi - lo)) / (2 * hw);   // the step to the next profile vertex across
+      const flush = st.vehicle && jf > 0 && !on ? [-1, 1].map((sg) => onStreet(r, o.x + sx * sg * (hw * kk + 0.15) * o.m, o.z + sz * sg * (hw * kk + 0.15) * o.m)) : null;
       return {
         o, jf, mk: markAt(o.s, jf), box: boxes.find((q) => Math.abs(q[0] - o.s) < q[1])?.[2], col: bikeway && bikeGreen.some((q) => Math.abs(q[0] - o.x) + Math.abs(q[1] - o.z) < 8.5) ? linCol(GREEN) : null, inside: !gone && inFine(o.x, o.z, 2) && (!zebra || ((nearVeh(o.x, o.z)?.d ?? 1) < -0.3 && !onLadder(r, o))) && !onOther(o)
           && !(on && on.plaza && !st.vehicle && !zebra)
@@ -2428,18 +2668,19 @@ export async function init(ctx) {
         v: prof.map(([u0, dy, cs]) => {
           const u = lo + ((u0 + hw) * (hi - lo)) / (2 * hw);   // = u0 unless narrowed (walks have no kerb points)
           const ut = Math.sign(u) * (Math.min(Math.abs(u), hw) * kk + Math.max(0, Math.abs(u) - hw));
-          const x = o.x + sx * ut * o.m, z = o.z + sz * ut * o.m;
-          const y = (on ? deckH(on, x, z) : yAt(k, x, z, ut)) + st.lift + dy + (on ? 0 : bk + xl) + cs * CURB_H * jf
-            + (lift && !on && !level && !steps ? Math.max(0, u0 < hw - 0.01 ? sag(x, z, x + sx * cr, z + sz * cr) : 0, u0 > 0.01 - hw ? sag(x, z, x - sx * cr, z - sz * cr) : 0) : 0);
+          const x = o.x + sx * ut * o.m, z = o.z + sz * ut * o.m, fl = !!flush && (u0 <= -hw ? flush[0] : u0 >= hw && flush[1]);
+          const y = (on ? deckH(on, x, z) : yAt(k, x, z, ut)) + st.lift + dy + (on ? 0 : bk + xl) + (fl ? 0 : cs * CURB_H * jf)
+            + (overBulge && !on && !level && !steps ? Math.max(0, u0 < hw - 0.01 ? sag(x, z, x + sx * cr, z + sz * cr) : 0, u0 > 0.01 - hw ? sag(x, z, x - sx * cr, z - sz * cr) : 0) : 0);
           // a level street's outer kerb foot reaches down to the ground (a skirt where it stands clear of it)
-          return [x, level && !on && dy < 0 ? Math.min(y, H(x, z) - 0.02) : y, z, u0 * sd];
+          return [x, level && !on && dy < 0 ? Math.min(y, H(x, z) - 0.02) : y, z, u0 * sd, fl];
         }),
       };
     });
     if (level) for (let k = 0; k < S.length - 1; k++) {
       const a = S[k], b = S[k + 1];
       if (ons[k] || ons[k + 1] || !rows[k].inside) continue;
-      levelSegs.push([a.x, a.z, b.x, b.z, yAt(k, a.x, a.z) + st.lift, yAt(k + 1, b.x, b.z) + st.lift, hw, r.id]);
+      const across = (k, o) => [-hw, 0, hw].map((u) => yAt(k, o.x - o.tz * u, o.z + o.tx * u, u) + st.lift);
+      levelSegs.push([a.x, a.z, b.x, b.z, across(k, a), across(k + 1, b), hw, r.id]);
     }
     // Steps: every row level, its height snapped up to whole 0.17 m risers from the lowest point, and each change of
     // height emitted twice (end of the tread below, then the riser) so the quads stand up as risers.
@@ -2467,11 +2708,12 @@ export async function init(ctx) {
       for (let i = a; i < k; i++) rows[i].ph = (n % 2 ? 0.9 : 0) - (s1 + s2) / 2;
     }
     let lastB = null, prevBase = -1, lastAlt = false;
-    for (let k = 0; k < rows.length - 1; k++) {
-      const A = rows[k], B = rows[k + 1];
+    const thinned = steps || r.footway === 'crossing' ? rows : thin(rows, (R) => R.jf === 1 && R.box === undefined);
+    for (let k = 0; k < thinned.length - 1; k++) {
+      const A = thinned[k], B = thinned[k + 1];
       if (!A.inside || !B.inside) { lastB = null; continue; }
       const b = batch(blockOf((A.o.x + B.o.x) / 2, (A.o.z + B.o.z) / 2)), alt = boxes.some((q) => q[3] && Math.abs((A.o.s + B.o.s) / 2 - q[0]) < q[3]);   // in the box: the others' surface
-      const emitRow = (R) => { const base = b.n; for (const [x, y, z, u] of R.v) vert(b, x, y, z, u, R.o.s + (R.ph ?? s0), hw, alt ? -code : code, R.mk ?? R.jf, R.box ? 1.9 : st.layer, alt ? linCol(st.conc ? ASPHALT : CONCRETE) : R.col || col); return base; };
+      const emitRow = (R) => { const base = b.n; for (const q of R.v) vert(b, q[0], q[1], q[2], q[3], R.o.s + (R.ph ?? s0), hw, alt ? -code : code, q[4] ? 0 : R.mk ?? R.jf, R.box ? 1.9 : st.layer, alt ? linCol(st.conc ? ASPHALT : CONCRETE) : R.col || col); return base; };
       const a0 = lastB === b && lastAlt === alt ? prevBase : emitRow(A);
       const b0 = emitRow(B);
       for (let q = 0; q < prof.length - 1; q++) {
@@ -2491,9 +2733,10 @@ export async function init(ctx) {
   const levelCells = new Map(), LC = 16;
   levelSegs.forEach((sg, n) => {
     const [ax, az, bx, bz, ya, yb, hw, id] = sg, L = Math.hypot(bx - ax, bz - az) || 1, nx = (-(bz - az) / L) * (hw + 0.3), nz = ((bx - ax) / L) * (hw + 0.3);
-    const top = Math.max(ya, yb);
+    const top = Math.max(ya[1], yb[1]), low = Math.min(...ya, ...yb);
     let ring = [ax - nx, az - nz, bx - nx, bz - nz, bx + nx, bz + nz, ax + nx, az + nz];
-    if (Math.min(H(ring[0], ring[1]), H(ring[2], ring[3]), H(ring[4], ring[5]), H(ring[6], ring[7])) < top - 0.15) {
+    // (none where the street fades back to a ground that falls across it: a flat slab would stand in the air there, and feet find the ribbon)
+    if (low > top - 0.4 && Math.min(H(ring[0], ring[1]), H(ring[2], ring[3]), H(ring[4], ring[5]), H(ring[6], ring[7])) < top - 0.15) {
       if (ringArea(ring) < 0) ring = rev(ring);
       ctx.collide.addPolygon(new Float32Array(ring), { top, bottom: top - 0.5, id: `ground:level:${id}:${n}` });
     }
@@ -2509,8 +2752,9 @@ export async function init(ctx) {
     if (!c) return base;
     for (const [ax, az, bx, bz, ya, yb, hw] of c) {
       const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, t = ((x - ax) * dx + (z - az) * dz) / L2;
-      if (t < 0 || t > 1 || Math.abs((x - ax) * dz - (z - az) * dx) / Math.sqrt(L2) > hw - 0.6) continue;
-      base = Math.max(base, ya + (yb - ya) * t);
+      const u = ((z - az) * dx - (x - ax) * dz) / Math.sqrt(L2) / hw, e = u < 0 ? 0 : 2, at = (y) => y[1] + (y[e] - y[1]) * Math.abs(u);
+      if (t < 0 || t > 1 || Math.abs(u) * hw > hw - 0.6) continue;
+      base = Math.max(base, at(ya) + (at(yb) - at(ya)) * t);
     }
     return base;
   };
@@ -2693,9 +2937,30 @@ export async function init(ctx) {
       }
     });
   }
+  const ribbon = ribbonHeights([...batches.values()], fineB);
+  // Feet and wheels stand on the drawn ribbons, not on the terrain 4-10 cm under them, and on the landmarks' paving
+  // (ctx.ground.pave, once they are built).
+  // The outer mesh's height: the grid at every 4th vertex, split like terrain.js splits a cell.
+  const NX4 = (T.nx - 1) / 4, NZ4 = (T.nz - 1) / 4, D4 = T.dx * 4, v4 = (i, j) => T.H[j * 4 * T.nx + i * 4];
+  function h20(x, z) {
+    let fx = (x - T.x0) / D4, fz = (z - T.z0) / D4;
+    fx = fx < 0 ? 0 : fx > NX4 - 1.0001 ? NX4 - 1.0001 : fx;
+    fz = fz < 0 ? 0 : fz > NZ4 - 1.0001 ? NZ4 - 1.0001 : fz;
+    const i = fx | 0, j = fz | 0, u = fx - i, w = fz - j, a = v4(i, j), b = v4(i + 1, j), c = v4(i, j + 1), d = v4(i + 1, j + 1);
+    return u + w <= 1 ? a + (b - a) * u + (c - a) * w : d + (c - d) * (1 - u) + (b - d) * (1 - w);
+  }
+  // Beyond the 5 m tiles the mesh you see is the coarse one, up to 2 m off the terrain: they stand on that one there.
+  const bare = ctx.collide.groundAt;
+  let paving = () => -Infinity;
+  ctx.collide.groundAt = (x, z, y = Infinity, stepUp = 0.5) => {
+    let g = bare(x, z, y, stepUp);
+    if (!inFiveM(x, z)) { const o = h20(x, z); if (o <= y + stepUp) g = g === H(x, z) ? o : Math.max(g, o); }
+    return Math.max(g, ribbon(x, z, y + stepUp), paving(x, z, y + stepUp));
+  };
   for (const [k, b] of batches) if (b.idx.length) group.add(toMesh(b, `ground:roads:${k}`));
   const nBlocks = batches.size;
   batches.clear();   // the JS arrays are in the meshes now; init's closures would otherwise keep them alive
+  for (const l of [paintQuads, streetQuads, boxQuads, topQuads]) l.length = 0;   // (each quad names its batch)
   const tRoads = performance.now();
 
   // ---------------------------------------------------------------- deck structures, parapets, collision
@@ -2705,21 +2970,21 @@ export async function init(ctx) {
   // Vehicle roads near a deck: where one crosses a parapet line at the deck's height (a ramp leaving the side of a
   // flyover, a lot drive at a footbridge end), that piece of parapet is left open. Mapped crosswalks count too (the
   // Williams St crossing at the west end of North Ave's north walk).
-  const joins = RD.filter((r) => !r.tunnel && (RANK[r.kind] !== undefined || r.footway === 'crossing') && decks.some((d) => {
-    const b = bbox(r.pts);
-    return b[0] < d.bb[2] + 10 && b[2] > d.bb[0] - 10 && b[1] < d.bb[3] + 10 && b[3] > d.bb[1] - 10;
-  }));
+  const joins = RD.filter((r) => !r.tunnel && (RANK[r.kind] !== undefined || r.footway === 'crossing')).map((r) => ({ r, bb: bbox(r.pts) }))
+    .filter(({ bb: b }) => decks.some((d) => b[0] < d.bb[2] + 10 && b[2] > d.bb[0] - 10 && b[1] < d.bb[3] + 10 && b[3] > d.bb[1] - 10));
   // onLid: a plaza lid, where every street ribbon (not the motorway under it) rides the deck whatever the terrain.
-  const through = (list) => (x, z, y, onLid = false) => list.some((r) => {
+  const through = (list) => (x, z, y, onLid = false) => list.some(({ r, bb }) => {
+    const e = r.width / 2 + 0.3;
+    if (x < bb[0] - e || x > bb[2] + e || z < bb[1] - e || z > bb[3] + e) return false;
     if (!r.bridge && !(onLid && !NEVER_LIFT.has(r.kind)) && Math.abs(H(x, z) - y) > 1.2) return false;
     for (let p = r.pts, i = 0; i + 3 < p.length; i += 2) {
       const ax = p[i], az = p[i + 1], dx = p[i + 2] - ax, dz = p[i + 3] - az, l2 = dx * dx + dz * dz || 1;
       const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
-      if (Math.hypot(x - ax - dx * t, z - az - dz * t) < r.width / 2 + 0.3) return true;
+      if (Math.hypot(x - ax - dx * t, z - az - dz * t) < e) return true;
     }
     return false;
   });
-  const roadThrough = through(joins), crossThrough = through(joins.filter((r) => r.footway === 'crossing'));
+  const roadThrough = through(joins), crossThrough = through(joins.filter(({ r }) => r.footway === 'crossing'));
   const cWalk = linCol('#C8C2B4'), cRail = linCol('#5C6266'), cAsph = linCol('#55565A'), RAIL_H = 1.07;
   for (const d of decks) {
     const r = d.ring, n = r.length / 2, h = (x, z) => deckH(d, x, z), th = d.th ?? DECK_T;
@@ -2774,7 +3039,7 @@ export async function init(ctx) {
       // corner's nub), so a chain's bends stay open inside and closed outside.
       const ox = (ax + bx) / 2 - nx * 0.6, oz = (az + bz) / 2 - nz * 0.6, along = Math.abs(ex * d.dx + ez * d.dz) > 0.64;
       const joint = d.ends && !along && d.ends[((ax + bx) / 2 - d.cx) * d.dx + ((az + bz) / 2 - d.cz) * d.dz < (d.t0 + d.t1) / 2 ? 0 : 1] > 0;
-      const beyond = (x, z) => decks.some((e) => e !== d && !e.side && x >= e.bb[0] && x <= e.bb[2] && z >= e.bb[1] && z <= e.bb[3] && inRing(x, z, e.ring) && Math.abs(deckH(e, x, z) - deckH(d, x, z)) < 0.6);
+      const beyond = (x, z) => (deckGrid.get(cellAt(x, z, DG)) || []).some((e) => e !== d && !e.side && x >= e.bb[0] && x <= e.bb[2] && z >= e.bb[1] && z <= e.bb[3] && inRing(x, z, e.ring) && Math.abs(deckH(e, x, z) - deckH(d, x, z)) < 0.6);
       const para = d.fb ? along || joint : along && !beyond(ox, oz);
       // The plaza lid's faces beyond the real deck's ends (where it is only stretched over the banks to the rims) reach
       // down to the ground when it is within 5 m, so no slot of daylight shows under them; built in <= 2 m pieces.
@@ -2958,15 +3223,6 @@ export async function init(ctx) {
   });
 
   // ---------------------------------------------------------------- public
-  // The outer mesh's height: the grid at every 4th vertex, split like terrain.js splits a cell.
-  const NX4 = (T.nx - 1) / 4, NZ4 = (T.nz - 1) / 4, D4 = T.dx * 4, v4 = (i, j) => T.H[j * 4 * T.nx + i * 4];
-  function h20(x, z) {
-    let fx = (x - T.x0) / D4, fz = (z - T.z0) / D4;
-    fx = fx < 0 ? 0 : fx > NX4 - 1.0001 ? NX4 - 1.0001 : fx;
-    fz = fz < 0 ? 0 : fz > NZ4 - 1.0001 ? NZ4 - 1.0001 : fz;
-    const i = fx | 0, j = fz | 0, u = fx - i, w = fz - j, a = v4(i, j), b = v4(i + 1, j), c = v4(i, j + 1), d = v4(i + 1, j + 1);
-    return u + w <= 1 ? a + (b - a) * u + (c - a) * w : d + (c - d) * (1 - u) + (b - d) * (1 - w);
-  }
   const lookup = (R, x, z) => {
     const i = Math.floor((x - R.x0) * R.sx), j = Math.floor((z - R.z0) * R.sz);
     return i >= 0 && j >= 0 && i < R.w && j < R.h ? R.data[j * R.w + i] : -1;
@@ -2986,6 +3242,15 @@ export async function init(ctx) {
     // Height of the ground mesh you see: a deck or lid where there is one, else the 5 m tiles (= heightAt) or the
     // 20 m outer grid between and beyond them.
     visibleAt(x, z) { const d = deckAt(x, z); return d && !d.east ? deckH(d, x, z) : inFiveM(x, z) ? levelAt(x, z, H(x, z)) : h20(x, z); },
+    // Height of the top of what is drawn: the ribbon lying on `base` (visibleAt, unless the caller knows better: the
+    // terrain under a bridge), or base where there is none. collide.groundAt counts the ribbons too.
+    // Both count the landmarks' paving.
+    drawnAt(x, z, base = this.visibleAt(x, z)) { return Math.max(base, ribbon(x, z, base + 1), paving(x, z, base + 1)); },
+    // The landmarks are built: groundAt and drawnAt count the floors they lay over the ground from now on (main.js).
+    pave(groups) {
+      const box = [T.x0, T.z0, T.xMax, T.zMax];
+      paving = quadHeights(pavingQuads(groups, (x, z) => (inFiveM(x, z) ? H(x, z) : Math.min(H(x, z), h20(x, z))), box), box, 2, 65521);
+    },
     // Height of OSM way `id`'s ribbon at (x, z): the deck it rides (its own bridge, a motorway's approaches to its
     // bridge, the plaza lid), else visibleAt. For traffic, which cannot tell a bridge it drives on from one it passes
     // under by height alone.
@@ -3002,7 +3267,7 @@ export async function init(ctx) {
       plaza: d.plaza ? { cx: d.cx, cz: d.cz, dx: d.dx, dz: d.dz, ...PLAZA, cut: PLAZA_CUT } : null })),
     stats: {
       ms: { paint: +(tPaint - t0).toFixed(0), terrain: +(tTerrain - tPaint).toFixed(0), roads: +(tRoads - tTerrain).toFixed(0), total: +(performance.now() - t0).toFixed(0) },
-      fineTris, roadTris, blocks: nBlocks, decks: decks.filter((d) => !d.fb).map((d) => `${d.kind}:${d.id}`), crests: decks.filter((d) => d.crest).map((d) => ({ id: d.id, ...d.crest })), footbridges, stopBars, fine: fineB, level: [...levelSt].map((r) => r.id),
+      roadTris, blocks: nBlocks, decks: decks.filter((d) => !d.fb).map((d) => `${d.kind}:${d.id}`), crests: decks.filter((d) => d.crest).map((d) => ({ id: d.id, ...d.crest })), footbridges, stopBars, fine: fineB, level: [...levelSt].map((r) => r.id),
     },
   };
   return {};

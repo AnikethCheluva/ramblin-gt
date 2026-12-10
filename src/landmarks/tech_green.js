@@ -152,6 +152,7 @@ export async function build(ctx) {
     const y = H(x, z) + 0.035, ring = [];
     for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; ring.push([x + Math.cos(a) * 0.52, y, z + Math.sin(a) * 0.52]); }
     G.poly(ring, [0, 1, 0], col.steel, STEEL, x, z);
+    treeless.push(new Float32Array([x - 0.7, z - 0.7, x + 0.7, z - 0.7, x + 0.7, z + 0.7, x - 0.7, z + 0.7]));   // no tufts through it
   }
 
   // ---------------------------------------------------------------- Einstein monument (g11, g12)
@@ -191,7 +192,9 @@ export async function build(ctx) {
   ctx.castShadow(group);
   // The open turf has no trees (research: interior, north edge; m02, g01, g08), and the strip between the east
   // promenade and CULC gets the planted row below instead of big scatter oaks.
-  treeless.push(new Float32Array([-34.5, -54.1, 36.4, -53.0, 34.7, 44.5, -36.3, 44.5]), new Float32Array([46, -50, 61, -50, 61, 44, 46, 44]));
+  const lawn = new Float32Array([-34.5, -54.1, 36.4, -53.0, 34.7, 44.5, -36.3, 44.5]);
+  lawn.grassOk = true;   // no trees or furniture, but grass tufts do grow (trees.js)
+  treeless.push(lawn, new Float32Array([46, -50, 61, -50, 61, 44, 46, 44]));
   ctx.treeless.push(...treeless);
 
   // Young trees in rows, planted by the trees module exactly as listed in ctx.anchors.techGreenTrees ([x, z, species

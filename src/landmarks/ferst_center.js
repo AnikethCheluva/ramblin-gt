@@ -237,7 +237,7 @@ export async function build(ctx) {
       top = yg + h;
       g.S(K.PLAIN, i % 2 ? '#CFCCC6' : GRANITE);
       g.box(a + 0.01, z0, b - 0.01, z1, yg - 0.4, top);
-      C.addBox((a + b) / 2, zc, (b - a) / 2, (z1 - z0) / 2, 0, { top, bottom: yg - 1, id: ID + `seat${x0 | 0}_${i}` });
+      C.addBox((a + b) / 2, zc, (b - a) / 2, (z1 - z0) / 2, 0, { top, bottom: yg - 1, id: ID + `seat${x0 | 0}_${i}`, walkable: false });
     }
     return top;
   };

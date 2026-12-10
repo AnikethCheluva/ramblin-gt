@@ -69,7 +69,7 @@ export async function init(ctx) {
   // ---------------------------------------------------------------- effects: one instanced mesh
   // Each instance draws either a smoke / flame puff (an icosphere) or the parachute (a 12-gore canopy with its shroud
   // lines meeting at the instance origin); the other part collapses in the vertex shader.
-  let canopyGeo = null, canopyMat = null;   // the canopy alone, for other players' rockets (makeVisual)
+  let flameMat = null, canopyGeo = null, canopyMat = null;   // the canopy alone, for other players' rockets (makeVisual)
   const fxGeo = (() => {
     const puff = new THREE.IcosahedronGeometry(1, 1);
     puff.deleteAttribute('uv');
@@ -524,15 +524,6 @@ export async function init(ctx) {
     if (D.phase === 'pad') D.gy = D.C.y - D.len / 2;
     pose(D);
   });
-  // waypoint to the display until all four are collected; hidden while flying
-  const mk = anchors[Math.floor(anchors.length / 2)];
-  const marker = { x: mk.x, z: mk.z - 2, label: 'YJSP rockets', color: '#EAAA00', kind: 'pin', range: 500 };
-  const syncMarker = () => {
-    const want = got.size < list.length && !aboard();
-    if (want !== (ctx.markers.get('yjsp') === marker)) { if (want) ctx.markers.set('yjsp', marker); else ctx.markers.delete('yjsp'); }
-  };
-  syncMarker();
-
   ctx.rockets = {
     list: list.map((R) => ({ id: R.id, name: R.name, top: R.st.top, fuel: R.st.fuel, agile: R.st.agile })),
     got, pick, getOut, collect: (id) => { const R = byId.get(id); if (R) collect(R); },
@@ -545,6 +536,19 @@ export async function init(ctx) {
       const o = new THREE.Group(), m = new THREE.Mesh(R.mesh.geometry, R.mesh.material);
       o.add(m);
       o.userData.rocket = true; o.userData.chute = chute; o.userData.tagY = R.len / 2 + 1;
+      if (!chute) {   // the engine: lit while the rocket gains speed on its way up
+        flameMat ??= look.unlitMaterial({ uniforms: { uFlame: { value: look.linV('#FF9A3C') } }, fragmentPars: 'uniform vec3 uFlame;', fragmentMain: 'albedo = uFlame; emissive = uFlame * 1.4;' });
+        const L = 0.6 + 16 * R.r, f = new THREE.Mesh(new THREE.ConeGeometry(R.r * 0.8, L, 10).rotateX(Math.PI), flameMat);
+        let on = 0, sp = 0;
+        f.position.y = -(R.len + L) / 2; f.visible = false;
+        o.add(f);
+        o.userData.animate = (dt, r) => {
+          const s = Math.hypot(r.speed, r.vy);
+          sp += (s - sp) * (1 - Math.exp(-dt / 0.3));   // its speed some 0.3 s ago: from frame to frame it trembles
+          on = s - sp > 0.6 && r.vy > 0.5 ? 0.3 : on - dt;
+          f.visible = on > 0; f.scale.y = 0.9 + 0.2 * Math.random();
+        };
+      }
       if (chute) {
         canopyMat ??= look.litMaterial({ vertexColors: true, side: THREE.DoubleSide });
         const c = new THREE.Mesh(canopyGeo, canopyMat), S = 1.2 + 0.25 * R.len;
@@ -565,7 +569,6 @@ export async function init(ctx) {
         if (R.fuel >= R.st.fuel) { R.refuel = false; if (aboard() && D === R) ctx.ui.toast('Fuelled up', 1200); }
       }
       if ((audioT -= dt) <= 0) { audioT = 1 / 15; soundTick(aboard() ? D : null); }
-      syncMarker();
       const R = D;
       let on = pLive > 0;
       // plume

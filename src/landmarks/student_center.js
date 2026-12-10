@@ -634,7 +634,7 @@ export async function build(ctx) {
         k.face([[p[0], bot, p[1]], [q[0], bot, q[1]], [q[0], t[(j + 1) % 4], q[1]], [p[0], t[j], p[1]]], [(q[1] - p[1]) / L, 0, -(q[0] - p[0]) / L], [u, u + L, u + L, u]);
         u += L;
       }
-      col.addPolygon(F(r), { top: Math.max(...t), bottom: bot, id: ID + 'seat' });
+      col.addPolygon(F(r), { top: Math.max(...t), bottom: bot, id: ID + 'seat', walkable: false });
     }
   };
   seatWall(-75.6, 79.2, -62, 79.8);

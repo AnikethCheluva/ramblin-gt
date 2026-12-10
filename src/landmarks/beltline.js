@@ -511,7 +511,6 @@ export async function build(ctx) {
   ctx.treeless.push(new Float32Array(buffer(EAST, W / 2 + SH)), new Float32Array(buffer(NE, W / 2 + SH)),
     new Float32Array([3080, 380, 3088, 400, 2990, 330, 2990, 300]));   // the open skyline view west from the North Ave bridge
 
-  ctx.markers.set('beltline:trailhead', { x: EAST[0], z: EAST[1], label: 'Atlanta BeltLine Eastside Trail', color: '#B3A369', kind: 'pin', range: 350 });
   ctx.anchors.beltline = { east: east.map((o) => [o.x, o.y, o.z]), trailhead: [EAST[0], EAST[1]], lines: [EAST, NE] };   // lines: flat [x, z, ...] for the map
   return group;
 }

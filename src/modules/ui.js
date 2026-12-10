@@ -2,7 +2,7 @@
 // compass, minimap, full map, banners, toasts, prompt, panels), Tech Scan, waypoints, touch buttons, UI blips.
 // DOM and 2D canvas only. Text updates run at 4 Hz; per-frame work (minimap blit, overlay transforms) runs in a rAF
 // callback queued after the core's, so overlays line up with the frame just rendered. See AGENTS.md "ctx.ui".
-import { createMapArt, drawMinimap, hexPath, MAP_COL } from '../ui/map.js';
+import { createMapArt, drawMinimap, hexPath, playerArrow, MAP_COL } from '../ui/map.js';
 import { createPlaces, greekLetters } from '../ui/places.js';
 import CSS from '../ui/style.js';
 
@@ -102,7 +102,7 @@ const MARKUP = `
   <div class="rb-t-main">
     <div class="rb-k"><i class="rb-hexi"></i>33.7747° N · 84.3973° W · Atlanta, Georgia</div>
     <h1 class="rb-wordmark" aria-label="RAMBLIN'">RAMBLIN<svg class="rb-sting" viewBox="-2 -1 18 32" aria-hidden="true"><use href="#rb-sting"/></svg></h1>
-    <div class="rb-t-sub">a walkable Georgia Tech</div>
+    <div class="rb-t-sub">a walkable Georgia Tech<span class="rb-t-by">made by @anikethcheluva</span></div>
     <div class="rb-menuwrap"><div class="rb-menu rb-panel" data-menu="title">
       <button class="rb-mi" data-act="play"><span class="rb-mi-i"></span><span class="rb-mi-t">Play</span><span class="rb-mi-x"></span></button>
       <button class="rb-mi" data-act="restart" hidden><span class="rb-mi-i"></span>Start at Tech Green</button>
@@ -159,7 +159,7 @@ const MARKUP = `
     <div class="rb-map-btns"><button data-z="in" title="Zoom in">+</button><button data-z="out" title="Zoom out">−</button><button data-z="me" title="Centre on you">ME</button><button data-z="close" title="Close (M)">CLOSE</button></div>
   </div>
   <div class="rb-map-legend rb-panel">
-    <div class="p"><i style="--c:#EAAA00" class="h"></i>Landmark</div><div class="p"><i style="--c:${PIN.collect}" class="d"></i>Collectible</div><div class="p"><i style="--c:${PIN.game}" class="o"></i>Minigame</div>
+    <div class="p"><i style="--c:#EAAA00" class="h"></i>Landmark</div><div class="p"><i style="--c:${PIN.collect}" class="d"></i>Collectible</div><div class="p"><i style="--c:${PIN.game}" class="o"></i>Minigame</div><div class="p rb-lg-mp"><i style="--c:#ffffff" class="t"></i>Player</div>
     <div><i style="--c:${MAP_COL.landmark}"></i>Landmark building</div><div><i style="--c:${MAP_COL.greek}"></i>Greek house</div>
     <div><i style="--c:${MAP_COL.campusBld}"></i>Georgia Tech building</div><div><i style="--c:${MAP_COL.campus}" class="l"></i>Campus boundary</div>
   </div>
@@ -288,11 +288,12 @@ export async function init(ctx) {
   });
 
   // ---------------------------------------------------------------- settings (persisted)
-  const S = Object.assign({ speed: 'normal', sens: 1, invertY: false, volume: 0.8, hud: 'auto', compact: false, arrows: 'look', motion: 'system' }, ctx.save.get('settings', null) || {});
+  const S = Object.assign({ speed: 'normal', sens: 1, invertY: false, volume: 0.8, ambience: 1, hud: 'auto', compact: false, arrows: 'look', motion: 'system' }, ctx.save.get('settings', null) || {});
   function applySettings() {
     input.state.sensitivity = +S.sens || 1;
     input.state.invertY = !!S.invertY;
     ctx.audio.setVolume(clamp(+S.volume, 0, 1));
+    ctx.audio.setAmbience(clamp(+S.ambience, 0, 1));
     ctx.clock.paused = S.speed === 'paused';
     ctx.clock.speed = SPEEDS[S.speed] || SPEEDS.normal;
     root.classList.toggle('rb-rm', reduced());
@@ -323,9 +324,6 @@ export async function init(ctx) {
   let art = mkArt();
   ctx.on('ready', () => {
     if (ctx.anchors.beltline?.lines) art = mkArt();   // landmarks build after this module
-    // The rockets marker keeps one object for the whole game, so recolouring it once makes the minimap and the
-    // waypoint use the collectible colour too.
-    const yj = ctx.markers.get('yjsp'); if (yj) yj.color = PIN.collect;
     restoreSpot();
     const pin = ctx.save.get('pin', null);
     if (pin && !ctx.params.has('snap') && Number.isFinite(pin.x) && Number.isFinite(pin.z)) setPin(pin);
@@ -336,7 +334,7 @@ export async function init(ctx) {
     if (lmReady) return;
     lmReady = true;
     places.addLandmarks();
-    // Only the important landmarks get arrival banners (the campus and the districts keep theirs).
+    // Only the important landmarks and the campus itself get arrival banners (districts only name the place line, placeTick).
     for (const p of places.list) if (p.kind === 'landmark' || p.kind === 'area') p.important = IMPORTANT.has(p.lm) || (p.kind === 'area' && p.name === 'Russ Chandler Stadium');   // the ballpark's own banner: the landmark outline misses the field
     buildScanTargets();
   }
@@ -358,6 +356,7 @@ export async function init(ctx) {
     root.dataset.state = to;
     if (to === 'pause') pausedAt = ctx.frame;
     if (from === 'play') closeResults(null);
+    if (to === 'play' && modal) { const md = modal; modal = null; delete root.dataset.modal; md.resolve(null); }   // a party round starts under an open question
     if (to !== 'pause' && overlay) { if (overlay === 'map') fm.close(); if (overlay === 'inv') invReset(); overlay = null; delete root.dataset.overlay; }
     if (to === 'play') {
       closeSheet(false);
@@ -849,7 +848,8 @@ export async function init(ctx) {
     if (R?.list) { const p = gamePins().find((q) => q.kind === 'rockets'); collect.push(set('YJSP rockets', R.got.size, R.list.length, p)); }
     if (ts) collect.push(set('Burdell signatures', ts.burdell.length, T.burdell.spots.length, gamePins().find((q) => q.kind === 'burdell')));
     const games = G.map((g) => { const b = [medalName(g.id), gameBest(g)].filter(Boolean).join(' · '); return one(g.title, !!b, b || (ctx.games.get(g.id).plays ? 'Played' : 'Not played'), { x: g.x, z: g.z, name: g.title }); });
-    const trad = ts ? [one('Penny for Sideways', ts.pennies > 0, ts.pennies > 0 ? 'Done' : 'By Tech Tower', at('tech_tower')), one('Late-night taco', ts.tacos > 0, ts.tacos > 0 ? 'Done' : 'Taco Bell', at('student_center'))] : [];
+    const taco = ctx.anchors.tacoBell?.pos;
+    const trad = ts ? [one('Penny for Sideways', ts.pennies > 0, ts.pennies > 0 ? 'Done' : 'By Tech Tower', at('tech_tower')), one('Late-night taco', ts.tacos > 0, ts.tacos > 0 ? 'Done' : 'Taco Bell', taco && { x: taco.x, z: taco.z, name: 'Taco Bell' })] : [];
     const rooms = ROOMS.map(([k, t, lm = k]) => { const d = log.inside.includes(k); return one(t, d, d ? 'Been inside' : 'Not yet', at(lm)); });
     const keys = [...IMPORTANT.keys()], seen = keys.filter((k) => log.seen.includes(k));
     return [['Collect', collect], ['Games', games], ['Traditions', trad], ['Go inside', rooms],
@@ -928,7 +928,7 @@ export async function init(ctx) {
     if (act === 'settings' || act === 'controls' || act === 'credits') { if (sheetName === act) return closeSheet(); sfx.select(); return openSheet(act, b.classList.contains('rb-mi') ? b : null); }
     if (act === 'back') return closeSheet();
     if (act === 'customize') { sfx.select(); closeSheet(false); editorFrom = ctx.state === 'pause' ? 'pause' : 'title'; return ctx.setState('editor'); }
-    if (act === 'quit') { sfx.back(); if (!ctx.inside) stopActivity(); return ctx.setState('title'); }   // a game ends here; a visit indoors goes on with Continue
+    if (act === 'quit') { sfx.back(); stopActivity(); return ctx.setState('title'); }   // a game ends here, and a visit indoors at the door: the title shows the campus
     if (act === 'done') return editorDone();
     if (act === 'random') return editorRandom();
   });
@@ -966,7 +966,8 @@ export async function init(ctx) {
     bn.anim?.cancel();
     bn.el.style.opacity = 1;
     bn.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 450, easing: 'cubic-bezier(.2,.7,.2,1)' });
-    bn.box = bn.el.getBoundingClientRect(); bn.until = now + ms + 500;   // waypoint labels keep off it (wpFrame)
+    bn.until = now + ms + 500;
+    placeBanner();
     bn.t.animate(reduced() ? [{ opacity: 0 }, { opacity: 1 }]
       : [{ transform: 'scaleX(1.12)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 700, easing: 'cubic-bezier(.2,.7,.2,1)' });
     for (const r of bn.el.querySelectorAll('.rb-bn-row i')) r.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 650, easing: 'cubic-bezier(.2,.7,.2,1)' });
@@ -976,6 +977,20 @@ export async function init(ctx) {
       bn.anim.onfinish = () => { bn.el.style.opacity = 0; bn.anim = null; };
     }, ms);
     sfx.banner();
+  }
+  // Upright phones: the banner goes under the panels, however many there are. Waypoint labels (wpFrame) and toasts keep off it.
+  function placeBanner() {
+    if (performance.now() > (bn.until || 0)) return;
+    bn.el.style.top = '';
+    const p = panelsBox.getBoundingClientRect(), b = bn.el.getBoundingClientRect();
+    if (p.height && p.right > b.left && p.left < b.right && p.top < b.bottom && p.bottom + 8 > b.top) bn.el.style.top = `${(p.bottom + 8) / uiK}px`;
+    bn.box = bn.el.getBoundingClientRect();
+    placeToasts();
+  }
+  // Toasts that would touch the banner move under it, and stay there until the last one is gone (no jump back).
+  function placeToasts() {
+    const t = toastsBox.getBoundingClientRect(), b = bn.box;
+    if (t.height && performance.now() < (bn.until || 0) && t.top < b.bottom + 6 && t.bottom > b.top) toastsBox.style.cssText = `top: ${(b.bottom + 6) / uiK}px; bottom: auto`;
   }
   const toastsBox = $('.rb-toasts'), promptEl = $('.rb-prompt'), promptT = $('.rb-prompt-t'), promptK = $('.rb-prompt .rb-key'), panelsBox = $('.rb-panels');
   // The prompt slot: the nearest interaction, or (with text) a key being held, whose cell fills up.
@@ -992,19 +1007,22 @@ export async function init(ctx) {
     banner(title, sub = '', ms = 3500) { showBanner(title, sub, ms, '', false); },
     toast(text, ms = 2500) {
       const t = el('div', 'rb-toast rb-panel', toastsBox, String(text ?? ''));
-      while (toastsBox.children.length > 3) toastsBox.firstChild.remove();
+      while (toastsBox.children.length > (vh < 520 ? 2 : 3)) toastsBox.firstChild.remove();
+      placeToasts();
       t.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' });
-      setTimeout(() => { const a = t.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300 }); a.onfinish = () => t.remove(); }, ms);
+      setTimeout(() => { const a = t.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300 }); a.onfinish = () => { t.remove(); if (!toastsBox.children.length) toastsBox.style.cssText = ''; }; }, ms);
       sfx.tick();
     },
     prompt(text) { if (!(holdR > 0)) showPrompt(text || ''); },
     panel(id, html, className) {
       let p = panels.get(id);
-      if (html == null) { if (p) { p.el.remove(); panels.delete(id); root.classList.toggle('rb-haspanel', panels.size > 0); } return; }
-      if (!p) { p = { el: el('div', 'rb-hp rb-panel', panelsBox), html: null, cls: '' }; panels.set(id, p); root.classList.add('rb-haspanel'); }
+      if (html == null) { if (p) { p.el.remove(); panels.delete(id); } return; }
+      if (!p) { p = { el: el('div', 'rb-hp rb-panel', panelsBox), html: null, cls: '' }; panels.set(id, p); }
       const cls = className ? String(className) : '';
       if (p.cls !== cls) { p.cls = cls; p.el.className = `rb-hp rb-panel${cls ? ` ${cls}` : ''}`; }
+      const fresh = p.html == null;
       if (p.html !== html) { p.html = html; p.el.innerHTML = html; }
+      if (fresh) placeBanner();
     },
     choose(title, options) {
       return new Promise((resolve) => {
@@ -1385,7 +1403,9 @@ export async function init(ctx) {
       <section><div class="rb-k">Motion</div>
         <div class="rb-seg" role="group" aria-label="Motion" data-set="motion"><button data-v="system">System</button><button data-v="reduced">Reduced</button><button data-v="full">Full</button></div></section>
       <section><div class="rb-k">Volume <b class="rb-vol-v"></b></div>
-        <input class="rb-range" type="range" aria-label="Volume" data-set="volume" min="0" max="1" step="0.01"></section>
+        <input class="rb-range" type="range" aria-label="Volume" data-set="volume" min="0" max="1" step="0.01">
+        <div class="rb-k" style="margin-top:14px">Ambience <b class="rb-amb-v"></b></div>
+        <input class="rb-range" type="range" aria-label="Ambience" data-set="ambience" min="0" max="1" step="0.01"></section>
       <section><div class="rb-k rb-keyonly">HUD size</div>
         <div class="rb-seg rb-keyonly" role="group" aria-label="HUD size" data-set="hud"><button data-v="auto">Auto</button><button data-v="1">100 %</button><button data-v="1.25">125 %</button><button data-v="1.5">150 %</button></div>
         <div class="rb-k" style="margin-top:14px">HUD detail</div>
@@ -1399,7 +1419,7 @@ export async function init(ctx) {
       nm.onkeydown = (e) => { if (/^(Escape|Enter|NumpadEnter)$/.test(e.code)) { e.stopPropagation(); nm.blur(); } };   // saves; the next Esc closes the sheet
     }
     const set = (k) => body.querySelector(`[data-set="${k}"]`);
-    set('hour').value = ctx.clock.hour; set('sens').value = S.sens; set('volume').value = S.volume; set('invertY').checked = !!S.invertY;
+    set('hour').value = ctx.clock.hour; set('sens').value = S.sens; set('volume').value = S.volume; set('ambience').value = S.ambience; set('invertY').checked = !!S.invertY;
     body.querySelectorAll('.rb-range').forEach(fillRange);
     set('hour').addEventListener('pointerdown', () => { hourDrag = true; });
     set('hour').addEventListener('pointerup', () => { hourDrag = false; });
@@ -1425,6 +1445,7 @@ export async function init(ctx) {
     if (k === 'hour') { ctx.clock.hour = +i.value % 24; ctx.save.set('hour', ctx.clock.hour); }
     if (k === 'sens') S.sens = +i.value;
     if (k === 'volume') S.volume = +i.value;
+    if (k === 'ambience') S.ambience = +i.value;
     if (k === 'invertY') S.invertY = i.checked;
     if (k !== 'hour') { applySettings(); saveSettings(); }
     if (i.type === 'range') fillRange(i);
@@ -1449,6 +1470,7 @@ export async function init(ctx) {
     setText(body.querySelector('.rb-hour-v'), clockStr());
     setText(body.querySelector('.rb-sens-v'), `${(+S.sens).toFixed(2)}x`);
     setText(body.querySelector('.rb-vol-v'), `${Math.round(S.volume * 100)}%`);
+    setText(body.querySelector('.rb-amb-v'), `${Math.round(S.ambience * 100)}%`);
   }
   function buildControls(body) {
     const codes = (acts) => acts.flatMap((a) => Object.entries(input.KEYMAP || {}).filter(([, x]) => x === a).map(([c]) => c));
@@ -1464,6 +1486,10 @@ export async function init(ctx) {
     const kb = `
       <section><div class="rb-k">Keyboard and mouse</div><table class="rb-keys"><tr><td>Look</td><td><span class="rb-cap">Mouse</span>${S.arrows === 'move' ? '' : '<span class="rb-cap">Arrows</span>'}</td></tr>${rows}<tr><td>Transport hotbar</td><td><span class="rb-cap">1</span> to <span class="rb-cap">0</span></td></tr></table>
         <div class="rb-note">Click the view to capture the mouse. Esc releases it and pauses. In the inventory, drag items onto the hotbar, or hover one and press a number.</div></section>`;
+    const mp = `
+      <section><div class="rb-k">Other players</div><table class="rb-keys">
+        <tr><td>Chat</td><td>${touch() ? 'CHAT, left side' : '<span class="rb-cap">Enter</span>'}</td></tr><tr><td>Party: play a game together</td><td>${touch() ? 'PARTY, beside it' : '<span class="rb-cap">P</span>'}</td></tr>
+        <tr><td>Ride along</td><td>${touch() ? 'USE' : '<span class="rb-cap">Q</span>'} at a player's Wreck, LYRIQ, solar car or Conquest</td></tr></table></section>`;
     const tc = `
       <section><div class="rb-k">Touch</div><table class="rb-keys">
         <tr><td>Move</td><td>Left thumb, anywhere on the left</td></tr><tr><td>Sprint</td><td>Push past the ring</td></tr>
@@ -1478,7 +1504,7 @@ export async function init(ctx) {
         <tr><td>Turn</td><td><span class="rb-cap">A</span><span class="rb-cap">D</span></td></tr>
         <tr><td>Parachute</td><td><span class="rb-cap">Q</span><span class="rb-cap">C</span></td></tr><tr><td>Get out (on the ground)</td><td><span class="rb-cap">Q</span></td></tr></table>
         <div class="rb-note">Fuel only burns with the engine on. Empty, it coasts and falls; the parachute opens near the ground. It refuels after landing.</div></section>`;
-    body.innerHTML = touch() ? tc + kb + rk : kb + rk + tc;
+    body.innerHTML = touch() ? tc + mp + kb + rk : kb + mp + rk + tc;
   }
   function buildCredits(body) {
     body.innerHTML = `<div class="rb-credits"><section>
@@ -1510,10 +1536,10 @@ export async function init(ctx) {
     setText(ro.name, l1);
     setText(ro.sub, l2.length > 30 ? l2.split(/[,;:·]/)[0].trim() : l2);   // the first clause: the line has room for about 30
     const imp = places.imp >= 0 ? places.list[places.imp] : null, now = performance.now();
-    if (imp && (forceBanner || (places.imp !== lastImp && !(lastPX === lastPX && places.contains(imp, lastPX, lastPZ))))) {
+    if (imp && imp.kind !== 'district' && (forceBanner || (places.imp !== lastImp && !(lastPX === lastPX && places.contains(imp, lastPX, lastPZ))))) {
       const recent = now - (shownAt.get(imp) ?? -1e9) < 45000 || (imp.name === lastBanner && now - lastBannerAt < 45000);
       if (forceBanner || !recent) {
-        showBanner(imp.name, imp.letters || imp.sub || '', 3800, imp.kind === 'landmark' ? 'Landmark' : imp.kind === 'district' ? 'District' : 'Entering', true);
+        showBanner(imp.name, imp.letters || imp.sub || '', 3800, imp.kind === 'landmark' ? 'Landmark' : 'Entering', true);
         shownAt.set(imp, now); lastBanner = imp.name; lastBannerAt = now;
       }
     }
@@ -1577,21 +1603,27 @@ export async function init(ctx) {
     }
     const A = ctx.avatar, target = A.mode === 'buzz' || A.mode.startsWith('rocket:') ? 420 : A.mode === 'wreck' ? 240 : 140;
     mini.r += (target - mini.r) * 0.06;
-    const has = ctx.markers.size > 0;
+    const others = ctx.multiplayer?.players || [], has = ctx.markers.size > 0 || others.length > 0;
     if (Math.abs(A.pos.x - mini.x) < 0.25 && Math.abs(A.pos.z - mini.z) < 0.25 && Math.abs(hdg - mini.h) < 0.003 && Math.abs(A.yaw - mini.yaw) < 0.01
       && Math.abs(mini.r - mini.rr) < 0.5 && !(has && ++mini.n % 6 === 0)) return;
     mini.x = A.pos.x; mini.z = A.pos.z; mini.h = hdg; mini.yaw = A.yaw; mini.rr = mini.r;
-    drawMinimap(miniG, art, mini.size, A.pos.x, A.pos.z, hdg, A.yaw, mini.r, ctx.markers, markerColor);
+    drawMinimap(miniG, art, mini.size, A.pos.x, A.pos.z, hdg, A.yaw, mini.r, ctx.markers, markerColor, others);
     setText(miniR, `${Math.round(mini.r * 2 / 10) * 10} m`);
   }
 
   // ---------------------------------------------------------------- full map (M)
   const fm = {
-    c: $('.rb-map-c'), cur: $('.rb-map-cur'), s: 1, vx: 0, vz: 0, W: 0, H: 0, dpr: 1, dirty: false, labels: [], ptrs: new Map(), down: null,
+    c: $('.rb-map-c'), cur: $('.rb-map-cur'), s: 1, at: 0, vx: 0, vz: 0, W: 0, H: 0, dpr: 1, dirty: false, labels: [], ptrs: new Map(), down: null,
     open() {
       fm.vx = ctx.avatar.pos.x; fm.vz = ctx.avatar.pos.z; fm.s = touch() ? 0.7 : 0.95;
       fm.resize(); fm.labels = buildLabels(); fm.pins = gamePins(); fm.dirty = true;   // the world is paused while the map is open
+      // A pin on a landmark's own spot (Field goals, Late for Class, Steal the T) is drawn beside the gold one: fmDraw sets dx dy (px).
+      for (const p of fm.pins) for (const l of fm.labels) {
+        const x = p.x - l.x, z = p.z - l.z, d = Math.hypot(x, z);
+        if (l.f === 'l' && d < 25) p.by = d > 0.5 ? { d, x: x / d, z: z / d } : { d: 0, x: 1, z: 0 };
+      }
       fm.kb = false; pick(null);
+      $('.rb-lg-mp').style.display = ctx.multiplayer ? '' : 'none';   // that module loads after this one
       setText(fm.cur, coordStr(fm.vx, fm.vz));
       $('.rb-map-tip').textContent = touch() ? 'Drag to pan · pinch to zoom · tap a place' : 'Drag or arrows to pan · wheel or + - to zoom · click a place';
       fm.hud = [...root.querySelectorAll('.rb-map-head, .rb-map-legend, .rb-map-tip')].map((e) => { const b = e.getBoundingClientRect(); return [b.left - 4, b.top - 4, b.right + 4, b.bottom + 4]; });
@@ -1618,14 +1650,14 @@ export async function init(ctx) {
   function fmItems() {
     const L = [];
     for (const l of fm.labels) if (l.f === 'l') L.push({ x: l.x, z: l.z, name: ctx.landmarks.get(l.k)?.meta.name || l.t, lm: l.k, kind: 'Landmark', text: ctx.landmarks.get(l.k)?.meta.facts?.[0] || '' });
-    for (const p of fm.pins) L.push({ x: p.x, z: p.z, name: p.title || p.t, kind: p.cat === 'game' ? 'Minigame' : 'Collectible', text: p.text || '' });
+    for (const p of fm.pins) L.push({ x: p.x, z: p.z, name: p.title || p.t, kind: p.cat === 'game' ? 'Minigame' : 'Collectible', text: p.text || '', pin: p });
     for (const [k, m] of ctx.markers) if (k !== 'ui:pin' && !pinned(k)) L.push({ x: m.x, z: m.z, name: String(m.label || 'Marker'), kind: 'Place', text: '' });
     return L;
   }
   function pickAt(cx, cy) {
     const s = fm.s, wx = fm.vx + (cx - fm.W / 2) / s, wz = fm.vz + (cy - fm.H / 2) / s;
     let best = null, bd = touch() ? 26 : 18;
-    for (const q of fmItems()) { const d = Math.hypot(q.x - wx, q.z - wz) * s; if (d < bd) { bd = d; best = q; } }
+    for (const q of fmItems()) { const d = Math.hypot((q.x - wx) * s + (q.pin?.dx || 0), (q.z - wz) * s + (q.pin?.dy || 0)); if (d < bd) { bd = d; best = q; } }
     if (!best) {
       places.query(wx, wz);
       const p = places.best >= 0 && places.list[places.best].kind !== 'campus' ? places.list[places.best] : null;
@@ -1744,7 +1776,8 @@ export async function init(ctx) {
   }
   ctx.ui.mapPins = gamePins;   // debug / tests: what the full map pins right now
   // Markers the static pins already show (the full map skips them; the minimap and waypoints keep them).
-  const PINNED = new Set(['yjsp', 'scc', 'trad:cake', 'trad:mini', 'trad:t', 'dining:join-nav', 'dining:join-willage']);
+  // The Wreck and the nearest Stinger stop are no places, games or collectibles: not on the full map either.
+  const PINNED = new Set(['scc', 'trad:cake', 'trad:mini', 'trad:t', 'dining:join-nav', 'dining:join-willage', 'wreck', 'stingers:stop']);
   const pinned = (k) => PINNED.has(k) || k.startsWith('game:');
   const FONTS = { d: '700 13px "RB Mono", ui-monospace, monospace', l: '700 12px "RB Mono", ui-monospace, monospace', a: '500 12px "RB Mono", ui-monospace, monospace', g: '700 12px "RB Mono", ui-monospace, monospace', b: '500 12px "RB Mono", ui-monospace, monospace', m: '700 12px "RB Mono", ui-monospace, monospace' };
   const FILL = { d: '#ffffff', l: '#ffffff', a: 'rgba(255,255,255,.8)', g: '#ffffff', b: 'rgba(255,255,255,.66)', m: '#ffffff' };
@@ -1755,13 +1788,13 @@ export async function init(ctx) {
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     const placed = [...(fm.hud || [])];
     const free = (x0, y0, x1, y1) => { for (const r of placed) if (x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]) return false; placed.push([x0, y0, x1, y1]); return true; };
+    const text = (x, y, t, f) => { g.font = FONTS[f]; g.lineWidth = 3.5; g.strokeStyle = 'rgba(2,22,42,.92)'; g.strokeText(t, x, y); g.fillStyle = FILL[f]; g.fillText(t, x, y); };
     const label = (x, y, t, f, dy = 0) => {
       g.font = FONTS[f];
       const w = g.measureText(t).width + 8, h = f === 'd' ? 18 : 15;
       if (x - w / 2 < 2 || x + w / 2 > W - 2 || y + dy - h / 2 < 2 || y + dy + h / 2 > H - 2) return false;
       if (!free(x - w / 2, y + dy - h / 2, x + w / 2, y + dy + h / 2)) return false;
-      g.lineWidth = 3.5; g.strokeStyle = 'rgba(2,22,42,.92)'; g.strokeText(t, x, y + dy);
-      g.fillStyle = FILL[f]; g.fillText(t, x, y + dy);
+      text(x, y + dy, t, f);
       return true;
     };
     // Scale bar, above any bottom HUD box under it (the tip; on small screens the legend too).
@@ -1777,21 +1810,24 @@ export async function init(ctx) {
       g.font = FONTS[f]; const hw = g.measureText(t).width / 2 + 4;
       for (const [ox, oy] of [[0, -o], [0, o + 1], [o + hw - 4, 0], [4 - o - hw, 0], [hw - 6, o + 1], [6 - hw, o + 1], [hw - 6, -o], [6 - hw, -o]]) if (label(x + ox, y, t, f, oy)) break;
     };
-    // You.
+    // You, and where the others are now: drawn after the pins, but no name may lie under an arrow.
     const A = ctx.avatar, px = (A.pos.x - ox) * s, pz = (A.pos.z - oz) * s;
-    g.save(); g.translate(px, pz); g.rotate(hdg);
-    g.beginPath(); g.moveTo(0, -12); g.lineTo(8.5, 9); g.lineTo(0, 4.5); g.lineTo(-8.5, 9); g.closePath();
-    g.fillStyle = '#EAAA00'; g.strokeStyle = '#001c36'; g.lineWidth = 2; g.fill(); g.stroke(); g.restore();
     free(px - 12, pz - 12, px + 12, pz + 12);
-    label(px, pz, 'YOU', 'm', 20);
+    const you = label(px, pz, 'YOU', 'm', 20), others = [];
+    for (const p of ctx.multiplayer?.players || []) {
+      const x = (p.x - ox) * s, y = (p.z - oz) * s;
+      if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+      others.push([p, x, y]); placed.push([x - 7, y - 7, x + 7, y + 7]);
+    }
     // Names keep off every pin. Important landmarks first, so their names win over markers and game pins.
     const gold = fm.labels.filter((l) => l.f === 'l');
-    for (const [list, r] of [[gold, 5], [fm.pins || [], 7]]) for (const p of list) { const x = (p.x - ox) * s, y = (p.z - oz) * s; placed.push([x - r, y - r, x + r, y + r]); }
+    for (const p of fm.pins || []) if (p.by) { const o = Math.max(0, 14 - p.by.d * s); p.dx = p.by.x * o; p.dy = p.by.z * o; }
+    for (const [list, r] of [[gold, 5], [fm.pins || [], 7]]) for (const p of list) { const x = (p.x - ox) * s + (p.dx || 0), y = (p.z - oz) * s + (p.dy || 0); placed.push([x - r, y - r, x + r, y + r]); }
     for (const l of gold) {
       const x = (l.x - ox) * s, y = (l.z - oz) * s, d = Math.hypot(x - px, y - pz);
       if (x < -60 || y < -20 || x > W + 60 || y > H + 20) continue;
       g.fillStyle = '#EAAA00'; g.strokeStyle = '#001a33'; g.lineWidth = 1; hexPath(g, x, y, 6); g.fill(); g.stroke();
-      name(x, y, l.t, 'l', d < 14 ? 20 + d : 13);   // clear of your own arrow
+      name(x, y, l.t, 'l', d < 14 ? 20 + d : 15);   // clear of your own arrow
     }
     // Markers, then places by priority.
     for (const [k, m] of ctx.markers) {
@@ -1805,7 +1841,7 @@ export async function init(ctx) {
     }
     // Collectibles (blue diamonds) and minigames (purple circles with a navy dot).
     for (const p of fm.pins || []) {
-      const x = (p.x - ox) * s, y = (p.z - oz) * s;
+      const x = (p.x - ox) * s + (p.dx || 0), y = (p.z - oz) * s + (p.dy || 0);
       if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
       g.strokeStyle = '#001a33'; g.lineWidth = 1.5; g.beginPath();
       if (p.cat === 'collect') { g.fillStyle = PIN.collect; g.moveTo(x, y - 7); g.lineTo(x + 7, y); g.lineTo(x, y + 7); g.lineTo(x - 7, y); g.closePath(); }
@@ -1814,6 +1850,12 @@ export async function init(ctx) {
       if (p.cat === 'game') { g.fillStyle = '#001a33'; g.beginPath(); g.arc(x, y, 2, 0, Math.PI * 2); g.fill(); }
       if (p.t && !(s < p.min)) name(x, y, p.t, 'm', 16);
     }
+    for (const [p, x, y] of others) playerArrow(g, x, y, p.yaw, 0.8);
+    g.save(); g.translate(px, pz); g.rotate(hdg);
+    g.beginPath(); g.moveTo(0, -12); g.lineTo(8.5, 9); g.lineTo(0, 4.5); g.lineTo(-8.5, 9); g.closePath();
+    g.fillStyle = '#EAAA00'; g.strokeStyle = '#001c36'; g.lineWidth = 2; g.fill(); g.stroke(); g.restore();
+    if (you) text(px, pz + 20, 'YOU', 'm');
+    for (const [p, x, y] of others) name(x, y, p.name, 'm', 16);
     for (const l of fm.labels) {
       if (s < l.min) continue;
       const x = (l.x - ox) * s, y = (l.z - oz) * s;
@@ -1822,7 +1864,7 @@ export async function init(ctx) {
       label(x, y, l.f === 'g' && s > 2.2 ? l.t2 : l.t, l.f);
     }
     if (fm.sel) {
-      const x = (fm.sel.x - ox) * s, y = (fm.sel.z - oz) * s;
+      const x = (fm.sel.x - ox) * s + (fm.sel.pin?.dx || 0), y = (fm.sel.z - oz) * s + (fm.sel.pin?.dy || 0);
       for (const [w, c] of [[5, '#001a33'], [2.5, '#ffffff']]) { g.lineWidth = w; g.strokeStyle = c; hexPath(g, x, y, 15); g.stroke(); }
     }
     if (fm.kb) for (const [w, c] of [[5, '#001a33'], [2, '#EAAA00']]) {   // the keyboard's cross
@@ -2069,7 +2111,7 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- waypoints (ctx.markers in the view)
   const wp = { slots: [] };
-  const IDLE = new Set(['wreck', 'yjsp', 'scc', 'stingers:stop', 'beltline:trailhead', 'trad:hint']);   // free-roam hints: off during a game
+  const IDLE = new Set(['wreck', 'scc', 'stingers:stop', 'beltline:trailhead', 'trad:hint']);   // free-roam hints: off during a game
   for (let i = 0; i < 8; i++) {
     const r = el('div', 'rb-wp mute', arBox);
     r.style.zIndex = 8 - i;   // the cell whose label shows lies on top
@@ -2163,7 +2205,7 @@ export async function init(ctx) {
         hdg = l > 0.03 ? Math.atan2(_dir.x, -_dir.z) : ctx.avatar.camYaw;
         miniFrame(); compassFrame(); wpFrame();
         if (scan.on) scanFrame();
-      } else if (overlay === 'map' && fm.dirty) { fm.dirty = false; fmDraw(); }
+      } else if (overlay === 'map' && (fm.dirty || (ctx.time - fm.at > 0.25 && ctx.multiplayer?.players.length))) { fm.dirty = false; fm.at = ctx.time; fmDraw(); }
     } catch (e) { if (!frameErr) { frameErr = true; ctx.report('ui frame', e); } }
   }
   function update(dt) {

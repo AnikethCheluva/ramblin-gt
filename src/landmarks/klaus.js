@@ -501,7 +501,7 @@ export async function build(ctx) {
     for (let i = 0; i < n; i++) {
       const ta = a + ((b - a) * i) / n, tb = a + ((b - a) * (i + 1)) / n;
       const top = Math.max(gY(R_W, ta), gY(R_W, tb)) + 0.55;
-      c.addPolygon(flat([...arcPts(R_W - 0.4, ta, tb), ...arcPts(R_W, tb, ta)]), { top, bottom: low, id: 'klaus:garden' });
+      c.addPolygon(flat([...arcPts(R_W - 0.4, ta, tb), ...arcPts(R_W, tb, ta)]), { top, bottom: low, id: 'klaus:garden', walkable: false });
     }
   }
   for (const [x, z] of portalCols) c.addCircle(x, z, 0.39, { top: Y_L1, bottom: low, id: 'klaus:col', walkable: false }, 10);

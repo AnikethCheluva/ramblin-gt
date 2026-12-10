@@ -181,45 +181,17 @@ export async function build(ctx) {
     }
   }
   // Paving or gravel draped on the ground (vertices every ~2.5 m, lifted clear of the ground's path decals).
-  // `walk` adds flat walkable tops 3 cm under the lowest point of each piece: pieces flat within 3 cm (each top then
-  // stands >= 6 cm over the ground under it, so player.js steps onto it and NPCs, which climb 10 cm, are not
-  // walled), and strips varying 5 cm at most where the paving stands clear of the ground (the ramp). Bumpy ground
-  // is left to walk on, as before.
-  let nPave = 0;
-  function drape(s0, s1, t0, t1, lift, walk = false) {
-    const ns = Math.max(1, Math.ceil((s1 - s0) / 2.5)), nt = Math.max(1, Math.ceil((t1 - t0) / 2.5)), base = B.nv, H = [];
+  // ground.js lets people stand on it (ctx.ground.pave).
+  function drape(s0, s1, t0, t1, lift) {
+    const ns = Math.max(1, Math.ceil((s1 - s0) / 2.5)), nt = Math.max(1, Math.ceil((t1 - t0) / 2.5)), base = B.nv;
     for (let j = 0; j <= nt; j++) for (let i = 0; i <= ns; i++) {
       const s = s0 + ((s1 - s0) * i) / ns, t = t0 + ((t1 - t0) * j) / nt;
-      H.push(pz(s, t, lift));
-      vx(s, H[H.length - 1], t, 0, 1, 0, s, t, 0);
+      vx(s, pz(s, t, lift), t, 0, 1, 0, s, t, 0);
     }
     for (let j = 0; j < nt; j++) for (let i = 0; i < ns; i++) {
       const a = base + j * (ns + 1) + i, b = a + 1, c = a + ns + 1, d = c + 1;
       tri(a, c, b); tri(b, c, d);
     }
-    if (!walk) return;
-    // Height of the drawn surface at cell coordinates (x, y): the two triangles of cell (floor x, floor y).
-    const at = (x, y) => {
-      const i = Math.min(ns - 1, Math.floor(x)), j = Math.min(nt - 1, Math.floor(y)), fs = x - i, ft = y - j, k = j * (ns + 1) + i;
-      const a = H[k], b = H[k + 1], c = H[k + ns + 1], d = H[k + ns + 2];
-      return fs + ft <= 1 ? a + fs * (b - a) + ft * (c - a) : d + (1 - fs) * (c - d) + (1 - ft) * (b - d);
-    };
-    const S = (x) => s0 + ((s1 - s0) * x) / ns, T = (y) => t0 + ((t1 - t0) * y) / nt, cs = (s1 - s0) / ns, ct = (t1 - t0) / nt;
-    // Halve a piece across its slope until it is flat (ramp: 5 cm); a bumpy piece under 1.2 m (ramp: 0.3 m) is
-    // dropped. The plaza and apron get ~680 colliders covering ~70 % of the paving.
-    const piece = (x0, x1, y0, y1) => {
-      let lo = Infinity, hi = -Infinity, up = false;
-      for (let p = 0; p <= 4; p++) for (let q = 0; q <= 4; q++) {
-        const x = x0 + ((x1 - x0) * p) / 4, y = y0 + ((y1 - y0) * q) / 4, h = at(x, y);
-        lo = Math.min(lo, h); hi = Math.max(hi, h); up = up || h > hL(S(x), T(y)) + lift + 0.03;
-      }
-      const ws = (x1 - x0) * cs, wt = (y1 - y0) * ct, min = up ? 0.3 : 1.2, small = ws < min && wt < min;
-      if (hi - lo <= (up ? 0.05 : 0.03) || (up && small)) { solid(rect(S(x0), S(x1), T(y0), T(y1)), lo - 0.03, lo - 1, `pave${nPave++}`); return; }
-      if (small) return;
-      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-      if (wt < min || (ws >= min && Math.abs(at(x1, cy) - at(x0, cy)) > Math.abs(at(cx, y1) - at(cx, y0)))) { piece(x0, cx, y0, y1); piece(cx, x1, y0, y1); } else { piece(x0, x1, y0, cy); piece(x0, x1, cy, y1); }
-    };
-    piece(0, ns, 0, nt);
   }
   // Curb face along a drape edge a -> b (outward normal (dt, -ds)), same vertex spacing as drape().
   function skirt(as, at, bs, bt, lift, n = Math.max(1, Math.ceil(Math.hypot(bs - as, bt - at) / 2.5))) {
@@ -456,10 +428,10 @@ export async function build(ctx) {
   // Main field, the strip by the SW bay, and the paved apron south of the plaza west of Cherry St (A2, vertices
   // aligned with the main field's so the edges meet).
   const A2E = -64.5 + (44.85 / 18) * 13, A3W = -64.5 + (44.85 / 18) * 3;
-  drape(-64.5, -19.65, -1.45, 26.5, 0.12, true);
-  drape(-19.65, -17.15, 5.15, 17.15, 0.12, true);
-  drape(-19.65, -17.15, 17.15, 26.5, 0.12, true);
-  drape(-64.5, A2E, 26.5, 31.0, 0.12, true);
+  drape(-64.5, -19.65, -1.45, 26.5, 0.12);
+  drape(-19.65, -17.15, 5.15, 17.15, 0.12);
+  drape(-19.65, -17.15, 17.15, 26.5, 0.12);
+  drape(-64.5, A2E, 26.5, 31.0, 0.12);
   drape(A3W, A2E, 31.0, 43.0, 0.12);   // steep (OSM has steps across it): walked on the ground
   style(K.CONC, '#B9B5AC');
   skirt(-64.5, 26.5, -64.5, -1.45, 0.12);
@@ -478,7 +450,7 @@ export async function build(ctx) {
     style(K.BED, '#5E4A34', [d, 0.5, 0, 0]); hq(s0 + 0.15, s1, t0 + 0.15, t1 - 0.15, g + 0.36);
     style(K.CONC, '#BAB5AB');
     hq(s0, s1, t0, t0 + 0.15, g + 0.4); hq(s0, s1, t1 - 0.15, t1, g + 0.4); hq(s0, s0 + 0.15, t0 + 0.15, t1 - 0.15, g + 0.4);
-    solid(rect(s0, s1, t0, t1), g + 0.4, g - 1, `bed${t0}`);
+    solid(rect(s0, s1, t0, t1), g + 0.4, g - 1, `bed${t0}`, false);
   }
   // Granite drum seats and lanterns.
   const DRUMS = [[-26.8, 8.2], [-29.4, 11.4], [-25.9, 14.2], [-31.3, 15.6], [-28.1, 18.6], [-33.9, 9.6], [-36.2, 13.1], [-24.4, 21.4], [-38.6, 17.2]];

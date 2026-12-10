@@ -9,13 +9,16 @@
 //   to that ramp or branch, on to the street it meets. Ramps near campus that keep the lane count get a single-lane
 //   row of their own. Lane centres follow the shared motorway cross-section (ctx.ground.MOTORWAY). Heights follow the
 //   road as ground.js draws it: bridge decks for ramps and bridges, the trench floor under street decks and lids.
-// - Rows live in a float texture (x, y, z per sample), so the GPU places every vehicle: one instanced draw call for
-//   cars and one for trucks and coaches, with nothing computed per vehicle on the CPU.
+// - Rows live in a float texture (x, y, z per sample) and so do the vehicles, so the GPU places every one. Each frame
+//   the CPU only lists the numbers of the vehicles to draw: those on road sections in view, with the full car body
+//   (src/core/cars.js) close by and a 38-triangle one beyond. One draw call each for near cars, far cars, trucks and
+//   coaches, and at night the light on the road.
 // - Vehicles sit in fixed "slots" SLOT metres apart that slide along the row at the row's speed. A stop-and-go wave
 //   bunches the slots up and slows them down where it passes, and travels upstream at 5 m/s, like real waves. With
 //   A*K <= 1 - 7.6/SLOT the spacing never drops below 7.6 m, so vehicles never overlap. Density hides some slots.
 // - Lamps glow at night (white ahead, red behind); brake lights come on in the waves, day and night.
 import * as THREE from 'three';
+import { carGeometries, pickCarType, CAR_PARS, CAR_TYPES } from '../core/cars.js';
 
 const STEP = 4;                 // row sample spacing (m)
 const SLOT = 12;                // slot spacing (m) at rest
@@ -39,9 +42,10 @@ const COLS = [['#E8E8E4', 26], ['#1E1F22', 22], ['#6B6E72', 20], ['#A9ACAF', 12]
   ['#B8A98A', 1.5], ['#2F4A3A', 1.5], ['#C2632A', 1]];
 const CAB_COLS = ['#E8E8E4', '#E8E8E4', '#8E1E1E', '#2C4A6E', '#1E1F22', '#C8C9C4'];
 // Vehicle types (aI.w): 0 sedan, 1 SUV, 2 pickup, 3 minivan (car mesh); 4 box truck, 5 semi, 6 coach (heavy mesh).
-// [type, share, width, height, length scale] for cars; heavy rows: [type, slots taken, width, height, length m].
-const CARS = [[0, 0.30, 1.0, 1.0, 1.0], [1, 0.45, 1.05, 1.2, 1.02], [2, 0.16, 1.08, 1.16, 1.18], [3, 0.09, 1.05, 1.22, 1.1]];
-const HEAVY = { 4: [2, 1.0, 0.88, 9], 5: [3, 1.0, 1.0, 17], 6: [3, 1.0, 0.9, 13.7] };
+// Cars take their shares from cars.js; heavy rows: [type, slots taken, height, length m].
+const HEAVY = { 4: [2, 0.88, 9], 5: [3, 1.0, 17], 6: [3, 0.9, 13.7] };
+const CHUNK = 120;              // road section that is drawn or skipped as a whole (m)
+const POOL_R = 250;             // light on the road within this distance (m)
 
 export async function init(ctx) {
   const look = ctx.look, H = ctx.heightAt, TR = ctx.terrain;
@@ -491,7 +495,6 @@ export async function init(ctx) {
       const ii = Math.min(i, r.n - 1), o = (j * TW + i) * 4;
       tex[o] = r.P[ii * 3]; tex[o + 1] = r.P[ii * 3 + 1] + 0.06; tex[o + 2] = r.P[ii * 3 + 2]; tex[o + 3] = 1;
     }
-    r.P = null;
   });
   const dtex = new THREE.DataTexture(tex, TW, NR, THREE.RGBAFormat, THREE.FloatType);
   dtex.magFilter = dtex.minFilter = THREE.NearestFilter;
@@ -514,14 +517,12 @@ export async function init(ctx) {
           return c;
         });
         const flags = corners.map((c) => (p.flag ? p.flag(c) : [0, 0]));
-        if (p.deform) corners.forEach((c, i) => p.deform(c, flags[i]));
         const vs = corners.map((c) => new V3(...c));
         const nrm = new V3().subVectors(vs[2], vs[0]).cross(new V3().subVectors(vs[3], vs[1])).normalize();
         const out = [0, 0, 0]; out[ax] = sg;
         const order = nrm.dot(new V3(...out)) < 0 ? [3, 2, 1, 0] : [0, 1, 2, 3];
         if (order[0] === 3) nrm.negate();
-        const [hex, tint] = (p.faceCol && p.faceCol[f]) || [p.col, p.tint || 0];
-        const c = look.linV(hex), base = pos.length / 3;
+        const tint = p.tint || 0, c = look.linV(p.col), base = pos.length / 3;
         for (const i of order) {
           pos.push(...corners[i]); nor.push(nrm.x, nrm.y, nrm.z); col.push(c.x, c.y, c.z);
           kk.push(tint, p.glow || 0, flags[i][0], flags[i][1]);
@@ -529,7 +530,7 @@ export async function init(ctx) {
         idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
       }
     }
-    const g = new THREE.InstancedBufferGeometry();
+    const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -538,23 +539,9 @@ export async function init(ctx) {
     return g;
   }
   const GL = '#2A3138', TY = '#1C1C1E', SH = '#141416', LAMP = '#F4F0E0', TAIL = '#B0201A';
-  // Car: 34 triangles. Cabin vertex flags (aK.z): 1 rear bottom, 2 rear top, 3 front top; the shader moves them per
-  // type (sedan, SUV, pickup, minivan). aK.w = 4 marks the contact shadow and wheels, dropped far away (both meshes).
-  const carGeo = model([
-    { b: [-1.0, 1.0, 0.03, 0.03, -2.5, 2.5], faces: '+y', col: SH, flag: () => [0, 4] },
-    { b: [-0.8, 0.8, 0.02, 0.4, -1.95, 1.95], faces: '+x-x', col: TY, flag: () => [0, 4] },
-    { b: [-0.9, 0.9, 0.32, 0.92, -2.3, 2.3], faces: '+x-x+y+z-z', col: '#FFFFFF', tint: 1 },
-    { b: [-0.84, 0.84, 0.92, 1.42, -1.3, 1.55], faces: '+x-x+y+z-z', col: GL, faceCol: { '+y': ['#FFFFFF', 1] },
-      flag: (c) => [c[1] > 1 ? (c[2] > 0 ? 2 : 3) : c[2] > 0 ? 1 : 0, 0],
-      deform: (c, f) => { if (c[1] > 1) { c[0] *= 0.86; c[2] = f[0] === 2 ? 1.0 : -0.45; } } },
-    { b: [-0.78, -0.42, 0.62, 0.8, -2.34, -2.34], faces: '-z', col: LAMP, glow: 1 },
-    { b: [0.42, 0.78, 0.62, 0.8, -2.34, -2.34], faces: '-z', col: LAMP, glow: 1 },
-    { b: [-0.82, -0.48, 0.66, 0.84, 2.34, 2.34], faces: '+z', col: TAIL, glow: 2 },
-    { b: [0.48, 0.82, 0.66, 0.84, 2.34, 2.34], faces: '+z', col: TAIL, glow: 2 },
-  ]);
   // Truck / coach: 40 triangles, built 10 m long (nose at z -5). The shader stretches it to the vehicle's length:
   // vertices with z < 0 stay with the nose, the rest go with the tail (aK.z = 1).
-  // aK.w: 1 truck cab only, 2 coach only, 3 cargo-box front (moves up to the nose on a coach).
+  // aK.w: 1 truck cab only, 2 coach only, 3 cargo-box front (moves up to the nose on a coach), 4 contact shadow and wheels.
   const hv = (w) => (c) => [c[2] > 0 ? 1 : 0, typeof w === 'function' ? w(c) : w];
   const heavyGeo = model([
     { b: [-1.35, 1.35, 0.03, 0.03, -5, 5.3], faces: '+y', col: SH, flag: hv(4) },
@@ -569,11 +556,32 @@ export async function init(ctx) {
     { b: [0.85, 1.15, 0.75, 1.0, 5.05, 5.05], faces: '+z', col: TAIL, glow: 2, flag: hv(0) },
   ]);
 
+  // Light on the road: 12 triangles. A warm pool from the front bumper forward and a short red one behind the rear
+  // bumper, brightest along the middle (aK.x), nothing at the edges. aK.z: the end of the vehicle it hangs on.
+  function poolGeo() {
+    const pos = [], col = [], kk = [], idx = [];
+    const strip = (dir, hex, rows) => rows.forEach(([z, a, w], i) => {
+      const c = look.linV(hex), b = pos.length / 3;
+      for (const x of [-w, 0, w]) { pos.push(x, 0.02, dir * z); col.push(c.x, c.y, c.z); kk.push(x ? 0 : a, 3, dir, 0); }
+      if (i) for (const k of [0, 1]) { const q = [b - 3 + k, b - 2 + k, b + 1 + k, b + k]; if (dir > 0) q.reverse(); idx.push(q[0], q[1], q[2], q[0], q[2], q[3]); }
+    });
+    strip(-1, '#FFA030', [[0, 0.1, 1.0], [2.5, 0.2, 1.5], [9, 0, 1.8]]);
+    strip(1, '#FF2A18', [[0, 0.14, 1.1], [1.8, 0, 1.2]]);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('aK', new THREE.Float32BufferAttribute(kk, 4));
+    g.setIndex(idx);
+    return g;
+  }
+
   // ---------------------------------------------------------------- vehicles
   const colTotal = COLS.reduce((s, c) => s + c[1], 0);
   const pickCol = () => { let t = rnd() * colTotal; for (const [h, w] of COLS) if ((t -= w) <= 0) return h; return COLS[0][0]; };
-  const LI = [], HI = [];   // per vehicle: [row, s0, hash, type, r, g, b, sx, sy, sz]
+  const VE = [];   // per vehicle, in row order: [row, s0, type, length (a car: scale, a truck: metres), r, g, b, height scale, hash]
   rows.forEach((r, j) => {
+    r.v0 = VE.length;
     const n = Math.round(r.Lr / SLOT), heavyOK = r.k >= 4;
     for (let i = 0; i < n;) {
       const u = rnd();
@@ -581,102 +589,177 @@ export async function init(ctx) {
       if (r.hov && u < 0.012) ht = 6;
       else if (heavyOK && u < 0.05) ht = u < 0.03 ? 4 : 5;
       if (ht && i + HEAVY[ht][0] <= n) {
-        const [m, sx, sy, len] = HEAVY[ht], c = look.linV(ht === 6 ? (rnd() < 0.6 ? '#E8E8E4' : '#DADDE2') : CAB_COLS[Math.floor(rnd() * CAB_COLS.length)]);
-        HI.push([j, (i + (m - 1) / 2) * SLOT, rnd(), ht, c.x, c.y, c.z, sx, sy, len]);
+        const [m, sy, len] = HEAVY[ht], c = look.linV(ht === 6 ? (rnd() < 0.6 ? '#E8E8E4' : '#DADDE2') : CAB_COLS[Math.floor(rnd() * CAB_COLS.length)]);
+        VE.push([j, (i + (m - 1) / 2) * SLOT, ht, len, c.x, c.y, c.z, sy, rnd()]);
         i += m;
         continue;
       }
-      let t = rnd(), ct = CARS[0];
-      for (const c of CARS) if ((t -= c[1]) <= 0) { ct = c; break; }
-      const c = look.linV(pickCol()), jl = 1 + (rnd() - 0.5) * 0.06;
-      LI.push([j, i * SLOT + (rnd() - 0.5) * 0.8, rnd(), ct[0], c.x, c.y, c.z, ct[2], ct[3], ct[4] * jl]);
+      const ty = pickCarType(rnd()), c = look.linV(pickCol()), jl = 1 + (rnd() - 0.5) * 0.06;
+      VE.push([j, i * SLOT + (rnd() - 0.5) * 0.8, ty, jl, c.x, c.y, c.z, 1, rnd()]);
       i++;
     }
+    r.v1 = VE.length;
   });
-  // Shuffled, so a lower quality can draw just the first part of the list and stay evenly spread.
-  for (const L of [LI, HI]) for (let i = L.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; }
-  const fill = (geo, L) => {
-    const I = new Float32Array(L.length * 4), C = new Float32Array(L.length * 3), D = new Float32Array(L.length * 3);
-    L.forEach((v, i) => { I.set(v.slice(0, 4), i * 4); C.set(v.slice(4, 7), i * 3); D.set(v.slice(7, 10), i * 3); });
-    geo.setAttribute('aI', new THREE.InstancedBufferAttribute(I, 4));
-    geo.setAttribute('aC', new THREE.InstancedBufferAttribute(C, 3));
-    geo.setAttribute('aD', new THREE.InstancedBufferAttribute(D, 3));
-    geo.instanceCount = L.length;
-  };
-  fill(carGeo, LI);
-  fill(heavyGeo, HI);
+  // vPick: a lower quality draws only the vehicles below its share, evenly spread.
+  const NV = VE.length, VW = 512, vS = new Float32Array(NV), vHash = new Float32Array(NV), vPick = new Float32Array(NV), vTruck = new Uint8Array(NV), veh = new Float32Array(VW * 2 * Math.ceil(NV / VW) * 4);
+  VE.forEach((v, i) => { vS[i] = v[1]; vTruck[i] = v[2] > 3 ? 1 : 0; vHash[i] = v[8]; vPick[i] = rnd(); veh.set(v.slice(0, 8), i * 8); });
+  const vtex = new THREE.DataTexture(veh, VW * 2, Math.ceil(NV / VW), THREE.RGBAFormat, THREE.FloatType);
+  vtex.magFilter = vtex.minFilter = THREE.NearestFilter;
+  vtex.needsUpdate = true;
 
   // ---------------------------------------------------------------- material
-  // uL[row] = (D distance travelled, wave phase, wave amplitude A, lap), uR[row] = (ring length, K, W, speed V),
-  // uV[row].x = density 0..1.
+  // uL[row] = (D distance travelled, wave phase, wave amplitude A, -), uR[row] = (ring length, K, W, speed V).
   const uL = { value: rows.map(() => new THREE.Vector4()) };
   const uR = { value: rows.map(() => new THREE.Vector4()) };
-  const uV = { value: rows.map(() => new THREE.Vector4()) };
-  const mat = look.litMaterial({
+  const cars = carGeometries();
+  const opts = {
     vertexColors: true,
-    polygonOffset: [-1, -2],
-    uniforms: { uL, uR, uV, uTex: { value: dtex } },
+    polygonOffset: [0, -2],       // no slope factor: it would pull faces seen edge-on through the body
+    blending: THREE.NoBlending,   // opaque; three then compiles one program for this material and the pools' additive one
+    uniforms: { uL, uR, uTex: { value: dtex }, uVeh: { value: vtex }, ...cars.uniforms },
     vertexPars: /* glsl */ `
-attribute vec4 aK; attribute vec4 aI; attribute vec3 aC; attribute vec3 aD;
-uniform vec4 uL[${NR}]; uniform vec4 uR[${NR}]; uniform vec4 uV[${NR}];
-uniform sampler2D uTex; uniform float uNight;
-varying float vGlow;`,
+${CAR_PARS}
+attribute float aI;
+uniform vec4 uL[${NR}]; uniform vec4 uR[${NR}];
+uniform sampler2D uTex; uniform sampler2D uVeh; uniform float uNight;
+varying float vGlow; varying float vPool;`,
     vertexMain: /* glsl */ `
-  int row = int(aI.x + 0.5);
+  int id = int(aI + 0.5);
+  ivec2 vt = ivec2((id % ${VW}) * 2, id / ${VW});
+  vec4 V0 = texelFetch(uVeh, vt, 0), V1 = texelFetch(uVeh, vt + ivec2(1, 0), 0);
+  int row = int(V0.x + 0.5);
   vec4 L = uL[row], R = uR[row];
-  float b = aI.y + L.x, lap = floor(b / R.x), ph = R.y * aI.y + L.y;
-  float s = b - lap * R.x + L.z * sin(ph);
-  float hv = fract(aI.z + (lap + L.w) * 0.618034);
-  // density: a hard cut (a soft one would leave a few cars half-size for good); the row ends fade out over 30 m
-  float vis = step(hv, uV[row].x) * smoothstep(0.0, 30.0, s) * smoothstep(R.x, R.x - 30.0, s);
+  float b = V0.y + L.x, ph = R.y * V0.y + L.y, s = b - floor(b / R.x) * R.x + L.z * sin(ph);
+  float vis = smoothstep(0.0, 30.0, s) * smoothstep(R.x, R.x - 30.0, s);   // the row ends fade out over 30 m
   float f = clamp(s, 0.0, R.x - 0.01) / ${STEP.toFixed(1)};
   int i = int(f);
   vec3 p0 = texelFetch(uTex, ivec2(i, row), 0).xyz, p1 = texelFetch(uTex, ivec2(i + 1, row), 0).xyz;
   vec3 P = mix(p0, p1, f - float(i));
   vec3 fw = normalize(p1 - p0), rt = normalize(cross(fw, vec3(0.0, 1.0, 0.0))), up = cross(rt, fw);
   vec3 lp = transformed;
-  float ty = aI.w, dist = distance(P, uCamPos);
-  if (aK.w > 3.5 && dist > 450.0) vis = 0.0;   // far away: no contact shadow or wheels (fewer tiny triangles)
-  if (ty < 3.5) {
-    vec3 cab = ty < 0.5 ? vec3(1.55, 1.0, -0.45) : ty < 1.5 ? vec3(2.2, 2.05, -0.6) : ty < 2.5 ? vec3(0.4, 0.3, -0.5) : vec3(2.2, 2.0, -0.95);
-    if (aK.z > 0.5) lp.z = aK.z < 1.5 ? cab.x : aK.z < 2.5 ? cab.y : cab.z;
-    lp *= aD;
+  float ty = V0.z, dist = distance(P, uCamPos), coach = step(5.5, ty), lampY = 0.85 * V1.w;
+  vPool = 1.0;
+  if (aK.y > 2.5) {          // light on the road: aK.x brightness, aK.z the end of the vehicle it starts from
+    lp.z += aK.z * (ty < 3.5 ? vec4(${CAR_TYPES.map((t) => (t.L / 2 - 0.05).toFixed(2))})[int(ty + 0.5)] : 0.5 * V0.w);
+    vPool = aK.x * uNight * vis * (1.0 - smoothstep(${(POOL_R * 0.6).toFixed(1)}, ${POOL_R.toFixed(1)}, dist));
+  } else if (ty < 3.5) {     // a car: cars.js holds the vertex for each body type
+    lampY = carBody(ty, lp, objectNormal);
+    lp.z *= V0.w;
   } else {
-    float coach = step(5.5, ty);
-    if (aK.w > 2.5) lp.z -= 2.6 * coach;
-    lp.z += (aK.z > 0.5 ? 0.5 : -0.5) * (aD.z - 10.0);
-    lp.xy *= aD.xy;
+    if (aK.w > 2.5 && aK.w < 3.5) lp.z -= 2.6 * coach;
+    lp.z += (aK.z > 0.5 ? 0.5 : -0.5) * (V0.w - 10.0);
+    lp.y *= V1.w;
     lp *= aK.w > 1.5 && aK.w < 2.5 ? coach : aK.w > 0.5 && aK.w < 1.5 ? 1.0 - coach : 1.0;
   }
-  if (aK.y > 0.5) {   // lamps grow with distance at night, so the rivers of light do not vanish below a pixel
+  if ((ty < 3.5 ? aK.w : aK.w - 3.0) > 0.5 && dist > 450.0) vis = 0.0;   // far away: no contact shadow or wheels (fewer tiny triangles)
+  if (aK.y > 0.5 && aK.y < 2.5) {   // lamps grow with distance at night, so the rivers of light do not vanish below a pixel
     float far = mix(1.0, clamp(dist / 60.0, 1.0, 5.0), uNight);
-    float yc = (ty < 3.5 ? 0.73 : 0.85) * aD.y;
-    lp.y = yc + (lp.y - yc) * far; lp.x *= 1.0 + 0.12 * (far - 1.0);
+    lp.y = lampY + (lp.y - lampY) * far; lp.x *= 1.0 + 0.12 * (far - 1.0);
   }
   lp *= vis;
   transformed = P + rt * lp.x + up * lp.y - fw * lp.z;
   objectNormal = rt * objectNormal.x + up * objectNormal.y - fw * objectNormal.z;
-  vColor = color.rgb * mix(vec3(1.0), aC, aK.x > 1.5 ? step(5.5, ty) : aK.x);
+  vColor = aK.y > 2.5 ? color.rgb : ty < 3.5 ? carColor(V1.rgb, dist) : color.rgb * mix(vec3(1.0), V1.rgb, aK.x > 1.5 ? coach : aK.x);
   float acc = -L.z * R.z * R.z * sin(ph), v = R.w + L.z * R.z * cos(ph);
   float brake = clamp(-acc * 4.0 - 0.6, 0.0, 1.0) + step(v, 1.0);
-  vGlow = aK.y < 0.5 ? 0.0 : aK.y < 1.5 ? 3.0 * uNight : 1.6 * uNight + min(brake, 1.0) * (1.2 + 1.5 * uNight);`,
-    fragmentPars: 'varying float vGlow;',
-    fragmentMain: 'emissive = vColor * vGlow;',
-  });
+  vGlow = aK.y < 0.5 ? 0.0 : aK.y < 1.5 ? 3.0 * uNight : aK.y < 2.5 ? 1.6 * uNight + min(brake, 1.0) * (1.2 + 1.5 * uNight) : 1.0;`,
+    fragmentPars: 'varying float vGlow; varying float vPool;',
+    fragmentMain: 'emissive = vColor * vGlow; alpha = vPool;',
+  };
+  const mat = look.litMaterial(opts);
+  const poolMat = look.litMaterial({ ...opts, polygonOffset: [-3, -10], blending: THREE.AdditiveBlending, transparent: true, depthWrite: false });
   const group = new THREE.Group();
-  for (const g of [carGeo, heavyGeo]) {
-    const m = new THREE.Mesh(g, mat);
-    m.frustumCulled = false; m.matrixAutoUpdate = false;
-    group.add(m);
-  }
+  // Each mesh draws the vehicles whose numbers are in its instance list (aI), refilled by pickVisible.
+  const lister = (geo, max, m) => {
+    const g = new THREE.InstancedBufferGeometry(), ids = new THREE.InstancedBufferAttribute(new Float32Array(max), 1);
+    for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]);
+    g.setIndex(geo.index); g.setAttribute('aI', ids.setUsage(THREE.DynamicDrawUsage)); g.instanceCount = 0;
+    const mesh = new THREE.Mesh(g, m), range = { start: 0, count: 0 };
+    mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
+    group.add(mesh);
+    const L = { n: 0, a: ids.array, done() {
+      g.instanceCount = L.n; mesh.visible = L.n > 0;
+      if (L.n) { range.count = L.n; ids.updateRanges[0] = range; ids.needsUpdate = true; }
+    } };
+    return L;
+  };
+  const nearL = lister(cars.near, 1024, mat), farL = lister(cars.far, NV, mat), heavyL = lister(heavyGeo, NV, mat), poolL = lister(poolGeo(), 1024, poolMat);
   ctx.addLayer('highway', group);
-  const NL = LI.length, NH = HI.length;
+  let share = 1, nearR = 0, age = 99;   // age: frames since the lists were filled
   const setQuality = () => {
-    const d = ctx.quality.detail, f = d >= 0.9 ? 1 : d >= 0.6 ? 0.8 : 0.55;
-    carGeo.instanceCount = Math.round(NL * f); heavyGeo.instanceCount = Math.round(NH * f);
+    const d = ctx.quality.detail;
+    share = d >= 0.9 ? 1 : d >= 0.6 ? 0.8 : 0.55;
+    nearR = d >= 0.9 ? 120 : d >= 0.6 ? 80 : 60;
+    age = 99;
   };
   setQuality();
   ctx.on('quality', setQuality);
+
+  // ---------------------------------------------------------------- what to draw
+  // Bounding spheres of the CHUNK-long sections of every row: [x, y, z, r].
+  const chunks = [];
+  for (const r of rows) {
+    r.c0 = chunks.length / 4;
+    for (let a = 0; a < r.Lr; a += CHUNK) {
+      const i0 = Math.floor(a / STEP), i1 = Math.min(r.n - 1, Math.ceil((a + CHUNK) / STEP)), m = (i0 + i1) >> 1, [x, y, z] = [r.P[m * 3], r.P[m * 3 + 1], r.P[m * 3 + 2]];
+      let d = 0;
+      for (let i = i0; i <= i1; i++) d = Math.max(d, Math.hypot(r.P[i * 3] - x, r.P[i * 3 + 1] - y, r.P[i * 3 + 2] - z));
+      r.c1 = chunks.push(x, y, z, d + 18) / 4;   // a truck's half length, and what vehicles and camera move until the next fill
+    }
+  }
+  const CK = Float32Array.from(chunks), seen = new Uint8Array(CK.length / 4);   // 0 out of view, +1 in view, +2 near, +4 pool range
+  const frustum = new THREE.Frustum(), vp = new THREE.Matrix4(), sph = new THREE.Sphere(), eye = new THREE.Vector3(), aim = new THREE.Quaternion();
+  // With last frame's camera. The lists hold for 4 frames, less if the camera moves 6 m or turns 1 degree
+  // (the 18 m spare on the spheres covers that).
+  function pickVisible() {
+    const cam = ctx.camera, c = cam.position;
+    if (++age < 4 && eye.distanceToSquared(c) < 36 && Math.abs(aim.dot(cam.quaternion)) > 0.99996) return;
+    age = 0; eye.copy(c); aim.copy(cam.quaternion);
+    const pool = ctx.U.uNight.value > 0.03 && ctx.quality.detail >= 0.6;
+    frustum.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    nearL.n = farL.n = heavyL.n = poolL.n = 0;
+    for (let j = 0; j < NR; j++) {
+      const r = rows[j], P = r.P, Lr = r.Lr, D = r.D, K = r.K, U = uL.value[j], ph = U.y, A = U.z, lap0 = (r.lap * 0.618034) % 1, dens = r.dens, c0 = r.c0;
+      let k0 = -1, k1 = 0;   // first and last section in view
+      for (let k = c0; k < r.c1; k++) {
+        const R = sph.radius = CK[k * 4 + 3];
+        sph.center.set(CK[k * 4], CK[k * 4 + 1], CK[k * 4 + 2]);
+        if (!frustum.intersectsSphere(sph)) { seen[k] = 0; continue; }
+        const d = sph.center.distanceTo(c) - R;
+        seen[k] = 1 + (d < nearR ? 2 : 0) + (pool && d < POOL_R ? 4 : 0);
+        if (k0 < 0) k0 = k;
+        k1 = k;
+      }
+      if (k0 < 0) continue;
+      // Only the vehicles that can be there: the row's are in order of vS, so take them from `lo` on for `span` metres.
+      const lo = (((k0 - c0) * CHUNK - A - D) % Lr + Lr) % Lr, span = (k1 - k0 + 1) * CHUNK + 2 * A;
+      let i = r.v0, hi = r.v1;
+      while (i < hi) { const m = (i + hi) >> 1; if (vS[m] < lo) i = m + 1; else hi = m; }
+      for (let n = r.v1 - r.v0; n > 0; n--, i++) {
+        if (i >= r.v1) i = r.v0;
+        if (vS[i] - lo + (vS[i] < lo ? Lr : 0) > span) break;
+        if (vPick[i] >= share) continue;
+        const b = vS[i] + D, lap = b >= Lr ? 1 : 0;
+        let hv = vHash[i] + lap0 + lap * 0.618034;
+        hv -= hv | 0;
+        if (hv > dens) continue;   // density: this slot is empty on this lap
+        let s = b - lap * Lr + A * Math.sin(K * vS[i] + ph);
+        s = s < 0 ? 0 : s > Lr - 0.01 ? Lr - 0.01 : s;
+        const v = seen[c0 + ((s / CHUNK) | 0)];
+        if (!v) continue;
+        if (v & 4 && poolL.n < poolL.a.length) poolL.a[poolL.n++] = i;
+        if (vTruck[i]) { heavyL.a[heavyL.n++] = i; continue; }
+        if (v & 2) {
+          const k = ((s / STEP) | 0) * 3, dx = P[k] - c.x, dy = P[k + 1] - c.y, dz = P[k + 2] - c.z;
+          sph.center.set(P[k], P[k + 1], P[k + 2]); sph.radius = 12;
+          if (!frustum.intersectsSphere(sph)) continue;
+          if (dx * dx + dy * dy + dz * dz < nearR * nearR && nearL.n < nearL.a.length) { nearL.a[nearL.n++] = i; continue; }
+        }
+        farL.a[farL.n++] = i;
+      }
+    }
+    nearL.done(); farL.done(); heavyL.done(); poolL.done();
+  }
 
   // ---------------------------------------------------------------- update
   const cur = [0, 0, 0, 0];
@@ -687,8 +770,7 @@ varying float vGlow;`,
     for (let i = 0; i < 4; i++) cur[i] = a[i + 1] + (b[i + 1] - a[i + 1]) * t;
   }
   function update(dt) {
-    if (ctx.state === 'pause') return;
-    dt = Math.min(dt, 0.1);
+    dt = ctx.state === 'pause' ? 0 : Math.min(dt, 0.1);
     today(ctx.clock.hour);
     for (let j = 0; j < NR; j++) {
       const r = rows[j];
@@ -702,11 +784,12 @@ varying float vGlow;`,
       r.D += V * dt;
       if (r.D >= r.Lr) { r.D -= r.Lr; r.lap++; }
       r.P0 = (r.P0 + W * dt) % TAU;
-      uL.value[j].set(r.D, r.P0, A, r.lap);
+      uL.value[j].set(r.D, r.P0, A, 0);
       uR.value[j].set(r.Lr, r.K, W, V);
-      uV.value[j].x = r.ramp ? 0.55 * Math.max(cur[0], cur[1]) : r.nb ? cur[1] : cur[0];
+      r.dens = r.ramp ? 0.55 * Math.max(cur[0], cur[1]) : r.nb ? cur[1] : cur[0];
     }
+    pickVisible();
   }
   update(0);
-  return { update, rows: NR, vehicles: NL + NH };
+  return { update, rows: NR, vehicles: NV, drawn: () => ({ near: nearL.n, far: farL.n, heavy: heavyL.n, pools: poolL.n }) };
 }

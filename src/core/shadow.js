@@ -2,9 +2,10 @@
 // Casters are registered with ctx.castShadow(obj[, depthMaterial]); they render on layer 1 into a depth texture
 // that every litMaterial reads through sunShadow().
 import * as THREE from 'three';
-import { U, depthMaterial } from './look.js';
+import { U, depthMaterial, shadowTexture } from './look.js';
 
 export const SHADOW_LAYER = 1;
+function free() { this.array = null; }   // (out here: made inside bake it would keep all of bake's work arrays)
 
 export function createShadow(renderer, scene) {
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 3001);
@@ -16,6 +17,7 @@ export function createShadow(renderer, scene) {
   // Casters as a flat list of { o, d (depth material asked for, or null), prev } (indexed loops, no Set iterator
   // garbage per frame) with an index for O(1) removal.
   const casters = [], index = new Map();
+  let calls = 0, tris = 0;   // of the last shadow pass
   let rt = null, size = 0, half = 100, every = 1, frame = 0, enabled = true;
   const right = new THREE.Vector3(), up = new THREE.Vector3(), back = new THREE.Vector3(), c = new THREE.Vector3();
   const bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
@@ -32,8 +34,9 @@ export function createShadow(renderer, scene) {
       format: THREE.RedFormat, type: THREE.UnsignedByteType, depthBuffer: true, stencilBuffer: false,
       minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false,
     });
-    rt.depthTexture = new THREE.DepthTexture(size, size);
+    rt.depthTexture = shadowTexture(size);
     U.uShadowMap.value = rt.depthTexture;
+    frame = -1;   // draw it on the very next update: an unfilled map is not a depth texture yet, and a sampler2DShadow draw fails on it
   }
 
   function add(obj, depthMat) {
@@ -46,16 +49,107 @@ export function createShadow(renderer, scene) {
       casters.push({ o, d: depthMat || null, prev: null });
     });
   }
-  function remove(obj) {
-    obj.traverse((o) => {
-      o.layers.disable(SHADOW_LAYER);
-      const i = index.get(o);
-      if (i === undefined) return;
-      const last = casters.pop();
-      if (i < casters.length) { casters[i] = last; index.set(last.o, i); }
-      index.delete(o);
-    });
+  function drop(o) {
+    const i = index.get(o);
+    o.layers.disable(SHADOW_LAYER);
+    if (i === undefined) return;
+    const last = casters.pop();
+    if (i < casters.length) { casters[i] = last; index.set(last.o, i); }
+    index.delete(o);
   }
+  const remove = (obj) => obj.traverse(drop);
+
+  // Once, at the end of boot: what stands still under `roots` is cast by one shadow-only mesh per square (CELL across,
+  // or 2 or 4 CELLs where that holds fewer than BUSY triangles), however many landmarks and blocks of city have a part
+  // in it. Each would be a call of its own, and the wide ones (a city chunk, the connector, the signals) would be drawn
+  // whole wherever the player is. These meshes hold positions alone, welded, in 16-bit steps (about 1 cm). Meshes under
+  // 20 m radius keep casting for themselves: some of them move (the T). So do those with a depth material of their own,
+  // but the wide and heavy ones are cut into squares too, sharing their vertex buffers. Run it before the first frame:
+  // some modules free their arrays after the upload.
+  const CELL = 190, BUSY = 11000;
+  function bake(roots) {
+    const bins = new Map();
+    const part = (g, box, d) => {   // a mesh for the shadow pass alone, drawn when its box reaches the map
+      const m = new THREE.Mesh(g, DEPTH[0]);
+      m.name = 'shadow part'; m.matrixAutoUpdate = false; m.frustumCulled = false; m.layers.set(SHADOW_LAYER);
+      index.set(m, casters.length);
+      casters.push({ o: m, d, prev: null, mid: box.getCenter(new THREE.Vector3()), ext: box.getSize(new THREE.Vector3()).multiplyScalar(0.5) });
+      return m;
+    };
+    const boxOf = (runs) => {
+      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+      for (const [w, ids] of runs) for (let j = 0; j < ids.length; j++) {
+        const i = ids[j] * 3, x = w[i], y = w[i + 1], z = w[i + 2];
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z;
+      }
+      return new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1));
+    };
+    for (const root of roots) root.traverse((o) => {
+      const e = casters[index.get(o)], g = o.geometry;
+      if (!e || e.mid || o.isInstancedMesh || g.drawRange.count !== Infinity || !(g.attributes.position.array instanceof Float32Array)) return;
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      if (g.boundingSphere.radius < (e.d ? CELL * 2 : 20)) return;
+      const pos = g.attributes.position, step = e.d ? CELL * 2 : CELL, idx = g.index?.array, n = idx ? idx.length : pos.count, w = new Float32Array(pos.count * 3), cells = new Map();
+      w.set(pos.array);
+      new THREE.BufferAttribute(w, 3).applyMatrix4(o.matrixWorld);
+      for (let i = 0, last = NaN, c; i < n; i += 3) {
+        const a = idx ? idx[i] : i, k = Math.floor(w[a * 3] / step) * 4096 + Math.floor(w[a * 3 + 2] / step) + 2048;
+        if (k !== last) { last = k; c = cells.get(k) || cells.set(k, []).get(k); }
+        c.push(a, idx ? idx[i + 1] : i + 1, idx ? idx[i + 2] : i + 2);
+      }
+      if (!e.d) {
+        drop(o);
+        for (const [k, ids] of cells) (bins.get(k) || bins.set(k, []).get(k)).push([w, ids]);
+      } else if (n > 18000) {   // a small one is one call, whole
+        o.layers.disable(SHADOW_LAYER);
+        for (const ids of cells.values()) {
+          const c = new THREE.BufferGeometry();
+          for (const name in g.attributes) c.setAttribute(name, g.attributes[name]);
+          c.setIndex(new THREE.BufferAttribute(pos.count < 65536 ? new Uint16Array(ids) : new Uint32Array(ids), 1).onUpload(free));
+          c.boundingSphere = g.boundingSphere;   // only for the draw order
+          const m = part(c, boxOf([[w, ids]]), e.d);
+          o.add(m); m.matrixWorld.copy(o.matrixWorld);
+        }
+      }
+    });
+    const size = (runs) => runs.reduce((a, r) => a + r[1].length, 0), squares = [];
+    for (let level = 0; level < 2; level++) {
+      const wide = new Map();
+      for (const [k, runs] of bins) {
+        const x = Math.floor(k / 4096), j = (x >> 1) * 4096 + ((k - x * 4096) >> 1);
+        (wide.get(j) || wide.set(j, []).get(j)).push(runs);
+      }
+      bins.clear();
+      for (const [j, four] of wide) { const all = four.flat(); if (size(all) < BUSY * 3) bins.set(j, all); else squares.push(...four); }
+    }
+    squares.push(...bins.values());
+    for (const runs of squares) {
+      const box = boxOf(runs), { min } = box, span = box.getSize(new THREE.Vector3()), n = size(runs);
+      const mask = 2 ** Math.ceil(Math.log2(n * 2)) - 1, slots = new Int32Array(mask + 1).fill(-1), P = new Uint16Array(n * 4), I = new Uint32Array(n);
+      let count = 0, j = 0;
+      const { x: x0, y: y0, z: z0 } = min, sx = 65535 / span.x, sy = 65535 / span.y, sz = 65535 / span.z;
+      for (const [w, ids] of runs) for (let r = 0; r < ids.length; r++) {
+        const i = ids[r] * 3, x = Math.round((w[i] - x0) * sx), y = Math.round((w[i + 1] - y0) * sy), z = Math.round((w[i + 2] - z0) * sz);
+        let h = Math.imul(Math.imul(Math.imul(x, 73856093) ^ y, 19349663) ^ z, 83492791);
+        for (h = (h ^ h >>> 15) & mask; ; h = (h + 1) & mask) {   // the corner's place in the hash table
+          const q = slots[h] * 4;
+          if (q < 0) { const c = count * 4; P[c] = x; P[c + 1] = y; P[c + 2] = z; slots[h] = count++; break; }
+          if (P[q] === x && P[q + 1] === y && P[q + 2] === z) break;
+        }
+        I[j++] = slots[h];
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(P.slice(0, count * 4), 4, true).onUpload(free));
+      g.setIndex(new THREE.BufferAttribute(count < 65536 ? new Uint16Array(I) : I, 1).onUpload(free));
+      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0.5, 0.5, 0.5), 0.9);
+      const m = part(g, box, null);
+      m.matrix.compose(min, new THREE.Quaternion(), span); m.matrixWorld.copy(m.matrix);
+      scene.add(m);
+    }
+  }
+
+  // Does the box (centre m, half size e) reach across `axis` into the map's square round c? Tighter than a sphere test.
+  const reaches = (m, e, axis) => Math.abs(m.dot(axis) - c.dot(axis)) < half + e.x * Math.abs(axis.x) + e.y * Math.abs(axis.y) + e.z * Math.abs(axis.z);
 
   function update(focus, force = false) {
     if (!enabled || !rt) return;
@@ -83,18 +177,20 @@ export function createShadow(renderer, scene) {
 
     for (let i = 0; i < casters.length; i++) {
       const e = casters[i], o = e.o;   // kind read every pass: instanceColor can appear after registration
+      if (e.mid) o.visible = reaches(e.mid, e.ext, right) && reaches(e.mid, e.ext, up);
       e.prev = o.material; o.material = e.d || DEPTH[o.isInstancedMesh ? (o.instanceColor ? 2 : 1) : 0];
     }
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(rt);
     renderer.clear(true, true, false);
     renderer.render(scene, cam);
+    calls = renderer.info.render.calls; tris = renderer.info.render.triangles;
     renderer.setRenderTarget(prev);
     for (let i = 0; i < casters.length; i++) { const e = casters[i]; e.o.material = e.prev; e.prev = null; }
 
     U.uShadowMat.value.copy(bias).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
-    U.uShadowParams.value.set(1 / size, 0.1 / (cam.far - cam.near), 1, 0.06);
+    U.uShadowParams.value.set(1 / size, 0.1 / (cam.far - cam.near), size > 1024 ? 4 : 1, 0.06);   // Low: one read
   }
 
-  return { configure, add, remove, update, camera: cam, get casters() { return casters.length; } };
+  return { configure, add, remove, bake, update, camera: cam, get casters() { return casters.length; }, get calls() { return calls; }, get tris() { return tris; } };
 }

@@ -197,6 +197,7 @@ export async function build(ctx) {
     }
     prism(r, deck.y0 - 1, Y_DECK, col.conc, DECK, null);
     flat(r, Y_DECK, col.conc, DECK);
+    flat(new Float32Array([-33.65, -39.9, 3.7, -39.9, 3.7, VN - 0.6, -33.65, VN - 0.6]), Y_DECK, col.conc, PLAIN);   // and on to the podium between its bays: open shafts there were traps
   }
 
   // ================================================================ low ranges west and south
@@ -379,6 +380,7 @@ export async function build(ctx) {
   const box = (u0, v0, u1, v1, top, id, bottom = low) => c.addPolygon(ring([u0, v0, u1, v0, u1, v1, u0, v1]), { top, bottom, id: 'crc:' + id });
   if (osm) c.addPolygon(osm.ring, { holes: osm.holes || undefined, top: 18.0, bottom: low, id: 'crc:base' });
   if (deck) c.addPolygon(deck.ring, { holes: deck.holes || undefined, top: Y_DECK, bottom: low, id: 'crc:deck' });
+  if (deck) box(-33.65, -39.9, 3.7, VN, Y_DECK, 'deck');
   for (const r of roofs) box(...r);
   c.addPolygon(ring(west), { top: 21.6, bottom: low, id: 'crc:west' });
   c.addPolygon(ring(south), { top: 21.2, bottom: low, id: 'crc:south' });

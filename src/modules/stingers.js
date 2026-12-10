@@ -9,7 +9,7 @@
 // - A bus never drives into the player or the Wreck: it slows and waits behind them, then catches up (+4 m/s at most).
 //   That hold is a local pose offset along the lane (slot.lag); the timetable itself never changes. Buses within
 //   600 m of the camera stop the same way at red signals (ctx.signals.stopAhead), 0.5 m short of the stop bar; the
-//   next-stop ETA adds the time a bus is held back, and a bus out of sight drops it.
+//   next-stop ETA adds the time a bus is held back, and a bus out of sight drops it. A late bus still calls at its stops.
 // - Two bodies, one draw call: ENC E-Z Rider II hybrids (Gold, Clough, Green) and StarTrans Senator II diesels (Red,
 //   Blue, Northside, Emory). Each instance collapses the body it is not. Livery white / Tech Gold / navy, plain block
 //   letters "STINGER" on the sides, route name and colour on an amber destination sign. No logos.
@@ -22,7 +22,7 @@
 import * as THREE from 'three';
 import { CY_W } from '../core/data.js';
 
-const STEP = 2, DWELL = 14, LAYOVER = 40, DRAW_FAR = 1500;
+const STEP = 2, DWELL = 14, LATE = 9, LAYOVER = 40, DRAW_FAR = 1500;
 const WRECK_C = [0.95, -0.15, -1.25];   // wreck.js collision circles (centre offsets along its axis, radius 0.83)
 const RB = [[7, 7.25, 1], [7.25, 7.5, 2], [7.5, 17, 3], [17, 20, 2], [20, 22, 1]];
 // key (in DATA), HUD name, destination sign, tracker colour, body (0 hybrid, 1 diesel), weekday [from h, to h, buses]
@@ -82,7 +82,7 @@ export async function init(ctx) {
       for (let n = 0; n < list.length; n += 2) {
         const r = list[n], i = list[n + 1], p = r.pts;
         const ax = p[i], az = p[i + 1], dx = p[i + 2] - ax, dz = p[i + 3] - az, L2 = dx * dx + dz * dz || 1;
-        const t = clamp(((x - ax) * dx + (z - az) * dz) / L2, 0, 1), d = Math.hypot(ax + dx * t - x, az + dz * t - z);
+        const t = clamp(((x - ax) * dx + (z - az) * dz) / L2, 0, 1), d = Math.sqrt((ax + dx * t - x) ** 2 + (az + dz * t - z) ** 2);
         if (d > 9 || (r.oneway && dx * tx + dz * tz < 0)) continue;   // never against a one-way street
         const sc = d + 6 * (1 - Math.abs(dx * tx + dz * tz) / Math.sqrt(L2));
         if (sc < best) { best = sc; br = r; out[2] = ax + dx * t; out[3] = az + dz * t; fw = dx * tx + dz * tz >= 0; }
@@ -112,7 +112,7 @@ export async function init(ctx) {
       for (let n = 0; n < list.length; n += 2) {
         const r = list[n], i = list[n + 1], p = r.pts;
         const ax = p[i], az = p[i + 1], dx = p[i + 2] - ax, dz = p[i + 3] - az, L2 = dx * dx + dz * dz || 1;
-        const t = clamp(((x - ax) * dx + (z - az) * dz) / L2, 0, 1), px = ax + dx * t, pz = az + dz * t, d = Math.hypot(px - x, pz - z);
+        const t = clamp(((x - ax) * dx + (z - az) * dz) / L2, 0, 1), px = ax + dx * t, pz = az + dz * t, d = Math.sqrt((px - x) ** 2 + (pz - z) ** 2);   // (Math.hypot is several times slower)
         const e = d - r.width / 2;
         if (e < best) { best = e; bx = px; bz = pz; bd = d; bh = r.width / 2; }
       }
@@ -199,6 +199,16 @@ export async function init(ctx) {
       LX[k] = qx[sg] + (qx[j2] - qx[sg]) * u; LZ[k] = qz[sg] + (qz[j2] - qz[sg]) * u;
       O[k] = qo[sg]; KERB[k] = KR[qo[sg]]; LH[k] = HID[qo[sg]] | HID[qo[j2]];
     }
+    // At the inside of a street corner the kept samples lie on either side of it, and the line between them cuts the corner
+    // (off the asphalt by up to 0.8 m): pull the lane in there again, eased over 12 m each way.
+    const cutC = new Uint8Array(NL);
+    for (let k = 0; k < NL; k++) if (!LH[k] && onRoad(LX[k], LZ[k], 1.4, tmp)[2] > -1.3 && tmp[2] < 3) for (let d = -6; d <= 6; d++) cutC[(k + d + NL) % NL] = 1;
+    for (let pass = 0; pass < 12; pass++) for (let k = 0; k < NL; k++) {
+      if (!cutC[k] || LH[k]) continue;
+      const a = (k + NL - 1) % NL, b = (k + 1) % NL;
+      if (pass < 11) { LX[k] = (LX[a] + 2 * LX[k] + LX[b]) / 4; LZ[k] = (LZ[a] + 2 * LZ[k] + LZ[b]) / 4; }
+      onRoad(LX[k], LZ[k], 1.4, tmp); LX[k] = tmp[0]; LZ[k] = tmp[1];
+    }
     // Heights: the visible ground (decks included), except a deck far above the road just behind (passing under a
     // bridge, e.g. Tech Pkwy under Northside Dr): there the terrain. Start where no deck is; ease deck-end steps.
     let k0 = 0;
@@ -214,6 +224,7 @@ export async function init(ctx) {
       const f0 = LY[0];
       for (let k = 0; k < NL; k++) { const c = LY[k], ny = k + 1 < NL ? LY[k + 1] : f0; LY[k] = Math.max(c - 0.06, (py + 2 * c + ny) / 4); py = c; }
     }
+    for (let k = 0; k < NL; k++) LY[k] += 0.05;   // the street's ribbon lies that much over the ground
     // Speed cap from the curve (~1.6 m/s2 sideways, 3..14 m/s; brake 1.2, pull away 1.0 m/s2). Travel within a leg is
     // planned in U, a distance stretched by 14 / cap, so the bus slows for turns and the leg still takes its time.
     const VC = new Float32Array(NL);
@@ -254,9 +265,9 @@ export async function init(ctx) {
     // At each stop the bus pulls over until its right side is 0.15 m off the kerb (across a bike or parking lane), less
     // where the body pulling in, at the stop or pulling out would leave the asphalt or meet a collider (parked cars, walls).
     const hwB = TYPES[def.type].hw, lenB = TYPES[def.type].len;
-    const clear = (k, y, tx, tz, p) => {
-      for (let d0 = -24; d0 <= 24; d0 += 3) {
-        const kk = (k + Math.round(d0 / lst) + NL) % NL, x = LX[kk], z = LZ[kk], pp = p * (1 - smooth(6, 30, Math.abs(d0)));
+    const clear = (k, y, p) => {
+      for (let d0 = -30; d0 <= 30; d0 += 1.5) {
+        const kk = (k + Math.round(d0 / lst) + NL) % NL, x = LX[kk], z = LZ[kk], pp = p * (1 - smooth(6, 30, Math.abs(d0))), a = (kk + NL - 2) % NL, b = (kk + 2) % NL, l = Math.hypot(LX[b] - LX[a], LZ[b] - LZ[a]) || 1, tx = (LX[b] - LX[a]) / l, tz = (LZ[b] - LZ[a]) / l;   // turned as the lane is there
         for (let d = -lenB / 2 - 0.5; d <= lenB / 2 + 0.6; d += 1.2) for (const q of [-hwB + 0.17, hwB - 0.17, hwB]) {
         const wx = x + tx * d - tz * (pp + q), wz = z + tz * d + tx * (pp + q);
         if (q < hwB && onRoad(wx, wz, 0, tmp)[2] > 0.1) return false;   // wheels on the asphalt
@@ -270,7 +281,7 @@ export async function init(ctx) {
       st.pull = 0;
       if (LH[k] || !laneOf(LX[k], LZ[k], tx, tz, tmp)) continue;
       let p = clamp(tmp[4] - hwB - 0.15 - ((LX[k] - tmp[2]) * -tz + (LZ[k] - tmp[3]) * tx), 0, 3.5);
-      while (p > 0.2 && !clear(k, LY[k], tx, tz, p)) p -= 0.25;
+      while (p > 0.2 && !clear(k, LY[k], p)) p -= 0.25;
       st.pull = p > 0.2 ? p : 0;
       st.dy = st.pull ? surf(LX[k] - tz * st.pull, LZ[k] + tx * st.pull) - surf(LX[k], LZ[k]) : 0;   // kerb-side camber
     }
@@ -294,7 +305,7 @@ export async function init(ctx) {
   const slots = [];
   for (const R of routes) for (let k = 0; k < R.maxN; k++) {
     slots.push({ R, k, ph: R.ph + (k * R.P) / R.maxN, on: false, hid: false, x: 0, y: 0, z: 0, dx: 0, dz: -1, pitch: 0, v: 0,
-      door: 0, dwell: false, j: 0, eta: 0, near: Infinity, s0: 0, v0: 0, sd: 0, lag: 0, vd: 0, s0p: NaN });
+      door: 0, dwell: false, j: 0, eta: 0, near: Infinity, s0: 0, v0: 0, sd: 0, lag: 0, vd: 0, held: 0, tj: 0, wait: 0, serve: 0, late: -1, s0p: NaN });
   }
   const lp = { x: 0, y: 0, z: 0, h: 0 }, lq = { x: 0, y: 0, z: 0, h: 0 };
   function laneAt(R, s, o) {
@@ -345,12 +356,20 @@ export async function init(ctx) {
       const g = R.U[lo + 1] - R.U[lo];
       s = (lo + (u - R.U[lo]) / g) * R.st; b.v = (v * R.st) / g; b.dwell = false; b.door = 0;
     }
-    b.j = j; b.eta = R.start[j + 1] - loc;
+    b.j = b.tj = j; b.eta = R.start[j + 1] - loc; b.wait = tau < D ? D - tau : 0;
     b.s0 = s; b.v0 = b.v;
     if (b.lag > 0) {   // held back behind the player (see update): a local offset, the timetable is untouched
       s -= b.lag; b.v = b.vd;
       const f = 1 - smooth(0.1, 0.6, b.lag);
       b.door *= f; if (f < 0.5) b.dwell = false;
+      // b.j: the stop it really left last, where the timetable is past one that it has not reached
+      if (!b.dwell) for (let n = 0, k = j; n < R.m; n++) {
+        let d = R.stops[k].s - s;
+        d -= Math.round(d / R.L) * R.L;
+        if (d < 0.02) break;
+        b.eta = d / 7; b.j = k = (k + R.m - 1) % R.m;
+      }
+      if (b.serve > 0) { b.j = b.late; b.dwell = true; b.door = smooth(0.6, 1.8, b.serve) * (1 - smooth(LATE - 2.6, LATE - 1.2, b.serve)); }
     }
     b.sd = s;
     laneAt(R, s - ty.fAx, lp); laneAt(R, s - ty.rAx, lq);
@@ -643,7 +662,7 @@ export async function init(ctx) {
   }
   const stopName = (b, j) => b.R.stops[j % b.R.m].name;
   function hud(b) {
-    const R = b.R, nx = b.j + 1, eta = Math.max(0, Math.round(b.eta + (b.lag > 0 && b.v0 > 1 ? b.lag / b.v0 : 0)));   // timetable + time held back
+    const R = b.R, nx = b.j + 1, eta = Math.max(0, Math.round(b.eta + (b.lag > 0 && b.v0 > 1 && b.j === b.tj ? b.lag / b.v0 : 0)));   // timetable + time held back
     const at = b.dwell ? `At <b>${esc(stopName(b, b.j))}</b><br>` : '';
     const key = ctx.isTouch ? 'USE button' : 'Q';
     ctx.ui.panel('stingers', `<div class="rb-k"><span style="display:inline-block;width:9px;height:9px;margin-right:6px;background:${R.col}"></span>Stinger · ${esc(R.name)}</div>`
@@ -667,7 +686,7 @@ export async function init(ctx) {
         sideSpot(b, A.pos, 1.0);
         A.pos.y = collide.groundAt(A.pos.x, A.pos.z, b.y + 0.6);
         collide.resolve(A.pos, 0.36, 1.7);
-        A.yaw = A.camYaw = Math.atan2(-b.dz, -b.dx);   // facing away from the bus
+        A.yaw = Math.atan2(-b.dz, -b.dx); A.camYaw = Math.atan2(b.dx, -b.dz);   // facing away from the bus, seen along it: behind the walker the camera would be in the bus
         hiss();
       }
       A.vel.set(0, 0, 0);
@@ -745,7 +764,7 @@ export async function init(ctx) {
         ds -= Math.round(ds / b.R.L) * b.R.L;
         b.s0p = b.s0;
         let gap = Infinity;
-        const nearP = (b.x - A.pos.x) ** 2 + (b.z - A.pos.z) ** 2 < 300 * 300, seen = nearP || (b.x - cam.x) ** 2 + (b.z - cam.z) ** 2 < 600 * 600;
+        const nearP = (b.x - A.pos.x) ** 2 + (b.z - A.pos.z) ** 2 < 360 * 360, seen = nearP || (b.x - cam.x) ** 2 + (b.z - cam.z) ** 2 < 600 * 600;
         if (!b.hid && nearP) {
           const W = ctx.wreck;
           if (W && W.pos && Math.abs(W.pos.y - b.y) < 3) gap = blockGap(b, W.pos, 0.86, 2.0, W.yaw);
@@ -753,18 +772,44 @@ export async function init(ctx) {
             const veh = A.mode !== 'walk' && A.mode !== 'buzz';
             gap = Math.min(gap, blockGap(b, A.pos, veh ? 0.9 : 0.35, veh ? 2.2 : 0.4, A.yaw));
           }
+          // street cars too. One that stands across its way holds it for 15 s at most: then it drives on and npcs.js takes
+          // the car away, so a bus and a car never lock up
+          let g2 = Infinity;
+          const cars = ctx.npcs?.traffic?.list;
+          if (cars) for (let k = 0; k < cars.length; k++) {
+            const c = cars[k];
+            if (!c.on || Math.abs(c.y - b.y) > 3) continue;
+            const al = Math.sin(c.yaw) * b.dx - Math.cos(c.yaw) * b.dz, a = Math.abs(al), s = Math.sqrt(Math.max(0, 1 - a * a));
+            const g = blockGap(b, c, 0.95 * a + c.half * s, c.half * a + 0.95 * s, c.yaw);   // its length and width as the bus meets them
+            if (al > 0.8) gap = Math.min(gap, g); else g2 = Math.min(g2, g);
+          }
+          b.held = g2 > 6 ? 0 : b.held + (b.v < 0.3 ? dt : 0);
+          if (b.held < 15) gap = Math.min(gap, g2);
         }
-        // signals: buses within 600 m of the camera (or 300 m of the player) stop at red (or stoppable yellow), the stop bar
+        // signals: buses within 600 m of the camera (or 360 m of the player) stop at red (or stoppable yellow), the stop bar
         // counting as a body 0.5 m past it. ponytail: the timetable already includes the average signal delay, so a bus
         // out of sight drops the time it was held and snaps back onto its timetable (a jump nobody sees beyond 600 m).
         if (ctx.signals && !b.hid && seen) {
           const hl = TYPES[b.R.type].len / 2, d = ctx.signals.stopAhead(b.x + b.dx * hl, b.z + b.dz * hl, Math.atan2(b.dx, -b.dz), b.v, b.y);
           if (d < Infinity) gap = Math.min(gap, d + 2);
         }
-        if (!(Math.abs(ds) < 60) || (gap === Infinity && (b.lag < 0.05 || !seen))) { b.lag = 0; b.vd = b.v0; }   // new, jumped, unseen; free
+        if (b.dwell && b.door > 0.5) b.late = b.j;   // it has called here
+        if (!(Math.abs(ds) < 60) || (gap === Infinity && (b.lag < 0.05 || !seen))) { b.lag = b.serve = 0; b.vd = b.v0; }   // new, jumped, unseen; free
         else {
           const R = b.R, i = Math.floor((((b.sd / R.st) % R.N) + R.N) % R.N);
           let want = b.lag > 0.05 ? Math.min(b.v0 + Math.min(4, 0.5 * b.lag), Math.max(b.v0, R.VC[i])) : b.v0;
+          // A late bus still calls at each stop: it stands there LATE seconds (b.serve), unless it can join the timetable's
+          // own halt. b.late: the stop it called at.
+          const nj = (b.j + 1) % R.m;
+          if (b.serve > 0) { want = 0; b.serve += dt; if (b.serve > LATE) b.serve = 0; }
+          else if (nj !== b.late && !b.dwell) {
+            let d = R.stops[nj].s - b.sd;
+            d -= Math.round(d / R.L) * R.L;
+            if (d >= 0 && d < b.lag + 0.05 && !(nj === b.tj && b.wait > LATE)) {
+              want = d < 0.15 ? 0 : Math.min(want, Math.sqrt(2.4 * d));
+              if (d < 0.15) { b.serve = dt; b.late = nj; }
+            }
+          }
           if (gap < Infinity) want = Math.min(want, Math.sqrt(Math.max(0, 5 * (gap - 2.5))));   // stop 2.5 m short at 2.5 m/s2
           b.vd = want < b.vd ? want : Math.min(want, b.vd + 1.5 * Math.min(dt, 0.1));
           b.lag = Math.max(0, b.lag + ds - b.vd * Math.min(dt, 0.1));
@@ -783,6 +828,7 @@ export async function init(ctx) {
           arr[o + 12] = b.x; arr[o + 13] = b.y; arr[o + 14] = b.z; arr[o + 15] = 1;
           ab[n * 4] = b.R.type; ab[n * 4 + 1] = b.door; ab[n * 4 + 2] = b.R.ri; ab[n * 4 + 3] = 0;
           n++;
+          ctx.contact?.add(b.x, b.y, b.z, Math.atan2(b.dx, -b.dz), TYPES[b.R.type].hw + 0.25, TYPES[b.R.type].len / 2 + 0.35, b.pitch);
           if (b.x < x0) x0 = b.x; if (b.x > x1) x1 = b.x; if (b.y < y0) y0 = b.y; if (b.y > y1) y1 = b.y; if (b.z < z0) z0 = b.z; if (b.z > z1) z1 = b.z;
         }
         // solid: push the walker (and any other on-foot mode) and the Wreck out of the bus

@@ -15,6 +15,7 @@
 //   npcs.inView(x, y, z, r), npcs.stats(), npcs.list, npcs.enabled
 //   npc: { pos (Vector3, feet), yaw, look, owner, visible, air, hy (hop height) }
 import * as THREE from 'three';
+import { carGeometries, pickCarType, CAR_PARS, CAR_TYPES } from '../core/cars.js';
 
 // Cycleways too: on campus they are the shared paths (Tech Green's ring, Atlantic Drive's mall).
 const WALKWAYS = new Set(['footway', 'path', 'pedestrian', 'steps', 'cycleway']);
@@ -497,12 +498,14 @@ export function createNpcs(ctx) {
 // obeys the traffic signals (ctx.signals.stopAhead: stop at the stop bar on red, and on yellow when there is room).
 // Each plans its way through the next junction and takes a lane whose turn code (road.turnF / turnB) allows it. At a
 // stop line with no signal (ctx.ground.approaches) it halts 1.5 s, then goes: in order of arrival at an all-way stop, in
-// a gap at a minor approach.
-// One instanced draw call; lamps glow at night.
+// a gap at a minor approach. The front axle follows the lane and the rear one trails it, so corners are driven, not slid.
+// Cars look along their own way ahead: they stop short of any body on it, and where another car's way crosses it the one
+// nearer to the crossing goes first, with left turns last.
+// One instanced draw call; lamps glow at night, brake lights when a car slows or stands.
 // ponytail: no traffic colliders (cars yield to the player instead); add them if traffic gets busier.
 const DRIVE = { trunk: 15, primary: 14, secondary: 13, tertiary: 11, unclassified: 10, residential: 9, trunk_link: 11, primary_link: 11, secondary_link: 10, tertiary_link: 9 };
 const BIG_TUNNEL = /^(trunk|primary|secondary)/;
-const MAXC = 24, T_IN = 55, T_OUT = 210, T_GONE = 260, TCELL2 = 32;
+const MAXC = 24, T_IN = 55, T_OUT = 210, T_GONE = 260, T_FAR = 340, TCELL2 = 32;
 const TBUSY = [0, 0.25, 5, 0.12, 7, 0.6, 8.5, 1, 16, 1, 18.5, 1, 21, 0.55, 24, 0.25];
 const CAR_COL = ['#E8E8E4', '#1E1F22', '#6B6E72', '#A9ACAF', '#2C4A6E', '#8E1E1E', '#D9D6CF', '#3A3D40', '#E8E8E4', '#6B6E72'];
 
@@ -568,51 +571,33 @@ function createTraffic(ctx) {
   for (let c = 0; c < GW * GH; c++) CS[c + 1] += CS[c];
   { const f = CS.slice(0, GW * GH); for (let e = 0; e < NE; e++) { const c = mid(e); if (c >= 0) CE[f[c]++] = e; } }
 
-  // ---- models: built facing -z, unit = metres. aK = (takes the instance colour, glows at night)
-  function model(parts) {
-    const gs = [];
-    for (const [x0, x1, y0, y1, z0, z1, hex, tint, glow, top] of parts) {
-      const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2).toNonIndexed();
-      g.deleteAttribute('uv');
-      if (top) {   // [front z, rear z, x scale] of the top face: raked windscreen and rear window, tumblehome
-        const P = g.attributes.position;
-        for (let i = 0; i < P.count; i++) if (P.getY(i) > y1 - 1e-4) P.setXYZ(i, P.getX(i) * top[2], y1, P.getZ(i) < (z0 + z1) / 2 ? top[0] : top[1]);
-        g.computeVertexNormals();
-      }
-      const n = g.attributes.position.count, c = ctx.look.linV(hex), cc = new Float32Array(n * 3), kk = new Float32Array(n * 2);
-      for (let i = 0; i < n; i++) { cc[i * 3] = c.x; cc[i * 3 + 1] = c.y; cc[i * 3 + 2] = c.z; kk[i * 2] = tint; kk[i * 2 + 1] = glow; }
-      g.setAttribute('color', new THREE.BufferAttribute(cc, 3)); g.setAttribute('aK', new THREE.BufferAttribute(kk, 2));
-      gs.push(g);
-    }
-    return ctx.utils.mergeGeometries(gs);
-  }
-  const CAR_LIN = CAR_COL.map((h) => ctx.look.linV(h));
-  const GL = '#2A3138', TY = '#1C1C1E', LAMP = '#F4F0E0', TAIL = '#B0201A';
-  const wheels = (xs, zs, r, w) => { const o = []; for (const z of zs) for (const s of [-1, 1]) o.push([s * xs - w / 2, s * xs + w / 2, 0, r * 2, z - r, z + r, TY, 0, 0]); return o; };
-  const carGeo = model([   // a mid-size sedan, 4.5 x 1.76 x 1.45 m
-    [-0.88, 0.88, 0.3, 0.95, -2.25, 2.25, '#FFFFFF', 1, 0],
-    [-0.8, 0.8, 0.95, 1.4, -1.35, 1.6, GL, 0, 0, [-0.45, 1.0, 0.88]],
-    [-0.7, 0.7, 1.4, 1.45, -0.42, 0.97, '#FFFFFF', 1, 0],
-    [-0.75, -0.45, 0.66, 0.8, -2.27, -2.2, LAMP, 0, 1], [0.45, 0.75, 0.66, 0.8, -2.27, -2.2, LAMP, 0, 1],
-    [-0.8, -0.5, 0.72, 0.84, 2.2, 2.27, TAIL, 0, 1], [0.5, 0.8, 0.72, 0.84, 2.2, 2.27, TAIL, 0, 1],
-    ...wheels(0.78, [-1.4, 1.4], 0.32, 0.24),
-  ]);
+  // ---- model: the shared car body (src/core/cars.js). aCar: which of its four body types, brake lights on. The instance
+  // scale stretches the plain sedan of the shadow pass to the size of the type; the shader takes it out again here.
+  const CAR_LIN = CAR_COL.map((h) => ctx.look.linV(h)), T0 = CAR_TYPES[0];
+  const SIZE = CAR_TYPES.map((t) => new THREE.Vector3(t.W / T0.W, t.H / T0.H, t.L / T0.L));
+  const body = carGeometries(), carGeo = body.near.clone(), aCar = new THREE.InstancedBufferAttribute(new Float32Array(MAXC * 2), 2).setUsage(THREE.DynamicDrawUsage);
+  carGeo.setAttribute('aCar', aCar);
+  carGeo.setDrawRange(0, carGeo.userData.body);   // without its hard contact shadow: ctx.contact draws a soft one
   const mat = ctx.look.litMaterial({
     vertexColors: true,
-    vertexPars: 'attribute vec2 aK; varying float vGlow;',
+    uniforms: body.uniforms,
+    vertexPars: `${CAR_PARS} attribute vec2 aCar; uniform float uNight; varying float vGlow;`,
     vertexMain: `
+  carBody(aCar.x, transformed, objectNormal);
+  vec3 size = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+  transformed /= size; objectNormal /= size;
 #ifdef USE_INSTANCING_COLOR
-  vColor = color.rgb * mix(vec3(1.0), instanceColor, aK.x);
+  vColor = carColor(instanceColor, distance(instanceMatrix[3].xyz, uCamPos));
 #endif
-  vGlow = aK.y;`,
+  vGlow = aK.y < 0.5 ? 0.0 : aK.y < 1.5 ? 3.0 * uNight : 1.6 * uNight + aCar.y * (1.2 + 1.5 * uNight);`,   // as highway.js
     fragmentPars: 'varying float vGlow;',
-    fragmentMain: 'emissive = vColor * vGlow * uNight * 1.6;',
+    fragmentMain: 'emissive = vColor * vGlow;',
   });
   const cars = new THREE.InstancedMesh(carGeo, mat, MAXC);
   cars.count = 0; cars.frustumCulled = false; cars.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   let warm = 8;   // the first updates draw the (maybe empty) mesh unculled, so its main and shadow programs compile at boot
   carGeo.computeBoundingSphere();
-  const CAR_R = carGeo.boundingSphere.center.length() + carGeo.boundingSphere.radius + 0.1;   // any heading and pitch
+  const CAR_R = carGeo.boundingSphere.center.length() + carGeo.boundingSphere.radius + 0.6;   // any heading and pitch
   const bs = cars.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0);   // set each update (frustumCulled stays on)
   cars.setColorAt(0, new THREE.Color(1, 1, 1));
   const group = new THREE.Group();
@@ -622,30 +607,41 @@ function createTraffic(ctx) {
 
   // ---- vehicles
   const list = [];
-  for (let i = 0; i < MAXC; i++) list.push({ on: false, e: 0, dir: 1, t: 0, v: 0, k: 0, off: 0, path: [], ap: null, wait: 0, arr: 0, out: 't', turn: 1, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, half: 2.25 });
+  for (let i = 0; i < MAXC; i++) list.push({ on: false, fresh: false, e: 0, dir: 1, t: 0, v: 0, k: 0, k0: 0, held: false, by: -1, across: false, jam: 0, hit: 0, off: 0, path: [], ap: null, wait: 0, arr: 0, out: 't', turn: 1, x: 0, y: 0, z: 0, fx: 0, fz: 0, yaw: 0, pitch: 0, roll: 0, brake: 0, type: 0, half: 2.25 });
   // Stinger buses near the player (stingers.js poses; x, z mid-length, dx dz heading), refreshed each update
   const near = [];
   const busesNear = (px, pz) => {
     near.length = 0;
     const S = ctx.stingers;
-    if (S) for (let i = 0, B = S.buses; i < B.length; i++) { const b = B[i]; if (b.on && !b.hid && (b.x - px) ** 2 + (b.z - pz) ** 2 < T_GONE * T_GONE) near.push(b); }
+    if (S) for (let i = 0, B = S.buses; i < B.length; i++) { const b = B[i]; if (b.on && !b.hid && (b.x - px) ** 2 + (b.z - pz) ** 2 < T_FAR * T_FAR) near.push(b); }
   };
+  // Height of the street as drawn (its ribbon lies 5-6 cm over the ground or the deck) at (x, z) for a car near height y;
+  // the collision ground where that is clearly higher (decks that landmarks build) or the deck there is one to pass under.
+  const roadAt = ctx.ground?.roadAt || ((id, x, z) => ctx.heightAt(x, z));
+  function roadY(w, x, z, y) {
+    const r = roadAt(w.id, x, z), g = col.groundAt(x, z, y + 0.3, 0.6);
+    return r > y + 3 || g > r + 0.12 ? g : r + (w.bridge ? 0.05 : r === ctx.heightAt(x, z) ? 0.06 : 0);
+  }
+  const wheelY = (c, sx, cz, f, s) => roadY(way[c.e], c.x + sx * f - cz * s, c.z + cz * f + sx * s, c.y);   // f ahead, s to the right
   const from = (c) => (c.dir > 0 ? EA[c.e] : EB[c.e]), to = (c) => (c.dir > 0 ? EB[c.e] : EA[c.e]);
   // Lane centre, right of travel. Lanes sit between the bike, parking and cycle lanes (road.inL / inR), laid out as
   // ground.js paints them: lanesBack lanes left of the centre line, the rest right of it.
   // [lanes the car can use, all lanes]: its own direction's, and the centre turn lane where that has a left-turn code.
-  function lanesFor(e, dir) {
+  function lanesAt(e, dir) {
     const W = 2 * hw[e] - iL[e] - iR[e];
     if (ow[e]) { const n = ln[e] || Math.max(1, Math.round(W / 3.3)); return [n, n]; }
     const N = Math.max(2, ln[e] || 2 * Math.round(W / 7)), lb = Math.min(lbk[e], N - 1), n = dir > 0 ? (lb ? N - lb : N >> 1) : lb || N >> 1;
     return [n + (!lb && N % 2 && codesOf(e, dir).length === n + 1 ? 1 : 0), N];
   }
-  function laneOff(c) {
-    const e = c.e, [n, N] = lanesFor(e, c.dir), e0 = -hw[e] + iL[e], w = (hw[e] - iR[e] - e0) / N, k = Math.min(c.k, n - 1);   // k 0: the kerb lane
+  const LANES = new Uint8Array(NE * 4);   // edge, direction (1 back) -> those two
+  for (let e = 0; e < NE; e++) for (const d of [0, 1]) LANES.set(lanesAt(e, d ? -1 : 1), e * 4 + d * 2);
+  const lanesFor = (e, dir) => LANES[e * 4 + (dir > 0 ? 0 : 2)];
+  function laneOff(e, dir, lane) {   // lane 0: the kerb lane
+    const n = lanesFor(e, dir), N = LANES[e * 4 + (dir > 0 ? 1 : 3)], e0 = -hw[e] + iL[e], w = (hw[e] - iR[e] - e0) / N, k = Math.min(lane, n - 1);
     if (ow[e]) return e0 + w * (n - k - 0.5);
-    return c.dir * (e0 + w * ((c.dir > 0 ? N - 1 - k : k) + 0.5));
+    return dir * (e0 + w * ((dir > 0 ? N - 1 - k : k) + 0.5));
   }
-  // The ways on from the end of edge e: [edge, direction, cosine of the turn, movement].
+  // The ways on from the end of edge e: [edge, direction, cosine of the turn, movement, sine (right > 0)].
   function waysOn(e, dir) {
     const n = dir > 0 ? EB[e] : EA[e], a = dir > 0 ? EA[e] : EB[e], dx = (NX[n] - NX[a]) / EL[e], dz = (NZ[n] - NZ[a]) / EL[e], out = [];
     for (let k = AS[n]; k < AS[n + 1]; k++) {
@@ -653,8 +649,10 @@ function createTraffic(ctx) {
       if (o === e || (ow[o] && EA[o] !== n)) continue;
       const m = EA[o] === n ? EB[o] : EA[o], vx = (NX[m] - NX[n]) / EL[o], vz = (NZ[m] - NZ[n]) / EL[o], cs = vx * dx + vz * dz;
       if (cs < -0.3) continue;                                     // no hairpins
-      out.push([o, EA[o] === n ? 1 : -1, cs, cs > 0.7 ? 't' : dx * vz - dz * vx > 0 ? 'r' : 'l']);
+      out.push([o, EA[o] === n ? 1 : -1, cs, cs > 0.7 ? 't' : dx * vz - dz * vx > 0 ? 'r' : 'l', dx * vz - dz * vx]);
     }
+    // a ramp that leaves beside the way straight on: from the lane on its side
+    for (const p of out) if (p[3] === 't' && way[p[0]].kind.endsWith('_link')) { const s = out.find((q) => q[3] === 't' && !way[q[0]].kind.endsWith('_link')); if (s) p[3] = p[4] > s[4] ? 'r' : 'l'; }
     return out;
   }
   // Plan to the far side of the next junction (or stop line): c.path, the edges to it and the one out of it; c.k, the
@@ -666,7 +664,7 @@ function createTraffic(ctx) {
       const o = waysOn(e, dir), ap = APS.get(`${way[e].id}|${dir > 0 ? EB[e] : EA[e]}|${dir}`);
       if (!o.length) { if (!ow[e]) c.path.push([e, -dir, -1, 'u']); return; }   // dead end: turn around
       if (o.length === 1 && !ap) { c.path.push(o[0]); [e, dir] = o[0]; continue; }
-      const codes = codesOf(e, dir), [n] = lanesFor(e, dir);
+      const codes = codesOf(e, dir), n = lanesFor(e, dir);
       const ok = codes.length === n ? o.filter((q) => codes.some((s) => s.includes(q[3]) || (q[3] === 't' && s === '-'))) : o;
       let sum = 0, pick = o[0];
       for (const q of ok.length ? ok : o) { const w = 0.1 + (1 + q[2]) ** 2 + Math.random() * 0.3; sum += w; if (Math.random() * sum < w) pick = q; }
@@ -675,29 +673,69 @@ function createTraffic(ctx) {
     }
   }
   const turnOf = (c) => (c.path.length ? c.path[0][2] : -1);
-  function target(c, out) {
-    const a = from(c), b = to(c), L = EL[c.e], ux = (NX[b] - NX[a]) / L, uz = (NZ[b] - NZ[a]) / L, t = Math.min(c.t, L);
-    out.x = NX[a] + ux * t - uz * c.off; out.z = NZ[a] + uz * t + ux * c.off; out.h = Math.atan2(ux, -uz);
+  // The point t metres along edge e in lane offset off: tp.x, z and the heading (tp.ux, uz).
+  const tp = { x: 0, z: 0, ux: 0, uz: 0 };
+  function lanePoint(e, dir, t, off) {
+    const a = dir > 0 ? EA[e] : EB[e], b = dir > 0 ? EB[e] : EA[e], L = EL[e], ux = (NX[b] - NX[a]) / L, uz = (NZ[b] - NZ[a]) / L;
+    tp.x = NX[a] + ux * t - uz * off; tp.z = NZ[a] + uz * t + ux * off; tp.ux = ux; tp.uz = uz;
   }
-  const tp = { x: 0, z: 0, h: 0 };
+  // Where the lane meets the lane of the next edge p: cut.end, metres along e; cut.start, along p; cut.off, the lane there.
+  const cut = { end: 0, start: 0, off: 0 };
+  function corner(e, dir, off, p) {
+    lanePoint(e, dir, 0, 0);
+    const { ux, uz } = tp;
+    cut.end = EL[e]; cut.start = 0;
+    lanePoint(p[0], p[1], 0, 0);
+    const sn = ux * tp.uz - uz * tp.ux, cs = p[2], bend = Math.abs(sn) >= 0.25;
+    cut.off = p[3] === 't' || (!bend && p[3] !== 'u') ? off : laneOff(p[0], p[1], p[3] === 'r' ? 0 : 9);   // round a corner into the near lane
+    if (!bend) return;
+    cut.end += clamp((off * cs - cut.off) / sn, -12, 12); cut.start = clamp((off - cut.off * cs) / sn, -12, 12);
+  }
+  // The lane centre to steer for: past the stop line of a junction it is already the lane on the far side, and before the
+  // lanes of a street move over, the new one. ease(v): metres sideways per metre driven.
+  const ease = (v) => Math.min(0.3, 3 / (v + 0.1));
+  function laneGoal(e, dir, t, k, path, n) {
+    const o = laneOff(e, dir, k), p = path[n], rem = EL[e] - t;
+    if (!p || p[3] !== 't' || rem > 40) return o;
+    const far = laneOff(p[0], p[1], k);
+    return rem < (n === path.length - 1 ? 8 : Math.max(8, 5 * Math.abs(far - o))) ? far : o;
+  }
+  // The way ahead of each car: AHEAD points, every AHEAD_M metres from its front axle, with headings.
+  const AHEAD = 15, AHEAD_M = 2.2, WX = new Float32Array(MAXC * AHEAD), WZ = new Float32Array(MAXC * AHEAD), WUX = new Float32Array(MAXC * AHEAD), WUZ = new Float32Array(MAXC * AHEAD);
+  function lookAhead(i, c) {
+    let { e, dir, t, off, k } = c, n = 0;
+    const step = AHEAD_M * ease(c.v);
+    for (let j = i * AHEAD; j < (i + 1) * AHEAD; j++, t += AHEAD_M) {
+      for (let p; (p = c.path[n]) && t > EL[e] - 12; n++) {
+        corner(e, dir, off, p);
+        if (t < cut.end) break;
+        t += cut.start - cut.end; e = p[0]; dir = p[1]; off = cut.off;
+        if (p[3] !== 't') k = p[3] === 'r' ? 0 : lanesFor(e, dir) - 1;
+      }
+      if (!c.held) off += clamp(laneGoal(e, dir, t, k, c.path, n) - off, -step, step);
+      lanePoint(e, dir, t, off);
+      WX[j] = tp.x; WZ[j] = tp.z; WUX[j] = tp.ux; WUZ[j] = tp.uz;
+    }
+  }
   function spawn(c, px, pz, anywhere) {
+    c.type = pickCarType(Math.random()); c.half = CAR_TYPES[c.type].L / 2;
     for (let tries = 0; tries < 10; tries++) {
       const a = Math.random() * TAU, rr = T_IN + Math.random() * (T_OUT - T_IN), cell = cellOf(px + Math.sin(a) * rr, pz - Math.cos(a) * rr);
       if (cell < 0 || CS[cell + 1] === CS[cell]) continue;
       const e = CE[CS[cell] + Math.floor(Math.random() * (CS[cell + 1] - CS[cell]))];
       c.e = e; c.dir = ow[e] || Math.random() < 0.5 ? 1 : -1; c.t = Math.random() * EL[e]; c.k = Math.floor(Math.random() * 2);
-      plan(c); c.off = laneOff(c);
-      if (c.ap && (c.ap.x - NX[to(c)]) ** 2 + (c.ap.z - NZ[to(c)]) ** 2 > (EL[e] - c.t - c.half) ** 2) c.wait = -1;   // it starts past its line
-      target(c, tp);
-      if (!anywhere && rr < 140 && npcsInView(tp.x, ctx.heightAt(tp.x, tp.z) + 1, tp.z, c.half)) continue;
+      plan(c); c.off = laneOff(e, c.dir, c.k); c.k0 = c.k; c.held = false; c.by = -1; c.jam = c.hit = 0;
+      if (c.ap && (c.ap.x - NX[to(c)]) ** 2 + (c.ap.z - NZ[to(c)]) ** 2 > (EL[e] - c.t) ** 2) c.wait = -1;   // it starts past its line
+      lanePoint(e, c.dir, c.t, c.off);
+      if (!anywhere && rr < 190 && npcsInView(tp.x, ctx.heightAt(tp.x, tp.z) + 1, tp.z, c.half)) continue;
       let close = false;
-      for (const o of list) if (o.on && (o.x - tp.x) ** 2 + (o.z - tp.z) ** 2 < 144) close = true;
+      for (const o of list) if (o.on && (o.x - tp.x) ** 2 + (o.z - tp.z) ** 2 < 400) close = true;
       for (const b of near) if ((b.x - tp.x) ** 2 + (b.z - tp.z) ** 2 < 225) close = true;
       if (close) continue;
       const g0 = ctx.heightAt(tp.x, tp.z);
       c.y = col.groundAt(tp.x, tp.z, g0 + (br[e] ? 40 : 0.5), 0.6);
       if (col.shapesAt(tp.x, tp.z).some((p) => p.bottom < c.y + 1.5 && p.top > c.y + 0.4)) continue;
-      c.x = tp.x; c.z = tp.z; c.yaw = tp.h; c.pitch = 0; c.v = vm[e] * 0.8; c.on = true;
+      c.fx = tp.x; c.fz = tp.z; c.x = tp.x + tp.ux * CAR_TYPES[c.type].zf; c.z = tp.z + tp.uz * CAR_TYPES[c.type].zf; c.yaw = Math.atan2(tp.ux, -tp.uz); c.pitch = c.roll = c.brake = 0; c.v = vm[e] * 0.8; c.on = c.fresh = true;
       c.col = Math.floor(Math.random() * CAR_COL.length);
       c.turn = turnOf(c);
       return true;
@@ -706,7 +744,7 @@ function createTraffic(ctx) {
   }
   // the view test is the crowd's (last frame's camera); set by createNpcs
   let npcsInView = () => false;
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ'), one = new THREE.Vector3(1, 1, 1), pv = new THREE.Vector3(), cl = new THREE.Color();
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ'), pv = new THREE.Vector3(), cl = new THREE.Color();
   const busyT = (h) => { for (let i = 2; i < TBUSY.length; i += 2) if (h <= TBUSY[i]) return TBUSY[i - 1] + ((TBUSY[i + 1] - TBUSY[i - 1]) * (h - TBUSY[i - 2])) / (TBUSY[i] - TBUSY[i - 2]); return TBUSY[1]; };
   let fill = true, spawnT = 0;
   ctx.on('teleport', () => { fill = true; for (const c of list) c.on = false; });
@@ -717,22 +755,45 @@ function createTraffic(ctx) {
     const dx = ox - c.x, dz = oz - c.z, al = dx * fx + dz * fz;
     return al > 0 && al < gap && Math.abs(dx * fz - dz * fx) < 1.9 ? Math.min(tgt, Math.max(0, (al - keep) * 0.9)) : tgt;
   }
-  // A Stinger body (inflated by the car's half width) on the look-ahead, ahead or crossing: stop short of it.
-  // Returns -1 if the car already overlaps a bus.
-  function busYield(c, fx, fz, tgt) {
-    const TY = near.length && ctx.stingers.TYPES;
-    for (let i = 0; i < near.length; i++) {
-      const b = near[i], ox = c.x - b.x, oz = c.z - b.z;
-      if (ox * ox + oz * oz > 1600) continue;
-      const ty = TY[b.R.type], hl = ty.len / 2 + 1.1, hw2 = ty.hw + 1.1, gap = c.half + 8 + c.v * 1.2;
-      for (let d = 0; d <= gap; d = d ? d + 2 : c.half) {
-        const qx = ox + fx * d, qz = oz + fz * d, lat = qx * -b.dz + qz * b.dx, lon = qx * b.dx + qz * b.dz;
-        if (Math.abs(lat) < hw2 && Math.abs(lon) < hl) {
-          if (!d) return -1;
-          tgt = Math.min(tgt, Math.max(0, (d - c.half - 1) * 0.9));
-          break;
-        }
-      }
+  // Speed for what is on car i's way: a body (bx, bz, heading ux uz, half length hl, half width hw2) on it: stop 1.8 m short.
+  // -1: the car touches that body (half: how far its nose counts, for a bus all of it), -2: its middle is in it.
+  function bodyAhead(i, c, bx, bz, ux, uz, hl, hw2, tgt, half = CAR_TYPES[c.type].W / 2) {
+    const m = CAR_TYPES[c.type].W / 2, gap = 6 + c.v * 1.8;
+    const ox = c.x - bx, oz = c.z - bz, la = Math.abs(ox * -uz + oz * ux), lo = Math.abs(ox * ux + oz * uz);
+    const al = Math.abs(Math.sin(c.yaw) * ux - Math.cos(c.yaw) * uz), more = half - m;
+    if (la < hw2 + m + more * Math.sqrt(Math.max(0, 1 - al * al)) - 0.1 && lo < hl + m + more * al - 0.1) return la < hw2 + m - 0.1 && lo < hl + m - 0.1 ? -2 : -1;
+    for (let j = 0, d = 0; j < AHEAD && d < gap; j++, d += AHEAD_M) {
+      const n = i * AHEAD + j, qx = WX[n] - bx, qz = WZ[n] - bz, side = qx * -uz + qz * ux, on = qx * ux + qz * uz;
+      if (Math.abs(side) > hw2 + m + 0.2 || Math.abs(on) > hl + 1.1) continue;
+      const vs = WUX[n] * -uz + WUZ[n] * ux, vo = WUX[n] * ux + WUZ[n] * uz;   // back from that point to the edge the way goes in by
+      const e = Math.max(Math.abs(vo) > 0.2 ? -(hl + on * Math.sign(vo)) / Math.abs(vo) : -9, Math.abs(vs) > 0.2 ? -(hw2 + m + side * Math.sign(vs)) / Math.abs(vs) : -9);
+      return Math.min(tgt, Math.max(0, (d + clamp(e, -9, 1.1) - 0.7) * 0.9));
+    }
+    return tgt;
+  }
+  const RANK = { t: 0, r: 6, l: 12, u: 18 };   // metres a turning car gives away at a crossing
+  // Car k's way crosses car i's, and k gets there first: stop short of the crossing. A car's claim reaches as far as it
+  // drives in 2.2 s, so one that stands claims nothing.
+  function crossAhead(i, c, k, o, tgt) {
+    const nc = Math.min(AHEAD, 4 + (c.v * 1.8) / AHEAD_M), no = Math.min(AHEAD, 1 + (o.v * 2.2) / AHEAD_M);
+    for (let a = 0; a < nc; a++) for (let b = 0; b < no; b++) {
+      const p = i * AHEAD + a, q = k * AHEAD + b;
+      if ((WX[p] - WX[q]) ** 2 + (WZ[p] - WZ[q]) ** 2 > 6.2 || WUX[p] * WUX[q] + WUZ[p] * WUZ[q] > 0.8) continue;
+      const sc = a * AHEAD_M + RANK[c.path[0]?.[3] ?? 't'], so = b * AHEAD_M + RANK[o.path[0]?.[3] ?? 't'];
+      if ((a < 2 && b > 1) || sc < so || (sc === so && i < k)) return tgt;   // I am in it already, or it is my turn
+      return Math.min(tgt, Math.max(0, (a * AHEAD_M - 1.7) * 0.9));
+    }
+    return tgt;
+  }
+  function busAhead(i, c, tgt) {
+    for (let n = 0; n < near.length && tgt >= 0; n++) {
+      const b = near[n], ty = ctx.stingers.TYPES[b.R.type];
+      if ((c.x - b.x) ** 2 + (c.z - b.z) ** 2 > 2500 || Math.abs(b.y - c.y) > 3) continue;
+      const run = b.v * 1.1, o = ty.len / 2 + run;   // where it is now, and where it drives in 2.2 s if it crosses the car's way
+      tgt = bodyAhead(i, c, b.x, b.z, b.dx, b.dz, ty.len / 2, ty.hw, tgt, c.half);
+      if (tgt < 0 || run < 1 || Math.abs(Math.sin(c.yaw) * b.dx - Math.cos(c.yaw) * b.dz) > 0.8) continue;
+      const s = bodyAhead(i, c, b.x + b.dx * o, b.z + b.dz * o, b.dx, b.dz, run, ty.hw, tgt);
+      if (s >= 0) tgt = s;
     }
     return tgt;
   }
@@ -766,7 +827,7 @@ function createTraffic(ctx) {
       const q0 = ctx.quality || {}, scale = (q0.detail >= 0.9 ? 1 : q0.detail >= 0.6 ? 0.75 : 0.5) * (ctx.isTouch ? 0.75 : 1);
       const want = Math.round(18 * scale * busyT(((ctx.clock.hour % 24) + 24) % 24));
       let nc = 0;
-      for (let i = 0; i < list.length; i++) { const c = list[i]; if (c.on) { if ((c.x - px) ** 2 + (c.z - pz) ** 2 > T_GONE * T_GONE) c.on = false; else nc++; } }
+      for (let i = 0; i < list.length; i++) { const c = list[i]; if (c.on) { const d2 = (c.x - px) ** 2 + (c.z - pz) ** 2; if (d2 > T_GONE * T_GONE && (d2 > T_FAR * T_FAR || !npcsInView(c.x, c.y + 1, c.z, c.half))) c.on = false; else nc++; } }
       busesNear(px, pz);
       spawnT -= dt;
       if (fill || spawnT <= 0) {   // one car try per tick; after a jump, fill up at once
@@ -778,12 +839,15 @@ function createTraffic(ctx) {
         }
         fill = false;
       }
+      for (let i = 0; i < list.length; i++) if (list[i].on) lookAhead(i, list[i]);
       const wk = ctx.wreck, wOn = wk && !wk.occupied, play = ctx.state === 'play', SG = ctx.signals;
       for (let i = 0; i < list.length; i++) {
         const c = list[i];
         if (!c.on) continue;
-        const L = EL[c.e], fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw), rem = L - c.t;
-        let tgt = vm[c.e], beside = false;
+        const fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw), rem = EL[c.e] - c.t, fresh = c.fresh;
+        c.fresh = false;
+        const want = laneGoal(c.e, c.dir, c.t, c.k, c.path, 0) - c.off, change = c.k !== c.k0;
+        let tgt = vm[c.e], beside = false, ahead = Infinity, by = -1, across = false;
         if (rem < 18 && c.turn < 0.9) tgt = Math.min(tgt, 3.5 + Math.max(0, c.turn) * 5 + rem * 0.5);   // slow into a turn
         // yield: the player (any mode), the parked Wreck, the vehicle ahead in this direction
         if (play) tgt = yieldTo(c, fx, fz, A.pos.x, A.pos.z, c.half + 9, c.half + 2.5, tgt);
@@ -791,41 +855,71 @@ function createTraffic(ctx) {
         for (let oi = 0; oi < list.length; oi++) {
           const o = list[oi];
           if (o === c || !o.on) continue;
-          const al = (o.x - c.x) * fx + (o.z - c.z) * fz;
-          if (Math.abs(al) < 7 && (o.x - c.x) ** 2 + (o.z - c.z) ** 2 < 64) beside = true;   // no lane change now
-          // yieldTo's own range test first: most pairs make no call
-          if (al > 0 && al < c.half + o.half + 4 + c.v * 1.2 && Math.sin(o.yaw) * fx - Math.cos(o.yaw) * fz > 0.5) tgt = yieldTo(c, fx, fz, o.x, o.z, c.half + o.half + 4 + c.v * 1.2, c.half + o.half + 1.8, tgt);
+          const d2 = (o.x - c.x) ** 2 + (o.z - c.z) ** 2;
+          if (d2 > 3600 || Math.abs(o.y - c.y) > 3) continue;
+          if (d2 < 64) {   // no lane change now, and no closer than 2.5 m to a car alongside; merge behind the one in front
+            const dx = o.x - c.x, dz = o.z - c.z, al = dx * fx + dz * fz, side = dz * fx - dx * fz;
+            if (change || (Math.abs(al) < c.half + o.half + 1 && Math.abs(side) < 2.5 && side * want > 0)) { beside = true; if (al > 2 && Math.abs(side) < 5 && side * want > 0) ahead = Math.min(ahead, Math.max(1.5, o.v * 0.8)); }
+          }
+          const t0 = tgt, s = bodyAhead(i, c, o.x, o.z, Math.sin(o.yaw), -Math.cos(o.yaw), o.half, CAR_TYPES[o.type].W / 2, tgt);
+          const over = s < 0 || Math.sin(o.yaw) * fx - Math.cos(o.yaw) * fz < 0.9;   // not just the car in front in a queue
+          if (over && c.jam > 3) continue;   // see below
+          if (s >= 0) tgt = crossAhead(i, c, oi, o, s);
+          else if ((o.x - c.x) * fx + (o.z - c.z) * fz > 0 && (oi < i || (c.x - o.x) * Math.sin(o.yaw) - (c.z - o.z) * Math.cos(o.yaw) < 0)) tgt = 0;   // they touch: the one behind waits
+          if (tgt < t0) { by = oi; across = over; }
         }
-        tgt = busYield(c, fx, fz, tgt);
-        if (tgt < 0) { c.on = false; continue; }   // a Stinger ran into it (buses keep the wall-clock timetable)
+        // Cars that wait for each other in a ring never move again: the first of them that waits for one across its way
+        // goes, unseen if it can, else past the others.
+        c.by = c.v < 0.1 ? by : -1; c.across = across;
+        let ring = c.across ? c.by : -1;
+        for (let n = 0; n < 12 && ring >= 0 && ring !== i; n++) { const o = list[ring]; ring = o.on && !(o.across && ring < i) ? o.by : -1; }
+        c.jam = c.jam > 3 ? (c.jam < 9 ? c.jam + dt : 0) : ring === i ? c.jam + dt : 0;
+        if (c.jam > 3 && !npcsInView(c.x, c.y + 1, c.z, c.half)) { c.on = false; continue; }
+        if (beside && Math.abs(want) > 0.6) tgt = Math.min(tgt, ahead);
+        tgt = busAhead(i, c, tgt);
+        if (tgt >= 0) c.hit = 0;
+        else {   // a Stinger ran into it (buses keep the wall-clock timetable): it goes; if you would see that, only where the two do not come clear in 1 s
+          if (tgt === -2 || (c.hit += dt) > 1 || !npcsInView(c.x, c.y + 1, c.z, c.half)) { c.on = false; continue; }
+          tgt = 0;
+        }
         // signals: brake at 3 m/s2 aiming 0.8 m short of the stop bar; the 9 m/s2 brake limit lets cars run on to about
         // 0.5 m short. stopAhead lets through a car that is in the junction or can no longer stop.
         if (SG) { const d = SG.stopAhead(c.x + fx * c.half, c.z + fz * c.half, c.yaw, c.v, c.y); if (d < 90) tgt = Math.min(tgt, Math.sqrt(6 * Math.max(0, d - 0.8))); }
         if (c.ap && c.wait >= 0) tgt = stopLine(c, fx, fz, tgt, dt);
+        if (tgt < c.v - 0.3 || tgt < 0.3) c.brake = 1; else if (tgt > c.v + 0.1) c.brake = 0;
         c.v += clamp(tgt - c.v, -9 * dt, 2.5 * dt);
         c.t += c.v * dt;
-        for (let g = 0; g < 3 && c.t >= EL[c.e]; g++) {
-          const p = c.path.shift();
+        for (let g = 0; g < 3; g++) {
+          const p = c.path[0];
+          if (p) corner(c.e, c.dir, c.off, p); else cut.end = EL[c.e];
+          if (c.t < cut.end) break;
           if (!p) { c.on = false; break; }
-          c.t -= EL[c.e]; c.e = p[0]; c.dir = p[1];
-          if (p[3] !== 't') { c.k = p[3] === 'r' ? 0 : lanesFor(c.e, c.dir)[0] - 1; c.off = laneOff(c); }   // round the corner into the near lane
+          c.path.shift();
+          c.t += cut.start - cut.end; c.e = p[0]; c.dir = p[1]; c.off = cut.off;
+          if (p[3] !== 't') c.k = p[3] === 'r' ? 0 : lanesFor(c.e, c.dir) - 1;
           if (!c.path.length) plan(c);
           c.turn = turnOf(c);
         }
         if (!c.on) continue;
-        // ease across to the lane wanted, inside the kerbs
-        const off = laneOff(c), room = Math.max(0.5, hw[c.e] - 1);
-        if (!beside || Math.abs(off - c.off) < 0.6) c.off += clamp(off - c.off, -0.25 * c.v * dt, 0.25 * c.v * dt);
-        c.off = clamp(c.off, -room, room);
-        // follow the lane point: the lag rounds the corners at junctions and eases lane changes
-        target(c, tp);
-        const k = 1 - Math.exp(-5 * dt), ox = c.x, oz = c.z;
-        c.x += (tp.x - c.x) * k; c.z += (tp.z - c.z) * k;
-        const mx = c.x - ox, mz = c.z - oz;
-        if (mx * mx + mz * mz > 1e-6) c.yaw += wrap(Math.atan2(mx, -mz) - c.yaw) * Math.min(1, dt * 10);
-        const y0 = c.y + 0.3, hf = c.half * 0.65, sx = Math.sin(c.yaw) * hf, sz = -Math.cos(c.yaw) * hf;
-        const g = col.groundAt(c.x, c.z, y0, 0.6), gF = col.groundAt(c.x + sx, c.z + sz, y0, 0.6), gB = col.groundAt(c.x - sx, c.z - sz, y0, 0.6);
-        c.y = g; c.pitch = Math.atan2(gF - gB, 2 * hf);
+        // ease across to the lane wanted
+        const ty = CAR_TYPES[c.type], base = ty.zr - ty.zf, off = laneGoal(c.e, c.dir, c.t, c.k, c.path, 0) - c.off, step = c.v * dt * ease(c.v);
+        c.held = beside && Math.abs(off) > 0.6;
+        if (!c.held) c.off += clamp(off, -step, step);
+        if (Math.abs(off) < 0.6) c.k0 = c.k;
+        // the front axle runs after the lane point, 2 m behind it, which rounds the corners; the rear axle trails the front
+        lanePoint(c.e, c.dir, c.t, c.off);
+        const k = 1 - Math.exp((-c.v * dt) / 2);
+        c.fx += (tp.x - c.fx) * k; c.fz += (tp.z - c.fz) * k;
+        const rx = c.x - fx * ty.zr, rz = c.z - fz * ty.zr;
+        c.yaw = Math.atan2(c.fx - rx, rz - c.fz);
+        const sx = Math.sin(c.yaw), cz = -Math.cos(c.yaw);
+        c.x = c.fx + sx * ty.zf; c.z = c.fz + cz * ty.zf;
+        // stand on the four wheels
+        const hw2 = ty.W / 2 - 0.12;
+        const fr = wheelY(c, sx, cz, -ty.zf, hw2), fl = wheelY(c, sx, cz, -ty.zf, -hw2), rr = wheelY(c, sx, cz, -ty.zr, hw2), rl = wheelY(c, sx, cz, -ty.zr, -hw2);
+        const y = (fr + fl) / 2 + ((rr + rl - fr - fl) / 2) * (-ty.zf / base), climb = fresh ? 99 : 0.3 * c.v * dt;   // no street is steeper: it rolls over a notch in the ground
+        c.y += clamp(y - c.y, -climb, climb);
+        c.pitch = clamp(Math.atan2((fr + fl - rr - rl) / 2, base), -0.25, 0.25); c.roll = clamp(Math.atan2((fl + rl - fr - rr) / 2, 2 * hw2), -0.12, 0.12);   // roll > 0: leans right
       }
     }
     let ic = 0, x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
@@ -833,15 +927,17 @@ function createTraffic(ctx) {
       const c = list[i];
       if (!c.on) continue;
       if (c.x < x0) x0 = c.x; if (c.x > x1) x1 = c.x; if (c.y < y0) y0 = c.y; if (c.y > y1) y1 = c.y; if (c.z < z0) z0 = c.z; if (c.z > z1) z1 = c.z;
-      eul.set(c.pitch, -c.yaw, 0); q.setFromEuler(eul);
-      pv.set(c.x, c.y + (c.y === ctx.heightAt(c.x, c.z) ? 0.05 : 0), c.z);   // on the road ribbon, not in it
-      m4.compose(pv, q, one);
+      const s = SIZE[c.type];
+      eul.set(c.pitch, -c.yaw, -c.roll); q.setFromEuler(eul);
+      m4.compose(pv.set(c.x, c.y, c.z), q, s);
+      ctx.contact?.add(c.x, c.y, c.z, c.yaw, CAR_TYPES[c.type].W / 2 + 0.2, c.half + 0.3, c.pitch);
+      aCar.array[ic * 2] = c.type; aCar.array[ic * 2 + 1] = c.brake;
       cars.setMatrixAt(ic, m4); const v = CAR_LIN[c.col]; cars.setColorAt(ic++, cl.setRGB(v.x, v.y, v.z));
     }
     cars.count = ic; if (warm && !--warm) cars.frustumCulled = true;
     cars.visible = ic > 0 || warm > 0;   // no empty instanced draw (main + shadow) once warm
     if (ic) { bs.center.set((x0 + x1) / 2, (y0 + y1) / 2 + 0.05, (z0 + z1) / 2); bs.radius = Math.sqrt((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) / 2 + CAR_R; }
-    cars.instanceMatrix.needsUpdate = true;
+    cars.instanceMatrix.needsUpdate = aCar.needsUpdate = true;
     if (cars.instanceColor) cars.instanceColor.needsUpdate = true;
   }
   return {

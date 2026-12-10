@@ -29,8 +29,17 @@ function makeNoise() {
   return t;
 }
 const noiseTex = makeNoise();
-const blankShadow = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
-blankShadow.needsUpdate = true;
+// A depth texture the GPU compares and filters itself (sampler2DShadow): one read is already a soft 2x2 sample.
+export function shadowTexture(size) {
+  const t = new THREE.DepthTexture(size, size);
+  t.compareFunction = THREE.LessEqualCompare;
+  t.magFilter = t.minFilter = THREE.LinearFilter;
+  return t;
+}
+const blankShadow = shadowTexture(1);
+blankShadow.needsUpdate = true;   // never read: uShadowParams.z is 0 until shadow.js has a map
+const noLamps = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+noLamps.needsUpdate = true;
 
 // ---------------------------------------------------------------- shared uniforms
 // One object, referenced by every material. Spread it into a material's uniforms: the {value} objects are shared.
@@ -55,7 +64,12 @@ export const U = {
   uNoise: { value: noiseTex },
   uShadowMap: { value: blankShadow },
   uShadowMat: { value: new THREE.Matrix4() },
-  uShadowParams: { value: new THREE.Vector4(1 / 2048, 0.0006, 0, 0.06) }, // x texel (uv), y depth bias, z on, w edge fade
+  uShadowParams: { value: new THREE.Vector4(1 / 2048, 0.0006, 0, 0.06) }, // x texel (uv), y depth bias, z reads (0 off, 1, 4), w edge fade
+  // Street lamps, up to four per 10 m cell of the terrain (trees.js paints it once), strongest first: texels (4i + 0..3, j)
+  // = lamp x and z from the cell centre (0.25 m steps from -32), foot height (0.5 m steps from -40), kind (0 none, 0.5
+  // walk lantern, 1 street light).
+  uLampMap: { value: noLamps },
+  uLampOrg: { value: new THREE.Vector2() },   // world x, z of cell (0, 0)
 };
 
 // ---------------------------------------------------------------- GLSL
@@ -86,7 +100,9 @@ uniform vec4 uFog;
 uniform float uFogDesat;
 uniform float uNight;
 uniform float uExposure;
-uniform sampler2D uShadowMap;
+uniform highp sampler2DShadow uShadowMap;
+uniform sampler2D uLampMap;
+uniform vec2 uLampOrg;
 uniform mat4 uShadowMat;
 uniform vec4 uShadowParams;
 
@@ -101,10 +117,28 @@ vec3 twoTone(vec3 albedo, vec3 n, float shadow) {
   vec3 form = albedo * mix(uShadeMul, vec3(0.80, 0.80, 0.86) * max(uShadeMul.b, 0.05) / 0.62, 0.6) + albedo * uBounce * wall;
   vec3 castSh = albedo * uShadeMul + albedo * uBounce * wall * 0.5;
   vec3 shade = ndl < 0.0 ? form : castSh;
+  shade *= 0.94 + 0.10 * max(n.y, 0.0) + 0.26 * min(n.y, 0.0);   // hemisphere: tops a little lighter, undersides darker
   float cap = 0.6 * luma(sun) / max(luma(shade), 1e-4);
   shade *= min(1.0, max(cap, 0.0));
   sun *= mix(1.0, mix(0.82, 1.0, clamp(ndl, 0.0, 1.0)), wall);
   return mix(shade, sun, lit);
+}
+
+// Warm light from the street lamps near wp. It fades to nothing at 13 m (walk lanterns, globe at 4.2 m) or 18 m (street
+// lights, 8.6 m) from the globe and falls on the side that faces it. No shadows: it does pass through walls.
+vec3 lampLight(vec3 albedo, vec3 wp, vec3 n) {
+  if (uNight < 0.03) return vec3(0.0);
+  vec2 c = floor((wp.xz - uLampOrg) / 10.0);
+  float e = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec4 t = texelFetch(uLampMap, ivec2(int(c.x) * 4 + i, int(c.y)), 0);
+    if (t.a < 0.1) break;
+    vec2 k = t.a > 0.75 ? vec2(8.6, 18.0) : vec2(4.2, 13.0);
+    vec3 v = vec3(uLampOrg + (c + 0.5) * 10.0 + t.rg * 63.75 - 32.0, t.b * 127.5 - 40.0 + k.x).xzy - wp;
+    float d = max(length(v), 0.1), f = max(1.0 - d / k.y, 0.0), h = 0.6 + 0.4 * dot(n, v) / d;
+    e += f * f * h * h;
+  }
+  return albedo * vec3(1.0, 0.70, 0.40) * 2.2 * e * uNight;
 }
 
 vec3 horizonColor(vec3 dir) {
@@ -146,14 +180,10 @@ float sunShadow(vec3 wp, vec3 n) {
   if (c.x <= 0.0 || c.x >= 1.0 || c.y <= 0.0 || c.y >= 1.0 || c.z >= 1.0) return 1.0;
   float d = c.z - uShadowParams.y;
   float t = uShadowParams.x;
-  vec2 g = c.xy / t - 0.5;
-  vec2 f = fract(g);
-  vec2 base = (floor(g) + 0.5) * t;
-  float s00 = step(d, texture(uShadowMap, base).r);
-  float s10 = step(d, texture(uShadowMap, base + vec2(t, 0.0)).r);
-  float s01 = step(d, texture(uShadowMap, base + vec2(0.0, t)).r);
-  float s11 = step(d, texture(uShadowMap, base + vec2(t)).r);
-  float s = mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);
+  float s;
+  if (uShadowParams.z < 2.0) s = textureLod(uShadowMap, vec3(c.xy, d), 0.0);
+  else s = 0.25 * (textureLod(uShadowMap, vec3(c.xy + t * vec2(-0.2, -0.5), d), 0.0) + textureLod(uShadowMap, vec3(c.xy + t * vec2(0.5, -0.2), d), 0.0)
+    + textureLod(uShadowMap, vec3(c.xy + t * vec2(0.2, 0.5), d), 0.0) + textureLod(uShadowMap, vec3(c.xy + t * vec2(-0.5, 0.2), d), 0.0));
   vec2 e = min(c.xy, 1.0 - c.xy);
   return mix(1.0, s, smoothstep(0.0, uShadowParams.w, min(e.x, e.y)));
 }
@@ -169,7 +199,7 @@ float sunShadow(vec3 wp, vec3 n) {
 // })
 // Available in fragmentMain: vWorld (world position), n (world normal, flipped for back faces when DoubleSide),
 // vColor (vertex / instance colour, linear) when USE_COLOR, and everything in GLSL_LOOK.
-function vertexShader(o) {
+export function vertexShader(o) {
   return /* glsl */ `
 ${GLSL_COMMON}
 varying vec3 vWorld;
@@ -206,7 +236,7 @@ void main() {
 }`;
 }
 
-function fragmentShader(o, lit) {
+export function fragmentShader(o, lit) {
   return /* glsl */ `
 ${GLSL_LOOK}
 varying vec3 vWorld;
@@ -229,13 +259,14 @@ void main() {
   float shadeK = 1.0;
   ${o.fragmentMain || ''}
   ${lit
-    ? 'vec3 col = twoTone(albedo, n, sunShadow(vWorld, n)) * shadeK;'
+    ? 'vec3 col = (twoTone(albedo, n, sunShadow(vWorld, n)) + lampLight(albedo, vWorld, n)) * shadeK;'
     : 'vec3 col = albedo * shadeK;'}
   ${o.fog === false ? 'col += emissive;' : 'col = applyFog(col, vWorld) + emissive;'}
   gl_FragColor = vec4(finalize(col), alpha);
 }`;
 }
 
+export const SOURCE = new WeakMap();   // material -> { o, lit }: share.js puts several landmark shaders in one program
 function make(o, lit) {
   const m = new THREE.ShaderMaterial({
     uniforms: { ...U, ...(o.uniforms || {}) },
@@ -250,6 +281,7 @@ function make(o, lit) {
   });
   if (o.polygonOffset) { m.polygonOffset = true; m.polygonOffsetFactor = o.polygonOffset[0]; m.polygonOffsetUnits = o.polygonOffset[1]; }
   if (o.blending !== undefined) m.blending = o.blending;
+  SOURCE.set(m, { o, lit });
   return m;
 }
 

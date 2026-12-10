@@ -1,4 +1,6 @@
-// Loads the baked data pack (data/manifest.json lists the files) with byte progress, then decodes it.
+// Loads the baked data pack (data/manifest.v2.json lists the files) with byte progress, then decodes it.
+// tools/bake.py packs the files (pack() says how) and their names carry the layout's version: raise it there,
+// here and in tools/build.mjs with any change of layout, so no page ever reads a pack it does not know.
 // The decoded shapes are the contract every module reads; see AGENTS.md "World data".
 import { makeTerrain } from './terrain.js';
 import { carveTrench } from './trench.js';
@@ -132,6 +134,37 @@ async function fetchBytes(url, onBytes, tries = 3) {
 async function gunzip(bytes) {
   const s = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
   return new Uint8Array(await new Response(s).arrayBuffer());
+}
+
+// Signed integers from three planes of zigzag bytes: all low bytes, then all middle ones, then all high ones
+// (24 bits, so floats hold them exactly).
+function ints(b) {
+  const n = b.length / 3, out = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const z = b[i] | b[n + i] << 8 | b[2 * n + i] << 16; out[i] = z >>> 1 ^ -(z & 1); }
+  return out;
+}
+
+// data/world.json again, its rings and lines as views into one array.
+export function unpackWorld(b) {
+  const head = 4 + new DataView(b.buffer, b.byteOffset).getUint32(0, true);
+  const w = JSON.parse(new TextDecoder().decode(b.subarray(4, head))), p = ints(b.subarray(head));
+  for (let i = 2; i < p.length; i++) p[i] += p[i - 2];
+  let at = 0;
+  const take = (n) => p.subarray(at, at += n);
+  for (const [list, f] of [[w.buildings, 'r'], [w.roads, 'p'], [w.areas, 'r'], [w.barriers, 'p']]) for (const o of list) {
+    o[f] = take(o[f]);
+    if (o.hl) o.hl = o.hl.map((n) => take(n));
+  }
+  w.trees = take(w.trees); w.campus = w.campus.map((n) => take(n));
+  return w;
+}
+
+// Ground heights in metres, rows along +z. The file holds what is left of each height after left + up - up-left.
+export function unpackTerrain(b, nx) {
+  const H = ints(b);
+  for (let k = nx; k < H.length; k++) H[k] += H[k - nx];   // now each less its left neighbour
+  for (let k = 0, v = 0; k < H.length; k++) { v = (k % nx ? v : 0) + H[k]; H[k] = v * 0.1; }
+  return H;
 }
 
 // Where the 5 m DEM smooths a built grade away or fills a passage (the landmark builders measured these against
@@ -326,25 +359,12 @@ function centroidArea(ring) {
 }
 
 export async function loadData(base, onProgress) {
-  const manifest = await (await fetch(base + 'manifest.json')).json();
+  const manifest = await (await fetch(base + 'manifest.v2.json')).json();
   const total = manifest.files.reduce((s, f) => s + f.bytes, 0);
   let got = 0;
-  const raw = {};
-  await Promise.all(manifest.files.map(async (f) => {
-    raw[f.name] = await fetchBytes(base + f.name, (n) => { got += n; onProgress(Math.min(1, got / total)); });
-  }));
-
-  const w = JSON.parse(new TextDecoder().decode(raw['world.json']));
-
-  // Terrain: Int16 decimetres, each row delta-coded along +x, gzip.
-  const tb = await gunzip(raw['terrain.bin.gz']);
-  const d16 = new Int16Array(tb.buffer, tb.byteOffset, tb.byteLength / 2);
-  const { nx, nz } = w.terrain;
-  const H = new Float32Array(nx * nz);
-  for (let j = 0; j < nz; j++) {
-    let v = 0;
-    for (let i = 0; i < nx; i++) { v += d16[j * nx + i]; H[j * nx + i] = v * 0.1; }
-  }
+  const [wb, tb] = await Promise.all(manifest.files.map(async (f) =>
+    gunzip(await fetchBytes(base + f.name, (n) => { got += n; onProgress(Math.min(1, got / total)); }))));
+  const w = unpackWorld(wb), H = unpackTerrain(tb, w.terrain.nx);
   fixTerrain(w.terrain, H);
   carveTrench(w, H);
   const terrain = makeTerrain(w.terrain, H);

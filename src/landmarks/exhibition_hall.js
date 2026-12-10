@@ -10,7 +10,7 @@ export const meta = {
   name: 'Exhibition Hall',
   osmIds: ['w837935643', 'w974793133', 'w974793134', 'w974793135', 'w1258405684'],
   anchor: [-330, -34],                 // the Experiential Path between the Pavilions and the café
-  keepNames: true,
+  keepNames: true, showName: true,
   facts: [
     'Opened in 2020 as Phase I of the Campus Center, on a former parking lot',
     'Tall aluminium fins screen its north-west corner',

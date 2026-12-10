@@ -1,6 +1,6 @@
 import { requireFreePorts } from '../test/ports.js';
-import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { PROTOCOL_VERSION } from '../server/room.js';
+import { execFileSync, spawn } from 'node:child_process';
 import { Client } from '@colyseus/sdk';
 import { performance } from 'node:perf_hooks';
 
@@ -31,8 +31,8 @@ try {
   const { roomId } = await (await fetch(address + '/session')).json();
   const client = new Client(address);
   for (let i = 0; i < count; i++) {
-    const room = await client.joinById(roomId, { version: 2 });
-    room.onMessage('snapshot', () => {});
+    const room = await client.joinById(roomId, { version: PROTOCOL_VERSION });
+    for (const type of ['snapshot', 'online', 'time', 'parties']) room.onMessage(type, () => {});
     room.onMessage('joined', () => {});
     room.onMessage('left', () => {});
     room.onDrop(() => { if (measuring) drops++; });
@@ -51,21 +51,17 @@ try {
     });
     rooms.push(room);
   }
-  async function sampleResources() {
-    const status = await readFile('/proc/' + server.pid + '/status', 'utf8');
-    const stat = await readFile('/proc/' + server.pid + '/stat', 'utf8');
-    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-    resources.push({ elapsedSeconds: Math.round((performance.now() - started) / 1000),
-      rssKb: Number(status.match(/^VmRSS:\s+(\d+)/m)?.[1]),
-      cpuTicks: Number(fields[11]) + Number(fields[12]) });
+  function sampleResources() {   // ps: the same on macOS and Linux
+    const [rssKb, cpuTime] = execFileSync('ps', ['-o', 'rss=,time=', '-p', String(server.pid)], { encoding: 'utf8' }).trim().split(/\s+/);
+    resources.push({ elapsedSeconds: Math.round((performance.now() - started) / 1000), rssKb: Number(rssKb), cpuTime });
   }
   const readBytes = () => rooms.map((room) => room.connection.transport.ws?._socket?.bytesRead ?? null);
   const bytesBefore = readBytes();
   let seq = 0;
   const started = performance.now();
   measuring = true;
-  await sampleResources();
-  const resourceTimer = setInterval(() => sampleResources().catch(() => {}), 60000);
+  sampleResources();
+  const resourceTimer = setInterval(sampleResources, 60000);
   const timer = setInterval(() => {
     seq++;
     const now = performance.now();
@@ -81,9 +77,7 @@ try {
   await sleep(500);
   measuring = false;
   clearInterval(resourceTimer);
-  await sampleResources();
-  const status = await readFile('/proc/' + server.pid + '/status', 'utf8');
-  const rss = status.match(/^VmRSS:\s+(.+)$/m)?.[1] || 'unavailable';
+  sampleResources();
   function percentile(fraction) {
     let total = 0;
     for (let index = 0; index < delayBins.length; index++) {
@@ -99,7 +93,7 @@ try {
     receivedBytes,
     players: count, seconds: (performance.now() - started) / 1000, updatesPerPlayer: seq,
     received, packets, drops, unexpectedLeaves, resources, maximumUpdates: seq * count * (count - 1), delayP50ms: percentile(0.5),
-    delayP95ms: percentile(0.95), serverRss: rss,
+    delayP95ms: percentile(0.95),
   }, null, 2));
 } finally {
   await Promise.allSettled(rooms.map((room) => room.leave()));

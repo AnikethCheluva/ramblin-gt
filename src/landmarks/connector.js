@@ -327,7 +327,9 @@ export async function build(ctx) {
           const ex = sx - nx * st.hw, ez = sz - nz * st.hw;   // street edge
           // ground.js lays some streets level across (Williams St beside the trench): take the kerb from that street's
           // own surface and build no slab, which would sit over its painted lanes.
-          const lvl = levelIds.has(st.id);
+          // Nor on a street that runs on into one within 12 m: its last metres lie on the ground, and a slab would hang over them.
+          const joins = !levelIds.has(st.id) && streets.some((q) => levelIds.has(q.id) && streetNear(q, sx, sz)[0] < 12), lvl = joins || levelIds.has(st.id);
+          if (joins) T = Math.min(T, hitStreet);   // (a ramp comes in there too: stop at its edge)
           const ys = lvl ? ctx.ground.surfaceAt(sx, sz) : Math.max(H(sx, sz), H(ex, ez), H(sx + nx * (st.hw + 3), sz + nz * (st.hw + 3)) - 0.13);
           kmin = ys + 0.1;
           top = kmin + 0.05;
@@ -488,7 +490,7 @@ export async function build(ctx) {
       const T = Math.max(0.6, q.T), sg = dir * side;
       const p0 = [q.x - q.nx * 0.12, q.yf - 0.8, q.z - q.nz * 0.12], p1 = [q.x + q.nx * T, q.back - 0.4, q.z + q.nz * T];
       const a = [p0[0], p0[1], p0[2]], b = [p1[0], p1[1], p1[2]], c2 = [p1[0], q.top + 0.04, p1[2]], d = [p0[0], q.top + 0.06, p0[2]];
-      if (sg > 0) quad(G, a, b, c2, d, col.wall, [PLAIN]); else quad(G, b, a, d, c2, col.wall, [PLAIN]);
+      if (sg < 0) quad(G, a, b, c2, d, col.wall, [PLAIN]); else quad(G, b, a, d, c2, col.wall, [PLAIN]);
     }
     for (const q of run) { tops.push(q); q.emitted = true; }
     // trees stay off the wall tops

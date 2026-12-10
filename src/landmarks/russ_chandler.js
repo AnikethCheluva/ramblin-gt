@@ -378,7 +378,7 @@ export async function build(ctx) {
     const p3b = (a) => { const t = (a - 12.66) / (96.5 - 12.66); return -10.71 + (1.96 * t); };
     const pa = fw(72, -1.0), pb = fw(98.0, -1.0), pc = fw(72, p3b(72) + 0.1);
     for (const [a, b] of [[pa, pb], [pc, pa]]) {
-      const n = unit([-(b[1] - a[1]), b[0] - a[0]]), y0 = FL - 0.3, y1 = FL + 1.2;
+      const n = unit([-(b[1] - a[1]), b[0] - a[0]]), y0 = FL - 0.3, y1 = FL + 0.9;   // a jump (0.99 m) clears it from inside too
       const a2 = add(a, mul(n, 0.25)), b2 = add(b, mul(n, 0.25));
       vq(a, b, y0, y0, y1, y1, col.pad, PAD, [-n[0], -n[1]]); vq(a2, b2, y0, y0, y1, y1, col.pad, PAD, n);
       B.quad([[a[0], y1, a[1]], [b[0], y1, b[1]], [b2[0], y1, b2[1]], [a2[0], y1, a2[1]]], col.cap, PLAIN, null, 0, UP);

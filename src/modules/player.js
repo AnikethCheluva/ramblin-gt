@@ -3,15 +3,20 @@
 // Every character, the player and any NPC, is one instance of ONE instanced mesh. Rigid parts (pelvis, spine, head,
 // arms, legs; hair, hats and clothes as variants) are merged into one geometry whose vertices carry (joint, colour
 // slot, variant conditions). Each character owns a row of a float texture: 13 joint matrices, a colour palette and
-// its chosen variants, so dozens of students cost one draw call plus one shadow call. The gait is keyframed per
+// its chosen variants, so dozens of students cost one draw call plus one shadow call. Three more matrices per row place
+// soft dark quads (contact shadows): the student's own and two spare ones for vehicles, all drawn in one more call with
+// the same shader. The gait is keyframed per
 // joint and blended idle / walk / run / air / landing. Its phase advances by distance (stride measured from the
 // keyframes), and the pelvis height comes from the legs' own forward kinematics, so planted feet stay planted.
 //
 //   ctx.characters.make(look?) -> { object, update(dt, speed, airborne), setLook(look), dispose() }
 //     Position and turn `object` (a Group; add it to the scene, rotation.y = -yaw). A hidden or detached object
 //     hides the student. No look = a random student. ctx.characters.randomLook() is there too.
+//   ctx.contact.add(x, y, z, yaw, halfW, halfL, pitch = 0)   a soft contact shadow under a vehicle, for this frame:
+//     y = the ground under it, pitch = nose up (radians). Call it every frame; beyond 120 m it does nothing.
 //   avatar.buffs: Map name -> { speedMul, until (ctx.time seconds) }. Walking speed is multiplied by all of them.
 import * as THREE from 'three';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const D = Math.PI / 180;
 const clamp = THREE.MathUtils.clamp;
@@ -59,7 +64,7 @@ function randomLook(r = Math.random) {
 }
 
 // ---------------------------------------------------------------- skeleton and texture layout
-const NJ = 13, COL0 = NJ * 3, NSLOT = 10, VAR0 = COL0 + NSLOT, TW = VAR0 + 2;
+const NJ = 13, COL0 = NJ * 3, NSLOT = 10, VAR0 = COL0 + NSLOT, DISC = 17, NDISC = 3, TW = DISC * 3 + NDISC * 3;   // DISC: after VAR0 + 2 texels
 const P = 0, S = 1, H = 2, UAL = 3, FAL = 4, UAR = 5, FAR = 6, TL = 7, SL = 8, FL = 9, TR = 10, SR = 11, FR = 12;
 const JP = [-1, P, S, S, UAL, S, UAR, P, TL, SL, P, TR, SR];             // parent joint
 const JX = [0, 0, 0, -0.21, 0, 0.21, 0, -0.098, 0, 0, 0.098, 0, 0];      // rest pivot in the parent's frame
@@ -80,9 +85,8 @@ const GLYPH = (() => {
 function buildGeometry(merge) {
   const v = new THREE.Vector3(), list = [];
   const put = (g, joint, slot, a = 0, b = 0) => {
-    if (g.index) g = g.toNonIndexed();
     g.deleteAttribute('uv');
-    g.computeVertexNormals();                                             // non-indexed: flat, low-poly facets
+    g = toCreasedNormals(g, 1.1);                                         // round limbs shade smooth, edges over 63 degrees stay hard
     const n = g.attributes.position.count, d = new Float32Array(n * 4);
     for (let i = 0; i < n * 4; i += 4) { d[i] = joint; d[i + 1] = slot; d[i + 2] = a; d[i + 3] = b; }
     g.setAttribute('aPart', new THREE.BufferAttribute(d, 4));
@@ -90,6 +94,15 @@ function buildGeometry(merge) {
   };
   const prism = (r1, r0, y0, y1, seg = 7, dz = 1, open = false) =>
     new THREE.CylinderGeometry(r1, r0, y1 - y0, seg, 1, open).rotateY(Math.PI / seg).scale(1, 1, dz).translate(0, (y0 + y1) / 2, 0);
+  // A sleeve of radius r down to y0, its top rounded off so the shoulder reads as one with the torso.
+  const sleeve = (r, y0) => {
+    const g = new THREE.CylinderGeometry(0, 1, 3, 8, 3).rotateY(Math.PI / 8), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const k = Math.round(p.getY(i) + 1.5), l = Math.hypot(p.getX(i), p.getZ(i)), m = l > 1e-6 ? [r, 0.061, 0.036, 0][k] / l : 0;
+      p.setXYZ(i, p.getX(i) * m, [y0, -0.008, 0.02, 0.028][k], p.getZ(i) * m);
+    }
+    return g;
+  };
   const ring = (r, y0, y1, dz = 1.1, z = 0.012) => new THREE.CylinderGeometry(r, r, y1 - y0, 12, 1, true).scale(1, 1, dz).translate(0, (y0 + y1) / 2, z);
   const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
   const rbox = (w, h, d, x, y, z) => {                                    // a 2x2x2 box pulled toward a sphere
@@ -166,15 +179,16 @@ function buildGeometry(merge) {
   hp(ball(0.04, 0, 0.35, 0.012), HAT_ACC, bea);
 
   // arms: skin underneath, sleeves over it
-  for (const [ua, fa] of [[UAL, FAL], [UAR, FAR]]) {
-    put(prism(0.049, 0.047, -0.3, 0.02), ua, SKIN);                      // thinner than every sleeve top
-    put(prism(0.054, 0.07, -0.15, 0.038), ua, TOP, when(G.top, 0, 2, 3));
-    put(prism(0.0745, 0.0745, -0.145, -0.118), ua, ACC, jersey);
-    put(prism(0.054, 0.064, -0.31, 0.038), ua, TOP, when(G.top, 1, 4));
+  for (const [ua, fa, s] of [[UAL, FAL, 1], [UAR, FAR, -1]]) {           // s: the side the body is on
+    put(prism(0.049, 0.047, -0.3, -0.02), ua, SKIN);                     // inside every sleeve
+    put(sleeve(0.068, -0.15), ua, TOP, when(G.top, 0, 2, 3));
+    put(prism(0.0725, 0.0725, -0.145, -0.118, 8), ua, ACC, jersey);
+    put(sleeve(0.061, -0.31), ua, TOP, when(G.top, 1, 4));
     put(prism(0.049, 0.041, -0.25, 0.012), fa, SKIN);
     put(prism(0.061, 0.053, -0.24, 0.03), fa, TOP, when(G.top, 1, 4));
     put(prism(0.058, 0.058, -0.255, -0.215), fa, ACC, crew);
     put(rbox(0.05, 0.11, 0.088, 0, -0.305, -0.006), fa, SKIN);
+    put(ball(0.017, s * 0.016, -0.29, -0.046, 1, 2.1, 1), fa, SKIN);      // thumb
   }
   // legs: skin underneath, shorts / pants over it, shoes
   for (const [th, sh, ft] of [[TL, SL, FL], [TR, SR, FR]]) {
@@ -189,7 +203,9 @@ function buildGeometry(merge) {
     for (let i = 0; i < sp.count; i++) if (sp.getZ(i) < -0.13 && sp.getY(i) > -0.02) sp.setY(i, sp.getY(i) - 0.032);
     put(shoe, ft, SHOE_C);
     put(box(0.116, 0.026, 0.29, 0, -0.077, -0.06), ft, SOLE);
-    put(prism(0.066, 0.07, -0.05, 0.13, 8, 1.1), ft, SHOE_C, when(G.shoes, 4));
+    const boots = when(G.shoes, 4);                                       // the tall shaft on bare legs; inside long trousers one thinner than the hem
+    put(prism(0.066, 0.07, -0.05, 0.13, 8, 1.1), ft, SHOE_C, boots, when(G.bottom, 0, 3));
+    put(prism(0.053, 0.053, -0.45, -0.36, 7, 1, true), sh, SHOE_C, boots, when(G.bottom, 1, 2));
   }
   const geo = merge(list, false);
   for (const g of list) g.dispose();
@@ -278,6 +294,7 @@ export async function init(ctx) {
 attribute vec4 aPart;          // joint, colour slot, two variant conditions (group * 65536 + option mask)
 uniform sampler2D uChars;      // one row per character: joint matrices (3 texels each), colours, chosen variants
 varying vec3 vCol;
+varying vec3 vDisc;            // contact shadows: place on the quad (-1..1), strength (< 0: a rounded box); students (0, 0, 1)
 bool chOn(float code, vec4 s0, float s4) {
   int c = int(code + 0.5);
   if (c == 0) return true;
@@ -296,16 +313,40 @@ bool chOn(float code, vec4 s0, float s4) {
   vec4 q = vec4(chOn(aPart.z, s0, s4) && chOn(aPart.w, s0, s4) ? transformed : vec3(0.0), 1.0);
   transformed = vec3(dot(r0, q), dot(r1, q), dot(r2, q));
   objectNormal = vec3(dot(r0.xyz, objectNormal), dot(r1.xyz, objectNormal), dot(r2.xyz, objectNormal));
-  vCol = texelFetch(uChars, ivec2(${COL0} + int(aPart.y + 0.5), row), 0).rgb;`;
-  const mat = ctx.look.litMaterial({ vertexPars, vertexMain, fragmentPars: 'varying vec3 vCol;', fragmentMain: 'albedo = vCol;', uniforms: { uChars } });
+  bool disc = aPart.x > ${DISC - 0.5};
+  vDisc = disc ? vec3(position.xz, r1.y) : vec3(0.0, 0.0, 1.0);
+  vCol = disc ? vec3(0.0) : texelFetch(uChars, ivec2(${COL0} + int(aPart.y + 0.5), row), 0).rgb;`;
+  const opts = {
+    vertexPars, vertexMain, uniforms: { uChars }, blending: THREE.CustomBlending,
+    // Paths and streets can be drawn up to 10 cm over the ground a student or a bus stands on: bring the disc nearer along
+    // the line of sight, as if it lay that much higher, so it clears them and stays where it is on the screen.
+    vertexWorld: 'if (disc) wp.xyz += (uCamPos - wp.xyz) * min(0.1 / max(uCamPos.y - wp.y, 0.01), 0.2);',
+    fragmentPars: 'varying vec3 vCol; varying vec3 vDisc;',
+    fragmentMain: 'albedo = vCol; alpha = abs(vDisc.z) * (1.0 - smoothstep(0.2, 1.0, length(vDisc.z < 0.0 ? vDisc.xy * vDisc.xy : vDisc.xy)));',
+  };
+  // Two materials, one GL program: three keys programs on "opaque", so the students blend too, as (1, 0) = a plain write.
+  const mat = ctx.look.litMaterial(opts), contactMat = ctx.look.litMaterial({ ...opts, depthWrite: false, polygonOffset: [-2, -8] });
+  mat.blendSrc = THREE.OneFactor; mat.blendDst = THREE.ZeroFactor;
   const depthMat = ctx.look.depthMaterial({ vertexPars, vertexMain, uniforms: { uChars } });
   const geo = new THREE.InstancedBufferGeometry().copy(buildGeometry(ctx.utils.mergeGeometries));
   geo.instanceCount = 0;
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;                                             // instances are placed by the texture
-  mesh.onBeforeRender = sync;                                             // after every module moved its students
+  mesh.renderOrder = 4;                                                   // after their contact shadows, which so never paint the shoes
   ctx.addLayer('characters', mesh);
   ctx.castShadow(mesh, depthMat);
+  const cgeo = new THREE.InstancedBufferGeometry(), cpos = [], cpart = [];
+  for (let k = 0; k < NDISC; k++) for (const [x, z] of [[-1, -1], [-1, 1], [1, 1], [-1, -1], [1, 1], [1, -1]]) { cpos.push(x, 0, z); cpart.push(DISC + k, 0, 0, 0); }
+  cgeo.setAttribute('position', new THREE.Float32BufferAttribute(cpos, 3));
+  cgeo.setAttribute('normal', new THREE.Float32BufferAttribute(cpos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  cgeo.setAttribute('aPart', new THREE.Float32BufferAttribute(cpart, 4));
+  cgeo.instanceCount = 0;
+  const contacts = new THREE.Mesh(cgeo, contactMat);
+  contacts.frustumCulled = false;
+  contacts.renderOrder = 3;                                               // after the ground, the lawn's tufts and mulch
+  mesh.onBeforeRender = contacts.onBeforeRender = sync;                   // after every module moved its students
+  contacts.layers.enable(5);                                              // interiors.js LAYER: drawn indoors too
+  mesh.add(contacts);
 
   const chars = new Set(), free = [];
   let next = 0, synced = -1;
@@ -319,7 +360,27 @@ bool chOn(float code, vec4 s0, float s4) {
     d[o] = O.hairStyle.indexOf(look.hairStyle); d[o + 1] = O.hat.indexOf(look.hat); d[o + 2] = O.top.indexOf(look.top);
     d[o + 3] = O.bottom.indexOf(look.bottom); d[o + 4] = O.shoes.indexOf(look.shoes);
   }
-  function zeroJoints(slot) { data.fill(0, slot * TW * 4, (slot * TW + COL0) * 4); }
+  function zeroJoints(slot) {
+    data.fill(0, slot * TW * 4, (slot * TW + COL0) * 4);
+    data.fill(0, (slot * TW + DISC * 3) * 4, (slot * TW + DISC * 3 + 3) * 4);
+  }
+
+  // A contact quad in column k of a row: centre, heading, half width and length, ground slope (dy/dx, dy/dz), strength.
+  function disc(row, k, x, y, z, yaw, hw, hl, sx, sz, a) {
+    const c = Math.cos(yaw), s = Math.sin(yaw), o = (row * TW + (DISC + k) * 3) * 4, d = data;
+    d[o] = c * hw; d[o + 1] = 0; d[o + 2] = -s * hl; d[o + 3] = x;
+    d[o + 4] = (c * sx + s * sz) * hw; d[o + 5] = a; d[o + 6] = (c * sz - s * sx) * hl; d[o + 7] = y;
+    d[o + 8] = s * hw; d[o + 9] = 0; d[o + 10] = c * hl; d[o + 11] = z;
+  }
+  let nExtra = 0, wasExtra = 0;
+  const ground = ctx.ground?.visibleAt || ctx.heightAt;
+  ctx.contact = {
+    add(x, y, z, yaw, halfW, halfL, pitch = 0) {
+      const d = Math.hypot(x - camera.position.x, z - camera.position.z), row = nExtra >> 1, t = Math.tan(pitch);
+      if (d > 120 || row >= cap) return;
+      disc(row, 1 + (nExtra++ & 1), x, y + 0.03, z, yaw, halfW, halfL, t * Math.sin(yaw), -t * Math.cos(yaw), -0.5 * (1 - smooth(80, 120, d)));
+    },
+  };
 
   function make(look) {
     let slot = free.length ? free.pop() : next++;
@@ -423,11 +484,11 @@ bool chOn(float code, vec4 s0, float s4) {
   function sync() {
     if (synced === ctx.frame) return;
     synced = ctx.frame;
-    if (player.object.parent === scene) {                                 // the player follows the avatar exactly
+    if (player.object.parent === scene && A.mode !== 'ride') {                                 // the player follows the avatar exactly
       player.object.position.copy(A.pos); player.object.rotation.y = -A.yaw; player.object.updateMatrixWorld(true);
     }
     const d = data, dt = Math.max(ctx.dt, 1e-3);
-    let top = 0;
+    let top = 0, near = 0;
     for (const c of chars) {
       if (!shown(c.object)) { if (!c.hidden) { zeroJoints(c.slot); c.hidden = true; } continue; }
       c.object.updateWorldMatrix(true, false);
@@ -447,15 +508,30 @@ bool chOn(float code, vec4 s0, float s4) {
         d[o + 8] = m[2]; d[o + 9] = m[6]; d[o + 10] = m[10]; d[o + 11] = m[14];
       }
       top = Math.max(top, c.slot + 1);
+      // the contact shadow: none on a seat (riders hold landT at 0), smaller and fainter up to a 1.5 m jump, gone by 80 m
+      const x = w[12], y = w[13], z = w[14], far = Math.hypot(x - camera.position.x, z - camera.position.z), lift = c.air ? Math.max(0, y - col.groundAt(x, z, y)) / 1.5 : 0;
+      const a = c.landT === 0 ? 0 : 0.45 * Math.max(0, 1 - lift) * (1 - smooth(50, 80, far));
+      if (far < 25) near++;
+      let sx = 0, sz = 0, fy = y - lift * 1.5;
+      const g0 = a > 0 ? ground(x, z) : 0;
+      if (a > 0 && Math.abs(g0 - fy) < 0.25) {                  // outdoors, not on a floor or a step: lie along the slope
+        if (far < 30) { sx = (ground(x + 0.3, z) - ground(x - 0.3, z)) / 0.6; sz = (ground(x, z + 0.3) - ground(x, z - 0.3)) / 0.6; }
+        fy = Math.max(fy, g0);
+      }
+      const k = a > 0 ? 1 - 0.4 * lift : 0;
+      disc(c.slot, 0, x, fy + 0.02, z, yaw, 0.42 * k, 0.36 * k, sx, sz, a);
     }
-    geo.instanceCount = top;
+    geo.instanceCount = top; ctx.characters.near = near;
+    for (let i = nExtra; i < wasExtra; i++) disc(i >> 1, 1 + (i & 1), 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    cgeo.instanceCount = Math.max(top, (nExtra + 1) >> 1);
+    wasExtra = nExtra; nExtra = 0;
     const t = texs[turn = (turn + 1) % 3];
     t.needsUpdate = true;
     uChars.value = t;
     ctx.renderer.initTexture(t);                                          // upload now, outside any render pass
   }
 
-  ctx.characters = { make, randomLook, LOOK_OPTIONS, get count() { return chars.size; }, get texture() { return uChars.value; } };
+  ctx.characters = { make, randomLook, LOOK_OPTIONS, near: 0, get count() { return chars.size; }, get texture() { return uChars.value; } };
 
   // ---------------------------------------------- the player
   const player = make(A.look || DEFAULT_LOOK);
@@ -464,7 +540,7 @@ bool chOn(float code, vec4 s0, float s4) {
   A.LOOK_OPTIONS = LOOK_OPTIONS;
   A.look = player.look;
   A.applyLook = (look) => { const l = player.setLook(look); A.look = l; ctx.save.set('look', l); ctx.emit('player:look', l); return l; };
-  A.wear = (over) => { player.setLook(over ? { ...A.look, ...over } : A.look); };   // a round's outfit; not saved
+  A.wear = (over) => { A.worn = over; player.setLook(over ? { ...A.look, ...over } : A.look); };   // a round's outfit; not saved
   A.buffs = A.buffs || new Map();
 
   // ---------------------------------------------- walking
@@ -525,7 +601,7 @@ bool chOn(float code, vec4 s0, float s4) {
     // never lost: out of the world, under the terrain or broken numbers go back to solid ground
     if (!Number.isFinite(p.x + p.y + p.z)) { toSpawn(); return; }
     const cx = clamp(p.x, t.x0 + 20, t.xMax - 20), cz = clamp(p.z, t.z0 + 20, t.zMax - 20);
-    if (cx !== p.x || cz !== p.z || p.y < ctx.heightAt(cx, cz) - 1) {
+    if (cx !== p.x || cz !== p.z || p.y < Math.min(ctx.heightAt(cx, cz), ctx.ground?.visibleAt?.(cx, cz) ?? Infinity) - 1) {
       p.set(cx, ctx.heightAt(cx, cz), cz); col.resolve(p, RADIUS, HEIGHT); p.y = col.groundAt(p.x, p.z, p.y + 0.5);
       v.set(0, 0, 0); A.grounded = true;
     }
@@ -566,7 +642,13 @@ bool chOn(float code, vec4 s0, float s4) {
   bikePart(new THREE.CylinderGeometry(0.12, 0.15, 0.65, 12).rotateX(Math.PI / 2).translate(0, 1.09, 0.87), '#45494B');
   const bikeMesh = new THREE.Mesh(ctx.utils.mergeGeometries(parts), bikeMat);
   bike.add(bikeMesh); bike.visible = false; scene.add(bike); ctx.castShadow(bikeMesh);
-  ctx.characters.makeBikeMesh = () => bikeMesh.clone();
+  ctx.characters.makeBikeMesh = () => {   // other players' bikes; see multiplayer.js for userData
+    const o = bikeMesh.clone(), flame = exhaust.clone();
+    flame.visible = false;
+    o.add(flame);
+    Object.assign(o.userData, { seat: [0.9, 0.15], base: [0.75, 0], size: [0.35, 1.2], animate(dt, m) { flame.visible = m.v > 13; } });   // 10 m/s without the boost
+    return o;
+  };
   const exhaust = new THREE.Group();
   const flameMaterial = (color) => ctx.look.unlitMaterial({
     uniforms: { uFlame: { value: ctx.look.linV(color) } },
@@ -635,11 +717,16 @@ bool chOn(float code, vec4 s0, float s4) {
   if (A.mode === 'walk') ctx.emit('ui:buttons', { owner: 'player', buttons: BUTTONS });
 
   // ---------------------------------------------- footsteps (quiet, synthesised)
+  // [filter, Hz, seconds, gain, attack, heel thump] by what is underfoot (ctx.ground.coverAt)
+  const GRASS = ['lowpass', 900, 0.1, 1.8, 0.014, 0.7], HARD = ['bandpass', 2200, 0.04, 1.2, 0.002, 1.5], ROAD = ['bandpass', 1500, 0.05, 1.3, 0.003, 1.5], DIRT = ['bandpass', 1300, 0.09, 1.2, 0.008, 1];
+  const STEPS = { grass: GRASS, wood: GRASS, pitch: GRASS, dirt: DIRT, road: ROAD, parking: ROAD, water: ['lowpass', 1500, 0.18, 2, 0.02, 0.4] };
   function footstep(k) {
-    const au = ctx.audio;
+    const au = ctx.audio, p = A.pos;
     if (!au.ac) return;
-    au.noise({ dur: 0.05 + 0.03 * k, gain: 0.012 + 0.012 * k, filter: 'lowpass', f: 650 + Math.random() * 500, q: 0.7, attack: 0.004 });
-    au.tone({ type: 'sine', f: 95 + Math.random() * 25, f1: 55, dur: 0.06, gain: 0.012 * k, attack: 0.003 });
+    const onGround = !ctx.inside && p.y < (ctx.ground?.surfaceAt?.(p.x, p.z) ?? ctx.heightAt(p.x, p.z)) + 0.4;   // else a floor, steps or a roof
+    const [filter, f, dur, gain, attack, thump] = (onGround && STEPS[ctx.ground?.coverAt(p.x, p.z)]) || HARD;
+    au.noise({ dur: dur * (0.8 + 0.4 * k), gain: gain * (0.012 + 0.012 * k), filter, f: f * (0.85 + Math.random() * 0.3), q: 0.7, attack });
+    au.tone({ type: 'sine', f: 95 + Math.random() * 25, f1: 55, dur: 0.06, gain: 0.012 * k * thump, attack: 0.003 });
   }
 
   // ---------------------------------------------- camera rig

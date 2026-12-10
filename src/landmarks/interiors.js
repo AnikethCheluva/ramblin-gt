@@ -135,6 +135,7 @@ export async function build(ctx) {
       ctx.ui.toast(`${E.name} is closed for now`, 2500);
       S.busy = false; fade(false); return false;
     }
+    if (ctx.state === 'title' || (ctx.party?.playing && !instant)) { S.busy = false; fade(false); return false; }   // quit, or a party's round began, while the room was being built
     if (A.mode !== 'walk') A.setMode('walk');
     saved = { mask: cam.layers.mask, dist: A.cam.dist, before: ctx.scene.onBeforeRender, after: ctx.scene.onAfterRender };
     cam.layers.set(LAYER);
@@ -164,6 +165,8 @@ export async function build(ctx) {
     ctx.scene.onBeforeRender = saved.before; ctx.scene.onAfterRender = saved.after;
     A.cam.dist = saved.dist;
     room.group.visible = false;
+    // the room's signs give their GPU memory back; they upload again, behind the fade, on the next visit
+    room.group.traverse((o) => { for (const u of Object.values(o.material?.uniforms || {})) if (u.value?.isCanvasTexture && !Object.values(ctx.U).includes(u)) u.value.dispose(); });
     ctx.inside = null;
     if (ctx.activity === act) ctx.activity = null;
     if (move) {
