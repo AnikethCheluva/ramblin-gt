@@ -9,12 +9,15 @@ import { helpers } from './five_points.js';
 // wall 2.3 m behind that point.
 export const hall = [{ x: 55.7, y: 9.9, z: 70, yaw: L }, { x: 0, y: 4.5, z: -107.7, yaw: PI }];
 const W = 11.3, M = 5.5, G = 9.9, WA = -60, EA = 34, HW = 7.6, HE = 9.3, WO = -66;   // half width; floors; ends of the vault; flat ceilings; where the west walls open
-const CONC = '#7C7669', WALL = '#625C50', RIB = '#575145', RIB2 = '#4B463B', RED = '#6E2E20', FLOOR = '#5F473A', LAMP = '#FFF6E6';
+const CONC = '#6B665A', WALL = '#575248', RIB = '#50493F', RIB2 = '#3F3A31', RED = '#5E281C', FLOOR = '#46302A', LAMP = '#FFF6E6';
 export default async function build({ p, kit, pause, ...S }) {
   S = { p, ...S };
   const g = helpers(p, kit), S2 = [-1, 1], mir = (s, x0, z0, x1, z1) => s > 0 ? [x0, z0, x1, z1] : [-x1, z1, -x0, z0];
   for (const s of S2) p.tracks(s < 0 ? -11.9 : 7, s < 0 ? -7 : 11.9, [s * 8.97]);
-  p.platform(-7.31, 7.31, [-7.31, 7.31], { color: FLOOR, kind: 'brick', warn: '#EBC02F', pale: '#A7A196', side: '#4E4A43' });
+  p.platform(-7.31, 7.31, [-7.31, 7.31], { color: FLOOR, kind: 'brick', warn: '#EBC02F', pale: '#A7A196', side: '#6E6A60' });
+  // the floor shines: paler under the middle row of lamps and toward the daylight in the west (the same brick, 12 mm up)
+  const shine = (x0, z0, x1, z1, a, b, c, d) => p.quad([x0, 0.012, z0], [x1, 0.012, z0], [x1, 0.012, z1], [x0, 0.012, z1], 'up', FLOOR, 'brick', [a, b, c, d]);
+  for (const s of [-1, 1]) { const q = (z0, z1, m0, m1) => { const a = 1 + m0, b = 1 + m1; s > 0 ? shine(0, z0, 5.6, z1, a, 1, 1, b) : shine(-5.6, z0, 0, z1, 1, a, b, 1); }; q(-83, -62, 1.1, 0.55); q(-62, -40, 0.55, 0.3); q(-40, 30, 0.3, 0.3); q(30, 42, 0.3, 0); }
   // ---------------------------------------------------------------- walls: a smooth foot, a ledge, upright ribs, a pipe and the blue line
   for (const s of S2) {
     const cut = [[WO, END, 4], [-84, WO, 2.5]];                    // [from, to, top]: in the west only a low wall, then nothing
@@ -35,17 +38,17 @@ export default async function build({ p, kit, pause, ...S }) {
   for (const s of S2) kit.collider.box(s * 11.8, s > 0 ? (EA + 64) / 2 : 62, 1, s > 0 ? 64 - EA : 2 * (62 - EA), { y: M - 0.3, h: 5, walk: false });
   kit.collider.box(11.8, 82, 1, 12, { y: M - 0.3, h: 5, walk: false });
   // ---------------------------------------------------------------- the vault
-  const arc = (r) => p.arc(0, 6.3 - 28.9, r, r, PI / 2 + 0.402, PI / 2 - 0.402, 10), inner = arc(28.9), arch = arc(29.45), bw = 0.36, ribs = 40, step = (EA - WA) / ribs, ao = [0.85, 0.45, 0.45, 0.85];
+  const arc = (r) => p.arc(0, 6.3 - 28.9, r, r, PI / 2 + 0.402, PI / 2 - 0.402, 10), inner = arc(28.9), arch = arc(29.45), bw = 0.36, ribs = 40, step = (EA - WA) / ribs, ao = [0.85, 0.45, 0.45, 0.85], glow = (x) => 1.35 - 0.75 * Math.abs(x) / W;
   p.vault(arch, WA, EA, [0, 0], RED, undefined, 0.8);
   for (let i = 1; i < inner.length - 1; i++) {
     const [x, y] = inner[i], [X, Y] = arch[i];
-    p.flat(x - bw / 2, WA, x + bw / 2, EA, y - 0.01, false, CONC);
+    const k = glow(x); p.quad([x - bw / 2, y - 0.01, WA], [x + bw / 2, y - 0.01, WA], [x + bw / 2, y - 0.01, EA], [x - bw / 2, y - 0.01, EA], 'down', CONC, undefined, [k, k, k, k]);
     for (const s of S2) p.quad([x + s * bw / 2, y, WA], [X + s * bw / 2, Y, WA], [X + s * bw / 2, Y, EA], [x + s * bw / 2, y, EA], [x + s * 9, y, 0], CONC, undefined, ao);
   }
   await pause();
   for (let j = 0; j <= ribs; j++) {
     const z = min(EA - bw / 2, max(WA + bw / 2, WA + j * step));
-    p.vault(inner, z - bw / 2, z + bw / 2, [0, 0], CONC, undefined, 0.95);
+    for (let i = 1; i < arch.length; i++) { const a = glow(inner[i - 1][0]), b = glow(inner[i][0]); p.quad([...inner[i - 1], z - bw / 2], [...inner[i], z - bw / 2], [...inner[i], z + bw / 2], [...inner[i - 1], z + bw / 2], [0, 0, z], CONC, undefined, [a, b, b, a]); }
     for (let i = 1; i < arch.length; i++) for (const s of S2) p.quad([...inner[i - 1], z + s * bw / 2], [...inner[i], z + s * bw / 2], [...arch[i], z + s * bw / 2], [...arch[i - 1], z + s * bw / 2], [0, 4, z + s * 99], CONC, undefined, [0.85, 0.85, 0.45, 0.45]);
     if (j % 10 === 9) await pause();
   }
@@ -116,11 +119,15 @@ export default async function build({ p, kit, pause, ...S }) {
   const full = 'Sports, Entertainment and Convention District', a = 1.9, b = 0.36;
   for (const z of [-36, 4]) p.hang(full, 0, 3.2, z, 0, 4.3, 0.46, 6.1, [], { sub: 'State Farm Arena, GWCC     Mercedes-Benz Stadium' });
   for (const d of [1, -1]) {
-    for (const z of [-14, 22]) p.hang(TO.ew[d], d * 5.4, 3.2, z, 0, a, b, 5.7, DOTS.ew, { bg: BLUE });
+    for (const z of [-10, 14]) p.hang(TO.ew[d], d * 5.4, 3.2, z, 0, a, b, 5.7, DOTS.ew, { bg: BLUE });
     for (const z of [-30, 10]) S.boards.push(...p.board(d * 4.6, 3.3, z, 'ew', d, 5.8));
+    const z = d > 0 ? 30.5 : -50, X = d > 0 ? -2.7 : 0, at = (n, x, y, ...o) => p.sign(n, x, y, z + o[0] * 0.08, o[0] > 0 ? PI : 0, ...o.slice(1));   // both ways on one blue sign with a white strip
+    kit.box(X, 2.78, z, 4.6, 0.4, 0.14, BLUE, { shade: false, bottom: true }); kit.box(X, 2.56, z, 4.6, 0.2, 0.12, '#E9E6DC', { shade: false, bottom: true });
+    for (const x of [-1.9, 1.9]) kit.box(X + x, 3.18, z, 0.045, 3, 0.045, '#7E8184', { shade: false, top: false });
+    for (const f of S2) for (const e of S2) { at(TO.ew[e], X + e * 1.25, 2.98, f, 1.9, 0.36, { bg: BLUE }); at(e > 0 ? 'To Bankhead or H. E. Holmes' : 'To Five Points, Indian Creek', X + e * 1.25, 2.66, f, 1.9, 0.17, { bg: '#E9E6DC', fg: '#1B1D20', small: true, serif: true }); }
     p.hang(TO.ew[d], d * 5.4, 3.1, 70, 0, a, b, 4.35, DOTS.ew, { bg: BLUE }); p.hang(TO.ew[d], d * 5.4, 3.2, -76, 0, a, b, HW, DOTS.ew, { bg: BLUE });
   }
-  p.hang('EXIT   State Farm Arena', 0, 3.3, 29, 0, 2.4, 0.45, 6.1); p.hang('EXIT   State Farm Arena', 10, M + 2.7, 70, L, 2.4, 0.45, HE); p.hang('EXIT   State Farm Arena', -0.8, 3.2, 90, 0, 2.4, 0.45, 4.35);
+  p.hang('EXIT   State Farm Arena', 2.6, 3.1, 30.5, 0, 2.4, 0.45, 6.1); p.hang('EXIT   State Farm Arena', 10, M + 2.7, 70, L, 2.4, 0.45, HE); p.hang('EXIT   State Farm Arena', -0.8, 3.2, 90, 0, 2.4, 0.45, 4.35);
   p.hang('EXIT   Mercedes-Benz Stadium', 0, 4.0, -78, 0, 2.4, 0.45, HW); p.hang('All trains', 22, M + 2.6, 70, L, a, b, 8.9, DOTS.ew);
   // the brown steel box on the platform, with an emergency telephone, and the two-sided map stand
   kit.box(-1.5, 0, 17, 2.6, 2.5, 4.2, '#5A4B42', { solid: true, walk: false, top: true }); for (const s of S2) { kit.box(-1.5 + s * 1.31, 0.3, 17, 0.02, 1.9, 1.1, '#3E342E', { shade: false }); p.phone(-1.5 + s * 1.31, 15.7, s * R); }
@@ -128,14 +135,13 @@ export default async function build({ p, kit, pause, ...S }) {
   for (const [x, z] of [[-5, -79], [1.6, -38], [3.6, 25]]) p.bin(x, z); p.bin(1.5, 88.4);
 }
 
-// The cast concrete relief near the escalators: upright blocks, rings and steps in one tone. Our own composition.
+// The round relief near the escalators (Julian Harris, 1979, is the real one): a tilted field of flat facets and steps in pale
+// stone on a wall of broad plank-marked sheets. Our own composition.
 function relief(p) {
-  const at = (u, t, d) => [-W + 0.02 + d, M + 0.5 + t, 62.5 + u], tone = ['#8F897A', '#7F796B', '#9A9484'];
-  p.strip(at, [[0, 0], [12, 0]], [[0, 2.7], [12, 2.7]], 0, 0.1, '#6E6859');
-  for (let i = 0, u = 0.25; u < 11.5; i++) {
-    const w = 0.5 + (i * 7 % 5) * 0.14, h = 0.9 + (i * 5 % 7) * 0.22, d = 0.16 + (i * 3 % 4) * 0.06;
-    p.strip(at, [[u, 0.12], [u + w, 0.12]], [[u, h], [u + w, h]], 0.1, d, tone[i % 3]);
-    if (i % 2) { const r = w * 0.42; p.strip(at, p.arc(u + w / 2, h + r + 0.12, r, r, 0, 2 * PI, 10), p.arc(u + w / 2, h + r + 0.12, r * 0.55, r * 0.55, 0, 2 * PI, 10), 0.1, 0.24, tone[(i + 1) % 3]); }
-    u += w + 0.06;
-  }
+  const at = (u, t, d) => [-W + 0.02 + d, M + t, 68.5 + u], tone = ['#A08C74', '#94806A', '#AB9780'], r = 1.35, y = 1.95, rim = (a) => [Math.cos(a) * r, y + Math.sin(a) * r];
+  for (let i = 0; i < 8; i++) p.strip(at, [[-5 + i * 1.25, 0.04], [-3.76 + i * 1.25, 0.04]], [[-5 + i * 1.25, 3.72], [-3.76 + i * 1.25, 3.72]], 0, 0.05, i % 2 ? '#8A7C68' : '#837562');
+  p.strip(at, p.arc(0, y, r, r, 0, PI, 14), p.arc(0, y, r, r, 0, -PI, 14), 0.05, 0.16, tone[1]);
+  const inside = (f, g, d, c) => p.strip(at, f, g, 0.16, d, c), on = (a, k) => [Math.cos(a) * r * k, y + Math.sin(a) * r * k];
+  for (let i = 0; i < 6; i++) { const a = 1.9 + i * 0.2, b = 5.1 - i * 0.16; inside([on(a, 0.95), on(a + 0.12, 0.95)], [on(b, 0.5 + 0.06 * i), on(b - 0.1, 0.5 + 0.06 * i)], 0.19 + 0.02 * (i % 3), tone[i % 3]); }   // long slanting steps
+  for (const [a, k, b, l, c, m, e, d, q] of [[0.1, 0.94, 1.0, 0.94, 0.8, 0.35, 0, 0.26, 2], [1.1, 0.94, 1.7, 0.94, 1.5, 0.3, 0.9, 0.22, 0], [5.3, 0.94, 6.1, 0.94, 5.9, 0.3, 5, 0.28, 0], [4.2, 0.94, 5.1, 0.94, 4.9, 0.4, 4, 0.24, 2], [0.4, 0.28, 2.2, 0.3, 5.4, 0.25, 3.6, 0.33, 2]]) inside([on(a, k), on(b, l)], [on(e, m), on(c, m)], d, tone[q]);
 }

@@ -1,14 +1,14 @@
 // Dark plank-marked concrete, brown pavers and black slats; daylight falls on both track walls through slots from the tall fare hall
 // above, and the wall across the northbound track carries reliefs. East of the hall a low passage leads to the buses, and above them
 // a covered walk with coloured glass leads to the arts plaza. Plan and steps: OpenStreetMap; heights and looks: photos of 2005 to
-// August 2026 (the planned renewal was still on paper in December 2026).
+// August 2026 (the renewal is still in design: MARTA's project page, 10 December 2026).
 import { END, BED } from '../parts.js';
 import { rng, arcPts, PI, sin, cos, min, max, abs, L, R } from './common.js';
 
 const W = 8.15, IN = 4.9, T = 3.95, G = 4.8, ROOF = G + 6.5, H0 = -40, H1 = 56;   // track walls; edge of the slab over the island; its slats; hall floor and roof, ends of the hall
 const B = 9.4, BX0 = -40, BX1 = -20, BZ0 = -50, BZ1 = 20, CAN = 13.3;             // bus level and its canopy
 const P = 13.8, PX0 = -57.7, PX1 = -27, PZ0 = -13, PZ1 = 5, PH = 3.7;             // the walk to the plaza
-const conc = '#7F7B72', dim = '#4B4843', pale = '#928E85', floor = '#554C44', paver = '#665B51', tilew = '#E4E2DA', steel = '#B4B7B5', lamp = '#FFF1D2', black = '#1F2023', ORANGE = '#CC7022';
+const conc = '#82817A', dim = '#464541', pale = '#95948D', floor = '#554C44', paver = '#665B51', tilew = '#E4E2DA', steel = '#B4B7B5', lamp = '#FFF1D2', ORANGE = '#CC7022';
 
 // Where you stand after coming in from the street, in the order of doors.js; yaw = the way you face. The door is in the
 // wall 2.3 m behind that point.
@@ -70,7 +70,7 @@ export default async function build({ p, kit, pause, ...S }) {
     for (let i = 1; i < U.length; i++) {
       const [a, b] = [U[i - 1], U[i]], za = f + s * a, zb = f + s * b, k = 0.86 + rnd() * 0.16;
       for (const q of [-1, 1]) p.quad([x + q * w / 2, base, za], [x + q * w / 2, base, zb], [x + q * w / 2, top(b), zb], [x + q * w / 2, top(a), za], [x + q * 9, base, za], conc, undefined, [k * 0.8, k * 0.8, k, k]);
-      p.quad([x - w / 2, top(a), za], [x + w / 2, top(a), za], [x + w / 2, top(b), zb], [x - w / 2, top(b), zb], 'up', '#A09A8C');
+      p.quad([x - w / 2, top(a), za], [x + w / 2, top(a), za], [x + w / 2, top(b), zb], [x - w / 2, top(b), zb], 'up', '#A09E95');
       C.box(x, (za + zb) / 2, w, abs(zb - za) + 0.02, { y: base - 0.3, h: top(b) - base + (out.length && b > 0 ? 1.9 : 0.3), walk: false });   // beside the tracks higher than it looks: a leap down the stairs clears any wall
     }
     for (const q of out) joints('x', x + q * w / 2, min(f - s * lead, t), max(f - s * lead, t), base, (z) => top((z - f) * s), q);
@@ -78,7 +78,7 @@ export default async function build({ p, kit, pause, ...S }) {
   };
   for (const [x0, x1, f, t, mid, ...parts] of BANKS) {
     const s = Math.sign(t - f), len = abs(t - f), yaw = s > 0 ? PI : 0;
-    for (const [k, x, w] of parts) k === 'e' ? p.escalator(x, f, 0, G, yaw, { len, w }) : p.flight(x, f, 0, G, yaw, { len, w, color: '#A19B8D', tube: steel });
+    for (const [k, x, w] of parts) k === 'e' ? p.flight(x, f, 0, G, yaw, { len, w, rise: 0.2, color: '#4A4C4F', riser: '#36383A', lanes: 1, cheeks: [-1, 1], cheek: '#33363A', hp: 0.85, t: 0.3, rail: '#191B1D' }) /* an escalator with dark sides */ : p.flight(x, f, 0, G, yaw, { len, w, color: '#9E9C94', tube: steel });
     cheek(x0 + 0.13, f, t, 0, G, 0.26, 2, [-1]); cheek(x1 - 0.13, f, t, 0, G, 0.26, 2, [1]); for (const x of mid) cheek(x, f, t, 0, G, 0.36);
     wz(t, x0, x1, 0, T + 0.2, s, conc); joints('z', t, x0, x1, 0, T, s);                          // closed behind
     p.rimWalls(x0, min(f, t), x1, max(f, t), T, G - 0.5, conc, undefined, open);
@@ -206,10 +206,10 @@ export default async function build({ p, kit, pause, ...S }) {
   // stairs and an escalator south, up into the bus level
   {
     const [a, t, b, f] = WELL, len = f - t;
-    p.flight(-29.4, f, G, B, 0, { len, w: 2.1, color: '#A19B8D', tube: steel }); p.escalator(-32.2, f, G, B, 0, { len, w: 1.1 });
+    p.flight(-29.4, f, G, B, 0, { len, w: 2.1, color: '#9E9C94', tube: steel }); p.escalator(-32.2, f, G, B, 0, { len, w: 1.1 });
     cheek(-30.8, f, t, G, B, 0.7, 0.3);
     for (const [x, d] of [[a, 1], [b, -1]]) { wx(x, t, f, G, B, d, tilew, 'tile'); C.box(x - d * 1.6, (t + f) / 2, 3, len + 2, { y: G - 1, h: B - G + 0.9, walk: false }); } wz(t, a, b, G, B - 0.4, 1, conc); wz(f, a, b, G + CH, B, -1, conc, 'plain', open);
-    for (const x of [a + 0.17, b - 0.1]) for (let i = 0; i < 8; i++) C.box(x, f - len * (i + 0.5) / 8, 0.2, len / 8, { y: G, h: (B - G) * (i + 1) / 8 + 1, walk: false });
+    for (const [x, w] of [[a + 0.17, 0.2], [b - 0.1, 0.2], [-31.07, 1.2]]) for (let i = 0; i < 8; i++) C.box(x, f - len * (i + 0.5) / 8, w, len / 8, { y: G, h: (B - G) * (i + 1) / 8 + 1, walk: false });   // the last one fills the slot between escalator and stairs
   }
 
   // ---------------------------------------------------------------- the bus level
@@ -236,7 +236,7 @@ export default async function build({ p, kit, pause, ...S }) {
   await pause();
 
   // ---------------------------------------------------------------- up to the walk over the bus lane, and the plaza
-  const up = (kind, x, f, t) => { const yaw = t > f ? PI : 0, len = abs(t - f); kind === 'e' ? p.escalator(x, f, B, P, yaw, { len, w: 1.1 }) : p.flight(x, f, B, P, yaw, { len, w: 2.2, color: '#A19B8D', tube: steel }); };
+  const up = (kind, x, f, t) => { const yaw = t > f ? PI : 0, len = abs(t - f); kind === 'e' ? p.escalator(x, f, B, P, yaw, { len, w: 1.1 }) : p.flight(x, f, B, P, yaw, { len, w: 2.2, color: '#9E9C94', tube: steel }); };
   up('e', -36.6, -21.6, PZ0); cheek(-37.6, -21.6, PZ0, B, P, 0.2, 1); cheek(-35.6, -21.6, PZ0, B, P, 0.2, 1);
   up('s', -29.6, 13.6, PZ1); up('e', -32.2, 13.6, PZ1); for (const x of [-33.3, -31, -28.4]) cheek(x, 13.6, PZ1, B, P, x === -31 ? 0.5 : 0.2, 1);
   wz(PZ0, -37.7, -35.5, B, CAN, 1, conc); wz(PZ1, -33.4, -28.3, B, CAN, -1, conc);
@@ -256,6 +256,7 @@ export default async function build({ p, kit, pause, ...S }) {
   window6(p, kit, art, PZ1, P);
   wz(PZ1, ...art, P, Y1, -1, '#1B1C1E', 'plain'); rail(art[0], PZ1 - 0.6, art[1], PZ1 - 0.6, P, bars);
   for (const x of [-50, -43, -35]) p.disc(x, Y1 - 0.8, -4, 0.22, lamp);
+  kit.box(0, 2.14, 21.96, 2.3, 0.2, 0.08, '#E9E6DC', { shade: false, bottom: true, ao: [1, 1] }); p.sign('Maps and Information', 0.5, 2.24, 21.9, 0, 1.2, 0.18, { bg: '#E9E6DC', fg: '#1B1D20', small: true, serif: true });   // over the rider information (painted last: the canvas is full)
   brown('EXIT  Arts Center', -47, -4.2, R, P + 2.6, P + PH); brown('↑  All Trains', -40, -4.2, L, P + 2.6, P + PH);
 }
 
@@ -271,13 +272,13 @@ function person(p, at, x, y, h, lean, dark, fill, w = 0.026, folds = 1) {
   const mid = (t) => x + lean * t + 0.03 * h * sin(t * 7 + x * 5), side = (k) => BODY.map(([t, a]) => [mid(t) + k * a * h, y + t * h]), r = h * 0.085, hx = mid(0.9) + lean * 0.1, hy = y + h * 0.92;
   p.strip(at, side(-1), side(1), 0.012, 0.022, fill);
   for (const k of [-1, 1]) { line(p, at, side(k), w, dark, 0.034); for (let i = 1; i <= folds; i++) line(p, at, side(k * (1 - i / (folds + 0.6))).slice(0, 6), w * 0.8, dark, 0.034); }
-  const o = arcPts(hx, hy, r, 0, 2 * PI, 8); line(p, at, o, w, dark, 0.034); line(p, at, arcPts(hx, hy, r * 1.55, -0.4, PI * 0.95, 4), w * 0.8, dark, 0.034);
+  const o = arcPts(hx, hy, r, 0, 2 * PI, 8); line(p, at, o, w, dark, 0.034); line(p, at, arcPts(hx, hy, r * 1.55, -0.4, PI * 0.95, 3), w * 0.8, dark, 0.034);
 }
 // Eight tall panels, w long and h high: wheels over ripples, trains head on, people under rays, beams; pale concrete, a few dull colours.
 function relief(p, at, w, h, rnd) {
-  const n = 8, q = w / n, dark = '#4C463A', tone = ['#6F7D60', '#978249', '#643F36', '#7A8870', '#666A64'], fill = ['#857F70', '#7B7567', '#8B8473'], pick = (a) => a[Math.floor(rnd() * a.length)], to = (u, t) => at(u, t, 99);
+  const n = 8, q = w / n, dark = '#4C463A', tone = ['#6F7D60', '#978249', '#643F36', '#7A8870', '#666A64'], fill = ['#8A877C', '#7D7A70', '#918E83'], glaze = ['#8DA097', '#8F766B', '#A69A7E', '#7C8F87', '#A48E74'], pick = (a) => a[Math.floor(rnd() * a.length)], to = (u, t) => at(u, t, 99);
   const patch = (c, ...pts) => p.quad(...pts.map(([u, t]) => at(u, t, 0.015)), to(...pts[0]), c), box = (x0, y0, x1, y1, c = pick(tone)) => patch(c, [x0, y0], [x1, y0], [x1, y1], [x0, y1]);
-  p.quad(at(0, 0, 0.005), at(w, 0, 0.005), at(w, h, 0.005), at(0, h, 0.005), to(0, 0), '#A19C90');
+  p.quad(at(0, 0, 0.005), at(w, 0, 0.005), at(w, h, 0.005), at(0, h, 0.005), to(0, 0), '#A3A198');
   line(p, at, [[0, 0], [w, 0], [w, h], [0, h], [0, 0.02]], 0.06, '#4A463C', 0.04);
   for (let i = 1; i < n; i++) line(p, at, [[i * q, 0], [i * q, h]], 0.04, '#4A463C', 0.04);
   const draw = (...pts) => line(p, at, pts, 0.026, dark), arc = (x, y, r, a, b, m = 5) => line(p, at, arcPts(x, y, r, a, b, m), 0.026, dark);
@@ -299,7 +300,9 @@ function relief(p, at, w, h, rnd) {
       box(c - e * 0.9, h * 0.6, c - e * 0.1, h * 0.7); draw([c - e, h * 0.5], [c - e * 0.6, h * 0.5], [c - e * 0.6, h * 0.56], [c - e * 0.2, h * 0.56], [c - e * 0.2, h * 0.62], [c + e * 0.2, h * 0.62], [c + e * 0.2, h * 0.68], [c + e, h * 0.68]);
       for (let j = 0; j < 4; j++) arc(c + e * 0.45, h * 0.56, 0.1 + j * 0.08, -0.5, PI * 1.1, 5);
     }
-    for (const [x, m] of i % 2 ? [[-0.55, 0.44], [0.5, 0.5]] : [[-0.6, 0.48], [0.05, 0.4], [0.64, 0.46]]) person(p, at, c + e * x, 0.07, h * (m + rnd() * 0.06), (rnd() - 0.5) * 0.16, dark, pick(fill));
+    for (const x of [i % 2 ? -0.02 : -0.3]) patch(pick(glaze), [c + e * (x - 0.3 * rnd()), 0.06], [c + e * (x + 0.45), 0.06], [c + e * (x + 0.2), h * (0.2 + 0.2 * rnd())], [c + e * (x - 0.2), h * (0.14 + 0.2 * rnd())]);
+    const tall = i % 2 ? [[-0.5, 0.5], [0.48, 0.55]] : [[-0.58, 0.52], [0.02, 0.43], [0.62, 0.5]], lit = Math.floor(rnd() * 4);   // now and then one in a glazed coat
+    tall.forEach(([x, m], k) => person(p, at, c + e * x, 0.07, h * (m + rnd() * 0.06), (rnd() - 0.5) * 0.24, dark, k === lit ? pick(glaze) : pick(fill), 0.032));
   }
 }
 // The wall at the end of the passage: five plain panels, a crowd in grooves under a fan of lines.

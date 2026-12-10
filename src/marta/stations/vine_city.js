@@ -1,9 +1,10 @@
 // Vine City: an island between two rows of tan brick columns, a line of light boxes whose steel runs through the rainbow, raw
-// concrete behind the trains and, past the house, an open cut to the west. -z = west, +x = north.
+// concrete behind the trains (films of 2024 to 2026; the blue and purple panels of older photographs are gone) and, past the house,
+// an open cut to the west. -z = west, +x = north.
 // In the middle row from west to east: escalator, stair, lift, a plant room, second escalator; order and spacing (bays of 12 m)
 // are counted from a walk filmed in 2024, the house from OpenStreetMap; heights and the plan of the house are estimates.
 import { END, BED } from '../parts.js';
-import { PI, L, R, sin, cos, min, max, arcPts } from './common.js';
+import { PI, L, R, sin, cos, min, max, arcPts, rng } from './common.js';
 
 const G = 10.1, H = G + 4.9, W = 8.95, T = 4.35, CUT = -33.6, RUN = 17;   // floor and roof of the house; track walls; slab over the tracks; where the cut opens; length of a flight
 const BRICK = '#A98049', PAVE = '#A2896A', STONE = '#868886', CONC = '#837E71', DARK = '#38352F', STEEL = '#A3A8AB', GREY = '#3E464D', WHITE = '#DCDAD2';
@@ -20,7 +21,7 @@ export default async function build({ p, kit, pause, ...S }) {
   const solid = kit.collider.box, dark = { shade: false, top: false }, brick = (ax, az, bx, bz, y0, y1, o) => p.wall(ax, az, bx, bz, y0, y1, BRICK, 'brick', { solid: false, ...o });
   // ------------------------------------------------------------------ tracks and platform
   for (const s of [-1, 1]) p.tracks(s < 0 ? -W : 4.7, s < 0 ? -4.7 : W, [s * 6.64], { third: s });
-  p.platform(-4.98, 4.98, [-4.98, 4.98], { color: PAVE, kind: 'brick', warn: '#E9BC22', pale: '#9B9A93' });
+  p.platform(-4.98, 4.98, [-4.98, 4.98], { color: PAVE, kind: 'paver', warn: '#E9BC22', pale: '#9B9A93' });
   for (const s of [-1, 1]) for (const x of [2.25, 1.14]) p.flat(s * x - 0.15, -END, s * x + 0.15, END, 0.012, true, STONE, 'stone');
   const cols = []; for (let z = WEST - 60; z < END; z += 12) cols.push(z);
   for (const z of cols) for (const s of [-1, 1]) p.flat(min(s * 1.29, s * 3.91), z - 0.15, max(s * 1.29, s * 3.91), z + 0.15, 0.014, true, STONE, 'stone');
@@ -41,9 +42,19 @@ export default async function build({ p, kit, pause, ...S }) {
     for (let z = -30; z < END; z += 6.1) p.sign('Vine City', in_(0.17), 1.96, z, yaw, 0.9, 0.17, { bg: GREY, small: true });
     // the cut: lower concrete, ivy on the bank, the sky
     wall(-END, CUT, 3.2, '#8A8678'); const sky = (a, b, c, d) => p.quad(a, b, c, d, [0, 3, -60], '#8D8A80', 'window', undefined, [0.3, 0.2, 0.7, 0.2, 0.7, 0.8, 0.3, 0.8]);
-    p.quad([x, 3.2, -END], [x, 3.2, CUT], [s * 13.5, 8.6, CUT], [s * 13.5, 8.6, -END], [0, 6, -60], '#3C5A2F'); for (let z = -END; z < CUT - 1; z += 1.1) if (z * z % 1.9 < 1.35) p.quad([in_(0.03), 3.22, z], [in_(0.03), 3.22, z + 1.1], [in_(0.03), 3 - (z * z) % 1.7, z + 1], [in_(0.03), 2.9 - (z * z) % 1.5, z + 0.1], [0, 2, z], z * z % 1.3 < 0.6 ? '#33502A' : '#3C5A2F');
+    p.quad([x, 3.2, -END], [x, 3.2, CUT], [s * 13.5, 8.6, CUT], [s * 13.5, 8.6, -END], [0, 6, -60], '#2C4423', 'carpet');
+    const rnd = rng(s * 50 + 977), green = () => ['#35532A', '#456B34', '#2B4523', '#557A3E'][Math.floor(rnd() * 4)];
+    for (let k = 0, n = 0; k < 5; k++) for (let z = -END + rnd(); z < CUT - 0.6; z += 0.9 + 0.8 * rnd()) {   // clumps up the bank, each a little proud of the ones round it
+      const v = min(0.96, 0.08 + 0.2 * k + 0.12 * rnd()), r = 0.75 + 0.5 * rnd(), d = 0.05 + (n++ % 9) * 0.02, c = green(), a0 = rnd() * 6, at = (a, f) => [s * (W + 4.55 * v + (cos(a) * r * f) * 0.645 - 0.765 * d), 3.2 + 5.4 * v + cos(a) * r * f * 0.765 + 0.645 * d, min(CUT - 0.02, max(-END, z + sin(a) * r * f))];
+      const q = Array.from({ length: 8 }, (_, i) => at(a0 + i * PI / 4, i % 2 ? 0.72 + 0.15 * rnd() : 1)); for (const [a, b, e, f] of [[0, 1, 2, 3], [0, 3, 4, 7], [4, 5, 6, 7]]) p.quad(q[a], q[b], q[e], q[f], [0, 12, z], c, 'carpet');
+    }
+    for (let z = -END; z < CUT - 1; z += 0.35 + 0.75 * rnd() * rnd()) {    // and shoots of uneven length over the edge of the wall, bare concrete between them
+      const w = 0.3 + 0.45 * rnd(), l = 0.15 + 1.25 * rnd() ** 2, d = 0.03 + 0.05 * rnd(), c = green(), m = z + w * (0.3 + 0.4 * rnd()), X = in_(d);
+      p.quad([X, 3.5, z], [X, 3.5, z + w], [X, 3.25 - l * 0.55, z + w * 0.95], [X, 3.25 - l * 0.5, z + w * 0.06], [0, 3, z], c, 'carpet'); p.quad([X, 3.25 - l * 0.5, z + w * 0.06], [X, 3.25 - l * 0.55, z + w * 0.95], [X, 3.2 - l, m + 0.07], [X, 3.2 - l, m - 0.05], [0, 3, z], c, 'carpet');
+    }
     sky([s * 13.5, 8.6, -END], [s * 13.5, 8.6, CUT], [s * 13.5, 13, CUT], [s * 13.5, 13, -END]);
     p.quad([s * 5.3, T, CUT], [s * 13.5, T, CUT], [s * 13.5, 13, CUT], [s * 5.3, 13, CUT], [0, 6, -60], CONC); p.quad([s * 5.3, 4.2, -END], [s * 13.5, 4.2, -END], [s * 13.5, 13, -END], [s * 5.3, 13, -END], [0, 6, -60], '#3F5B33');
+    for (const [z, y] of [[CUT, T], [-END, 4.2]]) p.quad([s * (W - 0.05), 3, z], [s * 13.5, 3, z], [s * 13.5, y, z], [s * (W - 0.05), y, z], [0, 6, -60], z === CUT ? CONC : '#3F5B33');   // beside the tunnels' mouths
     kit.box(s * 5.3, 3.75, (CUT - END) / 2, 0.24, 1, CUT + END, CONC, { shade: false, bottom: true });
   }
   p.quad([-13.5, 13, -END], [13.5, 13, -END], [13.5, 13, CUT], [-13.5, 13, CUT], 'down', '#8D8A80', 'window', undefined, [0.3, 0.7, 0.7, 0.7, 0.7, 0.8, 0.3, 0.8]);
@@ -86,11 +97,12 @@ export default async function build({ p, kit, pause, ...S }) {
         solid(s * 1.27, z(from / 2), 1.18, from + 2, { y: 2.8, h: 3.7, walk: false }); }   // up to the beam: nobody jumps from the steps over the side onto the track
     } else p.flight(0, zf, 0, G, yaw, { len: RUN, w: 2.2, color: '#CBC3B2', riser: '#A69E8E', tube: '#A77C47' });
     for (const s of [-1, 1]) {
-      const pts = [from, (4.7 - 3.1) / k, U].filter((u) => u >= from), face = (u, v) => p.quad([s * xi, 0, z(u)], [s * xi, 0, z(v)], [s * xi, roof(v), z(v)], [s * xi, roof(u), z(u)], [0, 2, z(u)], BRICK, 'brick');
+      const pts = [from, (4.7 - 3.1) / k, to, U].filter((u) => u >= from).sort((a, b) => a - b), foot = (u) => (u >= to ? 4.65 : 0), face = (u, v) => p.quad([s * xi, foot(u), z(u)], [s * xi, foot(u), z(v)], [s * xi, roof(v), z(v)], [s * xi, roof(u), z(u)], [0, 2, z(u)], BRICK, 'brick');
       for (let i = 0; i + 1 < pts.length; i++) face(pts[i], pts[i + 1]);
-      p.quad([s * xi, 0, z(U)], [s * xi, 0, z(RUN)], [s * xi, G, z(RUN)], [s * xi, G, z(U)], [0, 2, z(U)], BRICK, 'brick');
+      p.quad([s * xi, foot(U), z(U)], [s * xi, foot(U), z(RUN)], [s * xi, G, z(RUN)], [s * xi, G, z(U)], [0, 2, z(U)], BRICK, 'brick');
       p.quad([s * xo, 0, z(from)], [s * xo, 0, z(to)], [s * xo, 3.3, z(to)], [s * xo, 3.3, z(from)], [s * 99, 1, z(from)], BRICK, 'brick'); p.quad([s * xi, 0, z(from)], [s * xo, 0, z(from)], [s * xo, 3.3, z(from)], [s * xi, 3.3, z(from)], [0, 1, z(-99)], BRICK, 'brick');
-      solid(s * 1.39, z((from + to) / 2), 0.54, to - from, { y: -0.3, h: 5, walk: false }); solid(s * 1.39, z((from + RUN) / 2), 0.54, RUN - from, { y: 4.7, h: G - 3.6, walk: false });
+      const [m, t] = escalator ? [1.17, 0.98] : [1.39, 0.54];    // in to the balustrade: no slot a running jump could end in
+      solid(s * m, z((from + to) / 2), t, to - from, { y: -0.3, h: 5, walk: false }); solid(s * m, z((from + RUN) / 2), t, RUN - from, { y: 4.7, h: G - 3.6, walk: false });
       kit.box(s * (xo + 0.012), 0, z((from + to) / 2), 0.03, 0.14, to - from, '#2A2B2C', { shade: false });
       p.parapet(s * 1.39, z(U), s * 1.39, z(RUN - 0.4), G, 1.15, 0.54, BRICK, 'brick');
     }
@@ -124,7 +136,7 @@ export default async function build({ p, kit, pause, ...S }) {
     for (const z of [-14, 13, 47]) S.boards.push(...p.board(s * 3.4, 2.85, z, 'ew', s, T));
   }
   for (const z of [WEST - 0.1, EAST + 0.1, STAIR - 0.1]) {
-    kit.box(0, 2.36, z, 2.2, 0.66, 0.16, GREY, { shade: false, bottom: true, ao: [1, 1] }); kit.box(0, 2.36, z, 2.16, 0.24, 0.18, '#E6E4DC', { shade: false, bottom: true, ao: [1, 1] }); for (const s of [-0.8, 0.8]) kit.box(s, 3, z, 0.045, 1.7, 0.045, '#7E8184', { ...dark });
+    kit.box(0, 2.36, z, 2.2, 0.66, 0.16, GREY, { shade: false, bottom: true, ao: [1, 1] }); kit.box(0, 2.35, z, 2.16, 0.25, 0.18, '#E6E4DC', { shade: false, bottom: true, ao: [1, 1] }); for (const s of [-0.8, 0.8]) kit.box(s, 3, z, 0.045, 1.7, 0.045, '#7E8184', { ...dark });
     for (const g of [-1, 1]) for (const [way, last, x] of [['Westbound', 'To H.E. Holmes', 0.55], ['Eastbound', 'To Five Points', -0.55]]) {   // over the side its trains are on
       p.sign(way, x, 2.81, z + g * 0.095, g > 0 ? PI : 0, 1.06, 0.3, { bg: GREY }); p.sign(last, x, 2.48, z + g * 0.105, g > 0 ? PI : 0, 1.06, 0.2, { bg: '#E6E4DC', fg: '#1B1D20', small: true });
     }
@@ -139,7 +151,7 @@ export default async function build({ p, kit, pause, ...S }) {
 // ------------------------------------------------------------------ the house: brick below, glass above, white trusses under a steel roof
 async function house({ p, kit, pause, brick, solid }) {
   const X0 = -9, X1 = 9.9, Z0 = -9.5, Z1 = 59.7, top = G + 2.5, U = 11.1, hole = (a, b) => [-1.12, min(a, b), 1.12, max(a, b)], pal = { shade: false, bottom: true };
-  p.deck(X0, Z0, X1, Z1, G, { t: 0.45, color: '#8F6A52', kind: 'brick', under: null, rim: BRICK, holes: [hole(WEST + U, WEST + RUN), hole(STAIR + U, STAIR + RUN), hole(EAST - U, EAST - RUN)] });
+  p.deck(X0, Z0, X1, Z1, G, { t: 0.45, color: '#8F6A52', kind: 'paver', under: null, rim: BRICK, holes: [hole(WEST + U, WEST + RUN), hole(STAIR + U, STAIR + RUN), hole(EAST - U, EAST - RUN)] });
   p.soffit(X0, Z0, X1, Z1, H, '#C9C7BF');
   for (const x of [X0, X1]) { const s = x > 0 ? 1 : -1, [a, b] = s > 0 ? [Z0, Z1] : [Z1, Z0]; brick(x, a, x, b, G, top, { solid: true }); p.wall(x, a, x, b, top, H, '#B9B7AF', undefined, { solid: false }); kit.window(x - s * 0.03, Z0 + 0.3, x - s * 0.03, Z1 - 0.3, { y: top + 0.1, h: 1.5, pane: 1.5, face: [-s, 0], frame: WHITE }); }
   for (const [z, f] of [[Z0, 1], [Z1, -1]]) { const [a, b] = f > 0 ? [X0, X1] : [X1, X0]; brick(a, z, b, z, G, top, { solid: true }); p.wall(a, z, b, z, top, H, '#B9B7AF', undefined, { solid: false }); kit.window(X0 + 0.3, z + f * 0.03, X1 - 0.3, z + f * 0.03, { y: top + 0.1, h: 1.5, pane: 1.5, face: [0, f], frame: WHITE }); }

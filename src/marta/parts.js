@@ -161,7 +161,7 @@ export function makeParts(kit, atlas = { cells: new Map(), x: 0, y: 0 }) {
     quad(P(e / k, -w / 2, y0), P(e / k, w / 2, y0), P(L, w / 2, y1 - e), P(L, -w / 2, y1 - e), 'down', color, undefined, [0.5, 0.5, 0.7, 0.7]);
     quad(P(L, -w / 2, y1 - e), P(L, w / 2, y1 - e), P(L, w / 2, y1), P(L, -w / 2, y1), P(L + 99, 0, y1), color, undefined, [0.7, 0.7, 0.7, 0.7]);
     const side = (v, hh, tt, col, kd, bs, railing) => {        // railing: how far from its middle the handrails lie
-      const top = (u) => y0 + u * k + r * 0.5 + hh, e = lanes ? 0 : 0.3, hang = bs === null, low = (u) => (hang ? max(y0, y0 + u * k - 0.4) : bs), cap = [1, 1, 1, 1];
+      const top = (u) => y0 + u * k + r * 0.5 + hh, e = lanes ? 0 : 0.3, hang = bs === null, low = (u) => (hang ? max(y0, y0 + u * k - 0.4) : bs);
       for (const s of [-1, 1]) { const q = v + s * tt / 2; quad(P(-e, q, low(0)), P(L, q, low(L)), P(L, q, top(L)), P(-e, q, top(0)), P(0, v + s * 9, y0), col, kd, [0.75, 0.85, 1, 1]); }
       if (hang && abs(v) > w / 2) quad(P(0.4 / k, v - tt / 2, y0), P(L, v - tt / 2, low(L)), P(L, v + tt / 2, low(L)), P(0.4 / k, v + tt / 2, y0), 'down', col, kd, [0.6, 0.6, 0.7, 0.7]);
       quad(P(0, v - tt / 2, top(0)), P(L, v - tt / 2, top(L)), P(L, v + tt / 2, top(L)), P(0, v + tt / 2, top(0)), 'up', col, kd);
@@ -173,15 +173,8 @@ export function makeParts(kit, atlas = { cells: new Map(), x: 0, y: 0 }) {
       for (const a of railing) bar(P(-e, v + a, top(0) + 0.06), P(L, v + a, top(L) + 0.06), lanes ? 0.075 : 0.09, 0.06, rail);
       // an escalator's balustrade runs on past both ends and comes down in a half circle, the handrail round it
       if (lanes) for (const [u0, g, yy, tp] of [[0, -1, y0, top(0)], [L, 1, y1, top(L)]]) {
-        const R = (tp - yy) / 2, n = 0.5, A = [0.5, 0.25, 0, -0.25, -0.5].map((a) => [u0 + g * (n + cos(a * PI) * R), yy + R + sin(a * PI) * R]);
-        for (const s of [-1, 1]) {
-          const q = v + s * tt / 2, f = (...p) => quad(...p.map(([u, h]) => P(u, q, h)), P(0, v + s * 99, y0), col, kd, cap);
-          f([u0, yy], [u0, tp], A[0], A[4]); f(A[0], A[1], A[3], A[4]); f(A[1], A[2], A[2], A[3]);
-        }
-        quad(P(u0, v - tt / 2, tp), P(A[0][0], v - tt / 2, tp), P(A[0][0], v + tt / 2, tp), P(u0, v + tt / 2, tp), 'up', col, kd);
-        for (let i = 1; i < 5; i++) quad(P(A[i - 1][0], v - tt / 2, A[i - 1][1]), P(A[i][0], v - tt / 2, A[i][1]), P(A[i][0], v + tt / 2, A[i][1]), P(A[i - 1][0], v + tt / 2, A[i - 1][1]), P(u0 + g * n, v, yy + R).map((c, j) => c + (P((A[i - 1][0] + A[i][0]) / 2, v, (A[i - 1][1] + A[i][1]) / 2)[j] - c) * 99), col, kd, cap);
-        for (const a of railing) [[u0, tp], ...A].forEach(([u, h], i, B) => { if (i) { const o = (c) => [u0 + g * n + (c[0] - u0 - g * n) * (c === B[0] ? 1 : 1.07), h >= tp || c[1] >= tp ? c[1] + 0.06 : c[1] + 0.03]; bar(P(o(B[i - 1])[0], v + a, o(B[i - 1])[1]), P(o([u, h])[0], v + a, o([u, h])[1]), 0.075, 0.06, rail); } });
-        const c = P(u0 + g * (n + R) / 2, v, 0); C.box(c[0], c[2], tt + 0.06, n + R, { y: yy - 0.3, h: tp - yy + 0.3, yaw, walk: false });
+        newel(P, u0, g, v, yy, tp, tt, col, railing, 0.075, rail);
+        const l = 0.5 + (tp - yy) / 2, c = P(u0 + g * l / 2, v, 0); C.box(c[0], c[2], tt + 0.06, l, { y: yy - 0.3, h: tp - yy + 0.3, yaw, walk: false });
       }
       for (let i = 0, m = Math.ceil(L / 1.2); i < m; i++) { const u = L * (i + 0.5) / m, q = P(u, v, 0); C.box(q[0], q[2], tt + 0.06, L / m + (i ? 0 : 0.6), { y: hang ? low(L * i / m) : min(bs, y0), h: top(L * (i + 1) / m) - (hang ? low(L * i / m) : min(bs, y0)), yaw, walk: false }); }
     };
@@ -194,9 +187,27 @@ export function makeParts(kit, atlas = { cells: new Map(), x: 0, y: 0 }) {
     }
     return { x: x + fx * L, z: z + fz * L, L, P };
   }
-  // Bank of `lanes` escalators, placed like a flight: steel balustrades with black handrails, dark grooved steps.
-  function escalator(x, z, y0, y1, yaw, { len, lanes = 1, w = 1.35 * lanes, color = '#4A4C4F', riser = '#36383A', base } = {}) {
-    return flight(x, z, y0, y1, yaw, { len, w, rise: 0.2, color, riser, lanes, cheeks: [-1, 1], cheek: '#A9ABAA', hp: 0.85, t: 0.3, rail: '#191B1D', base });
+  // The round end of an escalator's balustrade, from u on toward g (P: the flight's points): steel t thick over a black foot, and the
+  // handrails (how far from its middle v, their width) in one smooth loop from the top down to the floor.
+  function newel(P, u, g, v, y, top, t, color, rails, rw, rail = '#191B1D') {
+    const R = (top - y) / 2, m = [u + g * 0.5, y + R], N = 6, A = Array.from({ length: N + 1 }, (_, i) => { const a = PI * (0.5 - i / N); return [m[0] + g * cos(a) * R, m[1] + sin(a) * R]; }), one = [1, 1, 1, 1];
+    const pt = ([a, h], w) => P(a, w, h), side = (w, s, c, ...q) => quad(...q.map((k) => pt(k, w)), P(u, v + s * 99, y), c, undefined, one);
+    const out = (a, b) => pt(m, v).map((c, j) => c + (P((a[0] + b[0]) / 2, v, (a[1] + b[1]) / 2)[j] - c) * 99);
+    for (const s of [-1, 1]) {
+      const w = v + s * t / 2; side(w, s, color, [u, y], [u, top], A[0], A[N]);
+      for (let i = 0; i < N / 2; i++) side(w, s, color, A[i], A[i + 1], A[N - i - 1], A[N - i]);
+      side(w + s * 0.01, s, '#26282B', [u, y], [m[0] + g * R * 0.55, y], [m[0] + g * R * 0.75, y + 0.16], [u, y + 0.16]);
+    }
+    const B = [[u, top], ...A], o = (q, i) => (i ? [m[0] + (q[0] - m[0]) * (1 + 0.06 / R), m[1] + (q[1] - m[1]) * (1 + 0.06 / R)] : [u, top + 0.06]);
+    for (let i = 1; i < B.length; i++) {
+      const a = B[i - 1], b = B[i], c = o(a, i - 1), d = o(b, i), to = i > 1 ? out(a, b) : 'up', band = (w, x, p, q, k) => quad(pt(p, w), pt(q, w), pt(q, x), pt(p, x), to, k, undefined, one);
+      band(v - t / 2, v + t / 2, a, b, color);
+      for (const e of rails) { band(v + e - rw / 2, v + e + rw / 2, c, d, rail); for (const s of [-1, 1]) side(v + e + s * rw / 2, s, rail, a, b, d, c); }
+    }
+  }
+  // Bank of `lanes` escalators, placed like a flight: steel balustrades (cheek: their colour) with black handrails, dark grooved steps.
+  function escalator(x, z, y0, y1, yaw, { len, lanes = 1, w = 1.35 * lanes, color = '#4A4C4F', riser = '#36383A', base, cheek = '#A9ABAA' } = {}) {
+    return flight(x, z, y0, y1, yaw, { len, w, rise: 0.2, color, riser, lanes, cheeks: [-1, 1], cheek, hp: 0.85, t: 0.3, rail: '#191B1D', base });
   }
   // Lift flat against a wall, facing yaw: steel frame, one door with a slit of a window, call button, the sign above.
   function lift(x, z, yaw, y, { w = 1.1, h = 2.1, color = '#A9ABAA', label = 'Elevator' } = {}) {
@@ -369,7 +380,7 @@ export function makeParts(kit, atlas = { cells: new Map(), x: 0, y: 0 }) {
     const n = max(1, round(len / 2)), k = round(len / 0.15);
     for (let i = 0; i <= n; i++) if (door === undefined || abs(len * i / n - door) > 0.7) post(len * i / n);
     for (let i = 1; i < k; i++) { const u = len * i / k; two(P(u - 0.011, 0.14), P(u + 0.011, 0.14), P(u + 0.011, h - 0.32), P(u - 0.011, h - 0.32)); }
-    for (let i = 0, q = round(len / 0.2), v = (j) => h - 0.17 + 0.09 * sin(j * 0.2 * len / (q * 0.2) * 5.2); i < q; i++) two(P(len * i / q, v(i)), P(len * (i + 1) / q, v(i + 1)), P(len * (i + 1) / q, v(i + 1) + 0.03), P(len * i / q, v(i) + 0.03));
+    for (let i = 0, q = round(len / 0.2), v = (j) => h - 0.17 + 0.09 * sin(j * len / q * 5.2); i < q; i++) two(P(len * i / q, v(i)), P(len * (i + 1) / q, v(i + 1)), P(len * (i + 1) / q, v(i + 1) + 0.03), P(len * i / q, v(i) + 0.03));
     if (door !== undefined) { post(door - 0.6); post(door + 0.6); beam(door - 0.5, door + 0.5, 0.95, 0.09, '#B3261E'); }
     const [x, z] = m(len / 2); C.box(x, z, len, 0.14, { y, h, yaw, walk: false });
   }
@@ -414,6 +425,10 @@ export function makeParts(kit, atlas = { cells: new Map(), x: 0, y: 0 }) {
     kit.box(a, h.y, b, w + 0.3, 2.65, 0.1, frame, { yaw: h.yaw, shade: false, ao: [1, 1], bottom: false });
     [a, b] = f(0.12);
     kit.window(a - rx * w / 2, b - rz * w / 2, a + rx * w / 2, b + rz * w / 2, { y: h.y + 0.06, h: 2.45, pane: w / 4, face: [-bx, -bz] });
+    const pane = (r0, r1, v0, v1, d, c) => { const [m, n] = f(d); quad([m + rx * r0, h.y + v0, n + rz * r0], [m + rx * r1, h.y + v0, n + rz * r1], [m + rx * r1, h.y + v1, n + rz * r1], [m + rx * r0, h.y + v1, n + rz * r0], [h.x, h.y, h.z], c); };
+    for (const [v0, v1, c] of [[0.06, 0.78, '#A8A49B'], [0.78, 1.02, '#54575A'], [1.02, 1.12, '#9A978F'], [1.12, 1.66, '#8C857A']]) pane(-w / 2, w / 2, v0, v1, 0.13, c);   // the pavement, the road and a front across it
+    for (const r of [-0.375, -0.12, 0.17, 0.4]) pane(w * r, w * (r + 0.09), 1.2, 1.5, 0.138, '#4C545B');
+    for (const r of [-0.25, 0, 0.25]) pane(w * r - 0.03, w * r + 0.03, 0.06, 1.66, 0.146, frame);
     [a, b] = f(0.16);
     for (const s of [-0.12, 0.12]) kit.box(a + rx * s, h.y + 0.85, b + rz * s, 0.04, 0.5, 0.06, '#C9CBCC', { yaw: h.yaw, shade: false });
     [a, b] = f(0.14);
@@ -428,7 +443,7 @@ export function makeParts(kit, atlas = { cells: new Map(), x: 0, y: 0 }) {
     for (const s of [-0.55, 0.55]) kit.box(x + cos(yaw) * s, y + 0.38, z + sin(yaw) * s, 0.05, top - y - 0.38, 0.05, '#2A2C30', { shade: false, top: false, ao: [1, 1] });
     return [0, PI].map((a) => ({ x: x + sin(yaw + a) * 0.1, y, z: z - cos(yaw + a) * 0.1, yaw: yaw + a, net, dir }));
   }
-  return { atlas, ceil: kit.ceiling, strip, soffit, quad, flat, wall, bar, vault, spandrel, pipe, arc, disc, pieces, rimWalls, deck, platform, tracks, endWall, flight, escalator, lift, guard, parapet, post, coffers, slats, sign, hang, bench, bin, gates, fence, tickets, maps, phone, door, board };
+  return { atlas, ceil: kit.ceiling, strip, soffit, quad, flat, wall, bar, vault, spandrel, pipe, arc, disc, pieces, rimWalls, deck, platform, tracks, endWall, flight, newel, escalator, lift, guard, parapet, post, coffers, slats, sign, hang, bench, bin, gates, fence, tickets, maps, phone, door, board };
 }
 
 // The kit seen from a frame turned by a quarter: local -z runs along the station's +x (the Blue and Green level of Five Points).

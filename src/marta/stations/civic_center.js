@@ -8,7 +8,7 @@ const W = 8, HW = 8.8, OUT = 18, T = 3.5, H = 3.1, G = 4.9, U = 8.2, V = 8.7;   
 const IN = 12.55, EX = 16.85, B = -5.25, WELL = -40.4, FOOT = -49.4, S0 = -57;  // the stair well to the street: x; the underpass: floor, stair top and foot, south end
 const ZC = { '-1': -5, 1: 10 };                                                 // middle of each house along the platform (aerial photo)
 const DOOR = -19;                                                               // the street door, from that middle
-const white = '#DDDAD0', dark = '#434A4C', ground = '#5B615F', conc = '#B9B3A6', board = '#A69C8D', black = '#1E1F22', steel = '#A9ABAA', frame = '#26282A', red = '#A93A22', cream = '#C9B88E', lamp = '#FFF1D2';
+const white = '#E4E6E3', dark = '#434A4C', ground = '#5B615F', conc = '#B9B3A6', board = '#A69C8D', black = '#1E1F22', steel = '#A9ABAA', frame = '#26282A', red = '#A93A22', cream = '#C9B88E', lamp = '#FFF1D2';
 
 // Where you stand after coming in from the street, in the order of doors.js; yaw = the way you face. The door is in the
 // wall 2.3 m behind that point.
@@ -18,11 +18,11 @@ export default async function build({ p, kit, pause, ...S }) {
   S = { p, ...S };
   const C = kit.collider, solid = (x0, z0, x1, z1, y, h) => C.box((x0 + x1) / 2, (z0 + z1) / 2, abs(x1 - x0), abs(z1 - z0), { y, h, walk: false });
   // Upright faces on a plane of one x (z0 < z1) or one z (x0 < x1), looking toward d; tiled: white on a dark base.
-  const wx = (x, z0, z1, y0, y1, d, c = white, k = 'tile', o) => (d < 0 ? p.wall(x, z0, x, z1, y0, y1, c, k, o) : p.wall(x, z1, x, z0, y0, y1, c, k, o));
-  const wz = (z, a, b, y0, y1, d, c = white, k = 'tile', o) => { const x0 = min(a, b), x1 = max(a, b); d > 0 ? p.wall(x0, z, x1, z, y0, y1, c, k, o) : p.wall(x1, z, x0, z, y0, y1, c, k, o); };
+  const wx = (x, z0, z1, y0, y1, d, c = white, k = 'glaze', o) => (d < 0 ? p.wall(x, z0, x, z1, y0, y1, c, k, o) : p.wall(x, z1, x, z0, y0, y1, c, k, o));
+  const wz = (z, a, b, y0, y1, d, c = white, k = 'glaze', o) => { const x0 = min(a, b), x1 = max(a, b); d > 0 ? p.wall(x0, z, x1, z, y0, y1, c, k, o) : p.wall(x1, z, x0, z, y0, y1, c, k, o); };
   const tx = (x, z0, z1, y0, y1, d) => { wx(x, z0, z1, y0, y0 + 0.35, d, dark); wx(x, z0, z1, y0 + 0.35, y1, d); };
   const tz = (z, a, b, y0, y1, d) => { wz(z, a, b, y0, y0 + 0.35, d, dark); wz(z, a, b, y0 + 0.35, y1, d); };
-  const floor = (a, z0, b, z1, y, t) => { const x0 = min(a, b), x1 = max(a, b); p.flat(x0, z0, x1, z1, y, true, ground, 'tile'); C.floor(x0, z0, x1, z1, y, t); };
+  const floor = (a, z0, b, z1, y, t) => { const x0 = min(a, b), x1 = max(a, b); p.flat(x0, z0, x1, z1, y, true, ground, 'slab'); C.floor(x0, z0, x1, z1, y, t); };
   const slats = (a, z0, b, z1, y, o) => p.slats(min(a, b), z0, max(a, b), z1, y, { pitch: 0.22, w: 0.185, color: '#CFCCC3', ...o });
   const lights = (x, z0, z1, y, w = 0.42) => { for (let z = z0; z < z1 - 1.4; z += 1.6) p.flat(x - w / 2, z, x + w / 2, z + 1.48, y, false, lamp, 'light'); };
   const decor = { solid: false };
@@ -30,8 +30,8 @@ export default async function build({ p, kit, pause, ...S }) {
   // ---------------------------------------------------------------- tracks and platforms
   p.tracks(-4.4, 4.4, [-2.45, 2.45]);
   for (const s of [-1, 1]) {
-    p.platform(min(s * 4.11, s * W), max(s * 4.11, s * W), [s * 4.11], { color: ground, warn: '#D8D4C8', pale: '#C2AE86' });
-    p.endWall(s, -W, W, [-2.45, 2.45], 4.05, white, 'tile');
+    p.platform(min(s * 4.11, s * W), max(s * 4.11, s * W), [s * 4.11], { color: ground, kind: 'slab', warn: '#D8D4C8', pale: '#C2AE86' });
+    p.endWall(s, -W, W, [-2.45, 2.45], 4.05, white, 'glaze');
     for (const d of [-1, 1]) kit.box(s * 6.6, 0, d * (END - 0.03), 1.05, 2.1, 0.06, '#D8D6CE', { shade: false });
     slats(s * 4.95, -END, s * (W - 0.1), END, T);
     wx(s * 4.2, -END, END, T - 0.02, 4.05, -s, '#8F8B82', 'plain', decor);
@@ -43,7 +43,7 @@ export default async function build({ p, kit, pause, ...S }) {
     for (let z = -81; z <= 81; z += 12) p.sign(S.name, s * 0.53, 1.06, z, s > 0 ? R : L, 0.56, 0.105, { bg: ORANGE });
   }
   slats(-4.2, -END, 4.2, END, 4.05, { pitch: 0.28, w: 0.235, color: '#A9A69D' });
-  for (let z = -84; z <= 84; z += 6) kit.box(0, BED, z, 0.82, 4.05 - BED, 0.82, black, { kind: 'tile', shade: false, top: false, bottom: false, ao: [0.7, 1] });
+  for (let z = -84; z <= 84; z += 6) kit.box(0, BED, z, 0.82, 4.05 - BED, 0.82, black, { kind: 'glaze', shade: false, top: false, bottom: false, ao: [0.7, 1] });
   overhead(S, 'ns', { 1: 6.3, '-1': -6.3 }, 2.93, T, [-66, -31, 8, 52], [-46, 34]);
   await pause();
 
@@ -54,16 +54,16 @@ export default async function build({ p, kit, pause, ...S }) {
     let z = S0;
     const pier = (a, b) => {
       const m = (a + b) / 2, d = b - a;
-      if (d > 1.05 || m < WELL || abs(m - t(-8.7)) < 1) { p.post(x(8.4), m, 0.8, d, 0, 0.35, dark, 'tile'); p.post(x(8.4), m, 0.8, d, 0.35, 2.6, white, 'tile'); return; }
-      kit.cyl(x(8.4), 0, m, 0.52, 0.35, dark, { kind: 'tile', sides: 14, open: true, solid: true, walk: false }); kit.cyl(x(8.4), 0.35, m, 0.52, 2.25, white, { kind: 'tile', sides: 14, open: true, solid: true, walk: false });
+      if (d > 1.05 || m < WELL || abs(m - t(-8.7)) < 1) { p.post(x(8.4), m, 0.8, d, 0, 0.35, dark, 'glaze'); p.post(x(8.4), m, 0.8, d, 0.35, 2.6, white, 'glaze'); return; }
+      kit.cyl(x(8.4), 0, m, 0.52, 0.35, dark, { kind: 'glaze', sides: 14, open: true, solid: true, walk: false }); kit.cyl(x(8.4), 0.35, m, 0.52, 2.25, white, { kind: 'glaze', sides: 14, open: true, solid: true, walk: false });
     };
     for (const [a, b] of open) { if (a > z) pier(z, a); z = b; }
     pier(z, N);
     tx(x(W), -END, S0, 0, 2.6, -s); tx(x(W), N, END, 0, 2.6, -s);
     wx(x(W - 0.1), -END, END, 2.6, T + 0.1, -s, conc, 'plain', { ao: [0.9, 1], solid: false }); wx(x(HW + 0.1), S0, N, 2.6, H + 0.1, s, conc, 'plain', { ao: [0.9, 1], solid: false });
-    p.flat(min(x(W - 0.1), x(HW + 0.1)), S0, max(x(W - 0.1), x(HW + 0.1)), N, 2.6, false, '#8E897E'); kit.ceiling(x(W - 0.1), S0, x(HW + 0.1), N, 2.6);
-    p.flat(min(x(W), x(HW)), S0, max(x(W), x(HW)), N, 0, true, ground, 'tile'); C.floor(x(W), S0, x(HW), N, 0, 1.35);
-    p.flat(min(x(HW), x(9.05)), S0, max(x(HW), x(9.05)), WELL, 0, true, ground, 'tile'); C.floor(x(HW), S0, x(9.1), WELL, 0, 0.6);
+    p.flat(min(x(W - 0.1), x(HW + 0.1)), S0, max(x(W - 0.1), x(HW + 0.1)), N, 2.6, false, '#8E897E'); for (const [a, b] of [[-END, S0], [N, END]]) p.flat(min(x(W - 0.1), x(W)), a, max(x(W - 0.1), x(W)), b, 2.6, false, '#8E897E'); kit.ceiling(x(W - 0.1), S0, x(HW + 0.1), N, 2.6);
+    p.flat(min(x(W), x(HW)), S0, max(x(W), x(HW)), N, 0, true, ground, 'slab'); C.floor(x(W), S0, x(HW), N, 0, 1.35);
+    p.flat(min(x(HW), x(9.05)), S0, max(x(HW), x(9.05)), WELL, 0, true, ground, 'slab'); C.floor(x(HW), S0, x(9.1), WELL, 0, 0.6);
     for (const [a, b] of open.slice(0, 3)) {                                    // glass and a round rail over the stair well
       kit.glass(x(8.4), a, x(8.4), b, { y: 0, h: 1.0, solid: false }); p.bar([x(8.4), 1.16, a], [x(8.4), 1.16, b], 0.12, 0.12, steel);
       solid(x(W), a, x(HW), b, -0.3, 1.5);
@@ -77,7 +77,7 @@ export default async function build({ p, kit, pause, ...S }) {
     p.flat(min(x(EX), x(OUT)), t(-15.4), max(x(EX), x(OUT)), t(15.4), H, false, '#A8A396'); kit.ceiling(x(EX), t(-15.4), x(OUT), t(15.4), H);
     lights(x(11.2), WELL + 1, N - 1, H - 0.03);
     wx(x(OUT), WELL, N, 0, 0.45, -s, dark); wx(x(OUT), WELL, N, 2.65, H, -s, conc, 'plain'); solid(x(OUT), WELL, x(OUT + 0.5), N, 0, H);
-    kit.window(x(OUT), WELL, x(OUT), N, { y: 0.45, h: 2.2, pane: 1.5, face: [-s, 0], frame }); motorway(WELL, N);
+    kit.glass(x(OUT), WELL, x(OUT), N, { y: 0.45, h: 2.2, solid: false }); motorway(WELL, N);
     p.bar([x(OUT - 0.12), 1.06, WELL], [x(OUT - 0.12), 1.06, N], 0.1, 0.1, steel);
     for (let v = -12.9; v < 13; v += 4.3) column(17.25, t(v), H);
     for (const v of [-8.6, 8.6]) column(12.1, t(v), H);
@@ -104,14 +104,14 @@ export default async function build({ p, kit, pause, ...S }) {
       p.escalator(x(13.6), t(d * 6), 0, G, yaw, { ...o, w: 1.1 });
       p.flight(x(15.45), t(d * 6), 0, G, yaw, { ...o, w: 2, cheeks: [d > 0 ? -s : s], cheek: steel, color: '#55595A', riser: '#3A3D3E' });
       solid(x(16.5), t(d * 6), x(16.7), t(d * 15.4), 0, 8.5);                   // no jump over the rail: it would end behind the pillars or outside
-      wz(t(d * 15.45), x(IN), x(EX), 0, H, d); wz(t(d * 15.48), x(13.1), x(16.3), 0.35, 2.5, d, dark, 'tile', decor);       // under the stairs: dark tile with the notices
+      wz(t(d * 15.45), x(IN), x(EX), 0, H, d); wz(t(d * 15.48), x(13.1), x(16.3), 0.35, 2.5, d, dark, 'glaze', decor);       // under the stairs: dark tile with the notices
       kit.box(x(14.1), 1.0, t(d * 15.52), 1.1, 1.3, 0.06, '#D9D6CC', { shade: false }); kit.box(x(15.4), 1.0, t(d * 15.52), 0.9, 1.3, 0.06, '#8FB2BE', { shade: false });
-      p.deck(min(x(HW), x(EX)), min(t(d * 15.4), t(d * 23)), max(x(HW), x(EX)), max(t(d * 15.4), t(d * 23)), G, { t: 0.3, color: ground, under: null });
+      p.deck(min(x(HW), x(EX)), min(t(d * 15.4), t(d * 23)), max(x(HW), x(EX)), max(t(d * 15.4), t(d * 23)), G, { t: 0.3, color: ground, kind: 'slab', under: null });
       // the landing: windows, the end wall and what closes the vault
       wz(t(d * 23), x(HW), x(EX), G, V, -d, conc, 'boards'); kit.window(x(9.6), t(d * 22.96), x(16), t(d * 22.96), { y: G + 0.9, h: 1.9, pane: 1.6, face: [0, -d], frame });
       const E = p.arc(x(14.7), V, 2.15, 2.15, 0, PI, 8); for (let i = 0; i < 8; i++) p.quad([E[i][0], V, t(d * 23)], [E[i + 1][0], V, t(d * 23)], [...E[i + 1], t(d * 23)], [...E[i], t(d * 23)], [x(14.7), V, zc], '#D7DADB', 'window', undefined, [i, 0, i + 1, 0, i + 1, 1, i, 1]);
     }
-    p.deck(min(x(HW), x(IN)), t(-15.4), max(x(HW), x(IN)), t(15.4), G, { t: 0.3, color: ground, under: null });
+    p.deck(min(x(HW), x(IN)), t(-15.4), max(x(HW), x(IN)), t(15.4), G, { t: 0.3, color: ground, kind: 'slab', under: null });
     slats(x(HW), t(-23), x(IN), t(23), U); lights(x(10.6), t(-22), t(22), U - 0.03);
     // the sides of the well: planked concrete, a band of windows, the beam that carries the vault
     for (const [xx, d] of [[IN, s], [EX, -s]]) {
@@ -128,7 +128,8 @@ export default async function build({ p, kit, pause, ...S }) {
     // the street side: glass, concrete above and below
     wx(x(HW), t(-23), t(23), G, G + 0.35, s, conc, 'plain'); wx(x(HW), t(-23), t(23), G + 2.75, U, s, conc, 'plain'); solid(x(HW - 0.5), t(-23), x(HW), t(23), G, 3.5);
     kit.window(x(HW + 0.01), t(-23), x(HW + 0.01), t(23), { y: G + 0.35, h: 2.4, pane: 1.6, face: [s, 0], frame });
-    for (const [a, b, c] of [[0.35, 0.8, '#77797A'], [0.8, 0.92, '#A7A294'], [0.92, 1.75, '#57554F'], [1.75, 2.25, '#AAA598']]) wx(x(HW + 0.03), t(-23), t(23), G + a, G + b, s, c, 'plain', { solid: false, ao: [1, 1] });   // the road and the long low house on its other side
+    for (const [a, b, c] of [[0.35, 0.58, '#B2AEA4'], [0.58, 0.8, '#6A6D6F'], [0.8, 0.92, '#A7A294'], [0.92, 1.75, '#57554F'], [1.75, 2.25, '#AAA598']]) wx(x(HW + 0.03), t(-23), t(23), G + a, G + b, s, c, 'plain', { solid: false, ao: [1, 1] });   // the pavement, the road and the long low house on its other side
+    for (let v = -22.4; v < 22; v += 1.6) wx(x(HW + 0.042), t(v), t(v + 1.1), G + 1.05, G + 1.6, s, v % 4 < -2 ? '#3C474E' : '#2E373D', 'plain', { solid: false, ao: [1, 1] });
     for (let v = -23; v <= 23; v += 1.6) kit.box(x(HW + 0.06), G + 0.35, t(v), 0.08, 2.4, 0.07, frame, { shade: false, top: false, ao: [1, 1] });
     p.hang('EXIT   West Peachtree St', x(10.8), G + 2.5, t(-14.6), 0, 2.4, 0.36, U, [], { glow: true }); p.hang('EXIT   West Peachtree St', x(10.8), G + 2.5, t(14.6), 0, 2.4, 0.36, U, [], { glow: true });
     await pause();
@@ -149,10 +150,10 @@ export default async function build({ p, kit, pause, ...S }) {
 
     // ------------------------------------------------------------ the underpass: stairs in two flights beside a tiled spine
     floor(x(9.05), S0, x(14.35), FOOT, B, 0.5);
-    p.flight(x(10.3), FOOT, B, 0, PI, { len: WELL - FOOT, w: 2.4, cheeks: [-s], cheek: dark, cheekKind: 'tile', t: 0.4, hp: 1, color: '#34373A', riser: '#25272A' });
+    p.flight(x(10.3), FOOT, B, 0, PI, { len: WELL - FOOT, w: 2.4, cheeks: [-s], cheek: dark, cheekKind: 'glaze', t: 0.4, hp: 1, color: '#34373A', riser: '#25272A' });
     p.flight(x(13.1), FOOT, B, 0, PI, { len: WELL - FOOT, w: 2.4, color: '#34373A', riser: '#25272A' });
     wx(x(9.05), FOOT, WELL, -2.4, 0, s, dark); tx(x(9.05), FOOT, WELL, B, -2.4, s);
-    p.quad([x(9.07), B, FOOT - 0.25], [x(9.07), -2.4, FOOT + 4.55], [x(9.07), -2.4, FOOT + 2.8], [x(9.07), B + 1.1, FOOT - 0.25], [x(12), B, FOOT], dark, 'tile');
+    p.quad([x(9.07), B, FOOT - 0.25], [x(9.07), -2.4, FOOT + 4.55], [x(9.07), -2.4, FOOT + 2.8], [x(9.07), B + 1.1, FOOT - 0.25], [x(12), B, FOOT], dark, 'glaze');
     wx(x(9.05), S0, FOOT, -1.5, 0, s, dark); wx(x(9.05), S0, FOOT, -2.4, -1.5, s, '#C9C2B2', 'plain');
     tx(x(14.35), S0, WELL, B, -2.4, -s); wx(x(14.35), S0, WELL, -2.4, 0, -s, dark); wx(x(14.35), S0, WELL, 0, H, -s);
     tz(S0, x(9.05), x(14.35), B, -2.4, 1); wz(S0, x(9.05), x(14.35), -2.4, 0, 1, dark); wz(S0, x(8.4), x(14.35), 0, H, 1);
@@ -164,7 +165,7 @@ export default async function build({ p, kit, pause, ...S }) {
 
     // ------------------------------------------------------------ helpers of this side
     function column(a, q, top) {
-      kit.cyl(x(a), 0, q, 0.46, 0.35, dark, { kind: 'tile', sides: 14, open: true, solid: true, walk: false }); kit.cyl(x(a), 0.35, q, 0.46, top - 0.35, white, { kind: 'tile', sides: 14, open: true, solid: true, walk: false });
+      kit.cyl(x(a), 0, q, 0.46, 0.35, dark, { kind: 'glaze', sides: 14, open: true, solid: true, walk: false }); kit.cyl(x(a), 0.35, q, 0.46, top - 0.35, white, { kind: 'glaze', sides: 14, open: true, solid: true, walk: false });
     }
     // Nine steel fins hung in an opening, bars above them.
     function fins(a, b) {
@@ -178,11 +179,31 @@ export default async function build({ p, kit, pause, ...S }) {
       }
       solid(x(W), a, x(HW + 0.2), b, 0, 2.6);
     }
-    // What the windows look at: the motorway in its cutting and the towers behind, flat and hazy.
+    // What the windows look at: the motorway running away below, six lanes each way between banks, offices on both sides and the sky.
+    // All of it is ours and stands within the length of the platform; far things are hazy.
     function motorway(z0, z1) {
-      const q = (a, b, y0, y1, c, d = 0.02) => wx(x(OUT - d), max(a, z0), min(b, z1), y0, y1, -s, c, 'plain', { solid: false, ao: [1, 1] });
-      q(z0, z1, 0.45, 1.0, '#7E8183'); q(z0, z1, 1.0, 1.16, '#A7A294'); q(z0, z1, 1.16, 1.34, '#62774F');
-      for (let i = 0, a = z0 + 1; a < z1 - 2; i++) { const w = 1.4 + (i * 7 % 5) * 0.5, h = 0.25 + (i * 11 % 7) * 0.14; q(a, a + w, 1.34, 1.34 + h, ['#9DB0BD', '#B9B4A8', '#8FA3B5', '#C2BBAC'][i % 4], 0.03); a += w + 0.7 + (i * 5 % 3) * 1.3; }
+      const Y = -6.6, far = 95, mid = (z0 + z1) / 2, hw = 25, a0 = z0 - 26, a1 = z1 + 26, flat = (u0, b0, u1, b1, y, c) => p.flat(min(x(u0), x(u1)), b0, max(x(u0), x(u1)), b1, y, true, c);
+      const to = [x(0), 4, mid], sky = (a, b, c, d) => p.quad(a, b, c, d, to, '#8D8A80', 'window', undefined, [0.3, 0.1, 0.7, 0.1, 0.7, 0.75, 0.3, 0.75]);
+      sky([x(far), -8, a0], [x(far), -8, a1], [x(far), 70, a1], [x(far), 70, a0]); for (const b of [a0, a1]) sky([x(OUT), -8, b], [x(far), -8, b], [x(far), 70, b], [x(OUT), 70, b]);
+      flat(OUT + 0.6, mid - hw, far, mid + hw, Y, '#86888A');
+      for (const d of [-1, 1]) {
+        const e = mid + d * hw, g = mid + d * (hw + 9), b = d > 0 ? a1 : a0;
+        p.quad([x(OUT + 0.6), Y, e], [x(far), Y, e], [x(far), 0.2, g], [x(OUT + 0.6), 0.2, g], [x(30), 20, mid], '#62774F', 'carpet'); flat(OUT + 0.6, min(g, b), far, max(g, b), 0.2, '#9A988F');
+        for (let i = 1; i < 6; i++) for (let u = OUT + 3 + i % 2 * 2; u < far; u += 9) flat(u, mid + d * (3 + i * 3.6) - 0.1, u + 3.4, mid + d * (3 + i * 3.6) + 0.1, Y + 0.03, '#E4E4DE');
+        flat(OUT + 0.6, mid + d * 2.6 - 0.1, far, mid + d * 2.6 + 0.1, Y + 0.03, '#D9B64A'); flat(OUT + 0.6, mid + d * 24.4 - 0.1, far, mid + d * 24.4 + 0.1, Y + 0.03, '#E4E4DE');
+        for (let i = 0; i < 26; i++) {                         // cars, in the middle of their lanes
+          const u = OUT + 4 + i * 2.85 + (i * 7 % 5) * 0.4, w = mid + d * (4.8 + (i * 5 % 6) * 3.6), c = ['#D8D9D6', '#23262A', '#8E9497', '#7A2320', '#2E4662', '#B9BCBB', '#4A4D50'][i * 3 % 7], car = (l, y, h, b2, k) => kit.box(x(u), Y + y, w, l, h, b2, k, { shade: false, bottom: false, ao: [0.8, 1] });
+          car(4.5, 0.3, 0.6, 1.8, c); car(2.5, 0.9, 0.55, 1.6, '#2B3238'); flat(u - 1.1, w - 0.7, u + 1.1, w + 0.7, Y + 1.47, c);
+        }
+        for (let i = 0; i < 4; i++) {                          // the offices: bands of windows
+          const u = OUT + 14 + i * 17, h = [13, 26, 18, 34][(i + (d > 0 ? 2 : 0)) % 4], c = ['#C2BBAC', '#A9B4BC', '#B9B4A8', '#9FAEBB'][(i + (d > 0 ? 1 : 0)) % 4], face = g + d * (2 + i % 2 * 2), l = 12;
+          kit.box(x(u + l / 2), 0, (face + b) / 2, l, h, abs(b - face) - 0.1, c, { shade: false, bottom: false, ao: [1, 1] });
+          for (let y = 1.5; y < h - 1; y += 3.2) { p.quad([x(u + 0.4), y, face - d * 0.04], [x(u + l - 0.4), y, face - d * 0.04], [x(u + l - 0.4), y + 1.7, face - d * 0.04], [x(u + 0.4), y + 1.7, face - d * 0.04], to, '#5D6F7D'); p.quad([x(u - 0.04), y, face], [x(u - 0.04), y, b], [x(u - 0.04), y + 1.7, b], [x(u - 0.04), y + 1.7, face], to, '#5D6F7D'); }
+        }
+      }
+      kit.box(x((OUT + far) / 2), Y, mid, far - OUT - 2, 1, 0.5, '#B5B1A6', { shade: false, bottom: false, ao: [0.9, 1] });
+      for (const [u, w, c] of [[far - 14, mid - 17, '#A9B7C2'], [far - 8, mid - 4, '#B7BFC4'], [far - 12, mid + 12, '#B9B7AE']]) kit.box(x(u), 0, w, 8, 22 + abs(w - mid), 11, c, { shade: false, bottom: true, ao: [1, 1] });   // downtown at the end of it
+      flat(far - 20, mid - hw - 9, far, mid + hw + 9, 0.1, '#8E948C'); p.quad([x(far - 20), Y, mid - hw - 9], [x(far - 20), Y, mid + hw + 9], [x(far - 20), 0.1, mid + hw + 9], [x(far - 20), 0.1, mid - hw - 9], to, '#8F8B80');   // where it passes under a bridge
       for (let a = z0; a <= z1; a += 1.5) kit.box(x(OUT - 0.06), 0.45, a, 0.08, 2.2, 0.07, frame, { shade: false, top: false, ao: [1, 1] });
     }
     function mapCase(xx, q, d) {
@@ -194,7 +215,7 @@ export default async function build({ p, kit, pause, ...S }) {
   }
 
   // ---------------------------------------------------------------- the passage below the tracks
-  p.flat(-9.05, S0, 9.05, FOOT, B, true, ground, 'tile'); C.floor(-9.05, S0, 9.05, FOOT, B, 0.5);
+  p.flat(-9.05, S0, 9.05, FOOT, B, true, ground, 'slab'); C.floor(-9.05, S0, 9.05, FOOT, B, 0.5);
   tz(S0, -9.05, 9.05, B, -2.4, 1); tz(FOOT, -9.05, 9.05, B, -2.4, -1);
   p.soffit(-9.05, S0, 9.05, FOOT, -2.28, '#15161A'); kit.ceiling(-9.05, S0, 9.05, FOOT, -2.4);
   for (let z = S0 + 0.11; z < FOOT; z += 0.22) p.flat(-9.05, z - 0.0925, 9.05, z + 0.0925, -2.4, false, '#CFCCC3');
