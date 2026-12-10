@@ -5,6 +5,7 @@
 // The flight is closed-form (gravity, the wind's side push), so the verdict never depends on the frame rate.
 // Reward: at 18 the whistle blows, and the ball stays gold from then on. Ball and trail, arrow and its pin, lit posts (4 draw calls) and the
 // meter are built at the first kick and hidden after.   ctx.fieldGoal = { start, state } for tests.
+// Party: everyone kicks in their own time, side by side, with the same winds; the others' balls fly here too ('kick').
 export async function init(ctx) {
   const { THREE, look, input, ui, audio, games: G } = ctx, A = ctx.avatar;
   const PX = 413.95, PZ = 293.71, BAR = -1.67, HALF = 2.82, YARD = 0.9144, HASH = 6.1;   // south posts: bobby_dodd.js
@@ -21,10 +22,11 @@ export async function init(ctx) {
   const saw = (t, period) => { const p = (t / period) % 1; return p < 0.5 ? p * 2 : 2 - p * 2; };   // 0 -> 1 -> 0
 
   // ph: 'aim' | 'power' | 'run' | 'fly' | 'done'. Positive angles and winds go to the kicker's right (west, -x).
-  const S = { on: false, n: 0, ph: '', t: 0, yd: 0, x: 0, z: 0, aim: 0, p: 0, wind: 0, hook: 0, dir: 1, T: 0, good: false, clank: false, why: '', long: 0 };
+  const S = { on: false, n: 0, ph: '', t: 0, yd: 0, x: 0, z: 0, aim: 0, p: 0, wind: 0, hook: 0, dir: 1, mid: 0, push: 0, T: 0, good: false, clank: false, why: '', long: 0 };
   const ball = new THREE.Vector3(), cam = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _col = new THREE.Color();
-  let root = null, balls, arrow, pin, el, needle, band, txt;
+  const MATES = 12, mates = new Map(), _b = new THREE.Vector3();   // player id -> { x, z, aim, p, push, clank, T, t }: the others' last kicks
+  let root = null, balls, others, arrow, pin, el, needle, band, txt;
 
   function build() {
     root = ctx.addLayer('field_goal', new THREE.Group());
@@ -51,7 +53,10 @@ export async function init(ctx) {
     arrow.add(pin);
     const glow = (w, h, x, y) => new THREE.BoxGeometry(w, h, 0.16).translate(PX + x, y, PZ);   // the posts lit up: thin gold tubes get lost against the stand
     const posts = new THREE.Mesh(ctx.utils.mergeGeometries([glow(0.2, 9.2, -HALF, BAR + 4.6), glow(0.2, 9.2, HALF, BAR + 4.6), glow(2 * HALF, 0.2, 0, BAR)]), arrow.material);
-    root.add(balls, arrow, posts);
+    others = new THREE.InstancedMesh(balls.geometry, balls.material, MATES);
+    others.frustumCulled = false; others.count = 0;
+    for (let i = 0; i < MATES; i++) others.setColorAt(i, _col.set('#7A3F22'));
+    root.add(balls, others, arrow, posts);
 
     const css = document.createElement('style');
     css.textContent = `.rb-fg { position: absolute; left: 50%; bottom: calc(88px + env(safe-area-inset-bottom)); zoom: var(--ui, 1); transform: translateX(-50%); width: min(400px, 94vw); padding: 10px 14px 9px;
@@ -80,9 +85,11 @@ export async function init(ctx) {
   // ---------------------------------------------------------------- one kick
   function tee(n) {
     S.n = n; S.yd = yards(n); S.ph = 'aim'; S.t = 0; S.aim = 0; S.p = 0; S.hook = 0; S.good = S.clank = false; S.why = '';
-    S.dir = Math.random() < 0.5 ? -1 : 1;
-    S.x = PX + (n < 5 ? 0 : n % 2 ? HASH : -HASH); S.z = PZ - S.yd * YARD;
-    S.wind = n < 8 ? 0 : (1 + Math.floor(Math.random() * Math.min(4, n - 6))) * (Math.random() < 0.5 ? -1 : 1);   // metres at the posts
+    S.dir = G.rand() < 0.5 ? -1 : 1;
+    const x = PX + (n < 5 ? 0 : n % 2 ? HASH : -HASH), z = PZ - S.yd * YARD, at = G.spot(x, z, Math.PI, Math.min(1.5, 9 / (ctx.party?.mine?.members.length || 1)));
+    S.x = at.x; S.z = z;
+    S.mid = (Math.atan2(at.x - PX, PZ - z) - Math.atan2(x - PX, PZ - z)) / R;   // beside the others the arrow sweeps about the same line to the posts
+    S.wind = n < 8 ? 0 : (1 + Math.floor(G.rand() * Math.min(4, n - 6))) * (G.rand() < 0.5 ? -1 : 1);   // metres at the posts
     ball.set(S.x, TEE.y + 0.15, S.z);
     stand(0);
     G.teleport(_p.x, _p.z, Math.PI, TEE.y);
@@ -111,15 +118,17 @@ export async function init(ctx) {
       G.sfx.beep(700, 0.07);
     }
   }
-  function flight(t) {   // the ball at t seconds after the kick
-    const v = (V0 + (V1 - V0) * S.p) * COS, a = S.aim * R, u = t / S.T;
-    ball.x = S.x - v * Math.sin(a) * t - (S.wind + S.hook) * u * u;
-    ball.z = S.z + v * Math.cos(a) * t;
-    ball.y = TEE.y + 0.15 + (V0 + (V1 - V0) * S.p) * SIN * t - 0.5 * g * t * t;
-    if (S.clank && t > S.T) ball.z = 2 * PZ - ball.z;
+  function flight(t, K = S, out = ball) {   // the ball at t seconds after the kick
+    const v = (V0 + (V1 - V0) * K.p) * COS, a = K.aim * R, u = t / K.T;
+    out.x = K.x - v * Math.sin(a) * t - K.push * u * u;
+    out.z = K.z + v * Math.cos(a) * t;
+    out.y = TEE.y + 0.15 + (V0 + (V1 - V0) * K.p) * SIN * t - 0.5 * g * t * t;
+    if (K.clank && t > K.T) out.z = 2 * PZ - out.z;
+    return out;
   }
+  const reach = (K) => (PZ - K.z) / ((V0 + (V1 - V0) * K.p) * COS * Math.cos(K.aim * R));   // seconds to the posts
   function strike() {
-    S.T = (PZ - S.z) / ((V0 + (V1 - V0) * S.p) * COS * Math.cos(S.aim * R));
+    S.T = reach(S); S.push = S.wind + S.hook;
     S.ph = 'fly'; S.t = 0; arrow.visible = false;
     audio.noise({ dur: 0.12, gain: 0.3, filter: 'lowpass', f: 420, q: 0.8, attack: 0.003 });
     audio.tone({ type: 'sine', f: 130, f1: 55, dur: 0.16, gain: 0.25, attack: 0.003 });
@@ -129,6 +138,22 @@ export async function init(ctx) {
     if (!S.good) S.why = up <= 0 ? 'Short' : S.hook && off < 0 ? 'Hooked it left' : off < 0 ? 'Wide left' : 'Wide right';
     S.clank = !S.good && up > -0.3 && Math.abs(off) < HALF + 0.25;
     if (S.clank) S.why = up <= 0 ? 'Off the crossbar' : 'Off the upright';
+    ctx.party?.send('kick', [S.x, S.z, S.aim, S.p, S.push, S.clank ? 1 : 0]);
+  }
+  ctx.party?.on('kick', (from, n) => {
+    const [x, z, aim, p, push, clank] = n;
+    if (!S.on || n.length !== 6 || Math.abs(x - PX) > 30 || Math.abs(PZ - 40 - z) > 30 || Math.abs(aim) > 45 || p < 0 || p > 1 || Math.abs(push) > 12) return;
+    const K = { x, z, aim, p, push, clank: clank > 0, t: 0 };
+    K.T = reach(K);
+    mates.set(from, K);
+  });
+  function drawMates(dt) {
+    others.count = 0;
+    for (const K of mates.values()) {
+      if ((K.t += dt) > K.T + 1.3 || others.count === MATES) continue;
+      others.setMatrixAt(others.count++, _m.compose(flight(K.t, K, _b), _q.setFromEuler(_e.set(0.25 - K.t * 14, 0, 0)), _s.setScalar(1.25)));
+    }
+    if (others.count) others.instanceMatrix.needsUpdate = true;
   }
   function setBall(t) {   // the ball, end over end, and where it was the last 0.6 s
     for (let i = 0; i < balls.count; i++) {
@@ -142,11 +167,11 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- start, next, end
   async function start() {
-    if (!(await G.claim('Eighteen Straight', quit))) return;
+    if (!(await G.claim('Eighteen Straight', quit, { party: 'fg' }))) return;
     if (A.mode !== 'walk') A.setMode('walk');
     const fresh = !root;
     if (fresh) build();
-    S.on = true; S.long = 0;
+    S.on = true; S.long = 0; mates.clear(); G.progress(0);
     root.visible = true; el.hidden = false;
     balls.setColorAt(0, G.get('fg').medal === 3 ? _col.set(look.GT.buzz) : _col.set('#7A3F22'));
     balls.instanceColor.needsUpdate = true;
@@ -154,7 +179,8 @@ export async function init(ctx) {
     ctx.emit('ui:buttons', { owner: 'fg', buttons: [{ action: 'jump', label: 'KICK' }, { action: 'slot1', hidden: true }, { action: 'transform', hidden: true }] });
     tee(1);
     ctx.camOverride = cam; frameCam(0);
-    if (fresh) { S.t = -2.2; ui.banner('EIGHTEEN STRAIGHT', 'Jim Preas kicked 18 here in 1916', 2000); }   // the arrow waits for the banner, once
+    if (ctx.party?.playing) G.countdown(4.2, () => ui.banner('GO!', '', 450), 'Until you miss. Same wind for all.');
+    else if (fresh) { S.t = -2.2; ui.banner('EIGHTEEN STRAIGHT', 'Jim Preas kicked 18 here in 1916', 2000); }   // the arrow waits for the banner, once
   }
   function end() {
     S.on = false; S.ph = '';
@@ -166,17 +192,17 @@ export async function init(ctx) {
   }
   function quit() { end(); G.release(); }
   function result() {
-    const made = S.n - 1, at = `${S.why}, ${S.yd} yards`, long = S.long;
+    const made = S.n - 1, none = !made, at = `${S.why}, ${S.yd} yards`, long = S.long;
     end();
     G.finish({
-      id: 'fg', title: at, value: made || null, retry: start,
+      id: 'fg', title: at, value: none && !ctx.party?.playing ? null : made, best: none ? false : undefined, retry: start,
       lines: [{ k: 'Longest', v: long ? `${long} yd` : 'none' }, { k: 'Jim Preas, 1916', v: made < 18 ? '18' : made === 18 ? 'Tied' : 'Beaten', hi: made >= 18 }],
     });
   }
   function verdict() {   // the ball is at the posts
     S.ph = 'done'; S.t = S.T;
     if (S.good) {
-      S.long = Math.max(S.long, S.yd);
+      S.long = Math.max(S.long, S.yd); G.progress(S.n);
       txt.textContent = `Good! ${S.n} in a row`;
       G.sfx.cheer();
       ctx.traditions?.confetti(PX, BAR + 2, PZ, 45);
@@ -208,12 +234,13 @@ export async function init(ctx) {
   }
 
   function update(dt) {
-    if (!S.on || ctx.state !== 'play') return;
+    if (!S.on || !G.live) return;
     if (A.mode !== 'walk') { quit(); return; }
-    S.t += dt;
+    S.t = G.counting > 0 ? 0 : S.t + dt;
+    drawMates(dt);
     if (input.pressed('jump') || input.pressed('fire')) press();
     let k = 0, v = 0;
-    if (S.ph === 'aim') S.aim = S.dir * SWEEP * (saw(Math.max(0, S.t), sweep(S.n)) * 2 - 1);
+    if (S.ph === 'aim') S.aim = S.mid + S.dir * SWEEP * (saw(Math.max(0, S.t), sweep(S.n)) * 2 - 1);
     else if (S.ph === 'power') { S.p = saw(S.t, fill(S.n)); needle.style.transform = `translateX(${(S.p * 100).toFixed(1)}%)`; }
     else if (S.ph === 'run') { k = Math.min(1, S.t / RUNUP); v = 4.6; if (k >= 1) strike(); }
     if (S.ph === 'aim') { arrow.rotation.y = Math.PI - S.aim * R; pin.position.z = -S.yd * YARD / Math.cos(S.aim * R); }
@@ -238,7 +265,8 @@ export async function init(ctx) {
     id: 'fg', title: 'Eighteen Straight', x: TEE.x, z: TEE.z, y: TEE.y, range: 150, unit: 'in a row', pin: 'Field goals',
     medals: { gold: 18, silver: 10, bronze: 5 }, hint: 'On foot at midfield, Bobby Dodd Stadium',
   });
+  G.party({ id: 'fg', title: 'Eighteen Straight', unit: 'in a row', start: () => start() });
   ctx.interact.add({ id: 'fg:start', pos: new THREE.Vector3(TEE.x, TEE.y, TEE.z), r: 3, label: 'Kick field goals', when: () => A.mode === 'walk' && !ctx.activity, use: start });
-  ctx.fieldGoal = { start, state: () => ({ ...S, sweep: sweep(S.n), need: powerFor(S.yd || 20), over: OVER, ball: ball.toArray() }) };
+  ctx.fieldGoal = { start, state: () => ({ ...S, sweep: sweep(S.n), need: powerFor(S.yd || 20), over: OVER, ball: ball.toArray(), mates: others?.count || 0 }) };
   return { update };
 }

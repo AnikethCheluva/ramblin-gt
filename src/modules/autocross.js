@@ -8,6 +8,7 @@
 // course is cleared before every entry.)
 //
 // Nothing exists until the first entry: the cones are one instanced mesh, hidden between games.
+// Party ('ax'): everyone drives the car the host picked, side by side off the line. Who has not collected it gets it for the round.
 import * as THREE from 'three';
 
 const PI = Math.PI, START = { x: -730, z: -1300, yaw: 0 }, MID = { x: -770, z: -1370 };
@@ -23,6 +24,7 @@ const COURSE = [
   SL(-801, -1407.5, E, -1), SL(-787, -1407.5, E, 1), SL(-773, -1407.5, E, -1), SL(-759, -1407.5, E, 1),
   G0(-741, -1406, E),
 ];
+const CARS = ['kart', 'gtm', 'hytech'];   // a party's cars, easy to fast
 const CONE_S = 2, MISS_S = 20, LIMIT = 120, RUNS = 2, CONE_R = 0.17;
 
 // Seconds without penalties of a plain test driver that steers at the next gate. Gold x 1.10, silver x 1.25, bronze x 1.5.
@@ -101,7 +103,7 @@ export async function init(ctx) {
   }
 
   // ---------------------------------------------------------------- one entry: two runs
-  const ax = { on: false, key: null, run: 0, t: 0, next: 0, hits: 0, miss: 0, runs: [], rest: 0, px: 0, pz: 0 };
+  const ax = { on: false, key: null, run: 0, t: 0, next: 0, hits: 0, miss: 0, runs: [], rest: 0, px: 0, pz: 0, party: false, lent: false, at: START };
   const car = () => V.state(ax.key);
   const total = (r) => r.t + r.hits * CONE_S + r.miss * MISS_S;
   const penalties = (r) => [r.hits && `${r.hits} cone${r.hits > 1 ? 's' : ''}`, r.miss && `${r.miss} gate${r.miss > 1 ? 's' : ''} missed`].filter(Boolean).join(', ') || 'clean';
@@ -112,24 +114,40 @@ export async function init(ctx) {
     const g = COURSE[ax.next];
     if (g) ctx.markers.set('ax:next', { x: g.x, z: g.z, label: ax.next === COURSE.length - 1 ? 'Finish' : `Gate ${ax.next + 1}`, color: GT.gold, kind: 'pin' });
   }
-  async function start() {
-    let key = carOf();
+  const shared = CARS.map((k) => V.list.findIndex((d) => d.key === k));
+  G.party({
+    id: 'ax', title: 'SCC autocross', unit: 's', lowerIsBetter: true, options: shared.map((i) => ({ label: `${V.list[i].team} ${V.list[i].short}`, value: i })),
+    start: ({ opts }) => start(V.list[shared.includes(opts) ? opts : shared[0]].key),
+  });
+  // lend: the party's car. again: a retry, which does not ask about a party.
+  async function start(lend, again) {
+    if (!lend && !again && ctx.party && !(await ctx.party.ask('ax'))) return;
+    let key = lend || carOf();
     if (!key) {   // on foot: bring one of your cars to the line
       const mine = V.list.filter((d) => V.got.has(d.key));
       if (!mine.length) { ui.toast('Collect a team car first: they stand in front of the SCC.', 3600); return; }
       key = await ui.choose('Autocross: which car?', mine.map((d) => { const b = G.get(`ax_${d.key}`).best; return { label: `${d.team} ${d.short}${b == null ? '' : ` · best ${G.fmt(b)}`}`, value: d.key }; }));
       if (!key || A.mode !== 'walk') return;
     }
-    if (!(await G.claim('Autocross', stop, { allow, reset: () => { if (ax.on && !ax.rest) line(); } }))) return;
+    if (!(await G.claim('Autocross', stop, { allow: lend ? [`veh:${key}`] : allow, reset: () => { if (ax.on && !ax.rest) if (ax.party) back(); else line(); } }))) return;
+    const lent = !!lend && !V.got.has(key);
+    if (lent) V.got.add(key);   // only for pick(): it is not saved and not collected
     if (A.mode !== `veh:${key}`) V.pick(key);
+    if (lent) V.got.delete(key);
     if (A.mode !== `veh:${key}`) { G.release(); return; }
+    Object.assign(ax, { party: !!lend, lent, at: START });
+    if (lend) {   // the lanes fit between the cones of the start line
+      const side = Math.ceil((ctx.party.mine.members.length - 1) / 2) || 1;
+      ax.at = G.spot(START.x, START.z, START.yaw, 1.8 / side);
+    }
     if (!mesh) build();
     mesh.visible = true;
-    ctx.emit('ui:buttons', { owner: 'ax', buttons: [{ action: 'reset', label: 'REDO' }] });
+    ctx.emit('ui:buttons', { owner: 'ax', buttons: [{ action: 'reset', label: lend ? 'BACK' : 'REDO' }] });
     entry(key);
   }
   function entry(key) {
     Object.assign(ax, { on: true, key, run: 1, runs: [] });
+    G.progress(0);
     V.home(MID.x, MID.z, 90);   // cars left on the course by earlier entries go back to their bays
     const w = ctx.wreck, h = ctx.anchors.wreckHome;
     if (w && h && Math.hypot(w.pos.x - MID.x, w.pos.z - MID.z) < 90) w.park(h.pos, h.yaw);
@@ -138,13 +156,25 @@ export async function init(ctx) {
   function line() {   // to the start line for the current run
     Object.assign(ax, { t: 0, next: 0, hits: 0, miss: 0, rest: 0 });
     resetCones();
-    G.teleport(START.x, START.z, START.yaw);
-    ax.px = START.x; ax.pz = START.z;
+    G.teleport(ax.at.x, ax.at.z, START.yaw);
+    ax.px = ax.at.x; ax.pz = ax.at.z;
     showGates();
     G.countdown(3.4, null, `Run ${ax.run} of ${RUNS} · cone +${CONE_S} s, gate +${MISS_S} s`);
   }
+  function back() {   // a party's clock goes on: the car returns to the last gate
+    if (G.counting > 0) return;
+    const g = ax.next ? COURSE[ax.next - 1] : ax.at;
+    G.teleport(g.x, g.z, g.yaw ?? START.yaw);
+    ax.px = g.x; ax.pz = g.z;
+  }
   function clear() {
     ax.on = false;
+    if (ax.lent) {   // the borrowed car goes back to its bay
+      ax.lent = false;
+      const S = car();
+      if (carOf() === ax.key) A.setMode('walk');
+      V.home(S.x, S.z, 0.5);
+    }
     if (mesh) mesh.visible = false;
     T?.setGates([]); ctx.markers.delete('ax:next'); ui.panel('ax', null);
     ctx.emit('ui:buttons', { owner: 'ax', buttons: [] });
@@ -164,7 +194,7 @@ export async function init(ctx) {
     const had = ids.filter((x) => G.get(x).medal > 0), val = best ? total(best) : null;
     const n = had.length + (val != null && !had.includes(id) && val <= G.list().find((g) => g.id === id).medals.bronze ? 1 : 0);
     G.finish({
-      id, title: `${d.team} ${d.short}`, value: val, retry: start,
+      id, title: `${d.team} ${d.short}`, value: val, retry: () => start(null, true),
       lines: [
         ...ax.runs.map((x, i) => ({ k: `Run ${i + 1}`, v: x.done ? `${G.fmt(total(x))} · ${penalties(x)}` : 'Did not finish', hi: x === best })),
         { k: 'Cars with a medal', v: `${n} of ${ids.length}` },
@@ -181,7 +211,7 @@ export async function init(ctx) {
       if (lat > 13 || (k > ax.next && !inside)) continue;
       const missed = k - ax.next + (inside ? 0 : 1);
       if (missed) { ax.miss += missed; ui.toast(`Gate missed: +${missed * MISS_S} s`, 1800); ctx.audio.tone({ type: 'square', f: 200, f1: 120, dur: 0.3, gain: 0.05, attack: 0.01 }); } else G.sfx.gate();
-      ax.next = k + 1;
+      ax.next = k + 1; G.progress((ax.run - 1 + ax.next / COURSE.length) / RUNS);
       if (ax.next >= COURSE.length) endRun(true); else showGates();
       return;
     }
@@ -190,7 +220,7 @@ export async function init(ctx) {
   function hud() {
     const best = G.get(`ax_${ax.key}`).best;
     ui.panel('ax', `<div class="rb-k">Autocross · Run ${ax.run}/${RUNS}</div><b style="font-size:22px">${G.fmt(ax.t + ax.hits * CONE_S + ax.miss * MISS_S)}</b>
-<div>Cones ${ax.hits}${ax.hits ? ` · +${ax.hits * CONE_S} s` : ''}${ax.miss ? ` · Missed ${ax.miss}` : ''}</div><div>Gate ${Math.min(ax.next + 1, COURSE.length)}/${COURSE.length}</div><div class="rb-k">${best == null ? `Gold ${G.fmt(G.list().find((g) => g.id === `ax_${ax.key}`).medals.gold)}` : `Best ${G.fmt(best)}`}${ctx.isTouch ? '' : ' · R restarts the run'}</div>`);
+<div>Cones ${ax.hits}${ax.hits ? ` · +${ax.hits * CONE_S} s` : ''}${ax.miss ? ` · Missed ${ax.miss}` : ''}</div><div>Gate ${Math.min(ax.next + 1, COURSE.length)}/${COURSE.length}</div><div class="rb-k">${best == null ? `Gold ${G.fmt(G.list().find((g) => g.id === `ax_${ax.key}`).medals.gold)}` : `Best ${G.fmt(best)}`}${ctx.isTouch ? '' : ax.party ? ' · R: last gate' : ' · R restarts the run'}</div>`);
   }
 
   // ---------------------------------------------------------------- start prompt and frame
@@ -209,12 +239,12 @@ export async function init(ctx) {
       if (ready !== wasReady) { wasReady = ready; ctx.emit('ui:buttons', { owner: 'ax:line', buttons: ready ? [{ action: 'interact', label: 'START' }] : [] }); }
       V.noExit = ready || ax.on;
       if (!ax.on) return;
-      if (ctx.state !== 'play') return;
+      if (!G.live) return;
       const k = carOf();
       if (!k) { stop(); ui.toast('Autocross over: you left the car.'); return; }
       if (k !== ax.key) { entry(k); return; }   // another car from the hotbar: a new entry
       const S = car();
-      if (G.counting > 0) { S.x = START.x; S.z = START.z; S.yaw = START.yaw; S.vx = S.vz = 0; return; }
+      if (G.counting > 0) { S.x = ax.at.x; S.z = ax.at.z; S.yaw = START.yaw; S.vx = S.vz = 0; return; }
       const hit = cornerCones(S, dt);
       if (ax.rest > 0) { if ((ax.rest -= dt) <= 0) { ax.run++; line(); } return; }
       if (hit) { ax.hits += hit; ctx.audio.noise({ dur: 0.12, gain: 0.12, filter: 'bandpass', f: 700, q: 1.5, attack: 0.003 }); }
