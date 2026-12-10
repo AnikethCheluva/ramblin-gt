@@ -2,7 +2,8 @@
 // The whistle blows, the schedule names a class, you run to that building's front door before the bell. Half of the
 // time left is banked for the next leg; one missed bell ends the day. Ten classes is a full day, then extra credit
 // until you are late. Classes 1-3 have a pin, 4-6 a name and an arrow, from 7 on only a hint.
-// The schedule is seeded by the calendar day (UTC), so everybody gets the same one and can compare counts.
+// The schedule is seeded by the calendar day (UTC), so everybody gets the same one and can compare counts. A party's
+// round has one of its own, the same for all in it.
 // Nothing runs and nothing is drawn while no game is on. ctx.late = { start, state } (tests).
 
 // The doors. Interiors use the same places (landmarks/interiors.js). codes: course-style names for the card.
@@ -66,6 +67,7 @@ export async function init(ctx) {
     id: 'late', title: 'Late for Class', x: START.x, z: START.z, range: 300, unit: 'classes', medals: { gold: 10, silver: 7, bronze: 4 },
     hint: 'On foot by the Student Center\'s east door',
   });
+  G.party({ id: 'late', title: 'Late for Class', unit: 'classes', start: () => start() });
   ctx.interact.add({
     id: 'late:start', pos: new ctx.THREE.Vector3(START.x, ctx.heightAt(START.x, START.z), START.z), r: 2.5, label: 'Check your schedule: Late for Class',
     when: () => A.mode === 'walk' && !ctx.activity, use: () => start(),
@@ -74,17 +76,18 @@ export async function init(ctx) {
   async function start() {
     if (S.on) return;
     if (A.mode !== 'walk') A.setMode('walk');
-    if (!(await G.claim('Late for Class', () => end(), { timed: true }))) return;
-    const now = new Date();
-    G.teleport(START.x, START.z, Math.PI / 2);
-    Object.assign(S, { on: true, n: 0, left: 0, run: 0, cls: null, next: schedule(now.getUTCFullYear() * 400 + now.getUTCMonth() * 32 + now.getUTCDate()) });
+    if (!(await G.claim('Late for Class', () => end(), { timed: true, party: 'late' }))) return;
+    const now = new Date(), day = now.getUTCFullYear() * 400 + now.getUTCMonth() * 32 + now.getUTCDate();
+    S.at = G.spot(START.x, START.z, Math.PI / 2);
+    G.teleport(S.at.x, S.at.z, Math.PI / 2);
+    Object.assign(S, { on: true, n: 0, left: 0, run: 0, cls: null, next: schedule(ctx.party?.playing ? Math.floor(G.rand() * 2 ** 31) : day) });
     ctx.emit('ui:buttons', { owner: 'late', buttons: [{ action: 'transform', hidden: true }, { action: 'slot1', hidden: true }] });
     ui.banner('LATE FOR CLASS', touch() ? 'Push the stick past the ring to sprint.' : 'Be at each door before the bell. Hold Shift to sprint.', 3600);
     G.countdown(4.2, () => { ctx.traditions?.whistle(); assign(START.door); }, 'Be at each door before the bell');
   }
 
   function assign(from) {   // the next class on the schedule; half of the time left carries over
-    S.n++;
+    G.progress(S.n++);   // the classes made so far
     const c = S.next(S.n), b = B[c.key];
     S.cls = Object.assign(c, nearest(c.key, from));
     S.left = S.left / 2 + legTime(S.n, c.d);
@@ -134,9 +137,9 @@ export async function init(ctx) {
 
   let t10 = 0;
   function update(dt) {
-    if (!S.on || ctx.state !== 'play') return;
+    if (!S.on || !G.live) return;
     if (A.mode !== 'walk') { end('foot'); return; }
-    if (!S.cls) { A.pos.x = START.x; A.pos.z = START.z; A.vel.set(0, 0, 0); return; }   // the countdown
+    if (!S.cls) { A.pos.x = S.at.x; A.pos.z = S.at.z; A.vel.set(0, 0, 0); return; }   // the countdown
     for (let i = 0; i < DOORS.length; i++) {
       const d = DOORS[i];
       if (d[0] === S.cls.key && Math.hypot(A.pos.x - d[1], A.pos.z - d[2]) < R) { arrive(i); return; }

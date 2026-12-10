@@ -6,6 +6,7 @@
 // Balls fly at 52 degrees to a contact point picked at the release, so what you see is what is scored.
 // Reward: after a gold medal, hold F (BOUNCE) on either court to dribble a gold ball. The balls (one instanced draw)
 // and the ring are built on first use and hidden after.   ctx.hoops = { start, state } for tests.
+// Party: everyone shoots at once, side by side, round the same drawn order of spots; the others' balls fly here too ('hoop').
 export async function init(ctx) {
   const { THREE, look, input, ui, audio, games: G } = ctx, A = ctx.avatar;
   const FLOOR = -2.6, SX = 0.96126, SZ = -0.27564, OX = 350, OZ = -30;   // peters_deck.js: court level; unit vector along the courts; its local origin
@@ -24,8 +25,10 @@ export async function init(ctx) {
 
   // ph: 'slide' to a spot | 'ready' | 'charge' (button held) | 'air' (waiting for the ball)
   const S = { on: false, ph: '', t: 0, left: 0, spot: 0, shot: 0, loop: 0, p: 0, pts: 0, made: 0, shots: 0, run: 0, best: 0, hop: 0, vy: 0 };
-  const balls = Array.from({ length: 4 }, () => ({ live: false, gold: false, step: '', left: 0, spin: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), dx: 0, dz: 0, e: 0 }));
-  let bi = 0, B = balls[0];
+  const OWN = 4, MATES = 12;   // balls: mine, then one for each other player in the party
+  const balls = Array.from({ length: OWN + MATES }, () => ({ live: false, gold: false, step: '', left: 0, spin: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), dx: 0, dz: 0, e: 0 }));
+  const mates = new Map();   // player id -> their ball
+  let bi = 0, B = balls[0], spots = SPOTS;
   const cam = { pos: new THREE.Vector3(), look: new THREE.Vector3() }, from = new THREE.Vector3();
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3(), _c = new THREE.Color(), AX = new THREE.Vector3();
   let mesh = null, el, fill, arcs, txt, dir = { x: 0, z: 0, d: 1 };
@@ -64,15 +67,15 @@ export async function init(ctx) {
   function goTo(i) {
     from.copy(A.pos);
     S.spot = i; S.shot = 0; S.ph = 'slide'; S.t = 0;
-    const s = SPOTS[i], w = win();
+    const s = spots[i], w = win();
     aimFrom(s.x, s.z);
     arc(arcs[0], s.at, w * 2); arc(arcs[1], s.at, w);
     hud();
   }
   function ready() {
-    const s = SPOTS[S.spot];
+    const s = spots[S.spot];
     S.ph = 'ready'; S.t = 0; S.p = 0;
-    B = balls[bi = (bi + 1) % balls.length];
+    B = balls[bi = (bi + 1) % OWN];
     B.live = true; B.step = 'hand'; B.gold = S.run >= 3; B.dx = dir.x; B.dz = dir.z;
     paint(bi, B.gold);
     txt.textContent = S.shots < 2 ? (touch() ? 'Hold SHOOT, let go on green' : 'Hold Space, let go on green') : `${s.name} · ${s.pts + (B.gold ? 1 : 0)} pt`;
@@ -86,7 +89,7 @@ export async function init(ctx) {
     b.v.set(dx / T, dy / T + 0.5 * g * T, dz / T); b.left = T;
   }
   function shoot() {
-    const e = B.e = (S.p - SPOTS[S.spot].at) / win(), a = Math.abs(e);   // in half-arcs: under 1 green, under 2 amber
+    const e = B.e = (S.p - spots[S.spot].at) / win(), a = Math.abs(e);   // in half-arcs: under 1 green, under 2 amber
     S.ph = 'air'; S.shots++;
     S.vy = 4.2;                                                          // a jump: the arms come up with it
     const long = 0.255 / (dir.x * SX + dir.z * SZ);                      // from the rim's centre to the board, along the shot
@@ -94,6 +97,7 @@ export async function init(ctx) {
     const off = B.step === 'swish' ? e * 0.07 : B.step === 'rattle' ? Math.sign(e) * 0.2 : B.step === 'board' ? long : B.step === 'front' ? -RR - 0.07 : -RR - 0.45;
     const up = B.step === 'rattle' || B.step === 'front' ? 0.11 : B.step === 'board' ? Math.min(0.75, 0.3 + (a - 2) * 0.06) : B.step === 'air' ? -0.3 : 0;
     lob(B, RIM.x + dir.x * off, RIM.y + up, RIM.z + dir.z * off);
+    tell(B);
     audio.noise({ dur: 0.1, gain: 0.05, filter: 'bandpass', f: 900, q: 0.7 });
     txt.textContent = '';
   }
@@ -108,7 +112,7 @@ export async function init(ctx) {
       score(true, k === 'swish' ? 'Swish' : 'In off the rim');
     } else if (k === 'rattle') {
       clank();
-      const good = Math.random() < 0.5, s = good ? 0 : Math.sign(b.e) * 0.42;
+      const good = G.rand() < 0.5, s = good ? 0 : Math.sign(b.e) * 0.42;
       b.step = good ? 'in' : 'out';
       lob(b, RIM.x + dx * s, RIM.y, RIM.z + dz * s, 0.46);
     } else if (k === 'out') score(false, 'Rattled out');
@@ -119,11 +123,23 @@ export async function init(ctx) {
       b.v.x = (b.v.x - n * SX) * 0.75; b.v.z = (b.v.z - n * SZ) * 0.75; b.v.y = 0.6;
       score(false, 'Long: let go sooner');
     } else score(false, 'Airball: hold longer');
+    tell(b);
   }
+  // A party sees each other's balls: where one is and how it moves, at the shot and after each contact. Between those it just falls.
+  const tell = (b) => ctx.party?.send('hoop', [...b.p.toArray(), ...b.v.toArray(), b.gold ? 1 : 0]);
+  ctx.party?.on('hoop', (from, n) => {
+    if (!S.on || n.length !== 7 || !n.every((v, i) => Math.abs(v - [RIM.x, RIM.y, RIM.z, 0, 0, 0, 0][i]) < 25)) return;
+    let b = mates.get(from);
+    if (!b) { if (mates.size >= MATES) return; mates.set(from, b = balls[OWN + mates.size]); }
+    const h = Math.hypot(n[3], n[5]) || 1;
+    b.p.fromArray(n); b.v.fromArray(n, 3); b.dx = n[3] / h; b.dz = n[5] / h;
+    b.live = true; b.step = 'free'; b.left = 0; b.until = ctx.time + 4;
+    paint(balls.indexOf(b), n[6] > 0);
+  });
   function score(good, say) {
-    const s = SPOTS[S.spot], pts = s.pts + (B.gold ? 1 : 0);
+    const s = spots[S.spot], pts = s.pts + (B.gold ? 1 : 0);
     if (good) {
-      S.pts += pts; S.made++; S.run++; S.best = Math.max(S.best, S.run);
+      S.pts += pts; G.progress(S.pts); S.made++; S.run++; S.best = Math.max(S.best, S.run);
       if (S.run === 3) { G.sfx.fanfare(); txt.textContent = `${say} +${pts}. Gold ball!`; } else { G.sfx.gate(); txt.textContent = `${say} +${pts}`; }
     } else { S.run = 0; txt.textContent = say; }
     S.shot++; S.t = 0; S.ph = 'after';
@@ -136,11 +152,12 @@ export async function init(ctx) {
     if (last) contact(b); else if (b.left > 0) b.left -= dt;
     if (b.p.y < FLOOR + BR && b.v.y < 0) {
       b.p.y = FLOOR + BR; b.v.y *= -0.72; b.v.x *= 0.8; b.v.z *= 0.8;
-      if (b.v.y > 0.8) thud(Math.min(1, b.v.y / 5)); else b.v.y = 0;
+      if (b.v.y > 0.8) { if (!b.until) thud(Math.min(1, b.v.y / 5)); } else b.v.y = 0;
     }
   }
   function draw() {
-    for (let i = 0; i < balls.length; i++) {
+    mesh.count = OWN + mates.size;
+    for (let i = 0; i < mesh.count; i++) {
       const b = balls[i];
       mesh.setMatrixAt(i, b.live ? _m.compose(b.p, _q.setFromAxisAngle(AX.set(-b.dz, 0, b.dx), -b.spin), _s) : _m.makeScale(0, 0, 0));
     }
@@ -149,20 +166,30 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- start and end
   async function start() {
-    if (!(await G.claim('Rooftop hoops', quit))) return;
+    if (!(await G.claim('Rooftop hoops', quit, { party: 'hoops' }))) return;
     if (A.mode !== 'walk') A.setMode('walk');
     if (!mesh) build();
     if (dribble) dribbleOff();
     Object.assign(S, { on: true, left: TIME, loop: 0, pts: 0, made: 0, shots: 0, run: 0, best: 0, hop: 0, vy: 0 });
     for (const b of balls) { b.live = false; b.step = 'hand'; }
+    mates.clear(); layout(); G.progress(0);
     mesh.visible = true; el.hidden = false; ctx.castShadow(mesh);
     ctx.emit('ui:buttons', { owner: 'hoops', buttons: [{ action: 'jump', label: 'SHOOT' }, { action: 'slot1', hidden: true }, { action: 'transform', hidden: true }] });
-    aimFrom(SPOTS[0].x, SPOTS[0].z);
-    G.teleport(SPOTS[0].x, SPOTS[0].z, Math.atan2(dir.x, -dir.z), FLOOR);
+    aimFrom(spots[0].x, spots[0].z);
+    G.teleport(spots[0].x, spots[0].z, Math.atan2(dir.x, -dir.z), FLOOR);
     goTo(0); S.t = SLIDE;
     frameCam(1); ctx.camOverride = cam;
     // a shorter GO than the usual one: on upright phones the banner covers the ring
     G.countdown(3.2, () => ui.banner('GO!', '', 450), touch() ? 'Hold SHOOT, let go on the green' : 'Hold Space, let go on the green');
+  }
+  // A party: the four near spots in a drawn order, then half court, and a place beside the others' at each.
+  function layout() {
+    spots = SPOTS;
+    if (!ctx.party?.playing) return;
+    spots = SPOTS.slice(0, 4);
+    for (let i = 3; i > 0; i--) { const k = Math.floor(G.rand() * (i + 1)); [spots[i], spots[k]] = [spots[k], spots[i]]; }
+    const gap = Math.min(1, 6 / ctx.party.mine.members.length);
+    spots = [...spots, SPOTS[4]].map((s) => ({ ...s, ...G.spot(s.x, s.z, Math.atan2(RIM.x - s.x, s.z - RIM.z), gap) }));
   }
   function end() {
     S.on = false; S.ph = '';
@@ -176,7 +203,8 @@ export async function init(ctx) {
   function finish() {
     end();
     G.sfx.fanfare();
-    G.finish({ id: 'hoops', title: S.pts ? 'Time!' : 'Time! No points yet', value: S.pts || null, retry: start, lines: [{ k: 'Made', v: `${S.made} of ${S.shots}` }, { k: 'Best streak', v: S.best, hi: S.best >= 3 }] });
+    const none = !S.pts;   // solo a lost game, in a party last place with 0
+    G.finish({ id: 'hoops', title: none ? 'Time! No points yet' : 'Time!', value: none && !ctx.party?.playing ? null : S.pts, best: none ? false : undefined, retry: start, lines: [{ k: 'Made', v: `${S.made} of ${S.shots}` }, { k: 'Best streak', v: S.best, hi: S.best >= 3 }] });
     gold = G.get('hoops').medal === 3;
   }
   let shown = -1;
@@ -202,10 +230,10 @@ export async function init(ctx) {
   let dribble = false, gold = G.get('hoops').medal === 3, t4 = 0;
 
   function update(dt) {
-    if (ctx.state !== 'play') return;
+    if (!G.live) return;
     if (!S.on) { if (gold) roam(dt); return; }
     if (A.mode !== 'walk') { quit(); return; }
-    const s = SPOTS[S.spot], go = G.counting <= 0, held = input.held('jump') || input.held('fire');
+    const s = spots[S.spot], go = G.counting <= 0, held = input.held('jump') || input.held('fire');
     S.t += dt;
     if (go) {
       const was = S.left;
@@ -224,7 +252,7 @@ export async function init(ctx) {
       if (!held) { if (S.t < 0.1) S.ph = 'ready'; else shoot(); }
     } else if (S.ph === 'after' && S.t > 0.35 && S.left > 0) {
       if (S.shot < s.n) ready();
-      else { if (S.spot === SPOTS.length - 1) S.loop++; goTo((S.spot + 1) % SPOTS.length); }
+      else { if (S.spot === spots.length - 1) S.loop++; goTo((S.spot + 1) % spots.length); }
     }
     // the walk mode has moved us already: back to the spot (a slide between spots), the jump shot on top
     if (S.vy || S.hop > 0) { S.hop += S.vy * dt; S.vy -= 14 * dt; if (S.hop <= 0) S.hop = S.vy = 0; }
@@ -237,7 +265,7 @@ export async function init(ctx) {
       const h = S.ph === 'charge' ? Math.min(1, S.t / 0.35) : 0;
       B.p.set(A.pos.x + dir.x * 0.36, FLOOR + HOLD + (RELEASE - HOLD) * ease(h), A.pos.z + dir.z * 0.36);
     }
-    for (const b of balls) if (b.live) moveBall(b, dt);
+    for (const b of balls) if (b.live) { moveBall(b, dt); if (b.until < ctx.time) b.live = false; }
     draw();
     frameCam(e);
     if (S.ph === 'ready' || S.ph === 'charge') {   // the ring sits where the ball is let go
@@ -257,7 +285,7 @@ export async function init(ctx) {
     if ((t4 += dt) > 0.25) {
       t4 = 0;
       const on = onCourt();
-      if (on && !dribble) { dribble = true; if (!mesh) build(); for (const b of balls) b.live = false; mesh.visible = true; ctx.castShadow(mesh); paint(0, true); draw(); ctx.emit('ui:buttons', { owner: 'hoops', buttons: [{ action: 'fire', label: 'BOUNCE' }] }); } else if (!on && dribble) dribbleOff();
+      if (on && !dribble) { dribble = true; if (!mesh) build(); mates.clear(); for (const b of balls) b.live = false; mesh.visible = true; ctx.castShadow(mesh); paint(0, true); draw(); ctx.emit('ui:buttons', { owner: 'hoops', buttons: [{ action: 'fire', label: 'BOUNCE' }] }); } else if (!on && dribble) dribbleOff();
     }
     if (!dribble) return;
     const b = balls[0], on = input.held('fire');
@@ -279,7 +307,8 @@ export async function init(ctx) {
     medals: { gold: 55, silver: 35, bronze: 15 }, hint: 'North court on Peters Parking Deck, up the stairs from Brittain Drive',
     pins: [{ x: 397.1, z: 36.2, pin: 'Hoops: stairs from Brittain' }],
   });
+  G.party({ id: 'hoops', title: 'Rooftop hoops', unit: 'pt', start: () => start() });
   ctx.interact.add({ id: 'hoops:start', pos: new THREE.Vector3(365.1, FLOOR, 4.3), r: 2.5, label: 'Shoot around, 60 seconds', when: () => A.mode === 'walk' && !ctx.activity, use: start });
-  ctx.hoops = { start, state: () => ({ ...S, at: SPOTS[S.spot].at, win: win(), fill: FILL, step: B.step, ball: B.p.toArray() }) };
+  ctx.hoops = { start, state: () => ({ ...S, at: spots[S.spot].at, spots, mates: [...mates.values()].map((b) => ({ live: b.live, p: b.p.toArray() })), win: win(), fill: FILL, step: B.step, ball: B.p.toArray() }) };
   return { update };
 }

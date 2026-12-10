@@ -7,6 +7,7 @@
 // Built at the first start: all entries are one merged mesh (each vertex carries its entry's index; the shader places it by a
 // matrix from a uniform array, as team_vehicles.js does) plus one borrowed team car. Pushers and spectators are
 // ctx.characters. Hidden 15 s after the end. Every contraption is our own design.
+// Party: everyone leads a parade of their own, side by side in their Wrecks; each browser shows only its own entries.
 import * as THREE from 'three';
 
 const PI = Math.PI, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -155,7 +156,7 @@ export async function init(ctx) {
   let mesh = null, spots = null;
   const F = [], crowd = [];   // followers in order { e, s, v, roll, obj, push: [characters] }; spectators { c, spot, x, y, z, yaw, t, vy, h }
   const q = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ'), p3 = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
-  const pr = { on: false, size: SIZES[0], t: 0, s: 0, spirit: 100, cheers: 0, done: [], halt: 0, broke: 0, who: -1, gap: GAP, after: 0 };
+  const pr = { on: false, size: SIZES[0], t: 0, s: 0, spirit: 100, cheers: 0, done: [], halt: 0, broke: 0, who: -1, gap: GAP, after: 0, at: START };
 
   function build(n) {
     clearEntries();
@@ -195,16 +196,24 @@ export async function init(ctx) {
   // ---------------------------------------------------------------- start and end
   async function start() {
     if (A.mode !== 'walk' && A.mode !== 'wreck') return;
+    if (ctx.party && !(await ctx.party.ask('parade'))) return;
     const n = await ui.choose('Lead the parade', SIZES.map((s, i) => ({ label: `${s.label} · gap ${NEAR}-${s.far} m${i ? ` · +${i * 50} points` : ''}`, value: i + 1 })));
     if (n) begin(n - 1);
   }
   async function begin(k) {
-    if (!(await G.claim('Wreck Parade', stop, { reset: () => { if (pr.on) begin(k); } }))) return;
-    if (A.mode !== 'wreck') { R.park(START, YAW); A.setMode('wreck'); }   // on foot: the Wreck is brought to the line
+    const redo = () => {   // solo starts over; a party's clock goes on, so the Wreck only returns to the street
+      if (!pr.on) return;
+      if (!ctx.party?.playing) { begin(k); return; }
+      G.at(P, pr.s, o); G.teleport(o.x, o.z, Math.atan2(o.dx, -o.dz));
+    };
+    if (!(await G.claim('Wreck Parade', stop, { reset: redo }))) return;
+    const side = ctx.party?.playing ? Math.ceil((ctx.party.mine.members.length - 1) / 2) || 1 : 1;   // a party fits between the kerbs
+    pr.at = START.clone().setX(G.spot(START.x, START.z, YAW, Math.min(2.4, 3.2 / side)).x);
+    if (A.mode !== 'wreck') { R.park(pr.at, YAW); A.setMode('wreck'); }   // on foot: the Wreck is brought to the line
     Object.assign(pr, { on: true, size: SIZES[k], k, t: 0, s: LEAD, spirit: 100, cheers: 0, done: CHEERS.map(() => 0), halt: 0, broke: 0, who: -1, gap: GAP });
     build(pr.size.n);
     place(0, 1);
-    G.teleport(START.x, START.z, YAW);
+    G.teleport(pr.at.x, pr.at.z, YAW);
     rings();
     G.countdown(5.2, null, `Hold about 10 mph · ${ctx.isTouch ? 'HORN' : 'H'} in the gold rings`);
   }
@@ -239,7 +248,7 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- the parade itself
   function place(dt, snap) {   // followers along the route, their wheels, pushers and the hidden rest
-    let lead = pr.s, lv = Math.max(0, R.speed);
+    let lead = pr.s, lv = ctx.state === 'play' ? Math.max(0, R.speed) : 0;   // in a menu the Wreck stands
     for (const f of F) {
       const want = pr.halt > 0 ? 0 : clamp(lv + (lead - GAP - f.s) * 1.2, -1.5, V_MAX);
       f.v += clamp(want - f.v, -BRAKE * dt, PULL * dt);
@@ -309,6 +318,7 @@ export async function init(ctx) {
     return s;
   }
 
+  G.party({ id: 'parade', title: 'Wreck Parade', unit: 'pts', options: SIZES.map((s, i) => ({ label: s.label, value: i })), start: ({ opts }) => begin(SIZES[opts] ? opts : 0) });
   ctx.interact.add({
     id: 'parade:start', pos: START, r: 6, get label() { return `Lead the parade · ${G.targets('parade')}`; },
     when: () => !ctx.activity && (A.mode === 'walk' || A.mode === 'wreck'), use: () => start(),
@@ -324,11 +334,11 @@ export async function init(ctx) {
         if (pr.after > 0 && ctx.state === 'play') { place(dt); cheering(dt); if ((pr.after -= dt) <= 0) clearEntries(); }
         return;
       }
-      if (ctx.state !== 'play') return;
+      if (!G.live) return;
       if (A.mode !== 'wreck') { stop(); ui.toast('The parade stopped: you left the Wreck.'); return; }
       roadClosed();
       if (G.counting > 0) {   // the Wreck holds; the view swings from the line-up behind to the street ahead
-        R.park(START, YAW);
+        R.park(pr.at, YAW);
         const k = clamp((G.counting - 1.2) / 1.6, 0, 1);
         A.camYaw = YAW + PI * 0.86 * k * k * (3 - 2 * k);
         place(dt); cheering(dt);
@@ -349,6 +359,8 @@ export async function init(ctx) {
       pr.spirit = clamp(pr.spirit + (ok ? GAIN : -LOSS) * dt, 0, 100);
       const i = pr.done.findIndex((d) => !d);   // a spot driven past without the klaxon is gone
       if (i >= 0 && pr.s > LEAD + CHEERS[i][0] + CHEER_R) { pr.done[i] = -1; rings(); }
+      const far = Math.max(0, pr.s - LEAD) / (P.len - LEAD);
+      G.progress(Math.round(pr.cheers * 50 + (pr.spirit * 5 + pr.k * 50) * far));   // spirit counts by the way done: standing at the start earns nothing
       if (pr.spirit <= 0) return end(false);
       if (pr.s >= P.len - 0.5) return end(true);
       if ((hudT -= dt) <= 0) { hudT = 0.1; hud(); }
