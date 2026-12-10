@@ -106,9 +106,9 @@ export async function init(ctx) {
     if (ctx.activity === act) ctx.activity = null;
     act = cd = null;
   }
-  function countdown(n, onGo, sub = '') { cd = { t: n, last: 0, go: onGo, sub }; }
+  function countdown(n, onGo, sub = '') { cd = { t: n, last: 0, go: onGo, sub, at: ctx.party?.playing ? performance.now() + n * 1000 : 0 }; }   // a party: real time, so a slow frame does not delay one player's GO
   function countTick(dt) {
-    const c = cd, n = Math.ceil(c.t -= dt);
+    const c = cd, n = Math.ceil(c.t = c.at ? (c.at - performance.now()) / 1000 : c.t - dt);
     if (n !== c.last && n <= 3) {
       if (n > 0) { ui.banner(String(n), c.sub, 1100); sfx.beep(660); } else { ui.banner('GO!', c.sub, 1500); sfx.beep(1320, 0.3); }
     }

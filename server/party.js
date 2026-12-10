@@ -2,9 +2,10 @@
 // is on; the games themselves run in the players' browsers (src/modules/party.js).
 //
 // Client to server
-//   'party' { op: 'create', game, opts, team, live }   live: one shared world run by the host, so joining mid-round is possible
+//   'party' { op: 'create', game, opts, team, live, race }   live: one shared world run by the host, so joining mid-round is possible
+//                                                                  race: closes `grace` after the first finisher
 //           { op: 'join', id, team } { op: 'team', team } { op: 'leave' } { op: 'invite' }
-//           { op: 'game', game, opts, live } { op: 'start' } { op: 'end' } { op: 'kick', id }          host only
+//           { op: 'game', game, opts, live, race } { op: 'start' } { op: 'end' } { op: 'kick', id }          host only
 //           { op: 'finish', round, value }                                  value: number, or null for "did not finish"
 //   'pm'    [to, type, numbers]   to: 'all' (the rest of the party), 'host' or a player id. Numbers only: no text to moderate.
 // Server to client
@@ -17,7 +18,7 @@
 import { randomInt } from 'node:crypto';
 
 export const PARTY = {
-  grace: 120000,      // a round closes this long after the first finisher
+  grace: 120000,      // a race closes this long after the first finisher (not after someone who quit)
   ending: 2000,       // the players still in it then have this long to hand in their scores
   longest: 1200000,   // and after this long in any case
   quiet: 4000,        // a live party's host who sends nothing for this long (a hidden tab) hands over
@@ -59,7 +60,7 @@ export class Parties {
     if (msg.op === 'create') {
       if (typeof msg.game !== 'string' || !GAME.test(msg.game)) return;
       if (mine) this.leave(id, now);
-      const party = { id: this.next++, game: msg.game, opts: optsOf(msg.opts), live: msg.live === true, state: 'lobby', host: id, round: 0, seed: 0,
+      const party = { id: this.next++, game: msg.game, opts: optsOf(msg.opts), live: msg.live === true, race: msg.race === true, state: 'lobby', host: id, round: 0, seed: 0,
         members: new Map(), kicked: new Set(), last: null, heard: 0, startedAt: 0, firstDone: 0, ending: 0, invited: 0 };
       this.list.set(party.id, party);
       this.add(party, id, msg.team);
@@ -81,7 +82,7 @@ export class Parties {
       if (mine.state !== 'play' || msg.round !== mine.round || m.done || m.wait) return;
       m.done = true;
       m.value = Number.isFinite(msg.value) ? msg.value : null;
-      mine.firstDone ||= now;
+      if (mine.race && m.value != null) mine.firstDone ||= now;
       this.dirty = true;
       this.settle(mine, now);
     } else if (msg.op === 'invite') {
@@ -91,7 +92,7 @@ export class Parties {
     } else if (host && msg.op === 'game') {   // the party stays together for the next game
       if (mine.state !== 'lobby' || typeof msg.game !== 'string' || !GAME.test(msg.game)) return;
       if (mine.game !== msg.game) for (const m of mine.members.values()) Object.assign(m, { value: null, done: false });
-      Object.assign(mine, { game: msg.game, opts: optsOf(msg.opts), live: msg.live === true });
+      Object.assign(mine, { game: msg.game, opts: optsOf(msg.opts), live: msg.live === true, race: msg.race === true });
       this.dirty = true;
     } else if (host && msg.op === 'start') {
       if (mine.state === 'lobby') this.start(mine, now);

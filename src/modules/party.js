@@ -84,14 +84,14 @@ export async function init(ctx) {
   function closed(now) {
     if (S.playing) { S.playing = false; try { ctx.activity?.stop(); } catch (e) { ctx.report('party', e); } }
     const rows = ranked(now);
-    if (rows.length > 1 && rows[0].done && rows[0].value != null) ui.toast(`${rows[0].id === net.id ? 'You win' : `${net.nameOf(rows[0].id)} wins`} · ${title(now)}`, 4200);
+    if (!now.live && rows.length > 1 && rows[0].done && rows[0].value != null) ui.toast(`${rows[0].id === net.id ? 'You win' : `${net.nameOf(rows[0].id)} wins`} · ${title(now)}`, 4200);
     boardUntil = ctx.time + 20;
     unseen = true;
   }
 
   // ---------------------------------------------------------------- standings
   let boardUntil = 0, unseen = false;
-  const show = (p, v) => { const d = def(p); return d?.unit === 's' ? G.fmt(v) : `${Math.round(v * 10) / 10}${d?.unit ? ` ${d.unit}` : ''}`; };
+  const show = (p, v) => { const d = def(p); return d?.unit === 's' ? G.fmt(v) : `${Math.round(v * 10) / 10}${d?.unit ? ` ${v === 1 ? d.unit.replace(/(?<=ss)es$|(?<!s)s$/, '') : d.unit}` : ''}`; };
   // Finishers first in a race; by score otherwise. Those who did not finish go last.
   function ranked(p) {
     const low = def(p)?.lowerIsBetter, play = p.state === 'play';
@@ -111,8 +111,8 @@ export async function init(ctx) {
   function standings() {
     const p = mine(), on = p && p.members.length > 1 && !p.live && (p.state === 'play' ? me(p) && !me(p).wait : ctx.time < boardUntil);
     if (!on) { ui.panel('party', null); return; }
-    const rows = ranked(p), at = rows.findIndex((m) => m.id === net.id), top = rows.slice(0, 5);
-    if (at >= 5) top[4] = rows[at];
+    const rows = ranked(p), at = rows.findIndex((m) => m.id === net.id), n = p.state === 'play' && innerHeight > innerWidth ? 2 : 5, top = rows.slice(0, n);   // (upright phone: the game needs the room)
+    if (at >= n) top[n - 1] = rows[at];
     ui.panel('party', `<div class="rb-k">${p.state === 'play' ? 'Party' : 'Party result'}</div>${top.map((m) => `<div class="rb-prow${m.id === net.id ? ' me' : ''}"><b>${rows.indexOf(m) + 1}</b><span>${esc(m.id === net.id ? 'You' : net.nameOf(m.id))}</span><i>${esc(score(p, m))}</i></div>`).join('')}`);
   }
 
@@ -207,7 +207,8 @@ export async function init(ctx) {
     if (!p || (p.state === 'play' && p.live && !(await leaveGame()))) return;
     op({ op: 'join', id, team: team ?? smaller(p) });
   }
-  function create(game, opts = 0, team = 0) { const d = G.parties.get(game); if (d) op({ op: 'create', game, opts, team, live: !!d.live }); }
+  const kind = (d) => ({ live: !!d.live, race: !!d.lowerIsBetter });
+  function create(game, opts = 0, team = 0) { const d = G.parties.get(game); if (d) op({ op: 'create', game, opts, team, ...kind(d) }); }
   const start = () => { const p = mine(); if (p?.host === net.id) op({ op: 'start' }); };
 
   let drawn = '';
@@ -252,7 +253,7 @@ export async function init(ctx) {
     box.append(el('h3', '', title(p)));
     if (host && lobby) {
       const s = gamePicker(`${p.game}:${p.opts}`);
-      s.onchange = () => { const [g, o] = s.value.split(':'); op({ op: 'game', game: g, opts: +o, live: !!G.parties.get(g).live }); };
+      s.onchange = () => { const [g, o] = s.value.split(':'); op({ op: 'game', game: g, opts: +o, ...kind(G.parties.get(g)) }); };
       box.append(s);
     } else if (d?.options) box.append(el('p', '', d.options.find((o) => o.value === p.opts)?.label || ''));
     const order = p.round ? [...ranked(p), ...p.members.filter((m) => !ranked(p).includes(m))] : p.members;
@@ -280,7 +281,8 @@ export async function init(ctx) {
   }
 
   // games.js asks before a solo start while others are online: true: play alone; false: a party took over.
-  async function ask(id) {
+  // team: the side whose door they stand at, if the game has sides.
+  async function ask(id, team) {
     const d = G.parties.get(id), p = mine();
     if (!d || !net.id || net.online < 2) return true;
     if (p && (p.host !== net.id || p.state !== 'lobby')) return true;   // waiting in a lobby: play alone meanwhile
@@ -293,9 +295,9 @@ export async function init(ctx) {
     if (choices.length < 2) return true;
     const v = await ui.choose(d.title, choices);
     if (v === 'solo') return true;
-    if (v === 'mine') { op({ op: 'game', game: id, opts: d.options?.[0].value || 0, live: !!d.live }); start(); }
-    else if (v === 'new') { create(id, d.options?.[0].value || 0); setOpen(true); }
-    else if (v != null) join(v);
+    if (v === 'mine') { op({ op: 'game', game: id, opts: p.game === id ? p.opts : d.options?.[0].value || 0, ...kind(d) }); start(); }
+    else if (v === 'new') { create(id, d.options?.[0].value || 0, team); setOpen(true); }
+    else if (v != null) join(v, team);
     return false;
   }
 

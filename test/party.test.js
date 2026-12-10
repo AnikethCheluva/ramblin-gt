@@ -67,11 +67,15 @@ test('the host role moves on when the host leaves, drops or falls silent', () =>
   assert.equal(P.view().length, 0, 'an empty party is gone');
 });
 
-test('a round closes without the players who never finish', () => {
+test('a race closes without the players who never finish', () => {
   const { P, party } = setup();
-  P.op('a', { op: 'create', game: 'pi' }, 0);
-  P.op('b', { op: 'join', id: 1 }, 0);
+  P.op('a', { op: 'create', game: 'pi', race: true }, 0);
+  for (const id of ['b', 'c']) P.op(id, { op: 'join', id: 1 }, 0);
   P.op('a', { op: 'start' }, 0);
+  P.op('c', { op: 'finish', round: 1, value: null }, 10);
+  P.tick(900 + PARTY.grace);
+  assert.equal(party().ending, false, 'someone who quits early does not cut the round short');
+  P.leave('c');
   P.op('a', { op: 'finish', round: 1, value: 1 }, 1000);
   P.tick(1000 + PARTY.grace);
   assert.equal(party().state, 'play');
@@ -83,6 +87,12 @@ test('a round closes without the players who never finish', () => {
   P.op('a', { op: 'finish', round: 2, value: 1 }, 200000);
   P.leave('b');
   assert.equal(party().state, 'lobby', 'the last one still playing left');
+  P.op('b', { op: 'join', id: 1 }, 200000);
+  P.op('a', { op: 'game', game: 'hoops' }, 200000);
+  P.op('a', { op: 'start' }, 200000);
+  P.op('a', { op: 'finish', round: 3, value: 5 }, 200000);
+  P.tick(200001 + PARTY.grace * 2);
+  assert.equal(party().ending, false, 'a game played for points waits for everyone');
 });
 
 test('bad messages, floods and kicked players get nowhere', () => {

@@ -564,8 +564,6 @@ emissive = albedo * 0.18 * uNight;`,
     return [n0, n1];
   }
   const claim = (o) => G.claim(NAME, () => end(!(R.party && ctx.party.mine?.ending)), { allow: ['walk', 'rocket-bike'], maxSpeed: BIKE[o?.quick ? 1 : 0] });
-  // Two questions in a row: the mouse captured again after the first one must not stay captured under the second.
-  document.addEventListener('pointerlockchange', () => { if (ctx.state === 'pause') input.exitLock(); });
   async function join(side, opts) {
     if (R.on) return false;
     if (!opts) {

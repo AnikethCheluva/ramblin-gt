@@ -327,7 +327,8 @@ async function main() {
     else if (ctx.state === 'pause' && !ctx.ui.hasMenus) ctx.setState('play');
   });
   document.addEventListener('pointerlockchange', () => {
-    if (!document.pointerLockElement && ctx.state === 'play' && !input.state.touch) ctx.setState('pause');
+    if (document.pointerLockElement && ctx.state !== 'play') input.exitLock();   // a question opened before the mouse was captured
+    else if (!document.pointerLockElement && ctx.state === 'play' && !input.state.touch) ctx.setState('pause');
   });
   ctx.on('state', ({ to }) => {
     input.showTouch(to === 'play');
