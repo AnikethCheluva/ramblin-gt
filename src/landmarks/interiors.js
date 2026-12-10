@@ -17,6 +17,7 @@
 //   you out cleanly. ctx.inside = { key, name } | null; events 'interiors:enter' / 'interiors:exit' { key, name }.
 // - Debug: ?inside=<key> boots inside (with ?play), rb.enter(key) / rb.exit(), ?idebug shows debug-only doors.
 import * as THREE from 'three';
+import { DOORS as MARTA_DOORS } from '../marta/doors.js';
 
 // The registry. Door coordinates live here so nothing is imported before you walk in: doors: [{ x, z, y?, yaw, label? }]
 // in world metres, yaw = compass heading facing OUT of the building at that door. Copy them from the module's meta.doors.
@@ -30,6 +31,9 @@ const INTERIORS = [
   { key: 'library', name: 'Price Gilbert Library', doors: [{ x: 166.92, z: 19.26, yaw: 0.0117, label: 'Enter Price Gilbert Library' }], load: () => import('../interiors/library.js') },
   { key: 'klaus', name: 'Klaus Building', doors: [{ x: 75.7, z: -258.7, yaw: Math.PI, label: 'Enter Klaus (Research Wing)' }], load: () => import('../interiors/klaus.js') },
   { key: 'crc', name: 'Campus Recreation Center', doors: [{ x: -534.29, z: -88.7, yaw: 1.6371, label: 'Enter the CRC' }], load: () => import('../interiors/crc.js') },
+  // New rooms go at the end: the place in this list is the height, and everyone in one room must agree on it. `frame`:
+  // room x/z = world x/z turned by rot, for a room that spans many buildings (default: the frame of door 0).
+  { key: 'marta', name: 'MARTA', frame: { x: 0, z: 0, rot: 0 }, doors: MARTA_DOORS, load: () => import('../interiors/marta.js') },
 ];
 
 export const meta = { key: 'interiors', name: 'Interiors', osmIds: [], minor: true };
@@ -71,15 +75,15 @@ export async function build(ctx) {
     const [mod, { createKit }] = await Promise.all([E.load(), import('../interiors/kit.js')]);
     const t1 = performance.now();
     const m = mod.meta || {}, d0 = E.doors[0] || { x: 0, z: 0, yaw: Math.PI };
-    const origin = { x: d0.x, y: ALT + E.slot * ALT_STEP, z: d0.z };
-    const rot = -(d0.yaw + Math.PI);          // local -z = the heading you walk in with
+    const F = E.frame || { x: d0.x, z: d0.z, rot: -(d0.yaw + Math.PI) };   // local -z = the heading you walk in with
+    const origin = { x: F.x, y: ALT + E.slot * ALT_STEP, z: F.z }, rot = F.rot;
     const kit = createKit(ctx, { key: E.key, origin, rot });
-    const extra = (await mod.build(ctx, kit)) || {};
+    const extra = (await mod.build(ctx, kit, { setDoor: (i) => { S.door = i; }, leave })) || {};
     const k = kit.finish();
     if (extra.group) k.group.add(extra.group);
     const b = k.bounds, mb = m.bounds || {};
     const room = {
-      E, meta: m, kit, group: k.group, ceilingAt: k.ceilingAt, origin, rot, tris: k.tris,
+      E, meta: m, kit, group: k.group, ceilingAt: extra.ceilingAt || k.ceilingAt, origin, rot, tris: k.tris, extra,
       colliders: [...k.colliders, ...(extra.colliders || [])], update: extra.update || null,
       y0: mb.y0 ?? b.min.y, y1: mb.y1 ?? b.max.y,
       spawns: E.doors.map((_, i) => ({ x: 0, y: 0, z: -2, yaw: 0, ...(m.spawns?.[i] || m.spawn || {}) })),   // per door
@@ -130,7 +134,7 @@ export async function build(ctx) {
     S.door = Math.min(door, Math.max(0, E.doors.length - 1));
     if (!instant) await fade(true);
     let room;
-    try { room = await getRoom(E); } catch (e) {
+    try { room = await getRoom(E); await room.extra.onEnter?.(S.door); } catch (e) {
       ctx.report(`interior ${key}`, e);
       ctx.ui.toast(`${E.name} is closed for now`, 2500);
       S.busy = false; fade(false); return false;
@@ -165,6 +169,7 @@ export async function build(ctx) {
     ctx.scene.onBeforeRender = saved.before; ctx.scene.onAfterRender = saved.after;
     A.cam.dist = saved.dist;
     room.group.visible = false;
+    room.extra.onLeave?.();
     // the room's signs give their GPU memory back; they upload again, behind the fade, on the next visit
     room.group.traverse((o) => { for (const u of Object.values(o.material?.uniforms || {})) if (u.value?.isCanvasTexture && !Object.values(ctx.U).includes(u)) u.value.dispose(); });
     ctx.inside = null;
@@ -209,7 +214,7 @@ export async function build(ctx) {
     const L = S.cur.meta.light || {};
     keep.dir.copy(U.uSunDir.value); keep.tint.copy(U.uSunTint.value); keep.shade.copy(U.uShadeMul.value);
     keep.bounce.copy(U.uBounce.value); keep.fog.copy(U.uFog.value); keep.exp = U.uExposure.value; keep.sh = U.uShadowParams.value.z; keep.on = true;
-    U.uSunDir.value.fromArray(L.dir || INDOOR.dir).normalize().applyAxisAngle(THREE.Object3D.DEFAULT_UP, S.cur.rot);
+    U.uSunDir.value.fromArray(L.dir || INDOOR.dir).normalize().applyAxisAngle(THREE.Object3D.DEFAULT_UP, S.cur.extra.lightRot ?? S.cur.rot);
     U.uSunTint.value.fromArray(L.tint || INDOOR.tint); U.uShadeMul.value.fromArray(L.shade || INDOOR.shade);
     U.uBounce.value.fromArray(L.bounce || INDOOR.bounce);
     U.uFog.value.x = 0; U.uFog.value.y = 0; U.uExposure.value = 1; U.uShadowParams.value.z = 0;
@@ -252,7 +257,7 @@ export async function build(ctx) {
     for (let i = 0; i < ch.length; i++) {
       const o = ch[i];
       if (o.name !== 'remote-player') continue;
-      const y = o.position.y, mine = cur && y > cur.origin.y + cur.y0 - 5 && y < cur.origin.y + cur.y1 + 5;
+      const y = o.position.y, mine = cur && y > cur.origin.y + cur.y0 - 5 && y < cur.origin.y + cur.y1 + 5 && (!cur.extra.sees || cur.extra.sees(o));
       const mask = mine ? 1 << LAYER : y > ALT - 500 ? 0 : 1;
       if (o.layers.mask !== mask) o.traverse((c) => { c.layers.mask = mask; });
     }

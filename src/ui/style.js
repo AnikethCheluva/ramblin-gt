@@ -672,7 +672,7 @@ body:has(.rb-root:is([data-sheet], [data-overlay="log"])) #credit { display: non
   .rb-map-head { flex-wrap: wrap; padding: 12px 8px 8px 12px; }
   .rb-map-btns button { min-width: 44px; height: 44px; padding: 0 9px; }
   /* small screens: just the three pin kinds, in one row above the tip */
-  .rb-map-legend { display: flex; gap: 14px; padding: 7px 10px; bottom: calc(64px + var(--sab)); }
+  .rb-map-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 7px 10px; right: calc(var(--rb-pad) + var(--sar)); bottom: calc(64px + var(--sab)); }
   .rb-map-legend div { margin: 0; gap: 6px; }
   .rb-map-legend div:not(.p) { display: none; }
   .rb-map-card { left: calc(10px + var(--sal)); right: calc(10px + var(--sar)); top: auto; bottom: calc(32px + var(--sab)); width: auto; max-width: 460px; }

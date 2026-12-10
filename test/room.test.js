@@ -22,8 +22,9 @@ test('rejects malformed, stale and out-of-bounds poses', () => {
 });
 
 test('accepts every avatar mode, team vehicles included', () => {
-  for (const mode of ['walk', 'rocket-bike', 'wreck', 'buzz', 'trike', 'veh:solar', 'veh:wreck_racing2']) {
+  for (const mode of ['walk', 'rocket-bike', 'wreck', 'buzz', 'trike', 'veh:solar', 'veh:wreck_racing2', 'veh:marta_ns3']) {
     assert.equal(validPose({ ...pose, mode }), true, mode);
+    assert.equal(validPose({ ...pose, y: 3050, mode }), true, mode + ' in a room');
   }
 });
 

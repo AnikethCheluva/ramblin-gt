@@ -130,6 +130,24 @@ export function hexPath(g, x, y, r) {
   g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + w, y - r / 2); g.lineTo(x + w, y + r / 2); g.lineTo(x, y + r); g.lineTo(x - w, y + r / 2); g.lineTo(x - w, y - r / 2); g.closePath();
 }
 
+// Train lines: each row { colors: [a, b], pts } as two thin lines side by side on a dark edge. s: px per metre, (ox, oz): the
+// world point at the canvas corner.
+export function lineMap(g, rows, hex, s, ox, oz) {
+  for (const { colors, pts } of rows) {
+    const n = pts.length / 2, dir = (i) => Math.atan2(pts[i * 2 + 3] - pts[i * 2 + 1], pts[i * 2 + 2] - pts[i * 2]);
+    const path = (d) => {
+      g.beginPath();
+      for (let i = 0; i < n; i++) {   // d px to the side, mitred at the bends
+        const a = dir(Math.max(0, i - 1)), b = dir(Math.min(n - 2, i)), m = (a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) / 2), k = d / Math.cos(m - a);
+        g.lineTo((pts[i * 2] - ox) * s - Math.sin(m) * k, (pts[i * 2 + 1] - oz) * s + Math.cos(m) * k);
+      }
+      g.stroke();
+    };
+    g.lineWidth = 6; g.strokeStyle = 'rgba(2,22,42,.85)'; path(0);
+    g.lineWidth = 2; colors.forEach((c, i) => { g.strokeStyle = hex[c]; path(i ? 1.1 : -1.1); });
+  }
+}
+
 // Another player: a white arrow that points where they face.
 export function playerArrow(g, x, y, a, s) {
   g.save(); g.translate(x, y); g.rotate(a); g.scale(s, s);

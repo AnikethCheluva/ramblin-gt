@@ -37,7 +37,7 @@ Plain ES modules + three.js r187 (import map: `three`, `three/addons/`). No buil
   console errors, writes the PNG. `--check` exits 1 on any console error.
 - URL parameters: `play` (skip the title), `snap` (preserve drawing buffer, report shader errors), `only=a,b` (load only these modules;
   `landmarks` loads all landmarks), `lm=key1,key2` (only these landmarks), `spawn=x,z[,yawDeg]`,
-  `cam=x,y,z,lookX,lookY,lookZ` (fixed camera), `hour=0..24`, `q=low|medium|high`, `mode=walk|wreck|buzz`,
+  `cam=x,y,z,lookX,lookY,lookZ` (fixed camera), `hour=0..24`, `martat=<seconds>` (stops the MARTA clock there), `q=low|medium|high`, `mode=walk|wreck|buzz`,
   `dbg` (on-screen input and errors for phones, and shader errors), `noshare` (every landmark keeps its own GL program:
   if a landmark looks wrong only without it, the fault is in `src/core/share.js`).
   Without `snap` or `dbg` a shader that does not compile fails silently, so always check with `snap`.
@@ -58,7 +58,7 @@ Plain ES modules + three.js r187 (import map: `three`, `three/addons/`). No buil
 | Frame at 2433x1520 on an M1 Pro | 5 ms on a street, 8 ms anywhere | 3.7 to 5.0 ms; the Fox 6.0 ms |
 | GPU buffers / textures | 220 MB / 340 MB | 201 / 324 MB; 229 / 327 MB after a tour of the whole map. A room's sign textures leave the GPU when you leave it |
 | JS heap after a collection (MiB: CDP HeapProfiler.collectGarbage four times, then Runtime.getHeapUsage usedSize / 1048576) / live canvases | 140 MiB / 75 MB | 133 MiB, 140 MiB after a 4.5-minute tour with all six interiors / 57 MB |
-| Download, gzipped | JavaScript 1.35 MB, data 0.95 MB | 1.342 MB in 112 files up to the first frame (gzip -9) / 0.948 MB |
+| Download, gzipped | JavaScript up to the first frame 1.35 MB (rooms and MARTA load on the first visit and do not count), data 0.95 MB | 1.302 MB in 116 files up to the first frame (gzip -9) / 0.948 MB |
 
 Standard views: spawn by day and night, Tech Tower, street level at (725,755) and (210,268), the Fox
 `cam=1180,50,300,1105,36,225`, `cam=1150,55,600,1050,40,500`, `cam=1300,110,2000,1100,20,1200`, the far west
@@ -268,6 +268,12 @@ Shared named things. The owner sets them; readers must cope with them missing.
 - `ctx.party` (party.js, described in its header; missing without a server): several players in one minigame. A game joins in
   with `ctx.games.party({...})`, reports with `ctx.games.progress(v)`, and draws random numbers from `ctx.games.rand()` so that
   everyone gets the same round. Numbers that arrive with `on()` come from another browser: check them.
+- MARTA: the stations are one room (`src/interiors/marta.js`, key `marta`), every street entrance is a door of it. Trains are a
+  pure function of `Date.now()` (`src/marta/time.js`, tested by `test/marta.test.js`), so nothing is sent about them. The car you
+  ride in stands still: the station slides past and half way you are moved, unseen, to the next station's track (event
+  `marta:shift`, not `teleport`). Only `src/marta/doors.js` (names, doors, map lines) loads at boot. `ctx.marta` (missing before the
+  first visit) = `{ train: id | null, clock: pinned seconds | null, place(object, pose), onMap(pose, out) }`; a rider's pose has the mode
+  `veh:marta_<train>`, the avatar stays in `walk`. `ctx.mapPos` `{ x, z } | null`: where the maps show you while you ride.
 - Chat and names pass `server/moderation.js`. Keep it mild: strong swearing becomes stars, slurs are refused.
 - Save keys in use: look, hour, quality, autoQuality, settings, hotbar, pin, log, pos, guide, hints, games, dining, traditions, rockets,
   teamVehicles.

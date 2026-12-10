@@ -42,6 +42,12 @@ export function build(ctx, kit) {         // may be async; runs once, on first e
   return { update(dt, ctx) {} };          // optional: { update, group (extra Object3D), colliders (extra ids) }
 }
 ```
+`build` gets a third argument, `{ setDoor(i), leave() }` (which door you come out of; end the visit), and may also return
+`ceilingAt(x, z, feet)` (instead of the kit's camera ceilings), `onEnter(door)` (awaited while the screen is black; the visit can
+still be refused after it, so it must only build), `onLeave()` (every way out), `sees(object)` (is this remote player drawn?) and
+`lightRot` (turns the indoor light). One room over many buildings, as `marta.js`: give its `INTERIORS` row `frame: { x: 0, z: 0, rot: 0 }`
+and room-local x/z are world x/z. **Add new rows at the end of the list:** the place in it is the height of the room.
+
 - Keep `meta` at the top and build only inside `build()`. The doors are **copied into the `INTERIORS` list** in
   `src/landmarks/interiors.js` (that copy registers the prompt without importing you): send your door line to the
   lead, e.g. `{ key: 'culc', name: 'Clough Commons', doors: [...], load: () => import('../interiors/culc.js') }`.

@@ -194,8 +194,8 @@ export async function init(ctx) {
       for (const [id, peer] of peers) {
         const p = peer.poses.samples.at(-1);
         if (!p || muted.has(id) || peer.ride) continue;   // a passenger counts with the driver
-        const n = riders(id).size;
-        list.push({ id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, mode: p.mode, name: nameOf(id) + (n ? ` +${n}` : '') });
+        const n = riders(id).size, at = (p.mode.startsWith('veh:marta_') && ctx.marta?.onMap(p, {})) || p;   // a train's place on its line
+        list.push({ id, x: at.x, y: p.y, z: at.z, yaw: p.yaw, mode: p.mode, name: nameOf(id) + (n ? ` +${n}` : '') });
       }
       return list;
     },
@@ -525,13 +525,13 @@ export async function init(ctx) {
       root.add(tilt, tag);
       ctx.scene.add(root);
       root.position.set(pose.x, pose.y, pose.z);
-      peer = { root, tilt, character, tag, form: null, poses: new PoseBuffer(DELAY), lag: NaN, sample: {}, mode: 'walk', motion: newMotion(pose.yaw) };
+      peer = { root, raw: root.position.clone(), tilt, character, tag, form: null, poses: new PoseBuffer(DELAY), lag: NaN, sample: {}, mode: 'walk', motion: newMotion(pose.yaw) };
       peers.set(pose.id, peer);
       tag.visible = !muted.has(pose.id);
       setForm(peer, pose.mode);
     }
     if (peer.poses.add(pose, timeOf(peer, pose.t, performance.now())) && pose.teleport) {
-      peer.root.position.set(pose.x, pose.y, pose.z);
+      peer.root.position.copy(peer.raw.set(pose.x, pose.y, pose.z));
     }
   }
 
@@ -635,6 +635,7 @@ export async function init(ctx) {
   // Closing or reloading the page is leaving; a lost connection keeps the place for 30 s.
   addEventListener('pagehide', () => { room?.leave().catch(() => {}); });
   ctx.on('teleport', () => { teleport = true; });
+  ctx.on('marta:shift', () => { teleport = true; });   // a rider goes over to the next station's place in the world
   ctx.on('player:look', () => { lookDirty = true; });
   ctx.on('modeChange', () => { lastSent = null; });
   ctx.on('state', ({ to }) => {
@@ -662,7 +663,7 @@ export async function init(ctx) {
         // rocket modes go out as 'veh:yjsp_<id>', with '_c' while its parachute is out (the server accepts veh:<key>
         // modes); y is the rocket's middle
         const rk = a.mode.startsWith('rocket:') ? a.mode.slice(7) : null;
-        const pose = { x: a.pos.x, y: Math.min(a.pos.y, 4990) /* the server drops poses over 5000 */, z: a.pos.z, yaw: a.yaw, mode: rk ? 'veh:yjsp_' + rk + (ctx.rockets?.state(rk)?.phase === 'chute' ? '_c' : '') : a.mode === 'stinger' ? BUS : a.mode === 'ride' ? ride.mode : a.mode };
+        const pose = { x: a.pos.x, y: Math.min(a.pos.y, 4990) /* the server drops poses over 5000 */, z: a.pos.z, yaw: a.yaw, mode: ctx.marta?.train ? 'veh:marta_' + ctx.marta.train : rk ? 'veh:yjsp_' + rk + (ctx.rockets?.state(rk)?.phase === 'chute' ? '_c' : '') : a.mode === 'stinger' ? BUS : a.mode === 'ride' ? ride.mode : a.mode };
         if (!lastSent || teleport || heartbeat >= 2 || Math.hypot(pose.x - lastSent.x, pose.y - lastSent.y, pose.z - lastSent.z) > 0.01 ||
             Math.abs(pose.yaw - lastSent.yaw) > 0.01 || pose.mode !== lastSent.mode) {
           room.send('pose', { ...pose, seq: ++sequence, teleport, t: Math.round(performance.now()) });
@@ -677,10 +678,12 @@ export async function init(ctx) {
         const object = peer.root;
         const sample = peer.sample;
         if (!peer.poses.sample(now, sample)) continue;
-        const dx = sample.x - object.position.x, dy = sample.y - object.position.y, dz = sample.z - object.position.z;
+        // How they moved themselves, between two poses: a train carries its riders without their legs moving.
+        const dx = sample.x - peer.raw.x, dy = sample.y - peer.raw.y, dz = sample.z - peer.raw.z;
         const distance = Math.hypot(dx, dy, dz);
-        object.position.set(sample.x, sample.y, sample.z);
+        object.position.copy(peer.raw.set(sample.x, sample.y, sample.z));
         object.rotation.y = -sample.yaw;
+        ctx.marta?.place(object, sample);
         if (sample.mode !== peer.mode) setForm(peer, sample.mode);
         if (peer.ride) continue;
         if (peer.form?.userData.rocket) {   // poses carry no pitch: point the nose along fast motion, upright when slow or under the chute
