@@ -1,4 +1,4 @@
-# RAMBLIN' — design
+# GT Simulator — design
 
 A walkable, 1:1, stylised Georgia Tech in the browser (three.js). Unofficial fan project: not affiliated with or
 endorsed by the Georgia Institute of Technology. No official seals or logos.

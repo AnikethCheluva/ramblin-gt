@@ -1,4 +1,4 @@
-// RAMBLIN' boot, shared context, module registry, frame loop and debug handles. See AGENTS.md for the contracts.
+// GT Simulator boot, shared context, module registry, frame loop and debug handles. See AGENTS.md for the contracts.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadData } from './core/data.js';

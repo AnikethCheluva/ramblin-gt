@@ -1,4 +1,4 @@
-# RAMBLIN' — contracts for everyone who writes code here
+# GT Simulator — contracts for everyone who writes code here
 
 Read `DESIGN.md` first (the user's words, palette, mechanics). This file is how the code fits together.
 Plain ES modules + three.js r187 (import map: `three`, `three/addons/`). No build step in development.

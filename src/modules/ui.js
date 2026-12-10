@@ -1,4 +1,4 @@
-// RAMBLIN' game layer: title flyover and menus, pause, settings, controls, credits, character editor, HUD (readout,
+// GT Simulator game layer: title flyover and menus, pause, settings, controls, credits, character editor, HUD (readout,
 // compass, minimap, full map, banners, toasts, prompt, panels), Tech Scan, waypoints, touch buttons, UI blips.
 // DOM and 2D canvas only. Text updates run at 4 Hz; per-frame work (minimap blit, overlay transforms) runs in a rAF
 // callback queued after the core's, so overlays line up with the frame just rendered. See AGENTS.md "ctx.ui".
@@ -101,8 +101,8 @@ const MARKUP = `
   <div class="rb-scrim"></div><div class="rb-hexfield"></div>
   <div class="rb-t-main">
     <div class="rb-k"><i class="rb-hexi"></i>33.7747° N · 84.3973° W · Atlanta, Georgia</div>
-    <h1 class="rb-wordmark" aria-label="RAMBLIN'">RAMBLIN<svg class="rb-sting" viewBox="-2 -1 18 32" aria-hidden="true"><use href="#rb-sting"/></svg></h1>
-    <div class="rb-t-sub">a walkable Georgia Tech<span class="rb-t-by">made by @anikethcheluva</span></div>
+    <h1 class="rb-wordmark" aria-label="GT Simulator"><b>GT</b> SIMULATOR</h1>
+    <div class="rb-t-sub">made by @anikethcheluva</div>
     <div class="rb-menuwrap"><div class="rb-menu rb-panel" data-menu="title">
       <button class="rb-mi" data-act="play"><span class="rb-mi-i"></span><span class="rb-mi-t">Play</span><span class="rb-mi-x"></span></button>
       <button class="rb-mi" data-act="restart" hidden><span class="rb-mi-i"></span>Start at Tech Green</button>
@@ -1508,7 +1508,7 @@ export async function init(ctx) {
   }
   function buildCredits(body) {
     body.innerHTML = `<div class="rb-credits"><section>
-      <p><b>RAMBLIN'</b> — a walkable, stylised Georgia Tech at 1:1.</p>
+      <p><b>GT Simulator</b>: Georgia Tech at 1:1.</p>
       <p><b>Map data</b> © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, ODbL. The baked campus data is a derivative database under the ODbL.</p>
       <p><b>Elevation</b> AWS Terrain Tiles (Mapzen Terrarium) from USGS 3DEP / NED, public domain.</p>
       <p><b>Typeface</b> JetBrains Mono, SIL Open Font License 1.1.</p>

@@ -314,12 +314,10 @@ export default String.raw`
 .rb-hexfield { position: absolute; right: 0; top: 0; width: 640px; height: 460px; background: var(--rb-comb) 0 0 / 100% 100% no-repeat;
   -webkit-mask-image: radial-gradient(ellipse 100% 100% at 100% 0, #000 22%, transparent 74%); mask-image: radial-gradient(ellipse 100% 100% at 100% 0, #000 22%, transparent 74%); }
 .rb-t-main { position: absolute; left: calc(7vw + var(--sal)); top: calc(13vh + var(--sat)); width: min(560px, 86vw); }
-.rb-wordmark { position: relative; margin: 8px 0 2px; font-size: clamp(52px, 9.6vw, 132px); font-weight: 800; line-height: .92; letter-spacing: .02em; text-shadow: 0 4px 30px rgba(0,20,40,.55); white-space: nowrap; }
-/* the apostrophe is a yellowjacket's sting (#rb-sting sprite) */
-.rb-sting { display: inline-block; width: .34em; height: .6em; margin-left: .03em; vertical-align: .32em; overflow: visible; }
-.rb-t-sub { font-size: clamp(14px, 1.5vw, 18px); color: var(--rb-t2); letter-spacing: .06em; margin-bottom: 28px; }
+.rb-wordmark { position: relative; margin: 8px 0 2px; font-size: clamp(50px, 7.8vw, 108px); font-weight: 800; line-height: .92; letter-spacing: .02em; text-shadow: 0 4px 30px rgba(0,20,40,.55); white-space: nowrap; }
+.rb-wordmark b { display: block; color: var(--rb-buzz); }
+.rb-t-sub { font-size: clamp(13px, 1.3vw, 16px); color: var(--rb-buzz); letter-spacing: .06em; margin-bottom: 28px; }
 .rb-t-sub::before { content: ''; display: inline-block; width: 34px; height: 1px; margin-right: 12px; vertical-align: middle; background: var(--rb-gold); }
-.rb-t-by { display: block; margin-top: 7px; font-size: 13px; color: var(--rb-buzz); }
 .rb-title .rb-menu { width: 300px; position: relative; z-index: 1; }
 /* the lazy swarm orbits the menu (CSS only; it stops when the title is hidden). It flies under the menu glass. */
 .rb-menuwrap { position: relative; width: 300px; }
@@ -641,7 +639,7 @@ body:has(.rb-root:is([data-sheet], [data-overlay="log"])) #credit { display: non
   .rb-toast { font-size: 13px; }
 
   .rb-t-main { left: calc(6vw + var(--sal)); right: calc(6vw + var(--sar)); top: calc(5vh + var(--sat)); width: auto; }
-  .rb-wordmark { font-size: clamp(52px, 15vw, 132px); }
+  .rb-wordmark { font-size: clamp(44px, 13.6vw, 108px); }
   .rb-t-sub { margin-bottom: 26px; }
   .rb-menuwrap, .rb-title .rb-menu { width: 100%; max-width: 360px; }
   .rb-mi { min-height: 45px; padding: 8px 18px 8px 16px; font-size: 15px; }
@@ -694,6 +692,7 @@ body:has(.rb-root:is([data-sheet], [data-overlay="log"])) #credit { display: non
   .rb-res-act { margin-top: 8px; }
   .rb-t-main { top: calc(4vh + var(--sat)); }
   .rb-wordmark { font-size: 46px; }
+  .rb-wordmark b { display: inline; }
   .rb-t-sub { margin-bottom: 10px; }
   .rb-mi { min-height: 44px; padding: 4px 18px 4px 16px; }
   .rb-title [data-act="play"] { min-height: 48px; }
