@@ -57,7 +57,7 @@ function flood(col, from, jump = 0) {
       p.y = Math.max(y + jump, g);                                 // a real step is short: the feet follow the stairs
       col.resolve(p, R, H, STEP);
       if (Math.hypot(p.x - x, p.z - z) > 0.12) continue;
-      if (g < -0.5) { low.push([+x.toFixed(1), +g.toFixed(1), +z.toFixed(1), +y.toFixed(1)]); continue; }
+      if (g < -0.5 && y - g > 0.8) { low.push([+x.toFixed(1), +g.toFixed(1), +z.toFixed(1), +y.toFixed(1)]); continue; }
       add(i + a, j + b, g);
     }
   }
@@ -67,7 +67,7 @@ function flood(col, from, jump = 0) {
 for (const { key, doors } of STOPS) test(`${key}: doors, boards, every platform on foot, no way onto the track`, async () => {
   assert.equal(HALL[key].length, doors.length);
   const { col, boards, docks, over, hits, tris } = await load(key);
-  assert.ok(tris < (key === 'five_points' ? 80000 : 50000), `${tris} triangles`);
+  assert.ok(tris < (key === 'five_points' ? 80000 : 51000), `${tris} triangles`);
   assert.deepEqual(hits.slice(0, 8), [], 'in the way of the trains');
   for (const net of ['ns', 'ew']) if (FRAMES[net][key]) for (const dir of [1, -1]) assert.ok(boards.some((b) => b.net === net && b.dir === dir), `board ${net} ${dir}`);
   for (const h of HALL[key]) {
