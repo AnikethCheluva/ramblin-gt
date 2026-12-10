@@ -1,7 +1,7 @@
 // MARTA names, street doors and map lines: the part that loads at boot (the interiors registry, the map and the street
 // landmark read it). Everything that moves is in time.js, loaded on the first visit.
 // Doors: world metres, yaw = heading facing out, y only where the floor is not the terrain. Their order within a stop
-// is the order of HALL in stations.js. Positions: OpenStreetMap entrances unless marked.
+// is the order of `hall` in stations/<key>.js. Positions: OpenStreetMap entrances unless marked.
 export const COLORS = { Red: '#CE242B', Gold: '#D4A723', Blue: '#0075B2', Green: '#009D4B' };
 
 export const STOPS = [

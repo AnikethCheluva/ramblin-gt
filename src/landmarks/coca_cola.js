@@ -12,16 +12,20 @@
 //   a solid top band to the parapet at +117.3, and the piers to +122.8 with a red aircraft light on each.
 //   The deep recesses are painted by the shader as real boxes (the view ray is traced into each cell, with the sun's
 //   shadow from the cell edges), so the shadow grid reads without 1,200 modelled cells.
-//   Roof: light membrane deck, a flat mechanical spine from pier to pier, two triangular glass pyramid skylights,
+//   Roof: light membrane deck, a flat mechanical spine from pier to pier with two open cooling wells and their fans,
+//   two triangular glass pyramid skylights,
 //   a few plant boxes. Where the real tower has the company's script sign, each face has a plain red panel instead
 //   (no logo, no ribbon); it glows at night. At night about one window in eight is lit.
 // - Coca-Cola USA Building (w536718218): dark blue-teal curtain wall in a silver grid, a bronze attic band with
-//   small louvres, a set-back bronze penthouse, a 2-storey granite base; its stepped south annex is low (about 3
-//   floors, a guess).
-// - The 9-storey office (w536718216): light stone with dark ribbon windows. The low link (w536718217): glazing under
-//   a stone band. The Central Reception Building (w1450102600): white marble, a glass rotunda dome, the gridded
-//   picture window and porte-cochere on its north front with a plain red disc (the logo disc, made plain). The tan
-//   roofed pavilion by Luckie St (w1450102601).
+//   small louvres, 85.0 m to the roof all the way to its stepped south end, a penthouse to 91.6 m with four open fans.
+// - The 9-storey office (w536718216): light stone with dark ribbon windows, 47.6 m, a sunken court and a row of round
+//   vents in the roof. The low link (w536718217), 4.2 m. The Central Reception Building (w1450102600): white marble, two
+//   higher wings with ribbed roofs, a nearly flat glass ellipse between them, the gridded picture window and
+//   porte-cochere on its north front with a plain red disc (the logo disc, made plain). The flat terrace by Luckie St
+//   (w1450102601).
+// - Court and garden (2024 aerial): the planted island behind an arc wall, the gate wall, the covered way to the door,
+//   raised beds round the oval lawn, a white stretched canopy at the Luckie St drop-off (its height is an estimate).
+// Heights of roofs: USGS lidar, checked December 2026.
 // - Trees: magnolias along Luckie St, oaks in the motor court island and round the garden, crepe myrtles along the
 //   reception front (planted by the trees module from ctx.anchors.landmarkTrees).
 // One merged mesh with one facade material: 1 draw call.
@@ -58,7 +62,7 @@ const TW = {
   pierNW: [[41.5, 395.6], [45.1, 395.6], [48.15, 398.65], [44.55, 402.25], [41.5, 399.2]],
   pierSE: [[89, 442.9], [85.4, 442.9], [82.35, 439.85], [85.95, 436.25], [89, 439.3]],
 };
-const BASE_TOP = 7, PARAPET = 117.3, DECK = 116.1, PIER_TOP = 122.8, SPINE_TOP = 121;
+const BASE_TOP = 7, PARAPET = 117.3, DECK = 116.1, PIER_TOP = 122.8, SPINE_TOP = 122.6;
 const BAY = 3.05, NBAY = 12, MARGIN = 0.9;
 
 // Surface kinds (painted by the facade shader).
@@ -162,6 +166,29 @@ export async function build(ctx) {
     return ri;
   }
 
+  // Fan seen from above in an open well: a dark disc, six light blades and a hub.
+  function fan(x, z, y, rad, turn = 0) {
+    const N = 12, P = (rr, t) => [x + rr * Math.cos(t), y, z + rr * Math.sin(t)];
+    style(PLAIN, '#26292C'); hpoly(Array.from({ length: N }, (_, i) => { const q = P(rad, i / N * 2 * Math.PI); return [q[0], q[2]]; }), y);
+    style(PLAIN, '#A9ADB0'); y += 0.12;
+    for (let i = 0; i < 6; i++) { const t = turn + i * Math.PI / 3; face3(P(rad * 0.12, t), P(rad * 0.92, t - 0.16), P(rad * 0.92, t + 0.16), [0, 1, 0]); }
+  }
+  // Open well: outer walls from y0 to y1, coping, inner walls, a floor at yf.
+  function well(ring, y0, y1, yf, t, hex) { style(PLAIN, hex); box(ring, y0, y1, false); const inn = parapet(ring, yf, y1, t, hex); style(PLAIN, '#3A3D40'); hpoly(inn, yf); }
+  // Raised bed: a low wall with planting a little under its edge.
+  const beds = [];
+  function bed(ring, h, wallHex, hex) {
+    ring = posRing(ring); const hs = ring.map((p) => ctx.heightAt(p[0], p[1])), c = ring.reduce((q, p) => [q[0] + p[0] / ring.length, q[1] + p[1] / ring.length], [0, 0]);
+    const y1 = Math.max(...hs, ...[0, 0.35, 0.7].flatMap((t) => ring.map((p) => ctx.heightAt(lerp2(c, p, t)[0], lerp2(c, p, t)[1])))) + h;   // over the mound inside, too
+    style(PLAIN, wallHex); box(ring, Math.min(...hs) - 0.6, y1, false); const inn = parapet(ring, y1 - 0.2, y1, 0.35, wallHex);
+    style(PLAIN, hex); hpoly(inn, y1 - 0.1); beds.push([ring, y1 - 0.1, Math.min(...hs) - 1]);
+  }
+  // Clipped shrub: a six-sided dome.
+  function shrub(x, z, y, rad, h, hex) {
+    style(PLAIN, hex);
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3, b = a + Math.PI / 3, P = (q, t, yy) => [x + q * Math.cos(t), yy, z + q * Math.sin(t)], o = [Math.cos(a + 0.5), 0.5, Math.sin(a + 0.5)]; quad([P(rad, a, y - 0.1), P(rad, b, y - 0.1), P(rad * 0.75, b, y + h * 0.7), P(rad * 0.75, a, y + h * 0.7)], o); face3(P(rad * 0.75, a, y + h * 0.7), P(rad * 0.75, b, y + h * 0.7), [x, y + h, z], [o[0], 2, o[2]]); }
+  }
+
   // ------------------------------------------------------------------ the North Avenue Tower
   const pad = TW.pad, H = TW.body, PN = TW.pierNW, PS = TW.pierSE;
   const allRings = [H, PN, PS, ringOf('w536718218'), ringOf('w536718216'), ringOf('w536718217'), ringOf('w1450102600'), ringOf('w1450102601')];
@@ -210,12 +237,17 @@ export async function build(ctx) {
   const sNW = onDiag(447.37), sSE = onDiag(521.63), hw = 2.8;
   const spine = [[sNW[0] + pd[0] * hw, sNW[1] + pd[1] * hw], [sSE[0] + pd[0] * hw, sSE[1] + pd[1] * hw],
     [sSE[0] - pd[0] * hw, sSE[1] - pd[1] * hw], [sNW[0] - pd[0] * hw, sNW[1] - pd[1] * hw]];
-  style(PLAIN, '#C8C3BA'); box(spine, pad + DECK, pad + SPINE_TOP);
+  // piece of it from s0 to s1 metres along the diagonal (0 = middle of the roof), w wide to each side
+  const part = (s0, s1, w) => [[s0, w], [s1, w], [s1, -w], [s0, -w]].map(([a, b]) => [65.25 + e[0] * a + pd[0] * b, 419.25 + e[1] * a + pd[1] * b]);
+  style(PLAIN, '#C8C3BA'); box(part(-26.2, -9.9, hw), pad + DECK, pad + SPINE_TOP);
+  style(PLAIN, '#DEDCD6'); box(part(-0.3, 11, 4), pad + DECK, pad + SPINE_TOP);
+  well(part(-9.9, -0.3, 4), pad + DECK, pad + SPINE_TOP, pad + SPINE_TOP - 3.4, 0.35, '#B9B4AA'); well(part(11, 26.2, 4), pad + DECK, pad + SPINE_TOP, pad + SPINE_TOP - 3.4, 0.35, '#B9B4AA');
+  for (const [a, b] of [[-7.4, 0], [-3, 0], [13.6, 0], [17.1, 0], [20.6, 0], [24, 0]]) { const c = part(a, a, b)[0]; fan(c[0], c[1], pad + SPINE_TOP - 1.6, a < 0 ? 2 : 1.6, a); }
   // Two triangular pyramid skylights (each about 200 m2), right-angled corner toward the NE and SW corners.
   const ctr = [65.25, 419.25], pyramids = [];
   style(SKYL, '#3E4A55');
   for (const s of [1, -1]) {
-    const M = [ctr[0] + pd[0] * 4 * s, ctr[1] + pd[1] * 4 * s];
+    const M = [ctr[0] + pd[0] * 4.5 * s, ctr[1] + pd[1] * 4.5 * s];
     const A = [M[0] - e[0] * 14.14, M[1] - e[1] * 14.14], Bq = [M[0] + e[0] * 14.14, M[1] + e[1] * 14.14];
     const Cq = [M[0] + pd[0] * 14.14 * s, M[1] + pd[1] * 14.14 * s];
     const ax = [(A[0] + Bq[0] + Cq[0]) / 3, pad + DECK + 3.5, (A[1] + Bq[1] + Cq[1]) / 3];
@@ -249,62 +281,50 @@ export async function build(ctx) {
   }
 
   // ------------------------------------------------------------------ Coca-Cola USA Building
-  const usa = ringOf('w536718218'), padU = stats(usa).median, topU = padU + 78.3, annexTop = padU + 12;
-  const UT = rect(-70.8, -35.1, 438.1, 511.7);
-  const annex = [[-35.1, 511.7], [-35, 539.4], [-53.3, 539.4], [-53.4, 529.7], [-61.9, 529.7], [-61.9, 511.7]];
+  const usa = ringOf('w536718218'), padU = stats(usa).median, topU = padU + 85;
   vpad = padU;
-  // q = [heavy mullion pitch, wall height]: about 6 m on the long faces, 9 m on the short ones.
-  for (let k = 0; k < 4; k++) {
-    const a = UT[k], b = UT[(k + 1) % 4], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    style(CURTAIN, '#2E4352', [L / Math.round(L / (L > 50 ? 6.1 : 8.9)), 78.3, 0, 0]);
+  // q = [heavy mullion pitch, wall height]: about 6 m on the long faces, 9 m on the short ones. Full height to the stepped south end.
+  for (let k = 0; k < usa.length; k++) {
+    const a = usa[k], b = usa[(k + 1) % usa.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    style(CURTAIN, '#2E4352', [L / Math.max(1, Math.round(L / (L > 50 ? 6.1 : 8.9))), 85, 0, 0]);
     wall(a, b, yb, topU);
   }
-  style(ROOF, '#6E6A66'); hpoly(insetRing(UT, 0.4), topU - 0.6);
-  parapet(UT, topU - 0.6, topU, 0.4, '#5E534E');
-  // set-back bronze penthouse with a grey louvred end
-  style(PLAIN, '#5E534E'); box(rect(-60, -46, 462, 486), topU - 0.6, topU + 6);
-  style(PLAIN, '#8C9196'); box(rect(-59.5, -46.5, 486, 497), topU - 0.6, topU + 5.2);
-  // annex: dark granite, glazed between piers (its north wall stands against the tower and is left out)
-  style(CURTAIN, '#2E4352', [6.0, 12, 0, 0]);
-  for (let k = 0; k < annex.length - 1; k++) wall(annex[k], annex[k + 1], yb, annexTop);
-  style(ROOF, '#7A7672'); hpoly(annex, annexTop);
+  style(ROOF, '#6E6A66'); hpoly(insetRing(usa, 0.4), topU - 0.6);
+  parapet(usa, topU - 0.6, topU, 0.4, '#5E534E');
+  // penthouse, its south end an open well with four fans
+  style(PLAIN, '#5E534E'); box(rect(-55, -40, 462, 496), topU - 0.6, topU + 6.6);
+  well(rect(-55, -40, 496, 515), topU - 0.6, topU + 6.6, topU + 2.6, 0.5, '#5E534E');
+  style(PLAIN, '#B9BCBC'); box(rect(-50.6, -43.4, 497.6, 513.4), topU + 2.6, topU + 4.4);
+  for (let i = 0; i < 4; i++) fan(-47, 499.8 + i * 3.8, topU + 4.45, 1.7, i);
 
   // ------------------------------------------------------------------ 9-storey office, link and pavilion
-  const off = ringOf('w536718216'), padO = stats(off).median, topO = padO + 35.2;
+  const off = ringOf('w536718216'), padO = stats(off).median, topO = padO + 47.6;
   vpad = padO;
-  style(RIBBON, '#C9C4BA');
+  style(RIBBON, '#C9C4BA', [5.15, 0, 0, 0]);
   for (let k = 0; k < off.length; k++) wall(off[k], off[(k + 1) % off.length], yb, topO);
   const offIn = parapet(off, topO - 1.0, topO, 0.35, '#BEB9AF');
-  style(ROOF, '#BDBDB8'); hpoly(offIn, topO - 1.0);
-  style(PLAIN, '#A9AAA8'); box(rect(48, 61, 492, 506), topO - 1.0, topO + 3.2);
+  const pit = rect(48, 59, 497, 509), yr = topO - 1.0;
+  style(ROOF, '#D2D1CC'); hpoly(offIn, yr, true, [pit.slice().reverse()]); hpoly(pit, yr - 4);
+  style(GLAZE, '#24303A', [1.8, 0, 0, 0]); for (let k = 0; k < 4; k++) wall(pit[(k + 1) % 4], pit[k], yr - 4, yr);
+  // plant with two rows of small fans, the row of round vents along the east edge
+  style(PLAIN, '#8F9293'); box(rect(46, 59, 482, 486), yr, yr + 1.6); box(rect(46, 59, 487, 490.4), yr, yr + 2.2);
+  for (let i = 0; i < 10; i++) for (const z of [487.9, 489.5]) fan(47.1 + i * 1.22, z, yr + 2.25, 0.52, i);
+  style(PLAIN, '#B9B8B2'); box(rect(64.6, 66.8, 493, 531.4), yr, yr + 0.35);
+  for (let i = 0; i < 18; i++) fan(65.7, 495 + i * 2.06, yr + 0.42, 0.6, i);
 
-  const link = ringOf('w536718217'), padL = stats(link).median, topL = padL + 12.7;
+  const link = ringOf('w536718217'), padL = stats(link).median, topL = padL + 4.2;
   vpad = padL;
-  style(GLAZE, '#24303A', [1.6, 9.8, 0, 0]);
+  style(GLAZE, '#24303A', [1.6, 3.3, 0, 0]);
   for (let k = 0; k < link.length; k++) wall(link[k], link[(k + 1) % link.length], yb, topL);
   style(ROOF, '#B4B3AE'); hpoly(link, topL);
 
-  const pav = ringOf('w1450102601'), padV = stats(pav).median, eaveV = padV + 7, ridgeV = padV + 11;
-  vpad = padV;
-  style(GLAZE, '#2A3036', [2.0, 6.2, 0, 0]);
-  for (let k = 0; k < pav.length; k++) wall(pav[k], pav[(k + 1) % pav.length], yb, eaveV);
-  {
-    // shallow hipped tan roof over a 0.6 m overhang
-    const ro = insetRing(pav, -0.6), cx = ro.reduce((s, p) => s + p[0], 0) / 4, cz = ro.reduce((s, p) => s + p[1], 0) / 4;
-    const r0 = [cx - 3, ridgeV, cz], r1 = [cx + 3, ridgeV, cz];
-    style(ROOF, '#D9C8A8');
-    const P = (p) => [p[0], eaveV, p[1]];
-    for (let k = 0; k < 4; k++) {
-      const a = ro[k], b = ro[(k + 1) % 4], mx = (a[0] + b[0]) / 2 - cx, mz = (a[1] + b[1]) / 2 - cz;
-      const ra = a[0] < cx ? r0 : r1, rb = b[0] < cx ? r0 : r1;
-      if (ra === rb) face3(P(a), P(b), ra, [mx, 4, mz]);
-      else quad([P(a), P(b), rb, ra], [mx, 4, mz]);
-    }
-    style(PLAIN, '#C9B795'); hpoly(ro, eaveV, false, [pav.slice().reverse()]);
-  }
+  const pav = ringOf('w1450102601'), topV = 17.5;
+  vpad = topV - 4.4;
+  style(STONE, '#CFC6B4'); for (let k = 0; k < pav.length; k++) wall(pav[k], pav[(k + 1) % pav.length], yb, topV);
+  style(ROOF, '#E2D3BC'); hpoly(pav, topV);
 
   // ------------------------------------------------------------------ Central Reception Building
-  const crb = ringOf('w1450102600'), padC = stats(crb).median, topC = padC + 15.4;
+  const crb = ringOf('w1450102600'), padC = stats(crb).median, topC = padC + 16.5;
   vpad = padC;
   let uAcc = 0;
   for (let k = 0; k < crb.length; k++) {
@@ -317,25 +337,18 @@ export async function build(ctx) {
   }
   const crbIn = parapet(crb, topC - 0.8, topC, 0.35, '#D6D0C8');
   style(ROOF, '#8F8E88'); hpoly(crbIn, topC - 0.8);
-  // glass rotunda: a low drum and a ribbed dome, 16 ribs
-  {
-    const cx = 3.5, cz = 460, R = 8, y0 = topC - 0.8, yd = y0 + 1.2, hD = 3.6, NS = 16, NR = 4;
-    style(SKYL, '#3E4A55');
-    for (let i = 0; i < NS; i++) {
-      const a0 = (i / NS) * Math.PI * 2, a1 = ((i + 1) / NS) * Math.PI * 2;
-      const pt = (a, j) => { const ph = (j / NR) * Math.PI / 2, r = R * Math.cos(ph); return [cx + Math.cos(a) * r, yd + hD * Math.sin(ph), cz + Math.sin(a) * r, i + (a === a1 ? 1 : 0), j]; };
-      const am = (a0 + a1) / 2;
-      quad([[cx + Math.cos(a0) * R, y0, cz + Math.sin(a0) * R], [cx + Math.cos(a1) * R, y0, cz + Math.sin(a1) * R],
-        [cx + Math.cos(a1) * R, yd, cz + Math.sin(a1) * R], [cx + Math.cos(a0) * R, yd, cz + Math.sin(a0) * R]],
-      [Math.cos(am), 0, Math.sin(am)], [[i, -1], [i + 1, -1], [i + 1, 0], [i, 0]]);
-      for (let j = 0; j < NR; j++) {
-        const p00 = pt(a0, j), p10 = pt(a1, j), p11 = pt(a1, j + 1), p01 = pt(a0, j + 1);
-        const hint = [Math.cos(am), 0.8, Math.sin(am)];
-        if (j === NR - 1) face3(p00, p10, p11, hint);
-        else { face3(p00, p10, p11, hint); face3(p00, p11, p01, hint); }
-      }
-    }
+  // wings left and right, higher, with ribbed roofs; between them the glass ellipse, 16 x 19 m and nearly flat
+  const wings = [[rect(-17.6, -3.8, 451.3, 472), 31.3], [rect(14.2, 28.4, 451.3, 475.6), 31.9]];
+  for (const [w, y] of wings) {
+    style(MARBLE, '#E2DDD6', [0, 0, 0, 0]); box(w, topC - 0.8, y, false); const inn = parapet(w, y - 0.5, y, 0.5, '#D6D0C8'); style(PLAIN, '#7F776C'); hpoly(inn, y - 0.5);
+    style(PLAIN, '#6A6359'); for (let z = w[0][1] + 1; z < w[2][1] - 1; z += 1.3) box(rect(w[0][0] + 0.5, w[1][0] - 0.5, z, z + 0.4), y - 0.5, y - 0.3);
   }
+  const EL = { x: 5, z: 464, rx: 8, rz: 9.5 }, ell = (k) => Array.from({ length: 24 }, (_, i) => { const t = i / 24 * 2 * Math.PI; return [EL.x + k * EL.rx * Math.cos(t), EL.z + k * EL.rz * Math.sin(t)]; });
+  style(PLAIN, '#E2DDD6'); box(ell(1.07), topC - 0.8, 30.15, true);
+  style(SKYL, '#3E4A55');
+  { const o = ell(1), m = ell(0.5), c = [EL.x, 30.95, EL.z, 0, 2];
+    for (let i = 0; i < 24; i++) { const j = (i + 1) % 24, a = [o[i][0], 30.2, o[i][1], i, 0], b = [o[j][0], 30.2, o[j][1], i + 1, 0], d = [m[j][0], 30.65, m[j][1], i + 1, 1], f = [m[i][0], 30.65, m[i][1], i, 1]; face3(a, b, d, [0, 1, 0]); face3(a, d, f, [0, 1, 0]); face3(f, d, [c[0], c[1], c[2], i + 0.5, 2], [0, 1, 0]); } }
+
   // plain red disc hanging in the top of the porte-cochere opening, 3.6 m across, 0.35 m proud of the north front
   {
     const a = crb.find((p, k) => { const b = crb[(k + 1) % crb.length]; return Math.hypot(b[0] - p[0], b[1] - p[1]) > 40 && b[0] > p[0] && Math.abs(b[1] - p[1]) < 2; }) || [-19.2, 449.5];
@@ -356,7 +369,7 @@ export async function build(ctx) {
 
   // ------------------------------------------------------------------ grey granite paving: plaza, motor court, drive
   // Terrain-hugging 5 m cells (same split as heightAt), 4 cm up, from the North Ave sidewalk to the reception front.
-  // The grass island inside the drive loop and the cells hidden inside the tower are left out.
+  // The cells under the planted island and the cells hidden inside the tower are left out.
   {
     const T = ctx.terrain, dx = T.dx;
     const inBody = (x, z) => x >= 41.5 && x <= 89 && z >= 395.6 && z <= 442.9 && x + z >= 446.8 && x + z <= 522.2;
@@ -365,12 +378,39 @@ export async function build(ctx) {
     const P = (i, j) => { const x = T.x0 + i * dx, z = T.z0 + j * dx; return vx(x, ctx.heightAt(x, z) + 0.04, z, 0, 1, 0, x, z); };
     for (let i = gi(-25); i < gi(95); i++) for (let j = gj(380); j < gj(450); j++) {
       const x = T.x0 + i * dx, z = T.z0 + j * dx;
-      if (x >= -20 && x < 30 && z >= 405 && z < 435) continue;                          // grass island
+      if (x >= -10 && x < 20 && z >= 410 && z < 420) continue;                          // grass island
       if (inBody(x, z) && inBody(x + dx, z) && inBody(x, z + dx) && inBody(x + dx, z + dx)) continue;
       const a = P(i, j), b = P(i + 1, j), c = P(i, j + 1), d = P(i + 1, j + 1);
       tri(a, c, b, 0, 1, 0); tri(b, c, d, 0, 1, 0);
     }
   }
+
+  // ------------------------------------------------------------------ court, garden and canopy (2024 aerial)
+  const CREAM = '#DAD4C8', GREEN = '#4F6B37', DARK = '#3F5A2F';
+  bed([[-13.5, 407], [-9, 404.6], [-3, 403], [3.5, 402.4], [10, 403], [16, 404.6], [20.5, 407], [20.5, 423.4], [-13.5, 423.4]], 0.45, CREAM, '#5C4A3C');
+  { const y = beds[0][1]; for (let i = 0; i < 16; i++) { const x = -12 + i * 2.06, z = 408.6 - 3.6 * (1 - ((x - 3.5) / 17) ** 2); shrub(x, z + 1.2, y, 1, 0.9, i % 4 === 3 ? '#6A3443' : DARK); } style(PLAIN, '#BDB5A6'); box(rect(0, 8.5, 415.6, 423), y, y + 0.1); style(PLAIN, CREAM); box(rect(2.4, 6.4, 413.6, 414.6), y, y + 1.5); }
+  // gate wall, higher toward the middle, and the covered way to the door: two beams on round posts, a dark roof
+  style(STONE, CREAM); vpad = 13; box(rect(-17, -8, 425.6, 426.8), yb, 16.6); box(rect(-8, 0, 425.5, 427), yb, 18.5); box(rect(9, 17, 425.5, 427), yb, 18.5); box(rect(17, 26, 425.6, 426.8), yb, 16.6);
+  style(PLAIN, CREAM);
+  for (const x of [-0.9, 9.1]) { box(rect(x, x + 0.8, 427, 449.6), 17.3, 18.2); hpoly(rect(x, x + 0.8, 427, 449.6), 17.3, false); for (const z of [430.4, 440.6]) box(Array.from({ length: 8 }, (_, i) => [x + 0.4 + 0.3 * Math.cos(i * Math.PI / 4), z + 0.3 * Math.sin(i * Math.PI / 4)]), yb, 17.3, false); }
+  style(PLAIN, '#6B655C'); hpoly(rect(-0.1, 9.1, 427, 449.6), 17.9); style(PLAIN, '#C9C3B6'); hpoly(rect(-0.1, 9.1, 427, 449.6), 17.5, false); box(rect(-0.1, 9.1, 427, 427.3), 17.5, 17.9);
+  // raised beds round the oval lawn
+  const BED = [
+    [[-27, 490], [-25, 484], [-20, 481], [-14, 480.6], [-9, 482.6], [-7.6, 487.6], [-10, 493.6], [-15.6, 496.8], [-19, 500], [-24.6, 498]],
+    [[-26, 519], [-23, 512.4], [-15.4, 511.4], [-11, 515.6], [-9.8, 523.6], [-13, 530.4], [-18, 532.6], [-25, 528.4]],
+    [[0.4, 490.4], [4, 486.6], [10.6, 485.8], [16.6, 488.4], [19.6, 493], [17.4, 497.4], [12, 494], [5, 492.8]],
+    [[19, 505], [21.4, 501], [26.6, 500.6], [29, 504.6], [26.4, 510.4], [21, 510]], [[24.6, 517.6], [29.6, 514], [33.6, 517], [33, 525], [27.6, 527.6], [24, 523]], [[2.4, 537], [7, 532.4], [13, 533], [16, 537.6], [10, 541.6], [4, 541.4]]];
+  BED.forEach((R, k) => {
+    bed(R, 0.45, '#E3D6BC', k === 2 ? '#5F8A35' : GREEN); const y = beds[beds.length - 1][1], cx = R.reduce((q, p) => q + p[0], 0) / R.length, cz = R.reduce((q, p) => q + p[1], 0) / R.length;
+    R.forEach((p, i) => { const t = 0.72, x = cx + (p[0] - cx) * t, z = cz + (p[1] - cz) * t; shrub(x, z, y, 0.9 + 0.25 * (i % 3), 0.8 + 0.2 * (i % 2), [DARK, '#8D9440', DARK, '#6A3443'][(i + k) % 4]); });
+  });
+  // small round fountain at the north-west edge of the lawn
+  { const x = -6, z = 506.6, g = ctx.heightAt(x, z), o = Array.from({ length: 14 }, (_, i) => [x + 2.1 * Math.cos(i * Math.PI / 7), z + 2.1 * Math.sin(i * Math.PI / 7)]); style(PLAIN, '#E3D6BC'); box(o, g - 0.6, g + 0.45, false); const inn = parapet(o, g + 0.2, g + 0.45, 0.35, '#E3D6BC'); style(PLAIN, '#45626A'); hpoly(inn, g + 0.3); beds.push([o, g + 0.45, g - 1]); shrub(x, z, g + 0.3, 0.6, 0.9, '#4A4642'); }
+  // white stretched canopy at the drop-off on Luckie St, on steel posts
+  const CAN = [[72, 531, 18.4], [77.8, 531, 17.6], [79.2, 536.4, 18.8], [82.6, 542.6, 17.8], [90.6, 549.4, 18.6], [88.6, 555, 17.4], [80.4, 550.4, 19.2], [72.4, 556.6, 17.2], [75.4, 544, 19.4], [73, 538, 18.2]];
+  for (const up of [true, false]) { style(PLAIN, up ? '#F1EFEA' : '#D5D2CB'); for (const t of THREE.ShapeUtils.triangulateShape(CAN.map((p) => new THREE.Vector2(p[0], p[1])), [])) face3(...t.map((i) => [CAN[i][0], CAN[i][2] - (up ? 0 : 0.08), CAN[i][1]]), [0, up ? 1 : -1, 0]); }
+  const canPosts = [0, 1, 3, 4, 5, 7, 8].map((i) => CAN[i]);
+  style(PLAIN, '#C9CCCC'); for (const [x, z, y] of canPosts) box(rect(x - 0.1, x + 0.1, z - 0.1, z + 0.1), yb, y, false);
 
   // ------------------------------------------------------------------ mesh
   const geo = new THREE.BufferGeometry();
@@ -399,32 +439,36 @@ export async function build(ctx) {
   C.addPolygon(F(spine), { top: pad + SPINE_TOP, bottom: pad + DECK - 0.2, id: id('spine') });
   pyramids.forEach((r, k) => C.addPolygon(F(r), { top: pad + DECK + 3.5, bottom: pad + DECK - 0.2, id: id(`skylight${k}`), walkable: false }));
   plant.forEach((r, k) => C.addPolygon(F(r), { top: pad + DECK + 2.2, bottom: pad + DECK - 0.2, id: id(`plant${k}`) }));
-  C.addPolygon(F(UT), { top: topU - 0.6, bottom: yb - 1, id: id('usa') });
-  C.addPolygon(F(annex), { top: annexTop, bottom: yb - 1, id: id('usa-annex') });
-  C.addPolygon(F(off), { top: topO - 1.0, bottom: yb - 1, id: id('office') });
+  C.addPolygon(F(usa), { top: topU - 0.6, bottom: yb - 1, id: id('usa') });
+  C.addPolygon(F(off), { holes: [F(pit.slice().reverse())], top: topO - 1.0, bottom: yb - 1, id: id('office') });
+  C.addPolygon(F(pit), { top: topO - 5.0, bottom: yb - 1, id: id('office-court') });
   C.addPolygon(F(link), { top: topL, bottom: yb - 1, id: id('link') });
-  C.addPolygon(F(pav), { top: eaveV, bottom: yb - 1, id: id('pavilion') });
-  C.addPolygon(F(insetRing(pav, -0.6)), { top: ridgeV - 1.5, bottom: eaveV - 0.1, id: id('pavilion-roof'), walkable: false });
-  C.addPolygon(F(rect(-60, -46, 462, 486)), { top: topU + 6, bottom: topU - 1, id: id('usa-ph') });
-  C.addPolygon(F(rect(-59.5, -46.5, 486, 497)), { top: topU + 5.2, bottom: topU - 1, id: id('usa-ph2') });
-  C.addPolygon(F(rect(48, 61, 492, 506)), { top: topO + 3.2, bottom: topO - 1.2, id: id('office-ph') });
+  C.addPolygon(F(pav), { top: topV, bottom: yb - 1, id: id('pavilion') });
+  C.addPolygon(F(rect(-55, -40, 462, 515)), { top: topU + 6.6, bottom: topU - 1, id: id('usa-ph') });
+  C.addPolygon(F(rect(46, 59, 482, 490.4)), { top: topO + 1.2, bottom: topO - 1.2, id: id('office-ph') });
   C.addPolygon(F(off), { holes: [F(offIn.slice().reverse())], top: topO, bottom: topO - 1.2, id: id('office-parapet'), walkable: false });
   C.addPolygon(F(crb), { holes: [F(crbIn.slice().reverse())], top: topC, bottom: topC - 1.0, id: id('crb-parapet'), walkable: false });
   C.addPolygon(F(crb), { top: topC - 0.8, bottom: yb - 1, id: id('crb') });
-  C.addCircle(3.5, 460, 8, { top: topC + 4, bottom: topC - 1, id: id('rotunda'), walkable: false }, 12);
+  C.addPolygon(F(ell(1.07)), { top: 30.5, bottom: topC - 1, id: id('rotunda') });
+  wings.forEach(([w, y], k) => C.addPolygon(F(w), { top: y - 0.4, bottom: topC - 1, id: id(`crb-wing${k}`) }));
+  beds.forEach(([q, y, y0], k) => C.addPolygon(F(q), { top: y, bottom: y0, id: id(`bed${k}`), walkable: false }));
+  [[-17, -8, 425.6, 426.8, 16.6], [-8, 0, 425.5, 427, 18.5], [9, 17, 425.5, 427, 18.5], [17, 26, 425.6, 426.8, 16.6]].forEach(([a, b, c, d, y], k) => C.addPolygon(F(rect(a, b, c, d)), { top: y, bottom: yb - 1, id: id(`gate${k}`), walkable: false }));
+  C.addPolygon(F(rect(-0.9, 9.9, 427, 449.6)), { top: 18, bottom: 17.3, id: id('way') });
+  for (const x of [-0.5, 9.5]) for (const z of [430.4, 440.6]) C.addCircle(x, z, 0.32, { top: 17.3, bottom: yb - 1, id: id(`way${x}${z}`), walkable: false }, 8);
+  canPosts.forEach(([x, z, y], k) => C.addCircle(x, z, 0.16, { top: y, bottom: yb - 1, id: id(`mast${k}`), walkable: false }, 6));
 
   // ------------------------------------------------------------------ trees and clear ground
   const hsh = (a, b) => { const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.floor(v); };
   const trees = [];
   for (let z = 404; z <= 446; z += 6) trees.push(96 + (hsh(z, 1) - 0.5), z, 1, 0.9 + 0.2 * hsh(z, 2));            // magnolias, Luckie St
-  for (const [x, z] of [[-10, 414], [-2, 424], [6, 413], [13, 423], [18, 416]]) trees.push(x, z, 0, 0.85 + 0.2 * hsh(x, z));   // motor court island
-  for (const x of [-19, -13, -7, 17, 23, 29]) trees.push(x, 444, 2, 0.9);   // crepe myrtles either side of the porte-cochere drive
-  for (const [x, z] of [[-17, 492], [-16, 515], [23, 497], [27, 515], [33, 530], [-18, 535]]) trees.push(x, z, 0, 1.0 + 0.15 * hsh(x, z));   // garden
+  for (const [x, z] of [[-10, 411], [-5, 410], [-9.6, 416], [-4, 416.6], [-9, 421], [12, 410], [17, 411], [11.6, 416.4], [17, 417], [16.4, 421.4]]) trees.push(x, z, 2, 0.75 + 0.15 * hsh(x, z));   // motor court island
+  for (const x of [-24, 33]) trees.push(x, 443, 2, 0.8);   // crepe myrtles at the ends of the reception front
+  for (const [x, z] of [[-20, 490], [-17, 522], [24, 505.5], [29, 520.6], [33, 533], [-18, 538]]) trees.push(x, z, 0, 1.0 + 0.15 * hsh(x, z));   // garden
   for (let x = -14; x <= 34; x += 8) trees.push(x + (hsh(x, 5) - 0.5) * 3, 549 + (hsh(x, 6) - 0.5) * 6, hsh(x, 7) < 0.4 ? 1 : 0, 1.05);    // grove
   const prevT = ctx.anchors.landmarkTrees;
   ctx.anchors.landmarkTrees = prevT ? Float32Array.from([...prevT, ...trees]) : new Float32Array(trees);
   for (const r of [H, PN, PS, usa, off, link, pav, crb]) ctx.treeless.push(F(r));
-  ctx.treeless.push(F(rect(-22, 31, 395, 408)), F(rect(-22, 31, 430, 449)));   // motor court paving round the island
+  ctx.treeless.push(F(rect(-22, 31, 395, 449)), F(rect(-28, 35, 479, 542)));   // motor court, garden
   ctx.treeless.push(F(rect(-25, 95, 380, 395)), F(rect(-25, -20, 395, 450)), F(rect(30, 41.5, 395, 450)));   // the rest of the paving
   return group;
 }
@@ -566,9 +610,9 @@ if (kind == 1 || kind == 2) {
     albedo = mix(albedo, uGranite, max(pier, step(Hh - 2.0, v)));
   }
 } else if (kind == 9) {
-  // ---- office: light stone with continuous dark ribbon windows, 1.6 m tall, every 3.9 m
-  float fl = floor(v / 3.9), fv = v - fl * 3.9;
-  float rib = inside(fv, 1.05, 2.65, av) * step(1.0, fl) * step(fl, 8.0);
+  // ---- office: light stone with continuous dark ribbon windows, two fifths of each vQ.x m high floor
+  float fh = vQ.x, fl = floor(v / fh), fv = v - fl * fh;
+  float rib = inside(fv, 0.27 * fh, 0.68 * fh, av) * step(1.0, fl) * step(fl, 8.0);
   float ground = inside(v, 0.0, 3.3, av);
   float mul = grid(u, 1.5, 0.03, au);
   float fres = 0.12 + 0.5 * pow(1.0 - rN, 2.0);

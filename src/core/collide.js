@@ -6,7 +6,7 @@ export function createCollide(bounds, heightAt, cell = 16) {
   const nx = Math.ceil((bounds.x1 - x0) / cell) + 1, nz = Math.ceil((bounds.z1 - z0) / cell) + 1;
   const segCells = new Map(), polyCells = new Map(), byId = new Map();   // byId: id -> poly indices
   const polys = [];                 // {rings:[Float32Array], top, bottom, id, walkable, alive, minx, maxx, minz, maxz}
-  const segs = [];                  // ax, az, bx, bz, poly index of every segment end to end (an object each took 12 MB)
+  let segs = new Float32Array(1 << 20), sn = 0;   // ax, az, bx, bz, poly index of every segment end to end; numbers used
   let stamp = 1;
   const seen = new Uint32Array(1 << 20);   // per-segment visit stamps (grown on demand)
   const pseen = new Uint32Array(1 << 18);
@@ -30,8 +30,9 @@ export function createCollide(bounds, heightAt, cell = 16) {
       const n = r.length / 2;
       for (let i = 0; i < n; i++) {
         const a = i * 2, b = ((i + 1) % n) * 2;
-        const si = segs.length / 5;
-        segs.push(r[a], r[a + 1], r[b], r[b + 1], pi);
+        const si = sn / 5;
+        if (sn + 5 > segs.length) { const g = new Float32Array(Math.ceil(segs.length * 1.4)); g.set(segs); segs = g; }
+        segs[sn++] = r[a]; segs[sn++] = r[a + 1]; segs[sn++] = r[b]; segs[sn++] = r[b + 1]; segs[sn++] = pi;
         for (let j = ci(Math.min(r[a], r[b])); j <= ci(Math.max(r[a], r[b])); j++)
           for (let k = cj(Math.min(r[a + 1], r[b + 1])); k <= cj(Math.max(r[a + 1], r[b + 1])); k++) push(segCells, k * nx + j, si);
       }

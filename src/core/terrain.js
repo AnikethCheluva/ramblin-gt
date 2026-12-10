@@ -20,21 +20,22 @@ export function makeTerrain(meta, H) {
   }
 
   // Smooth normal (central differences over one grid step). Good for shading and slopes, not for exact contact.
-  function normalAt(x, z, out = new THREE.Vector3()) {
+  // (at: another surface on the same grid, as the decks of src/regions/decks.js.)
+  function normalAt(x, z, out = new THREE.Vector3(), at = heightAt) {
     const e = dx;
-    const hx = heightAt(x + e, z) - heightAt(x - e, z);
-    const hz = heightAt(x, z + e) - heightAt(x, z - e);
+    const hx = at(x + e, z) - at(x - e, z);
+    const hz = at(x, z + e) - at(x, z - e);
     return out.set(-hx, 2 * e, -hz).normalize();
   }
 
   // Min and median ground height under a ring (flat Float32Array x,z,...), sampled at vertices and edge midpoints.
-  function ringStats(ring) {
+  function ringStats(ring, at = heightAt) {
     const s = [];
     const n = ring.length / 2;
     for (let i = 0; i < n; i++) {
       const ax = ring[i * 2], az = ring[i * 2 + 1];
       const j = (i + 1) % n, bx = ring[j * 2], bz = ring[j * 2 + 1];
-      s.push(heightAt(ax, az), heightAt((ax + bx) / 2, (az + bz) / 2));
+      s.push(at(ax, az), at((ax + bx) / 2, (az + bz) / 2));
     }
     s.sort((a, b) => a - b);
     return { min: s[0], median: s[s.length >> 1], max: s[s.length - 1] };

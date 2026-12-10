@@ -4,6 +4,7 @@
 // ONE shared facade material. Floors, windows, mullions, trim and night lights are painted in the fragment shader
 // from per-vertex parameters. Landmarks replace some buildings (ctx.suppress). See AGENTS.md.
 
+import { RECT } from '../regions/downtown.data.js';
 const ARCH = ['historic', 'modern', 'concrete', 'dorm', 'deck', 'tower', 'techsq', 'house', 'frat', 'commercial',
   'industrial', 'office', 'church', 'shed', 'canopy'];
 const AI = Object.fromEntries(ARCH.map((a, i) => [a, i]));
@@ -44,7 +45,7 @@ const OLD_DORMS_RE =/brown resid|harris resid|cloudman|howell|harrison resid|smi
 const CONN = [[-1300, 542], [-900, 566], [-500, 583], [-300, 595], [-200, 611], [-100, 631], [0, 645], [100, 658], [200, 660], [400, 672], [600, 660], [800, 770], [1000, 1075]];
 
 export async function init(ctx) {
-  const { THREE, world, collide } = ctx;
+  const { THREE, world, collide, region, due = () => false } = ctx;   // region, due: downtown's own run (src/regions/downtown.js)
   const t0 = performance.now();
   const resRings = world.areas.filter((a) => a.kind === 'lu_residential').map((a) => a.ring);
   const nearestRoad = roadIndex(world.roads);
@@ -587,6 +588,7 @@ export async function init(ctx) {
 
   // ------------------------------------------------------------- build all
   for (let b of world.buildings) {
+    if (due()) await ctx.rest();
     if (ctx.suppress.has(b.id)) { arch.set(b.id, classify(b)); continue; }
     if (skip.has(b)) { arch.set(b.id, classify(b)); continue; }
     if (!b.hasParts) fixTiny(b);
@@ -596,8 +598,10 @@ export async function init(ctx) {
     if (b.hasParts || (b.of && ctx.suppress.has(b.of))) continue;
     const rnd = rng(hashStr(b.of || b.id));   // the parts of one building share one look
     K = lookFor(b, a, rnd);
-    const s = Math.hypot(b.cx, b.cz) < 800 ? 450 : 1100;   // chunk size in m: smaller ones draw more calls, bigger ones more triangles
-    const key = `${s}:${Math.floor(b.cx / s)}:${Math.floor(b.cz / s)}`;
+    // What the region draws itself is in meshes of its own here (far), shown until the region is.
+    const inR = !region && b.cx > RECT[0] && b.cx < RECT[2] && b.cz > RECT[1] && b.cz < RECT[3];
+    const s = region ? 900 : Math.hypot(b.cx, b.cz) < 800 ? 450 : 1100;   // chunk size in m: smaller ones draw more calls, bigger ones more triangles
+    const key = `${inR ? 'far' : ''}${s}:${Math.floor(b.cx / s)}:${Math.floor(b.cz / s)}`;
     let bt = chunks.get(key);
     if (!bt) chunks.set(key, (bt = newBatch()));
     try {
@@ -618,11 +622,12 @@ export async function init(ctx) {
   for (const [r, o] of partCols) if (!ctx.suppress.has(o.id)) collide.addPolygon(r, o);
 
   // ------------------------------------------------------------- meshes
-  const mat = facadeMaterial(ctx);
+  const mat = region ? region.buildings.mat : facadeMaterial(ctx), far = [];
   const group = new THREE.Group();
   let tris = 0;
-  for (const bt of chunks.values()) {
+  for (const [key, bt] of chunks) {
     if (!bt.i.length) continue;
+    if (due()) await ctx.rest();
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(bt.p, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(bt.n, 3));
@@ -639,14 +644,17 @@ export async function init(ctx) {
     const m = new THREE.Mesh(g, mat);
     m.matrixAutoUpdate = false;
     group.add(m);
+    if (key.startsWith('far')) far.push(m);
     tris += bt.i.length / 3;
   }
   chunks.clear();   // the build arrays; ctx.buildings' closures would otherwise keep them alive
   ctx.addLayer('buildings', group);
   ctx.castShadow(group);
+  let joined = null;   // the region's ctx.buildings
   ctx.buildings = {
-    archetypeOf: (id) => arch.get(id) || null,
-    frontOf: (id) => fronts.get(id) || null,   // street-facing porch of a house / frat: {x, z, nx, nz, y, width}
+    mat, far, join(b) { joined = b; },
+    archetypeOf: (id) => arch.get(id) || joined?.archetypeOf(id) || null,
+    frontOf: (id) => fronts.get(id) || joined?.frontOf(id) || null,   // street-facing porch of a house / frat: {x, z, nx, nz, y, width}
     stats: { chunks: group.children.length, tris, ms: Math.round(performance.now() - t0) },
   };
   return {};

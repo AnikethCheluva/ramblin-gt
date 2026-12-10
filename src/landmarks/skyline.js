@@ -53,8 +53,10 @@ export const meta = {
 // GRID / FINS / SAIL / GLOW are 1180 Peachtree's: white aluminium grid on the long faces, dense vertical fins on the
 // end faces, the grid on the crown sails (no floors behind it), and its cool-blue crown and seam light.
 // RIB: opaque ribbed panels, seed = metres between joints. STRIPE / LATTICE: the Fox Theatre's brick and onion dome.
+// WIN: a window system from the table facade() fills, seed = row + random share. SIGN: letters of k.text(), seed = night
+// light. SCREEN: an LED wall, seed = brightness.
 export const K = { PLAIN: 0, STONE: 1, GLASS: 2, BAND: 3, GOOG: 4, ROOF: 5, LIT: 6, LED: 7, COPPER: 8, WARM: 9, ARCH: 10,
-  GRID: 11, FINS: 12, SAIL: 13, GLOW: 14, RIB: 15, STRIPE: 16, LATTICE: 17 };
+  GRID: 11, FINS: 12, SAIL: 13, GLOW: 14, RIB: 15, STRIPE: 16, LATTICE: 17, WIN: 18, SIGN: 19, SCREEN: 20 };
 
 export const rect = (x0, x1, z0, z1) => [x0, z0, x1, z0, x1, z1, x0, z1];
 export function circle(cx, cz, r, n = 24) {
@@ -87,6 +89,46 @@ export function place(r, cx, cz, h) {
   const c = Math.cos(h), s = Math.sin(h), o = [];
   for (let i = 0; i < r.length; i += 2) o.push(cx + r[i] * c - r[i + 1] * s, cz + r[i] * s + r[i + 1] * c);
   return o;
+}
+
+// Window systems for K.WIN, one row each: bay and floor in metres, the window in it (ww x wh, sill above the floor; as wide
+// as the bay = a band, as high as the floor = a strip), panes across and rows of panes, mullion width, colours of glass,
+// spandrel (above and below the window) and frame; rib: pitch of grooves in the wall; mir: share of mirrored sky;
+// rows negative: round headed window; lit: share of rooms lit at night, negative = cool light from inside. Returns the row.
+const ROWS = 160, WINDOWS = new Map(), winData = new Float32Array(ROWS * 5 * 4);
+let winTex = null;
+export function facade(look, o) {
+  const key = JSON.stringify(o);
+  let row = WINDOWS.get(key);
+  if (row !== undefined) return row;
+  WINDOWS.set(key, (row = WINDOWS.size));
+  if (row >= ROWS) throw new Error('skyline: no free window row');
+  const { bw, fh, ww = bw, wh = fh, sill = (fh - wh) / 2, panes = 1, rows = 1, mull = 0.06, glass, sp = glass, fr = '#8A8D90', rib = 0, mir = 0.15, lit = 0.3 } = o;
+  const c = (hex) => { const v = look.linV(hex); return [v.x, v.y, v.z]; };
+  winData.set([bw, fh, ww, wh, ...c(glass), sill, ...c(sp), panes, ...c(fr), rib, mull, mir, lit, rows], row * 20);
+  if (winTex) winTex.needsUpdate = true;
+  return row;
+}
+
+// One sheet of capitals, figures and a few marks for every sign on a building (K.SIGN). Plain sans, no logo lettering.
+const GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&'-.", GW = 64, GH = 102, PX = 80, CAP = 0.715;
+let glyphTex = null;
+const advance = new Float32Array(GLYPHS.length);
+function glyphs(THREE) {
+  if (glyphTex) return glyphTex;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 512;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, 512, 512);
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.font = `bold ${PX}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
+  g.filter = 'blur(1.2px)';   // a soft edge makes round letters round when the shader cuts them out
+  [...GLYPHS].forEach((ch, i) => {
+    advance[i] = Math.min(g.measureText(ch).width, GW - 2) / PX;
+    g.fillText(ch, (i % 8) * GW + GW / 2, Math.floor(i / 8) * GH + 80, GW - 6);
+  });
+  glyphTex = new THREE.CanvasTexture(cv);
+  glyphTex.colorSpace = THREE.NoColorSpace; glyphTex.format = THREE.RedFormat; glyphTex.anisotropy = 8;
+  return glyphTex;
 }
 
 // Geometry kit: one merged buffer, colours as sRGB (linearised in the shader), aW = (u, v, kind, seed),
@@ -140,6 +182,23 @@ export function kit(ctx) {
   }
   const box = (r, y0, y1) => { walls(r, y0, y1); cap(r, y1); };
   const pyramid = (r, y0, y1) => loft(r, y0, scaleR(r, 0), y1);
+  // text on an upright (or lying: up) plane: middle of the line (x, y, z), reading direction t = [tx, tz], capitals h high
+  function text(str, x, y, z, t, h, o = {}) {
+    glyphs(THREE);
+    const ids = [...str].map((ch) => GLYPHS.indexOf(ch)), s = h / CAP, gap = (o.gap ?? 0.04) * s;
+    const L = ids.reduce((a, i) => a + (i < 0 ? 0.3 : advance[i]) * s + gap, -gap), up = o.up || [0, 1, 0], n = o.n || [-t[1], 0, t[0]];
+    const w = GW / PX * s, top = 80 / PX * s - h / 2, low = top - GH / PX * s;
+    let a = -L / 2;
+    for (const i of ids) {
+      const adv = (i < 0 ? 0.3 : advance[i]) * s;
+      if (i >= 0) {
+        const c = a + adv / 2, u = (i % 8) / 8, v = 1 - Math.floor(i / 8) * GH / 512, p = (d, e) => [x + t[0] * d + up[0] * e, y + up[1] * e, z + t[1] * d + up[2] * e];
+        quad([p(c - w / 2, low), p(c + w / 2, low), p(c + w / 2, top), p(c - w / 2, top)], n, [[u, v - GH / 512], [u + 0.125, v - GH / 512], [u + 0.125, v], [u, v]]);
+      }
+      a += adv + gap;
+    }
+    return L;
+  }
   // square tube a -> b (no end caps), width w
   function beam(a, b, w, u0 = 0) {
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d);
@@ -220,13 +279,15 @@ export function kit(ctx) {
     return !!o;
   }
   const collide = (key) => (r, top, bottom, id) => ctx.collide.addPolygon(new Float32Array(r), { top, bottom, id: `${key}:${id}` });
-  return { style, quad, loft, walls, cap, box, pyramid, beam, seat, Y, mesh, collide, ring, side, panel, along, ribs, bands, notch, blocks, get pad() { return pad; } };
+  return { style, quad, loft, walls, cap, box, pyramid, beam, seat, Y, mesh, collide, ring, edge, side, panel, along, ribs, bands, notch, blocks, text, get pad() { return pad; }, get count() { return I.length; } };
 }
 
 // ------------------------------------------------------------------ the shared facade material
 let MAT = null;
 export function facadeMaterial(ctx) {
   if (MAT) return MAT;
+  winTex = new ctx.THREE.DataTexture(winData, 5, ROWS, ctx.THREE.RGBAFormat, ctx.THREE.FloatType);
+  winTex.needsUpdate = true;
   MAT = ctx.look.litMaterial({
     vertexColors: true,
     vertexPars: 'attribute vec4 aW; varying vec4 vW;',
@@ -235,7 +296,10 @@ export function facadeMaterial(ctx) {
 varying vec4 vW;
 float inside(float x, float a, float b, float aa) { return clamp(min(x - a, b - x) / aa + 0.5, 0.0, 1.0); }
 float thin(float d, float hw, float aa) { return (1.0 - smoothstep(hw - aa, hw + aa, d)) * min(1.0, hw / aa); }
-vec3 sky(float v) { return mix(uHorizon, uSkyMid, clamp(v / 220.0, 0.0, 1.0)); }`,
+vec3 sky(float v) { return mix(uHorizon, uSkyMid, clamp(v / 220.0, 0.0, 1.0)); }
+uniform highp sampler2D uWin;
+uniform sampler2D uGlyph;`,
+    uniforms: { uWin: { value: winTex }, uGlyph: { value: glyphs(ctx.THREE) } },
     fragmentMain: /* glsl */ `
 float u = vW.x, v = vW.y, seed = vW.w;
 int k = int(vW.z + 0.5);
@@ -298,9 +362,9 @@ if (k == 1) {
 } else if (k == 5) {
   albedo = wallC * (0.88 + 0.18 * fbm3(vWorld.xz * 0.15 + seed * 40.0));
 } else if (k == 6) {
-  // ---- floodlit crown / lamp: seed = night intensity
+  // ---- floodlit crown / lamp: seed = night intensity, 10 + intensity: gold light
   albedo = wallC * (0.93 + 0.1 * vnoise(vWorld.xz * 0.3 + vWorld.y * 0.2));
-  emissive += wallC * seed * uNight;
+  emissive += (seed > 5.0 ? vec3(1.0, 0.6, 0.2) * (seed - 10.0) : wallC * seed) * uNight;
 } else if (k == 7) {
   // ---- SkyView LEDs: white by day, slowly cycling colours along the rim at night
   albedo = wallC;
@@ -356,6 +420,55 @@ if (k == 1) {
   vec3 tile = mix(vec3(0.69, 0.76, 0.73), vec3(0.33, 0.54, 0.55), smoothstep(0.2 - aa, 0.2 + aa, d));
   albedo = mix(wallC, tile, smoothstep(0.1 - aa, 0.1 + aa, d));
   emissive += albedo * seed * uNight;
+} else if (k == 18) {
+  // ---- a row of the window table
+  int row = int(seed);
+  vec4 a = texelFetch(uWin, ivec2(0, row), 0), b = texelFetch(uWin, ivec2(1, row), 0), c = texelFetch(uWin, ivec2(2, row), 0);
+  vec4 d = texelFetch(uWin, ivec2(3, row), 0), e = texelFetch(uWin, ivec2(4, row), 0);
+  float fx = fract(u / a.x) * a.x, fy = fract(v / a.y) * a.y, x0 = (a.x - a.z) * 0.5;
+  cell = vec2(floor(u / a.x), floor(v / a.y)) + floor(fract(seed) * 211.0);
+  float fineX = smoothstep(1.2, 3.5, a.x / au), fineY = smoothstep(1.2, 3.5, a.y / av);
+  float col = a.z > a.x - 0.01 ? 1.0 : mix(a.z / a.x, inside(fx, x0, x0 + a.z, au), fineX);
+  float bar = a.w > a.y - 0.01 ? 1.0 : mix(a.w / a.y, inside(fy, b.w, b.w + a.w, av), fineY);
+  if (e.w < 0.0) {   // round headed
+    e.w = -e.w;
+    float rr = min(a.z * 0.5, a.w), cy = b.w + a.w - rr;
+    bar *= mix(1.0, clamp((rr - length(vec2(fx - a.x * 0.5, max(fy - cy, 0.0)))) / au + 0.5, 0.0, 1.0), min(fineX, fineY));
+  }
+  // glass: dark room, blinds half down in some, the sky in the rest
+  float pw = a.z / c.w, ph = a.w / e.w, px = (fx - x0) / pw, py = (fy - b.w) / ph, h1 = hash2(cell + 3.0);
+  vec3 V = normalize(vWorld - uCamPos);
+  vec3 R = reflect(V, normalize(n + (hash2(cell + floor(vec2(px, py)) * 0.37) - 0.5) * 0.025 * fineX));
+  float az = atan(R.x, R.z), city = smoothstep(-0.16, 0.1, R.y - 0.13 * step(0.45, vnoise(vec2(floor(az * 24.0) * 7.1, 1.0))) * vnoise(vec2(floor(az * 24.0), 0.5)));
+  vec3 air = mix(b.rgb * 0.45, mix(uHorizon, uSkyMid, clamp(R.y * 1.6, 0.0, 1.0)) * (0.8 + 0.35 * fbm3(R.xz / (abs(R.y) + 0.35) * 0.7)), city);
+  float fres = e.y + (1.0 - e.y) * 0.5 * pow(1.0 - min(abs(dot(V, n)), 1.0), 4.0);
+  vec3 g = b.rgb * mix(1.0, 0.75 + 0.5 * h1, fineX);
+  g = mix(g, vec3(0.42, 0.4, 0.36), fineX * step(e.y, 0.3) * 0.6 * step(hash2(cell + 17.0), 0.3) * smoothstep(0.0, 0.03, fy - b.w - a.w * (0.25 + 0.6 * h1)));
+  g = mix(g, air, fres);
+  g *= 1.0 - 0.45 * fineY * (a.w < a.y - 0.01 ? smoothstep(0.35, 0.05, b.w + a.w - fy) : 0.0);   // shade under the head
+  float mu = max(thin(abs(fract(px + 0.5) - 0.5) * pw, e.x, au), thin(abs(fract(py + 0.5) - 0.5) * ph, e.x, av));
+  g = mix(g, d.rgb, mu * mix(0.35, 1.0, smoothstep(0.8, 3.0, min(pw / au, ph / av))));
+  vec3 w2 = wallC * (0.93 + 0.1 * vnoise(vec2(u * 0.2, v * 0.1) + fract(seed) * 40.0));
+  if (d.w > 0.0) w2 *= 1.0 - 0.38 * thin(abs(fract(u / d.w + 0.5) - 0.5) * d.w, min(0.1, d.w * 0.16), au);
+  w2 *= 1.0 - 0.3 * fineY * col * thin(abs(fy - b.w + 0.05), 0.05, av) * step(0.1, b.w);   // the sill's shadow
+  albedo = mix(w2, mix(c.rgb, g, bar), col);
+  if (c.r == b.r && c.g == b.g && bar < 1.0) albedo = mix(w2, g, bar * col);   // no spandrel of its own: wall
+  winM = col * bar * (1.0 - mu);
+  litShare = abs(e.z); glow = 0.9;
+  avgW = 0.0;
+  float on = step(hash2b(cell * 1.37 + 11.0), litShare), far2 = min(fineX, fineY);
+  vec3 wl = e.z < 0.0 ? vec3(0.62, 0.78, 1.0) * 0.9 : mix(vec3(1.0, 0.6, 0.3), vec3(1.0, 0.82, 0.58), hash2(cell + 7.0)) * (0.35 + 0.45 * hash2(cell + 23.0));
+  emissive += wl * mix(litShare * 0.6 * col * bar, on * winM, far2) * uNight;
+} else if (k == 19) {
+  // ---- letters
+  float ink = texture(uGlyph, vec2(u, v)).r;
+  if (ink < 0.5 - 0.22 * smoothstep(0.004, 0.02, au)) discard;
+  albedo = wallC;
+  emissive += wallC * seed * uNight;
+} else if (k == 20) {
+  // ---- LED wall: bright by day too
+  albedo = wallC * 0.4;
+  emissive += wallC * seed * (0.45 + 0.55 * uNight) * (0.9 + 0.1 * step(0.2, fract(v / 0.5)));
 } else {
   albedo = wallC * (0.93 + 0.12 * vnoise(vWorld.xz * 0.3 + vWorld.y * 0.2));
 }
