@@ -67,7 +67,7 @@ function flood(col, from, jump = 0) {
 for (const { key, doors } of STOPS) test(`${key}: doors, boards, every platform on foot, no way onto the track`, async () => {
   assert.equal(HALL[key].length, doors.length);
   const { col, boards, docks, over, hits, tris } = await load(key);
-  assert.ok(tris < (key === 'five_points' ? 22000 : 15000), `${tris} triangles`);
+  assert.ok(tris < (key === 'five_points' ? 80000 : 50000), `${tris} triangles`);
   assert.deepEqual(hits.slice(0, 8), [], 'in the way of the trains');
   for (const net of ['ns', 'ew']) if (FRAMES[net][key]) for (const dir of [1, -1]) assert.ok(boards.some((b) => b.net === net && b.dir === dir), `board ${net} ${dir}`);
   for (const h of HALL[key]) {

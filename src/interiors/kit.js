@@ -5,7 +5,7 @@
 // glass and the soft dark edges round what stands on a floor in a second; signs share one canvas atlas. Colliders are registered at once (world coordinates).
 import * as THREE from 'three';
 
-export const KINDS = { plain: 0, tile: 1, wood: 2, carpet: 3, brick: 4, light: 5, window: 6, sign: 7, glowsign: 8, stone: 9, books: 10 };
+export const KINDS = { plain: 0, tile: 1, wood: 2, carpet: 3, brick: 4, light: 5, window: 6, sign: 7, glowsign: 8, stone: 9, books: 10, domes: 11 };
 
 const VPARS = 'attribute float aKind; varying float vKind; varying vec3 vLocal; varying vec3 vLocalN; varying vec2 vUv2;';
 const VMAIN = 'vKind = aKind; vLocal = transformed; vLocalN = objectNormal; vUv2 = uv;';
@@ -48,6 +48,10 @@ const FMAIN = /* glsl */ `
   } else if (k == 9) {                                  // stone / terrazzo
     float h = hash2(floor(q * 16.0));
     albedo *= (0.95 + 0.08 * vnoise(q * 2.5)) * mix(1.0, h > 0.95 ? 0.7 : 1.08, step(0.88, h) * 0.5);
+  } else if (k == 11) {                                 // tactile strip: domes 60 mm apart, plates 0.6 m long
+    float d = length(fract(q / 0.06) - 0.5) * 0.06, e = min(min(fract(q.x / 0.6), 1.0 - fract(q.x / 0.6)), min(fract(q.y / 0.6), 1.0 - fract(q.y / 0.6))) * 0.6;
+    float dome = 1.0 - smoothstep(0.009, 0.012, d), ring = (1.0 - smoothstep(0.015, 0.019, d)) * (1.0 - dome);
+    albedo *= mix((1.0 + 0.1 * dome - 0.26 * ring) * mix(1.0, 0.8, 1.0 - smoothstep(0.002, 0.005, e)), 0.95, clamp(px / 0.016 - 0.35, 0.0, 1.0));
   } else if (k == 10) {                                 // book spines: uv.x metres along the shelf, uv.y 0..1 up
     float cell = floor(vUv2.x / 0.045), h = hash2(vec2(cell, floor(vLocal.y * 3.0) + 5.0)), h2 = hash2b(vec2(cell, 9.0));
     vec3 c = h < 0.2 ? vec3(0.28, 0.04, 0.04) : h < 0.4 ? vec3(0.03, 0.07, 0.2) : h < 0.55 ? vec3(0.06, 0.18, 0.08)

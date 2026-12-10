@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HEADWAY, VMAX, ACC, FRAMES, LINES, TRAINS, TRACK, where, next, dist, run, out, into, mapPos, outdoor, at } from '../src/marta/time.js';
 import { STOPS, DOORS } from '../src/marta/doors.js';
+import { makeParts } from '../src/marta/parts.js';
+import { createKit } from '../src/interiors/kit.js';
 const near = (a, b, e, m) => assert.ok(Math.abs(a - b) <= e, `${m}: ${a} vs ${b}`);
 
 test('laps are whole headways, colours stay with their train', () => {
@@ -70,4 +72,18 @@ test('names, doors and frames agree', () => {
   assert.deepEqual(['five_points', ...STOPS.filter((s) => s.net === 'ew').map((s) => s.key)], LINES.ew.stops);
   assert.equal(DOORS.length, 20);
   for (const s of STOPS) { const f = FRAMES[s.net][s.key]; for (const d of s.doors) assert.ok(Math.hypot(d.x - f.x, d.z - f.z) < 220, `${s.key} ${d.to}`); }
+});
+test('signs: every text is looked up where the kit painted it', () => {
+  const painted = [], old = globalThis.document, ctx = new Proxy({}, { get: (o, k) => (k === 'measureText' ? () => ({ width: 50 }) : k === 'fillRect' ? (x, y, w, h) => painted.push([x, y, w, h]) : k in o ? o[k] : () => {}), set: (o, k, v) => ((o[k] = v), true) });
+  globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
+  try {
+    const kit = createKit({ look: {}, collide: { addPolygon() {} } }, { key: 'signs', origin: { x: 0, y: 0, z: 0 }, rot: 0 }), p = makeParts(kit);
+    for (const n of [1, 2]) {                        // the second time nothing is painted
+      p.hang('Northbound', 0, 3, 0, 0, 1.9, 0.36, 5, ['Red', 'Gold'], { sub: 'To North Springs or Doraville', serif: true });
+      p.hang('EXIT   10th St', 0, 3, 9, 0, 2.4, 0.45, 5); p.sign('Midtown', 0, 2, 0, 0, 2.4, 0.45, { deep: 0.1 }); p.tickets(0, 5, 0, 0); p.door({ x: 0, y: 0, z: 20, yaw: 0 }, '10th St');
+      assert.equal(painted.length, 8, `round ${n}`);
+    }
+    const cells = [...p.atlas.cells.values()];
+    painted.forEach(([x, y, w, h], i) => { const [u0, v0, u1, v1] = cells[i]; near(u0 * 1024, x, 1e-6, 'left'); near(u1 * 1024, x + w, 1e-6, 'right'); assert.ok((1 - v1) * 1024 >= y && (1 - v0) * 1024 <= y + h, 'inside its row'); });
+  } finally { globalThis.document = old; }
 });
