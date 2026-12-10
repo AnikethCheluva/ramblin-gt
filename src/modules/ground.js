@@ -2940,9 +2940,23 @@ export async function init(ctx) {
   const ribbon = ribbonHeights([...batches.values()], fineB);
   // Feet and wheels stand on the drawn ribbons, not on the terrain 4-10 cm under them, and on the landmarks' paving
   // (ctx.ground.pave, once they are built).
+  // The outer mesh's height: the grid at every 4th vertex, split like terrain.js splits a cell.
+  const NX4 = (T.nx - 1) / 4, NZ4 = (T.nz - 1) / 4, D4 = T.dx * 4, v4 = (i, j) => T.H[j * 4 * T.nx + i * 4];
+  function h20(x, z) {
+    let fx = (x - T.x0) / D4, fz = (z - T.z0) / D4;
+    fx = fx < 0 ? 0 : fx > NX4 - 1.0001 ? NX4 - 1.0001 : fx;
+    fz = fz < 0 ? 0 : fz > NZ4 - 1.0001 ? NZ4 - 1.0001 : fz;
+    const i = fx | 0, j = fz | 0, u = fx - i, w = fz - j, a = v4(i, j), b = v4(i + 1, j), c = v4(i, j + 1), d = v4(i + 1, j + 1);
+    return u + w <= 1 ? a + (b - a) * u + (c - a) * w : d + (c - d) * (1 - u) + (b - d) * (1 - w);
+  }
+  // Beyond the 5 m tiles the mesh you see is the coarse one, up to 2 m off the terrain: they stand on that one there.
   const bare = ctx.collide.groundAt;
   let paving = () => -Infinity;
-  ctx.collide.groundAt = (x, z, y = Infinity, stepUp = 0.5) => Math.max(bare(x, z, y, stepUp), ribbon(x, z, y + stepUp), paving(x, z, y + stepUp));
+  ctx.collide.groundAt = (x, z, y = Infinity, stepUp = 0.5) => {
+    let g = bare(x, z, y, stepUp);
+    if (!inFiveM(x, z)) { const o = h20(x, z); if (o <= y + stepUp) g = g === H(x, z) ? o : Math.max(g, o); }
+    return Math.max(g, ribbon(x, z, y + stepUp), paving(x, z, y + stepUp));
+  };
   for (const [k, b] of batches) if (b.idx.length) group.add(toMesh(b, `ground:roads:${k}`));
   const nBlocks = batches.size;
   batches.clear();   // the JS arrays are in the meshes now; init's closures would otherwise keep them alive
@@ -3209,15 +3223,6 @@ export async function init(ctx) {
   });
 
   // ---------------------------------------------------------------- public
-  // The outer mesh's height: the grid at every 4th vertex, split like terrain.js splits a cell.
-  const NX4 = (T.nx - 1) / 4, NZ4 = (T.nz - 1) / 4, D4 = T.dx * 4, v4 = (i, j) => T.H[j * 4 * T.nx + i * 4];
-  function h20(x, z) {
-    let fx = (x - T.x0) / D4, fz = (z - T.z0) / D4;
-    fx = fx < 0 ? 0 : fx > NX4 - 1.0001 ? NX4 - 1.0001 : fx;
-    fz = fz < 0 ? 0 : fz > NZ4 - 1.0001 ? NZ4 - 1.0001 : fz;
-    const i = fx | 0, j = fz | 0, u = fx - i, w = fz - j, a = v4(i, j), b = v4(i + 1, j), c = v4(i, j + 1), d = v4(i + 1, j + 1);
-    return u + w <= 1 ? a + (b - a) * u + (c - a) * w : d + (c - d) * (1 - u) + (b - d) * (1 - w);
-  }
   const lookup = (R, x, z) => {
     const i = Math.floor((x - R.x0) * R.sx), j = Math.floor((z - R.z0) * R.sz);
     return i >= 0 && j >= 0 && i < R.w && j < R.h ? R.data[j * R.w + i] : -1;
@@ -3244,7 +3249,7 @@ export async function init(ctx) {
     // The landmarks are built: groundAt and drawnAt count the floors they lay over the ground from now on (main.js).
     pave(groups) {
       const box = [T.x0, T.z0, T.xMax, T.zMax];
-      paving = quadHeights(pavingQuads(groups, H, box), box, 2, 65521);
+      paving = quadHeights(pavingQuads(groups, (x, z) => (inFiveM(x, z) ? H(x, z) : Math.min(H(x, z), h20(x, z))), box), box, 2, 65521);
     },
     // Height of OSM way `id`'s ribbon at (x, z): the deck it rides (its own bridge, a motorway's approaches to its
     // bridge, the plaza lid), else visibleAt. For traffic, which cannot tell a bridge it drives on from one it passes

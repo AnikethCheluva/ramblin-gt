@@ -601,7 +601,7 @@ bool chOn(float code, vec4 s0, float s4) {
     // never lost: out of the world, under the terrain or broken numbers go back to solid ground
     if (!Number.isFinite(p.x + p.y + p.z)) { toSpawn(); return; }
     const cx = clamp(p.x, t.x0 + 20, t.xMax - 20), cz = clamp(p.z, t.z0 + 20, t.zMax - 20);
-    if (cx !== p.x || cz !== p.z || p.y < ctx.heightAt(cx, cz) - 1) {
+    if (cx !== p.x || cz !== p.z || p.y < Math.min(ctx.heightAt(cx, cz), ctx.ground?.visibleAt?.(cx, cz) ?? Infinity) - 1) {
       p.set(cx, ctx.heightAt(cx, cz), cz); col.resolve(p, RADIUS, HEIGHT); p.y = col.groundAt(p.x, p.z, p.y + 0.5);
       v.set(0, 0, 0); A.grounded = true;
     }
