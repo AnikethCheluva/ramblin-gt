@@ -811,8 +811,7 @@ export async function init(ctx) {
       }
       return;
     }
-    const m = A.modes.get(A.mode);
-    ctx.ui.toast(`Leave ${String((m && m.label) || A.mode)} to become Buzz`, 1800);
+    ctx.ui.transport('buzz');   // straight out of whatever it is (ui.js)
   }
 
   // ------------------------------------------------ movement

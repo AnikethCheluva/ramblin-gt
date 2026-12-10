@@ -384,9 +384,9 @@ export async function init(ctx) {
   root.add(trike.group);
   ctx.castShadow(trikeMesh, look.depthMaterial(tkVertex));
   parkTrike(PARK.x, PARK.z, GRID.yaw);
-  function parkTrike(x, z, yaw) {
+  function parkTrike(x, z, yaw, y = hAt(x, z) + 1) {
     trike.yaw = yaw;
-    trike.group.position.set(x, col.groundAt(x, z, hAt(x, z) + 1), z);
+    trike.group.position.set(x, col.groundAt(x, z, y), z);
     trike.group.rotation.set(0, -yaw, 0);
   }
   function trikeGeometry() {
@@ -1248,6 +1248,7 @@ export async function init(ctx) {
       } });
       return o;
     },
+    ride(p, yaw) { if (Math.hypot(trike.group.position.x - p.x, trike.group.position.z - p.z) > 4) parkTrike(p.x, p.z, yaw, p.y + 0.3); mount(); },   // the hotbar: it comes to you
     burdell: { spots: SPOTS, found: () => S.burdell.length },
     state: () => ({
       cake: { on: cake.on, count: cake.on ? G.counting : 0, t: cake.t, next: cake.next, gates: CAKE.gates.length, len: CAKE.len, runners: cake.runners.map((r) => +r.s.toFixed(1)) },
