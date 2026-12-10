@@ -253,6 +253,7 @@ async function main() {
   }
 
   const updaters = [];
+  const collideIds = () => { const ids = []; collide.forEach((p) => ids.push(p.id)); return ids; };
   const compiling = [];   // compileAsync promises, awaited before the first frame
   let step = 0, lastYield = performance.now();
   const maybeYield = async () => { if (performance.now() - lastYield > 50) { await new Promise((r) => setTimeout(r, 0)); lastYield = performance.now(); } };
@@ -263,9 +264,10 @@ async function main() {
     if (name === 'landmarks') {
       for (const { key, mod } of lms) {
         try {
+          const had = mod.meta?.far ? new Set(collideIds()) : null;   // a far version: downtown's own takes its place (src/regions/downtown.js)
           const g = await mod.build(ctx);
           if (g) { g.name = g.name || `landmark:${key}`; scene.add(g); }
-          ctx.landmarks.set(key, { meta: mod.meta, group: g || null, update: mod.update || null });
+          ctx.landmarks.set(key, { meta: mod.meta, group: g || null, update: mod.update || null, colliders: had && collideIds().filter((id) => !had.has(id)) });
           if (mod.update) updaters.push({ name: `landmark:${key}`, fn: mod.update });
         } catch (e) { report(`landmark ${key}`, e); }
         await maybeYield();
@@ -466,6 +468,8 @@ async function main() {
   const still = [...ctx.landmarks.values()].map((L) => L.group).concat(ctx.layers.get('signals')).filter(Boolean);
   still.forEach(packGeometry);
   scene.updateMatrixWorld();
+  const farSet = { on: true };   // what downtown replaces casts from squares of its own
+  shadow.bake([...(ctx.ground?.far || []), ...(ctx.buildings?.far || []), ...[...ctx.landmarks.values()].filter((L) => L.meta?.far && L.group).map((L) => L.group)], farSet);
   shadow.bake([...still, ctx.layers.get('buildings'), ctx.layers.get('ground')].filter(Boolean));
   // The first frame draws everything there is, whatever the view, into one pixel: all geometry and textures are on the
   // GPU before the player turns round.
@@ -483,6 +487,8 @@ async function main() {
   window.rb.ready = true;
   ctx.emit('ready', {});
   requestAnimationFrame(loop);
+  // Downtown in detail, loaded while you play. ?nodt: without it.
+  if (!only && !params.has('nodt')) import('./regions/downtown.js').then((m) => { ctx.downtown = m.start(ctx, { shadow, farSet, updaters, small }); }).catch((e) => report('downtown', e));
   if (params.has('dbg')) {   // ?dbg: on-screen input and error readout for phones, where there is no console
     const d = document.body.appendChild(document.createElement('pre'));
     d.style.cssText = 'position:fixed;left:0;bottom:0;z-index:99;margin:0;padding:4px;max-width:100vw;white-space:pre-wrap;font:10px monospace;color:#0f0;background:rgba(0,0,0,.6);pointer-events:none';

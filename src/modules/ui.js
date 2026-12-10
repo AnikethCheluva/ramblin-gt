@@ -322,7 +322,7 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- places, map art
   const places = createPlaces(ctx);
-  const mkArt = () => createMapArt(ctx.world, (id) => ctx.suppress.has(id) && !ctx.minorIds?.has(id), (b) => b.campus && !!greekLetters(b.name), ctx.anchors.beltline?.lines || []);
+  const mkArt = (world = ctx.world) => createMapArt(world, (id) => ctx.suppress.has(id) && !ctx.minorIds?.has(id), (b) => b.campus && !!greekLetters(b.name), ctx.anchors.beltline?.lines || []);
   let art = mkArt();
   ctx.on('ready', () => {
     if (ctx.anchors.beltline?.lines) art = mkArt();   // landmarks build after this module
@@ -331,6 +331,7 @@ export async function init(ctx) {
     if (pin && !ctx.params.has('snap') && Number.isFinite(pin.x) && Number.isFinite(pin.z)) setPin(pin);
     if (ctx.state === 'title') titleMenu();
   });
+  ctx.on('region', ({ world }) => { art = mkArt(world); });   // downtown in detail has come in
   let lmReady = false;
   function ensureLandmarks() {
     if (lmReady) return;

@@ -367,14 +367,21 @@ export async function loadData(base, onProgress) {
   const w = unpackWorld(wb), H = unpackTerrain(tb, w.terrain.nx);
   fixTerrain(w.terrain, H);
   carveTrench(w, H);
-  const terrain = makeTerrain(w.terrain, H);
+  return decode(w, makeTerrain(w.terrain, H));
+}
 
+// A second detailed region (tools/bake.py region()): a world of its own, `core` its rectangle, on the terrain of the
+// first. Its file name carries its content's hash (src/regions/<name>.data.js), so a new deploy never meets an old one.
+export const loadRegion = async (url, terrain) => decode(unpackWorld(await gunzip(await fetchBytes(url, () => {}))), terrain);
+
+// The packed world in metres: the shapes AGENTS.md "World data" lists.
+function decode(w, terrain) {
   const buildings = w.buildings.map((b) => {
     const ring = m(b.r);
     const { cx, cz, area } = centroidArea(ring);
     const st = terrain.ringStats(ring);
     const f = FIX[b.id] || {};
-    const h = f.h ?? b.h * 0.1, mh = f.mh ?? (b.mh || 0) * 0.1;
+    const h = f.h ?? b.h * 0.1, mh = f.mh ?? (b.mh || (w.region && b.t === 'bridge' ? 50 : 0)) * 0.1;   // downtown's skywalks: 5 m clear (estimated) where OSM has no min_height
     return {
       id: b.id, ring, holes: b.hl ? b.hl.map(m) : null, h, mh, roofH: f.rh ?? (b.rh || 0) * 0.1, levels: f.lv ?? (b.lv || 0),
       type: b.t, name: f.n ?? (b.n || ''), roof: f.roof ?? (b.rs || ''), roofColor: f.rc || b.rc || '', color: f.color || b.bc || '', arch: f.arch || '', win: f.win || null, material: b.bm || '',
@@ -416,7 +423,7 @@ export async function loadData(base, onProgress) {
   return {
     origin: w.origin, core: w.core, outer: w.outer, terrain,
     buildings, byId, roads, areas, barriers, stops, busStops, props: (w.props || []).map((p) => ({ k: p.k, x: p.x * 0.1, z: p.z * 0.1 })),
-    trees: m(w.trees), pois: w.pois.filter((p) => POI_FIX[p.src] !== '').map((p) => ({ ...p, n: POI_FIX[p.src] || p.n, x: p.x * 0.1, z: p.z * 0.1 })).concat(POI_ADD),
+    trees: m(w.trees), pois: w.pois.filter((p) => POI_FIX[p.src] !== '').map((p) => ({ ...p, n: POI_FIX[p.src] || p.n, x: p.x * 0.1, z: p.z * 0.1 })).concat(w.region ? [] : POI_ADD),
     campus: w.campus ? w.campus.map(m) : [],
   };
 }

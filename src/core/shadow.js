@@ -67,13 +67,15 @@ export function createShadow(renderer, scene) {
   // but the wide and heavy ones are cut into squares too, sharing their vertex buffers. Run it before the first frame:
   // some modules free their arrays after the upload.
   const CELL = 190, BUSY = 11000;
-  function bake(roots) {
+  // set: { on }, whether what is baked here is cast now (downtown has two pictures of itself, src/regions/downtown.js).
+  function bake(roots, set) { for (const _ of baking(roots, set)); }
+  function* baking(roots, set = { on: true }) {   // yields between its pieces, for a region that loads while you play
     const bins = new Map();
     const part = (g, box, d) => {   // a mesh for the shadow pass alone, drawn when its box reaches the map
       const m = new THREE.Mesh(g, DEPTH[0]);
       m.name = 'shadow part'; m.matrixAutoUpdate = false; m.frustumCulled = false; m.layers.set(SHADOW_LAYER);
       index.set(m, casters.length);
-      casters.push({ o: m, d, prev: null, mid: box.getCenter(new THREE.Vector3()), ext: box.getSize(new THREE.Vector3()).multiplyScalar(0.5) });
+      casters.push({ o: m, d, prev: null, set, mid: box.getCenter(new THREE.Vector3()), ext: box.getSize(new THREE.Vector3()).multiplyScalar(0.5) });
       return m;
     };
     const boxOf = (runs) => {
@@ -84,11 +86,14 @@ export function createShadow(renderer, scene) {
       }
       return new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1));
     };
-    for (const root of roots) root.traverse((o) => {
+    const all = [];
+    for (const root of roots) root.traverse((o) => all.push(o));
+    for (const o of all) {
       const e = casters[index.get(o)], g = o.geometry;
-      if (!e || e.mid || o.isInstancedMesh || g.drawRange.count !== Infinity || !(g.attributes.position.array instanceof Float32Array)) return;
+      if (!e || e.mid || o.isInstancedMesh || g.drawRange.count !== Infinity || !(g.attributes.position.array instanceof Float32Array)) continue;
       if (!g.boundingSphere) g.computeBoundingSphere();
-      if (g.boundingSphere.radius < (e.d ? CELL * 2 : 20)) return;
+      if (g.boundingSphere.radius < (e.d ? CELL * 2 : 20)) continue;
+      yield;
       const pos = g.attributes.position, step = e.d ? CELL * 2 : CELL, idx = g.index?.array, n = idx ? idx.length : pos.count, w = new Float32Array(pos.count * 3), cells = new Map();
       w.set(pos.array);
       new THREE.BufferAttribute(w, 3).applyMatrix4(o.matrixWorld);
@@ -111,7 +116,7 @@ export function createShadow(renderer, scene) {
           o.add(m); m.matrixWorld.copy(o.matrixWorld);
         }
       }
-    });
+    }
     const size = (runs) => runs.reduce((a, r) => a + r[1].length, 0), squares = [];
     for (let level = 0; level < 2; level++) {
       const wide = new Map();
@@ -124,6 +129,7 @@ export function createShadow(renderer, scene) {
     }
     squares.push(...bins.values());
     for (const runs of squares) {
+      yield;
       const box = boxOf(runs), { min } = box, span = box.getSize(new THREE.Vector3()), n = size(runs);
       const mask = 2 ** Math.ceil(Math.log2(n * 2)) - 1, slots = new Int32Array(mask + 1).fill(-1), P = new Uint16Array(n * 4), I = new Uint32Array(n);
       let count = 0, j = 0;
@@ -177,7 +183,7 @@ export function createShadow(renderer, scene) {
 
     for (let i = 0; i < casters.length; i++) {
       const e = casters[i], o = e.o;   // kind read every pass: instanceColor can appear after registration
-      if (e.mid) o.visible = reaches(e.mid, e.ext, right) && reaches(e.mid, e.ext, up);
+      if (e.mid) o.visible = e.set.on && reaches(e.mid, e.ext, right) && reaches(e.mid, e.ext, up);
       e.prev = o.material; o.material = e.d || DEPTH[o.isInstancedMesh ? (o.instanceColor ? 2 : 1) : 0];
     }
     const prev = renderer.getRenderTarget();
@@ -192,5 +198,5 @@ export function createShadow(renderer, scene) {
     U.uShadowParams.value.set(1 / size, 0.1 / (cam.far - cam.near), size > 1024 ? 4 : 1, 0.06);   // Low: one read
   }
 
-  return { configure, add, remove, bake, update, camera: cam, get casters() { return casters.length; }, get calls() { return calls; }, get tris() { return tris; } };
+  return { configure, add, remove, bake, baking, update, camera: cam, get casters() { return casters.length; }, get calls() { return calls; }, get tris() { return tris; } };
 }

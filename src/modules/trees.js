@@ -11,6 +11,7 @@
 //   bike racks. Every lamp goes into the lamp map (U.uLampMap), from which look.js lights all that stands near it.
 import * as THREE from 'three';
 import { inRing } from '../ui/places.js';
+import { RECT } from '../regions/downtown.data.js';
 
 const TAU = Math.PI * 2;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -175,18 +176,21 @@ float leafCut() {   // alpha threshold that relaxes on far mips so crowns keep t
   return 0.5 - 0.05 * clamp(log2(max(max(t.x, t.y), 1.0)), 0.0, 5.0);
 }`;
 
-export async function init(ctx) {
-  const { world, look, camera } = ctx;
-  const lin = look.lin;
+const inRect = (x, z) => x > RECT[0] && x < RECT[2] && z > RECT[1] && z < RECT[3];
+const OAK = 0, MAG = 1, CREPE = 2, PINE = 3;
+const K_LAWN = 2, K_WOOD = 3, K_PATH = 8, K_ROAD = 9, K_PAVED = 10, K_WATER = 11, K_BLDG = 12;
+const F_CAMPUS = 16, F_HOME = 32, F_URBAN = 64, F_OPEN = 128;   // F_OPEN: sports lawns and quads stay open
 
+// Where every tree and piece of street furniture stands, and what lies on the ground there. Run once for the campus and
+// the city, and again for downtown (ctx.region) on its own world, in small steps: `if (due()) await ctx.rest()`.
+async function place(ctx) {
+  const { world, region, due = () => false } = ctx;
   // ================================================================ cover rasters and distance fields
   // Two rasters on the terrain's grid lines from (X0, Z0): 2.5 m over world.core plus FM metres (FIN), 5 m over the
   // whole terrain. Lookups inside FIN use the fine one, which reaches 70 m further so its distance fields (which stop
   // at 63.75 m) are exact there. Cells are indexed from X0 / Z0 and IO / JO keep the per-cell hashes keyed to the old
   // -2400 origin, so trees inside FIN stay exactly where the single 2.5 m raster put them.
   const C = 2.5, X0 = ctx.terrain.x0, Z0 = ctx.terrain.z0, FM = 80;
-  const K_LAWN = 2, K_WOOD = 3, K_PATH = 8, K_ROAD = 9, K_PAVED = 10, K_WATER = 11, K_BLDG = 12;
-  const F_CAMPUS = 16, F_HOME = 32, F_URBAN = 64, F_OPEN = 128;   // F_OPEN: sports lawns and quads stay open
   const core = world.core || [X0, Z0, ctx.terrain.xMax, ctx.terrain.zMax];
   const FIN = [core[0] - FM, core[1] - FM, core[2] + FM, core[3] + FM];
   function grid(c, x0, z0, x1, z1) {   // cells [oi, oi + nx) x [oj, oj + nz) of size c, clamped to the terrain
@@ -195,9 +199,9 @@ export async function init(ctx) {
     const nx = clamp(Math.ceil((x1 - X0) / c), oi, NX) - oi, nz = clamp(Math.ceil((z1 - Z0) / c), oj, NZ) - oj;
     return { c, oi, oj, nx, nz, io: Math.round((X0 + 2400) / c), jo: Math.round((Z0 + 2400) / c), cls: new Uint8Array(nx * nz) };
   }
-  const FINE = grid(C, FIN[0] - 70, FIN[1] - 70, FIN[2] + 70, FIN[3] + 70), COARSE = grid(5, X0, Z0, ctx.terrain.xMax, ctx.terrain.zMax);
-  const GRIDS = [FINE, COARSE];
-  const gridAt = (x, z) => (x >= FIN[0] && x < FIN[2] && z >= FIN[1] && z < FIN[3] ? FINE : COARSE);
+  const FINE = grid(C, FIN[0] - 70, FIN[1] - 70, FIN[2] + 70, FIN[3] + 70), COARSE = region ? null : grid(5, X0, Z0, ctx.terrain.xMax, ctx.terrain.zMax);
+  const GRIDS = region ? [FINE] : [FINE, COARSE];
+  const gridAt = (x, z) => (region || x >= FIN[0] && x < FIN[2] && z >= FIN[1] && z < FIN[3] ? FINE : COARSE);
   const cellOf = (G, x, z) => {
     const i = Math.floor((x - X0) / G.c) - G.oi, j = Math.floor((z - Z0) / G.c) - G.oj;
     return i < 0 || j < 0 || i >= G.nx || j >= G.nz ? -1 : j * G.nx + i;
@@ -243,13 +247,14 @@ export async function init(ctx) {
     }
   }
   const AREA_K = { wood: K_WOOD, grass: K_LAWN, water: K_WATER, plaza: K_PAVED, parking: K_PAVED, pitch: K_PAVED, track: K_PAVED, stadium: K_PAVED, bridge: K_PAVED, sand: K_PAVED, playground: K_PAVED, sports: K_PAVED, dirt: K_PAVED };
-  const AREA_F = { campus: F_CAMPUS, lu_residential: F_HOME, lu_commercial: F_URBAN, lu_retail: F_URBAN, lu_industrial: F_URBAN, lu_railway: F_URBAN, lu_garages: F_URBAN };
+  const AREA_F = { campus: region ? F_URBAN : F_CAMPUS, lu_residential: F_HOME, lu_commercial: F_URBAN, lu_retail: F_URBAN, lu_industrial: F_URBAN, lu_railway: F_URBAN, lu_garages: F_URBAN };
   for (const r of world.campus) fillPoly([r], setF(F_CAMPUS));
   for (const a of world.areas) {
     const rings = a.holes ? [a.ring, ...a.holes] : [a.ring];
     if (AREA_F[a.kind]) fillPoly(rings, setF(AREA_F[a.kind]));
   }
   for (const a of world.areas) {
+    if (due()) await ctx.rest();
     const rings = a.holes ? [a.ring, ...a.holes] : [a.ring];
     const k = a.kind === 'grass' && (a.tag === 'turf' || a.tag === 'golf_course') ? K_PAVED : AREA_K[a.kind];
     if (k) fillPoly(rings, setK(k));
@@ -257,6 +262,7 @@ export async function init(ctx) {
   }
   const PATHS = new Set(['footway', 'path', 'cycleway', 'steps', 'pedestrian', 'bridleway', 'track', 'corridor']);
   for (const r of world.roads) {
+    if (due()) await ctx.rest();
     if (r.tunnel) continue;
     const fn = setK(PATHS.has(r.kind) ? K_PATH : K_ROAD), hw = r.width / 2 + 0.6, p = r.pts;
     for (let i = 0; i + 3 < p.length; i += 2) fillSeg(p[i], p[i + 1], p[i + 2], p[i + 3], hw, fn);
@@ -293,7 +299,12 @@ export async function init(ctx) {
     }
     return d;
   }
-  for (const G of GRIDS) { G.hard = distField(G, (c) => c >= K_PATH); G.bld = distField(G, (c) => c === K_BLDG); }
+  for (const G of GRIDS) {
+    if (due()) await ctx.rest();
+    G.hard = distField(G, (c) => c >= K_PATH);
+    if (due()) await ctx.rest();
+    G.bld = distField(G, (c) => c === K_BLDG);
+  }
   const hardAt = (x, z) => { const G = gridAt(x, z), k = cellOf(G, x, z); return k < 0 ? 0 : G.hard[k] * 0.25; };
   const bldAt = (x, z) => { const G = gridAt(x, z), k = cellOf(G, x, z); return k < 0 ? 0 : G.bld[k] * 0.25; };
   const clsAt = (x, z) => { const G = gridAt(x, z), k = cellOf(G, x, z); return k < 0 ? K_BLDG : G.cls[k]; };
@@ -304,6 +315,7 @@ export async function init(ctx) {
   // Exact distance to road and path ribbons, for trunks and tufts at walk edges (the 2.5 m raster is too coarse there).
   const SG = 32, segs = new Map();
   for (const r of world.roads) {
+    if (due()) await ctx.rest();
     if (r.tunnel) continue;
     const p = r.pts, hw = r.width / 2, m = hw + 2, car = !PATHS.has(r.kind);
     for (let i = 0; i + 3 < p.length; i += 2) {
@@ -358,7 +370,6 @@ export async function init(ctx) {
   }
 
   // ================================================================ placement
-  const OAK = 0, MAG = 1, CREPE = 2, PINE = 3;
   const SPEC = [{ R: 7.5, gap: 5.0 }, { R: 4.6, gap: 3.6 }, { R: 3.0, gap: 2.6 }, { R: 4.0, gap: 3.2 }];
   const WALL = [0.8, 0.95, 0.95, 0.75];   // share of the crown radius that must clear a wall
   const MIX = {   // oak, magnolia, crepe myrtle, pine
@@ -456,6 +467,7 @@ export async function init(ctx) {
     return hash(x, z, 52) * TAU;
   }
   for (const p of world.props) {
+    if (due()) await ctx.rest();
     if (p.k === 'lamp' && treeless(p.x, p.z)) continue;   // the landmark there places its own
     if (p.k === 'lamp') putProp('lamp', p.x, p.z, 0);
     else if (p.k === 'bench') putProp('bench', p.x, p.z, faceWalk(p.x, p.z));
@@ -478,6 +490,7 @@ export async function init(ctx) {
     }
   }
   for (const r of world.roads) {
+    if (due()) await ctx.rest();
     if (r.tunnel || r.bridge) continue;
     const p = r.pts, mid = Math.floor(p.length / 4) * 2, campus = clsAt(p[mid], p[mid + 1]) & F_CAMPUS, hw = r.width / 2;
     if (!campus) continue;
@@ -507,7 +520,7 @@ export async function init(ctx) {
   // City street lights (galvanised pole, cobra head over the kerb) every 35 m on both sides, staggered, along the
   // secondary and tertiary streets of the outer zone (outside world.core, plus West Midtown west of x -1172, which
   // was outer until the core widened) and Northside Drive. On the sidewalk, never in a carriageway or a landmark plaza.
-  const cityZone = (x, z) => x < -1172 || x < core[0] || x > core[2] || z < core[1] || z > core[3];
+  const cityZone = (x, z) => region || x < -1172 || x < core[0] || x > core[2] || z < core[1] || z > core[3];
   // Landmarks light their own frontages (Star Metals, the Interlock, the BeltLine): no city light within 12 m of one
   // of their lamp posts (colliders named '<key>:lamp...'). Only searched near a landmark's anchor.
   const lmAnchors = [...(ctx.landmarks?.values() || [])].map((l) => l.meta?.anchor).filter(Boolean);
@@ -523,7 +536,8 @@ export async function init(ctx) {
     return false;
   }
   for (const r of world.roads) {
-    if (r.tunnel || r.bridge || !(/^(secondary|tertiary)$/.test(r.kind) || /^Northside Drive/.test(r.name) && /^(trunk|primary)$/.test(r.kind))) continue;
+    if (due()) await ctx.rest();
+    if (r.tunnel || r.bridge || !((region ? /^(primary|secondary|tertiary)$/ : /^(secondary|tertiary)$/).test(r.kind) || /^Northside Drive/.test(r.name) && /^(trunk|primary)$/.test(r.kind))) continue;
     const p = r.pts, hw = r.width / 2;
     for (const s of [1, -1]) {
       along(p, (s > 0 ? 0 : 17.5) + hash(p[0], p[1], 72) * 6, () => 35, (x, z, ux, uz) => {
@@ -537,6 +551,7 @@ export async function init(ctx) {
   // Trees: mapped first, then streets, campus walks and the area scatter.
   const T = world.trees;
   for (let q = 0; q < T.length; q += 2) {
+    if (due()) await ctx.rest();
     const c = clsAt(T[q], T[q + 1]) & 15;
     if (c === K_ROAD || c === K_WATER || c === K_BLDG) continue;
     plant(T[q], T[q + 1], clsAt(T[q], T[q + 1]) & F_CAMPUS ? MIX.campus : MIX.street, true);
@@ -545,7 +560,7 @@ export async function init(ctx) {
   // spot, so no class or wall-clearance test; only keep clear of street furniture and the mapped trees.
   // Tech Green's rows, plus trees other landmarks list in ctx.anchors.landmarkTrees (same [x, z, species, scale] groups).
   // On a lid the roads under it (the motorway) are no reason to move a tree.
-  for (const LT of [ctx.anchors.techGreenTrees, ctx.anchors.landmarkTrees]) if (LT) for (let q = 0; q < LT.length; q += 4) {
+  for (const LT of region ? [] : [ctx.anchors.techGreenTrees, ctx.anchors.landmarkTrees]) if (LT) for (let q = 0; q < LT.length; q += 4) {
     const ly = lidY(LT[q], LT[q + 1]);
     const o = Number.isNaN(ly) ? offRoad(LT[q], LT[q + 1]) : [LT[q], LT[q + 1]];
     if (!o) continue;
@@ -553,13 +568,14 @@ export async function init(ctx) {
     if (roomFor(x, z, 3)) { occupy(x, z, 3); tx.push(x); tz.push(z); tsp.push(LT[q + 2]); tsc.push(LT[q + 3]); ty.push(ly); }
   }
   for (const r of world.roads) {
+    if (due()) await ctx.rest();
     if (r.tunnel || r.bridge) continue;
     const street = STREET.has(r.kind), walk = WALK.has(r.kind) && !SIDEWALK.has(r.footway);
     if (!street && !walk) continue;
     const p = r.pts, hw = r.width / 2;
     // Midtown and Tech Square sidewalks are paved to the building line: street trees stand in grates every 9 m
     // (research/tech_square.md "Street character"), 1.6 m behind the kerb.
-    if (cover && /^(primary|secondary|tertiary)$/.test(r.kind) && Math.min(p[0], p[p.length - 2]) > 640 && Math.max(p[0], p[p.length - 2]) < 1300) {
+    if (cover && /^(primary|secondary|tertiary)$/.test(r.kind) && (region || Math.min(p[0], p[p.length - 2]) > 640 && Math.max(p[0], p[p.length - 2]) < 1300)) {
       along(p, hash(p[0], p[1], 7) * 9, () => 9, (x, z, ux, uz) => {
         for (const s of [1, -1]) {
           const ox = x - uz * s * (hw + 1.6), oz = z + ux * s * (hw + 1.6);
@@ -600,6 +616,7 @@ export async function init(ctx) {
   for (const G of GRIDS) {
     const { nx, nz, oi, oj, io, jo, cls, hard: hardD } = G, a = (G.c / C) ** 2;
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      if (!i && due()) await ctx.rest();
       const k = j * nx + i, c = cls[k], kk = c & 15;
       if (kk >= K_PATH || hardD[k] < (kk === K_WOOD ? 6 : 8)) continue;
       const gi = i + oi, gj = j + oj, hi = gi + io, hj = gj + jo, r = hash(hi, hj, 33) / a;
@@ -620,20 +637,42 @@ export async function init(ctx) {
     }
   }
   for (const G of GRIDS) G.bld = null;   // placement done; the cover rasters and hard fields stay for the grass
+  occ.clear();   // the functions returned keep this scope alive
+  return { tx, tz, tsp, tsc, ty, PROPS, cover, clsAt, onHard, ringsAt, gridAt, cellOf };
+}
 
-  const n = tx.length;
-  const TX = new Float32Array(tx), TZ = new Float32Array(tz), TY = new Float32Array(n), TS = new Uint8Array(tsp);
-  const TA = new Float32Array(n), TB = new Float32Array(n), TH = new Float32Array(n), TINT = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    const x = TX[i], z = TZ[i], s = tsc[i], a = hash(x, z, 13) * TAU, sp = TS[i];
-    TY[i] = Number.isNaN(ty[i]) ? ctx.heightAt(x, z) : ty[i];
-    TA[i] = Math.cos(a) * s; TB[i] = Math.sin(a) * s; TH[i] = s * (0.88 + 0.24 * hash(x, z, 17));
-    const v = 0.86 + 0.26 * hash(x, z, 14), hu = hash(x, z, 15);
-    let r = v, g = v, b = v;
-    if (hu < 0.3) { r *= 1.08; g *= 1.03; b *= 0.84; } else if (hu > 0.72) { r *= 0.9; g *= 0.98; b *= 1.07; }
-    if (sp === OAK && hash(x, z, 16) < 0.07) { r *= 1.35; g *= 1.02; b *= 0.7; }   // early fall colour (10 October)
-    TINT[i * 3] = r; TINT[i * 3 + 1] = g; TINT[i * 3 + 2] = b;
+export async function init(ctx) {
+  const { look, camera } = ctx;
+  const lin = look.lin;
+  const P0 = await place(ctx), { PROPS, cover, cellOf } = P0;
+  let P1 = null;   // downtown's, once it is there (extend)
+  const on = (x, z) => (P1 && inRect(x, z) ? P1 : P0);
+  const clsAt = (x, z) => on(x, z).clsAt(x, z), onHard = (x, z, m, car) => on(x, z).onHard(x, z, m, car), ringsAt = (x, z) => on(x, z).ringsAt(x, z), gridAt = (x, z) => on(x, z).gridAt(x, z);
+  const treeless = (x, z) => ringsAt(x, z).length > 0;
+
+  let n = 0, TX = new Float32Array(0), TZ = TX, TY = TX, TA = TX, TB = TX, TH = TX, TINT = TX, TS = new Uint8Array(0);
+  // Adds the trees of a place(), first in the slots of those `drop` says are gone.
+  function addTrees({ tx, tz, tsp, tsc, ty }, drop = null) {
+    const free = [];
+    if (drop) for (let i = 0; i < n; i++) if (drop(TX[i], TZ[i])) { free.push(i); TY[i] = -1e4; }
+    const m = n + Math.max(0, tx.length - free.length), grow = (A, k = 1) => { const B = new A.constructor(m * k); B.set(A); return B; };
+    TX = grow(TX); TZ = grow(TZ); TY = grow(TY); TA = grow(TA); TB = grow(TB); TH = grow(TH); TINT = grow(TINT, 3); TS = grow(TS);
+    for (let q = 0; q < tx.length; q++) {
+      const i = q < free.length ? free[q] : n + q - free.length;
+      const x = tx[q], z = tz[q], s = tsc[q], a = hash(x, z, 13) * TAU, sp = tsp[q];
+      TX[i] = x; TZ[i] = z; TS[i] = sp;
+      TY[i] = Number.isNaN(ty[q]) ? ctx.heightAt(x, z) : ty[q];
+      TA[i] = Math.cos(a) * s; TB[i] = Math.sin(a) * s; TH[i] = s * (0.88 + 0.24 * hash(x, z, 17));
+      const v = 0.86 + 0.26 * hash(x, z, 14), hu = hash(x, z, 15);
+      let r = v, g = v, b = v;
+      if (hu < 0.3) { r *= 1.08; g *= 1.03; b *= 0.84; } else if (hu > 0.72) { r *= 0.9; g *= 0.98; b *= 1.07; }
+      if (sp === OAK && hash(x, z, 16) < 0.07) { r *= 1.35; g *= 1.02; b *= 0.7; }   // early fall colour (10 October)
+      TINT[i * 3] = r; TINT[i * 3 + 1] = g; TINT[i * 3 + 2] = b;
+    }
+    n = m;
+    tx.length = tz.length = tsp.length = tsc.length = ty.length = 0;   // update closures keep their scope alive
   }
+  addTrees(P0);
 
   // ================================================================ species prototypes
   const LEAF = [lin('#4F7A33'), lin('#39582D'), lin('#5E8236'), lin('#4C6A35')];
@@ -901,8 +940,6 @@ export async function init(ctx) {
       albedo *= mix(0.84, 1.1, smoothstep(0.0, 0.7, dot(n, uSunDir)));`,
   });
 
-  // Placement is done: free the scratch arrays (update closures keep this scope, and with it these, alive).
-  occ.clear(); tx.length = tz.length = tsp.length = tsc.length = ty.length = 0;
   const treeGroup = new THREE.Group();
   const nearMat = treeMat(0), midMat = treeMat(1);
   function instanced(geo, mat, cap, group) {
@@ -928,13 +965,16 @@ export async function init(ctx) {
   // index buffer is re-sorted into FS sectors around the camera (laid out twice, so any arc of sectors is one range),
   // leaving out the trees that stay inside the fade-in radius until the next sort; each frame draws only the sectors
   // the view can see.
-  const FS = 24, FAR_MOVE = 100, farI = new Uint32Array(n * 12), farSec = new Uint8Array(n), secAt = new Uint32Array(FS + 1);
+  let farI, farSec;
+  const FS = 24, FAR_MOVE = 100, secAt = new Uint32Array(FS + 1);
   let far, farN = 0, farRX = 0, minTY = Infinity, maxTY = -Infinity;
-  {
+  function farGeo() {
+    farI = new Uint32Array(n * 12); farSec = new Uint8Array(n);
     const P = new Float32Array(n * 12), UV = new Float32Array(n * 8), C = new Float32Array(n * 12), R = new Float32Array(n * 12);
     for (let i = 0; i < n; i++) {
       const sp = TS[i], S = SPECIES[sp], s = Math.hypot(TA[i], TB[i]), f = [LEAF[sp].r, LEAF[sp].g, LEAF[sp].b];
       const rx = Math.max(S.rad.x, S.rad.z) * 0.8 * s, ry = S.rad.y * 0.85 * TH[i], cy = S.cen.y * TH[i];
+      if (TY[i] < -1e3) continue;   // an empty slot
       farRX = Math.max(farRX, Math.hypot(rx, ry)); minTY = Math.min(minTY, TY[i]); maxTY = Math.max(maxTY, TY[i]);
       for (let k = 0; k < 4; k++) {
         const v = i * 4 + k;
@@ -950,7 +990,10 @@ export async function init(ctx) {
     g.setAttribute('color', new THREE.BufferAttribute(C, 3));
     g.setAttribute('aR', new THREE.BufferAttribute(R, 3));
     g.setIndex(new THREE.BufferAttribute(farI, 1).setUsage(THREE.DynamicDrawUsage));
-    far = new THREE.Mesh(g, farMat);
+    return g;
+  }
+  {
+    far = new THREE.Mesh(farGeo(), farMat);
     far.frustumCulled = false;
     far.onBeforeRender = (r, s, cam) => farRange(cam);
     treeGroup.add(far);
@@ -1214,7 +1257,7 @@ export async function init(ctx) {
   // Mulch rings at the trunks on campus lawns: one low cone each, every corner just over the ground (which folds every
   // 5 m). pickProps copies the ones near the camera into one mesh. (A changing index stalled frames for 0.5 s.)
   const MU = 14, MCAP = 400, mulchP = [], mulchN = [];   // corners round a ring, rings drawn, positions and normals of all rings
-  const mulch = [], ringed = new Uint8Array(n), mulchR = (i) => (TS[i] === OAK ? 1.6 : 1) * Math.hypot(TA[i], TB[i]);   // tree indices; an oak's root flare is wide
+  const mulch = [], ringed = [], mulchR = (i) => (TS[i] === OAK ? 1.6 : 1) * Math.hypot(TA[i], TB[i]);   // tree indices; an oak's root flare is wide
   for (let i = 0; i < n; i++) {
     const x = TX[i], z = TZ[i], c = clsAt(x, z);
     if (TS[i] !== CREPE && c & F_CAMPUS && (c & 15) !== K_WOOD && cover && cover(x, z) === 'grass' && !onHard(x, z, Math.min(2, 1.2 * mulchR(i) + 0.1))) {
@@ -1235,17 +1278,19 @@ export async function init(ctx) {
   const propGroup = new THREE.Group();
   const KINDS = { lamp: lampGeo(false), banner: lampGeo(true), street: streetGeo(), bench: benchGeo(), bin: binGeo(), bikes: bikesGeo() };
   const propMesh = {};
-  for (const [k, geo] of Object.entries(KINDS)) {
-    propMesh[k] = new THREE.InstancedMesh(geo, furnMat, Math.max(1, PROPS[k].length / 4));
-    propMesh[k].count = 0;
-    propMesh[k].frustumCulled = false;
-    propMesh[k].instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    propGroup.add(propMesh[k]);
-    ctx.castShadow(propMesh[k]);
-  }
+  const propMat = (k) => {
+    const old = propMesh[k], m = (propMesh[k] = new THREE.InstancedMesh(KINDS[k], furnMat, Math.max(1, PROPS[k].length / 4)));
+    if (old) { ctx.uncastShadow(old); propGroup.remove(old); old.dispose(); }
+    m.count = 0;
+    m.frustumCulled = false;
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    propGroup.add(m);
+    ctx.castShadow(m);
+  };
+  for (const k in KINDS) propMat(k);
   // The lamp map (U.uLampMap, read by lampLight in look.js, which explains the bytes): for each 10 m cell the four
   // lamps that reach it best.
-  {
+  function lampMap() {
     const CL = 10, { x0, z0, xMax, zMax } = ctx.terrain, nx = Math.ceil((xMax - x0) / CL), nz = Math.ceil((zMax - z0) / CL);
     const d = new Uint8Array(nx * nz * 16), best = new Float32Array(nx * nz * 4);
     const light = (x, y, z, street) => {
@@ -1273,8 +1318,10 @@ export async function init(ctx) {
     });
     const t = new THREE.DataTexture(d, nx * 4, nz);
     t.needsUpdate = true;
+    ctx.U.uLampMap.value?.dispose?.();
     ctx.U.uLampMap.value = t; ctx.U.uLampOrg.value.set(x0, z0);
   }
+  lampMap();
   const MG = new Geo(), BROWN = lin('#5A4632'), zero = V();
   for (let v = 0; v < MCAP * MU * 2; v++) MG.add(zero, zero, BROWN, 0, 0, 0);
   for (let j = 0; j < MCAP; j++) for (let k = 0, b = j * MU * 2; k < MU; k++) {
@@ -1338,11 +1385,15 @@ export async function init(ctx) {
   // ponytail: one trunk radius (0.3 m) and 3 m of trunk for every species, as wreck.js does for the car.
   const TC = 8, TR = ctx.terrain, gnx = Math.ceil((TR.xMax - TR.x0) / TC) + 1, gnz = Math.ceil((TR.zMax - TR.z0) / TC) + 1;
   const gi = (x) => clamp(Math.floor((x - TR.x0) / TC), 0, gnx - 1), gj = (z) => clamp(Math.floor((z - TR.z0) / TC), 0, gnz - 1);
-  const gStart = new Uint32Array(gnx * gnz + 1), gIdx = new Uint32Array(n);
+  let gStart, gIdx;
+  function trunkGrid() {
+    gStart = new Uint32Array(gnx * gnz + 1); gIdx = new Uint32Array(n);
   for (let i = 0; i < n; i++) gStart[gi(TX[i]) + gj(TZ[i]) * gnx + 1]++;
   for (let c = 0; c < gnx * gnz; c++) gStart[c + 1] += gStart[c];
   const gFill = gStart.slice(0, gnx * gnz);
   for (let i = 0; i < n; i++) gIdx[gFill[gi(TX[i]) + gj(TZ[i]) * gnx]++] = i;
+  }
+  trunkGrid();
   function pushOut(p, r) {
     const R = r + 0.3;
     let hit = false;
@@ -1367,7 +1418,32 @@ export async function init(ctx) {
     }
     return false;
   }
-  ctx.trees = { count: n, x: TX, z: TZ, species: TS, props: PROPS, pushOut };   // read-only positions for other modules
+  // Read-only positions for other modules. extend(rctx): downtown's trees and furniture take the place of the far ones
+  // that stood there (the same meshes draw them: no more calls), in small steps; show() puts them in the picture.
+  ctx.trees = { count: n, x: TX, z: TZ, species: TS, props: PROPS, pushOut, async extend(rctx) {
+    const P = await place(rctx), keep = P.tx.map((x, i) => inRect(x, P.tz[i]));
+    for (const k of ['tx', 'tz', 'tsp', 'tsc', 'ty']) { const a = P[k].filter((_, i) => keep[i]); P[k].length = 0; for (const v of a) P[k].push(v); }
+    return async () => {
+      P1 = P;
+      addTrees(P, inRect);
+      if (rctx.due()) await rctx.rest();
+      const g = farGeo();
+      far.geometry.dispose(); far.geometry = g;
+      sortFar(); trunkGrid();
+      if (rctx.due()) await rctx.rest();
+      for (const k in PROPS) {
+        const l = PROPS[k], a = [];
+        for (const [L, inside] of [[l, false], [P.PROPS[k], true]]) for (let i = 0; i < L.length; i += 4) if (inRect(L[i], L[i + 2]) === inside) a.push(L[i], L[i + 1], L[i + 2], L[i + 3]);
+        l.length = 0; for (const v of a) l.push(v);
+        propMat(k);
+      }
+      freeze(propGroup);
+      lastPick.set(1e9, 0, 0);
+      if (rctx.due()) await rctx.rest();
+      lampMap(); chunks.clear(); lastGrass.set(1e9, 0, 0);
+      Object.assign(ctx.trees, { count: n, x: TX, z: TZ, species: TS });
+    };
+  } };
 
   return {
     update() {

@@ -9,6 +9,8 @@ python3 tools/bake.py            everything
 python3 tools/bake.py terrain    terrain only: rewrites terrain.bin.gz and world.json's "terrain"/"h0", keeps the rest
 python3 tools/bake.py world      world.json only: keeps terrain.bin.gz as it is
 python3 tools/bake.py pack       only repacks world.json and terrain.bin.gz
+python3 tools/bake.py downtown   the second detailed region (fetch.DOWNTOWN) alone: data/downtown.<hash>.bin.gz and its name
+                                 in src/regions/downtown.data.js. world.json and the terrain stay as they are.
 """
 import gzip, json, math, os, re, sys, zlib
 from array import array
@@ -19,11 +21,12 @@ from shapely.geometry.polygon import orient
 from shapely.ops import polygonize, unary_union
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fetch import CORE, GRID, LAT0, LON0, OUTER, bb, dem_covers, overpass  # noqa: E402
+from fetch import CORE, DOWNTOWN, DT_M, GRID, LAT0, LON0, OUTER, bb, dem_covers, overpass  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, "data", "raw")
 OUT = os.environ.get("BAKE_OUT") or os.path.join(ROOT, "data")
+DT = sys.argv[1:] == ["downtown"]
 KX = 111320 * math.cos(math.radians(LAT0))
 KZ = 110574.0
 CAMPUS_REL = 3341535
@@ -110,12 +113,10 @@ def gz_ints(values, head=b""):
 V = "v2"
 
 
-def pack():
-    """world: uint32 length of the JSON, world.json with every ring and line replaced by its number of values, then the
-    values, each less the one two before it (x from x, z from z, one run through the whole file).
-    terrain: each height less left + up - up-left (0 outside the grid)."""
-    w = json.load(open(os.path.join(OUT, "world.json")))
-    nx, pts = w["terrain"]["nx"], []
+def pack_world(w):
+    """uint32 length of the JSON, the world with every ring and line replaced by its number of values, then the values,
+    each less the one two before it (x from x, z from z, one run through the whole file)."""
+    pts = []
 
     def take(ring):
         pts.extend(ring)
@@ -127,12 +128,18 @@ def pack():
                 o["hl"] = [take(h) for h in o["hl"]]
     w["trees"], w["campus"] = take(w["trees"]), [take(c) for c in w["campus"]]
     head = json.dumps(w, separators=(",", ":"), ensure_ascii=False).encode()
+    return gz_ints([a - b for a, b in zip(pts, [0, 0] + pts)], len(head).to_bytes(4, "little") + head)
 
+
+def pack():
+    """world: pack_world(). terrain: each height less left + up - up-left (0 outside the grid)."""
+    w = json.load(open(os.path.join(OUT, "world.json")))
+    nx = w["terrain"]["nx"]
     d = array("h", gzip.open(os.path.join(OUT, "terrain.bin.gz")).read())   # each less its left neighbour
     if sys.byteorder != "little":
         d.byteswap()
     files = {
-        "world.%s.bin.gz" % V: gz_ints([a - b for a, b in zip(pts, [0, 0] + pts)], len(head).to_bytes(4, "little") + head),
+        "world.%s.bin.gz" % V: pack_world(w),
         "terrain.%s.bin.gz" % V: gz_ints([a - b for a, b in zip(d, [0] * nx + list(d))]),
     }
     files["manifest.%s.json" % V] = json.dumps({"files": [{"name": n, "bytes": len(b)} for n, b in files.items()]}).encode()
@@ -213,6 +220,8 @@ for name, q in DETAIL.items():    # fetched only when missing (no .q beside them
     detail_els += el
 
 els = load("osm_core.json") + detail_els
+if DT:
+    els += load("osm_downtown.json")
 outer_els = load("osm_outer.json")
 nodes, ways, rels = {}, {}, {}
 outer_ids = set()
@@ -241,6 +250,9 @@ core_ids_r = {e["id"] for e in els if e["type"] == "relation"}
 cS, cW, cN, cE = CORE
 cx0, cz1 = proj(cS, cW)
 cx1, cz0 = proj(cN, cE)
+core_z1 = cz1
+if DT:      # the same rules, with the region's rectangle in the core's place
+    cx0, cz0, cx1, cz1 = DOWNTOWN
 
 
 def way_coords(w):
@@ -952,7 +964,7 @@ for key, e in ways.items():
     if not isinstance(key, tuple) and t.get("highway") in VEHICLE:
         for i, n in enumerate(e["nodes"]):
             on_way.setdefault(n, []).append((e, i, t))
-for e in load("osm_street.json"):
+for e in [e for e in load("osm_downtown.json") if e["type"] == "node" and (e.get("tags") or {}).get("highway") in ("stop", "give_way", "bus_stop")] if DT else load("osm_street.json"):
     t, (x, z) = e["tags"], proj(e["lat"], e["lon"])
     if t["highway"] == "bus_stop":
         bus_stops.append({"x": dm(x), "z": dm(z), **({"n": t["name"]} if t.get("name") else {}),
@@ -984,6 +996,47 @@ world = {
     "buildings": buildings, "roads": roads, "areas": areas, "trees": trees, "pois": pois, "props": props,
     "barriers": barriers, "stops": stops, "busstops": bus_stops, "campus": campus_rings,
 }
+if DT:
+    import hashlib
+    # Streets and areas whole wherever they touch the region + DT_M, so both sides of the seam lay a street from the same
+    # line. Buildings with their middle inside it (+ 40 m for context; src/regions/downtown.js draws the ones inside).
+    # Trees, props, signs and places south of the core's data only: world.json has the ones north of that line.
+    def box(v):
+        return min(v[::2]) / 10, min(v[1::2]) / 10, max(v[::2]) / 10, max(v[1::2]) / 10
+
+    def near(v, m):
+        a, b, c, d = box(v)
+        return a < cx1 + m and c > cx0 - m and b < cz1 + m and d > cz0 - m
+
+    def mid(v, m):
+        g = Polygon(list(zip(v[::2], v[1::2]))).centroid
+        return cx0 - m <= g.x / 10 <= cx1 + m and cz0 - m <= g.y / 10 <= cz1 + m
+
+    def inside(x, z):
+        return cx0 <= x / 10 <= cx1 and core_z1 < z / 10 <= cz1
+    for k, f in (("roads", "p"), ("areas", "r"), ("barriers", "p")):
+        world[k] = [o for o in world[k] if near(o[f], DT_M if k != "barriers" else 0)]
+    world["barriers"] = [o for o in world["barriers"] if inside(o["p"][0], o["p"][1])]
+    world["buildings"] = [b for b in world["buildings"] if mid(b["r"], 40)]
+    for k in ("pois", "props", "stops", "busstops"):
+        world[k] = [o for o in world[k] if inside(o["x"], o["z"])]
+    world["trees"] = [v for p in zip(trees[::2], trees[1::2]) if inside(*p) for v in p]
+    world.update(region="downtown", core=list(DOWNTOWN), outer=None, terrain=None, campus=[])
+    put("downtown.json", json.dumps(world, separators=(",", ":"), ensure_ascii=False).encode())    # to read and to test; not downloaded
+    print("downtown", {k: len(v) for k, v in world.items() if isinstance(v, list)})
+    b = pack_world(world)
+    name = "downtown.%s.bin.gz" % hashlib.sha256(b).hexdigest()[:8]
+    for f in os.listdir(OUT):
+        if re.match(r"downtown\.[0-9a-f]{8}\.bin\.gz$", f) and f != name:
+            os.remove(os.path.join(OUT, f))
+    put(name, b)
+    if "BAKE_OUT" not in os.environ:
+        with open(os.path.join(ROOT, "src", "regions", "downtown.data.js"), "w") as f:
+            f.write("// Written by tools/bake.py downtown. The name changes with the content, so a page never meets another bake's file.\n"
+                    "export const FILE = 'data/%s', BYTES = %d;\n"
+                    "export const RECT = [%d, %d, %d, %d];   // x0, z0, x1, z1 (metres)\n" % (name, len(b), *DOWNTOWN))
+    print("packed", name, len(b))
+    sys.exit()
 if sys.argv[1:] == ["world"]:
     # The kept terrain.bin.gz goes with the grid it was baked on, not fetch.GRID (which may have moved since).
     old = json.load(open(os.path.join(OUT, "world.json")))
