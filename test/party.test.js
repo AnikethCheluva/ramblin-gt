@@ -75,7 +75,7 @@ test('a race closes without the players who never finish', () => {
   P.op('c', { op: 'finish', round: 1, value: null }, 10);
   P.tick(900 + PARTY.grace);
   assert.equal(party().ending, false, 'someone who quits early does not cut the round short');
-  P.leave('c');
+  P.leave('c', 950);
   P.op('a', { op: 'finish', round: 1, value: 1 }, 1000);
   P.tick(1000 + PARTY.grace);
   assert.equal(party().state, 'play');
