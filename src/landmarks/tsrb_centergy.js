@@ -361,16 +361,15 @@ export async function build(ctx) {
     const o = V2(PAVE_OUT), hs = [BED_W, BED_E1, BED_E2].map(V2), all = o.concat(...hs);
     style(PAVE, '#A79C90');
     const put = (p) => vx(p[0], H(p[0], p[1]) + 0.09, p[1], 0, 1, 0, p[0], p[1], 0);
-    const emit = (a, b, c, d) => {
-      const e = Math.max(Math.hypot(a[0] - b[0], a[1] - b[1]), Math.hypot(b[0] - c[0], b[1] - c[1]), Math.hypot(c[0] - a[0], c[1] - a[1]));
-      if (e > 2.8 && d < 7) {
-        const ab = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], bc = [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2], ca = [(c[0] + a[0]) / 2, (c[1] + a[1]) / 2];
-        emit(a, ab, ca, d + 1); emit(ab, b, bc, d + 1); emit(ca, bc, c, d + 1); emit(ab, bc, ca, d + 1);
-        return;
-      }
-      tri(put(a), put(b), put(c), 0, 1, 0);
+    const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const emit = (a, b, c) => {   // the longest edge is halved (a four-way split made 8000 slivers of it)
+      const ab = len(a, b), bc = len(b, c), ca = len(c, a), e = Math.max(ab, bc, ca);
+      if (e <= 2.8) { tri(put(a), put(b), put(c), 0, 1, 0); return; }
+      if (e !== ab) { if (e === bc) emit(b, c, a); else emit(c, a, b); return; }
+      const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      emit(a, m, c); emit(m, b, c);
     };
-    for (const t of THREE.ShapeUtils.triangulateShape(o, hs)) emit(...t.map((k) => [all[k].x, all[k].y]), 0);
+    for (const t of THREE.ShapeUtils.triangulateShape(o, hs)) emit(...t.map((k) => [all[k].x, all[k].y]));
   }
   // Granite curbs round the beds (on the bed side of the line, following the terrain).
   style(PLAIN, '#8F8A82');

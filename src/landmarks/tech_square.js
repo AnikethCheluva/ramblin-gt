@@ -506,7 +506,7 @@ export async function build(ctx) {
         tri(v[0], v[1], v[2], cx, cy, cz);
       }
     }
-    solid(rect(x - 0.9, x + 0.9, z - 0.9, z + 0.9), g + 0.5, g - 1, `planter${t}`);
+    solid(rect(x - 0.9, x + 0.9, z - 0.9, z + 0.9), g + 0.5, g - 1, `planter${t}`, false);
     post(x, z, 0.2, g + 3.4, g, `tree${t}`);
   });
   ico.dispose();

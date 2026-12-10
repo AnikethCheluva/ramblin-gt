@@ -632,7 +632,7 @@ export async function build(ctx) {
         box(1.7, 0.05, 0.5, [0, 0.44, 0], '#8A765F', MATTE);                  // weathered wooden slat seat
         box(1.7, 0.36, 0.04, [0, 0.7, 0.27], '#8A765F', MATTE, [0.18, 0, 0]);  // wooden slat back, leaning back
       }));
-      collide.addBox(x, z, 0.86, 0.3, -h * D, { top: y + 0.46, bottom: y - 0.5, id: hsqId('bench') });
+      collide.addBox(x, z, 0.86, 0.3, -h * D, { top: y + 0.46, bottom: y - 0.5, id: hsqId('bench'), walkable: false });
     }
     // White bistro table with three chairs, turned a (deg).
     function bistro(x, z, a) {
@@ -724,7 +724,7 @@ export async function build(ctx) {
           upl = 0;
           collide.addBox(...toW(CM, 0, 0.2), 0.48, 0.47, -s.h * D + ry, { top: y + 1.25, bottom: y - 0.5, id: hsqId('rosa'), walkable: false });
         } else {
-          collide.addBox(...toW(CM, 0, 0.25), 0.33, 0.25, -s.h * D + ry, { top: y + 0.46, bottom: y - 0.5, id: hsqId('chair') });
+          collide.addBox(...toW(CM, 0, 0.25), 0.33, 0.25, -s.h * D + ry, { top: y + 0.46, bottom: y - 0.5, id: hsqId('chair'), walkable: false });
           collide.addBox(bx, bz, 0.36, 0.09, -s.h * D + ry, { top: y + 0.9, bottom: y - 0.5, id: hsqId('chair'), walkable: false });
         }
       }

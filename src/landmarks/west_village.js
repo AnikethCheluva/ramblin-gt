@@ -414,7 +414,7 @@ export async function build(ctx) {
   poly(rect(9.8, 15.0, 34.2, 39.5), { top: L1m + 11.1, bottom: L1m + 8.5, id: 'west_village:music' });
   for (const u of MCOLS) cl.addCircle(...P(u, mN(u) - 2.7), 0.2, { top: L1m + 8.6, bottom: low, id: 'west_village:column', walkable: false }, 8);
   poly(rect(bu0, bu1, bv0, bv1), { top: rim, bottom: low, id: 'west_village:basin', walkable: false });
-  for (const [q, top] of seats) poly(q, { top, bottom: low, id: 'west_village:seat' });
+  for (const [q, top] of seats) poly(q, { top, bottom: low, id: 'west_village:seat', walkable: false });
 
   // The plaza and the courtyard stay open (Dining Wars uses the corner by the 8th Street door); nothing grows there.
   ctx.treeless.push(new Float32Array([[-31.6, vS(-31.6)], [EAST, vS(EAST)], [EAST, 31.0], [-31.6, 31.0]].flatMap(([u, v]) => P(u, v))));

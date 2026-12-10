@@ -272,6 +272,7 @@ async function main() {
       const groups = [...ctx.landmarks.values()].map((L) => L.group).filter(Boolean), mats = [];
       for (const g of groups) g.traverse((o) => { if (o.isMesh) mats.push(o.material); });
       if (!params.has('noshare')) shareMaterials(mats);
+      try { ctx.ground?.pave(groups); } catch (e) { report('paving', e); }   // feet and wheels stand on their plazas
       for (const g of groups) compiling.push(renderer.compileAsync(g, camera, scene));
       continue;
     }
