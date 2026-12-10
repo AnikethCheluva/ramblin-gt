@@ -288,11 +288,12 @@ export async function init(ctx) {
   });
 
   // ---------------------------------------------------------------- settings (persisted)
-  const S = Object.assign({ speed: 'normal', sens: 1, invertY: false, volume: 0.8, hud: 'auto', compact: false, arrows: 'look', motion: 'system' }, ctx.save.get('settings', null) || {});
+  const S = Object.assign({ speed: 'normal', sens: 1, invertY: false, volume: 0.8, ambience: 1, hud: 'auto', compact: false, arrows: 'look', motion: 'system' }, ctx.save.get('settings', null) || {});
   function applySettings() {
     input.state.sensitivity = +S.sens || 1;
     input.state.invertY = !!S.invertY;
     ctx.audio.setVolume(clamp(+S.volume, 0, 1));
+    ctx.audio.setAmbience(clamp(+S.ambience, 0, 1));
     ctx.clock.paused = S.speed === 'paused';
     ctx.clock.speed = SPEEDS[S.speed] || SPEEDS.normal;
     root.classList.toggle('rb-rm', reduced());
@@ -336,7 +337,7 @@ export async function init(ctx) {
     if (lmReady) return;
     lmReady = true;
     places.addLandmarks();
-    // Only the important landmarks get arrival banners (the campus and the districts keep theirs).
+    // Only the important landmarks and the campus itself get arrival banners (districts only name the place line, placeTick).
     for (const p of places.list) if (p.kind === 'landmark' || p.kind === 'area') p.important = IMPORTANT.has(p.lm) || (p.kind === 'area' && p.name === 'Russ Chandler Stadium');   // the ballpark's own banner: the landmark outline misses the field
     buildScanTargets();
   }
@@ -849,7 +850,8 @@ export async function init(ctx) {
     if (R?.list) { const p = gamePins().find((q) => q.kind === 'rockets'); collect.push(set('YJSP rockets', R.got.size, R.list.length, p)); }
     if (ts) collect.push(set('Burdell signatures', ts.burdell.length, T.burdell.spots.length, gamePins().find((q) => q.kind === 'burdell')));
     const games = G.map((g) => { const b = [medalName(g.id), gameBest(g)].filter(Boolean).join(' · '); return one(g.title, !!b, b || (ctx.games.get(g.id).plays ? 'Played' : 'Not played'), { x: g.x, z: g.z, name: g.title }); });
-    const trad = ts ? [one('Penny for Sideways', ts.pennies > 0, ts.pennies > 0 ? 'Done' : 'By Tech Tower', at('tech_tower')), one('Late-night taco', ts.tacos > 0, ts.tacos > 0 ? 'Done' : 'Taco Bell', at('student_center'))] : [];
+    const taco = ctx.anchors.tacoBell?.pos;
+    const trad = ts ? [one('Penny for Sideways', ts.pennies > 0, ts.pennies > 0 ? 'Done' : 'By Tech Tower', at('tech_tower')), one('Late-night taco', ts.tacos > 0, ts.tacos > 0 ? 'Done' : 'Taco Bell', taco && { x: taco.x, z: taco.z, name: 'Taco Bell' })] : [];
     const rooms = ROOMS.map(([k, t, lm = k]) => { const d = log.inside.includes(k); return one(t, d, d ? 'Been inside' : 'Not yet', at(lm)); });
     const keys = [...IMPORTANT.keys()], seen = keys.filter((k) => log.seen.includes(k));
     return [['Collect', collect], ['Games', games], ['Traditions', trad], ['Go inside', rooms],
@@ -928,7 +930,7 @@ export async function init(ctx) {
     if (act === 'settings' || act === 'controls' || act === 'credits') { if (sheetName === act) return closeSheet(); sfx.select(); return openSheet(act, b.classList.contains('rb-mi') ? b : null); }
     if (act === 'back') return closeSheet();
     if (act === 'customize') { sfx.select(); closeSheet(false); editorFrom = ctx.state === 'pause' ? 'pause' : 'title'; return ctx.setState('editor'); }
-    if (act === 'quit') { sfx.back(); if (!ctx.inside) stopActivity(); return ctx.setState('title'); }   // a game ends here; a visit indoors goes on with Continue
+    if (act === 'quit') { sfx.back(); stopActivity(); return ctx.setState('title'); }   // a game ends here, and a visit indoors at the door: the title shows the campus
     if (act === 'done') return editorDone();
     if (act === 'random') return editorRandom();
   });
@@ -966,7 +968,8 @@ export async function init(ctx) {
     bn.anim?.cancel();
     bn.el.style.opacity = 1;
     bn.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 450, easing: 'cubic-bezier(.2,.7,.2,1)' });
-    bn.box = bn.el.getBoundingClientRect(); bn.until = now + ms + 500;   // waypoint labels keep off it (wpFrame)
+    bn.until = now + ms + 500;
+    placeBanner();
     bn.t.animate(reduced() ? [{ opacity: 0 }, { opacity: 1 }]
       : [{ transform: 'scaleX(1.12)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 700, easing: 'cubic-bezier(.2,.7,.2,1)' });
     for (const r of bn.el.querySelectorAll('.rb-bn-row i')) r.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 650, easing: 'cubic-bezier(.2,.7,.2,1)' });
@@ -976,6 +979,20 @@ export async function init(ctx) {
       bn.anim.onfinish = () => { bn.el.style.opacity = 0; bn.anim = null; };
     }, ms);
     sfx.banner();
+  }
+  // Upright phones: the banner goes under the panels, however many there are. Waypoint labels (wpFrame) and toasts keep off it.
+  function placeBanner() {
+    if (performance.now() > (bn.until || 0)) return;
+    bn.el.style.top = '';
+    const p = panelsBox.getBoundingClientRect(), b = bn.el.getBoundingClientRect();
+    if (p.height && p.right > b.left && p.left < b.right && p.top < b.bottom && p.bottom + 8 > b.top) bn.el.style.top = `${(p.bottom + 8) / uiK}px`;
+    bn.box = bn.el.getBoundingClientRect();
+    placeToasts();
+  }
+  // Toasts that would touch the banner move under it, and stay there until the last one is gone (no jump back).
+  function placeToasts() {
+    const t = toastsBox.getBoundingClientRect(), b = bn.box;
+    if (t.height && performance.now() < (bn.until || 0) && t.top < b.bottom + 6 && t.bottom > b.top) toastsBox.style.cssText = `top: ${(b.bottom + 6) / uiK}px; bottom: auto`;
   }
   const toastsBox = $('.rb-toasts'), promptEl = $('.rb-prompt'), promptT = $('.rb-prompt-t'), promptK = $('.rb-prompt .rb-key'), panelsBox = $('.rb-panels');
   // The prompt slot: the nearest interaction, or (with text) a key being held, whose cell fills up.
@@ -992,19 +1009,22 @@ export async function init(ctx) {
     banner(title, sub = '', ms = 3500) { showBanner(title, sub, ms, '', false); },
     toast(text, ms = 2500) {
       const t = el('div', 'rb-toast rb-panel', toastsBox, String(text ?? ''));
-      while (toastsBox.children.length > 3) toastsBox.firstChild.remove();
+      while (toastsBox.children.length > (vh < 520 ? 2 : 3)) toastsBox.firstChild.remove();
+      placeToasts();
       t.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' });
-      setTimeout(() => { const a = t.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300 }); a.onfinish = () => t.remove(); }, ms);
+      setTimeout(() => { const a = t.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300 }); a.onfinish = () => { t.remove(); if (!toastsBox.children.length) toastsBox.style.cssText = ''; }; }, ms);
       sfx.tick();
     },
     prompt(text) { if (!(holdR > 0)) showPrompt(text || ''); },
     panel(id, html, className) {
       let p = panels.get(id);
-      if (html == null) { if (p) { p.el.remove(); panels.delete(id); root.classList.toggle('rb-haspanel', panels.size > 0); } return; }
-      if (!p) { p = { el: el('div', 'rb-hp rb-panel', panelsBox), html: null, cls: '' }; panels.set(id, p); root.classList.add('rb-haspanel'); }
+      if (html == null) { if (p) { p.el.remove(); panels.delete(id); } return; }
+      if (!p) { p = { el: el('div', 'rb-hp rb-panel', panelsBox), html: null, cls: '' }; panels.set(id, p); }
       const cls = className ? String(className) : '';
       if (p.cls !== cls) { p.cls = cls; p.el.className = `rb-hp rb-panel${cls ? ` ${cls}` : ''}`; }
+      const fresh = p.html == null;
       if (p.html !== html) { p.html = html; p.el.innerHTML = html; }
+      if (fresh) placeBanner();
     },
     choose(title, options) {
       return new Promise((resolve) => {
@@ -1385,7 +1405,9 @@ export async function init(ctx) {
       <section><div class="rb-k">Motion</div>
         <div class="rb-seg" role="group" aria-label="Motion" data-set="motion"><button data-v="system">System</button><button data-v="reduced">Reduced</button><button data-v="full">Full</button></div></section>
       <section><div class="rb-k">Volume <b class="rb-vol-v"></b></div>
-        <input class="rb-range" type="range" aria-label="Volume" data-set="volume" min="0" max="1" step="0.01"></section>
+        <input class="rb-range" type="range" aria-label="Volume" data-set="volume" min="0" max="1" step="0.01">
+        <div class="rb-k" style="margin-top:14px">Ambience <b class="rb-amb-v"></b></div>
+        <input class="rb-range" type="range" aria-label="Ambience" data-set="ambience" min="0" max="1" step="0.01"></section>
       <section><div class="rb-k rb-keyonly">HUD size</div>
         <div class="rb-seg rb-keyonly" role="group" aria-label="HUD size" data-set="hud"><button data-v="auto">Auto</button><button data-v="1">100 %</button><button data-v="1.25">125 %</button><button data-v="1.5">150 %</button></div>
         <div class="rb-k" style="margin-top:14px">HUD detail</div>
@@ -1399,7 +1421,7 @@ export async function init(ctx) {
       nm.onkeydown = (e) => { if (/^(Escape|Enter|NumpadEnter)$/.test(e.code)) { e.stopPropagation(); nm.blur(); } };   // saves; the next Esc closes the sheet
     }
     const set = (k) => body.querySelector(`[data-set="${k}"]`);
-    set('hour').value = ctx.clock.hour; set('sens').value = S.sens; set('volume').value = S.volume; set('invertY').checked = !!S.invertY;
+    set('hour').value = ctx.clock.hour; set('sens').value = S.sens; set('volume').value = S.volume; set('ambience').value = S.ambience; set('invertY').checked = !!S.invertY;
     body.querySelectorAll('.rb-range').forEach(fillRange);
     set('hour').addEventListener('pointerdown', () => { hourDrag = true; });
     set('hour').addEventListener('pointerup', () => { hourDrag = false; });
@@ -1425,6 +1447,7 @@ export async function init(ctx) {
     if (k === 'hour') { ctx.clock.hour = +i.value % 24; ctx.save.set('hour', ctx.clock.hour); }
     if (k === 'sens') S.sens = +i.value;
     if (k === 'volume') S.volume = +i.value;
+    if (k === 'ambience') S.ambience = +i.value;
     if (k === 'invertY') S.invertY = i.checked;
     if (k !== 'hour') { applySettings(); saveSettings(); }
     if (i.type === 'range') fillRange(i);
@@ -1449,6 +1472,7 @@ export async function init(ctx) {
     setText(body.querySelector('.rb-hour-v'), clockStr());
     setText(body.querySelector('.rb-sens-v'), `${(+S.sens).toFixed(2)}x`);
     setText(body.querySelector('.rb-vol-v'), `${Math.round(S.volume * 100)}%`);
+    setText(body.querySelector('.rb-amb-v'), `${Math.round(S.ambience * 100)}%`);
   }
   function buildControls(body) {
     const codes = (acts) => acts.flatMap((a) => Object.entries(input.KEYMAP || {}).filter(([, x]) => x === a).map(([c]) => c));
@@ -1510,10 +1534,10 @@ export async function init(ctx) {
     setText(ro.name, l1);
     setText(ro.sub, l2.length > 30 ? l2.split(/[,;:·]/)[0].trim() : l2);   // the first clause: the line has room for about 30
     const imp = places.imp >= 0 ? places.list[places.imp] : null, now = performance.now();
-    if (imp && (forceBanner || (places.imp !== lastImp && !(lastPX === lastPX && places.contains(imp, lastPX, lastPZ))))) {
+    if (imp && imp.kind !== 'district' && (forceBanner || (places.imp !== lastImp && !(lastPX === lastPX && places.contains(imp, lastPX, lastPZ))))) {
       const recent = now - (shownAt.get(imp) ?? -1e9) < 45000 || (imp.name === lastBanner && now - lastBannerAt < 45000);
       if (forceBanner || !recent) {
-        showBanner(imp.name, imp.letters || imp.sub || '', 3800, imp.kind === 'landmark' ? 'Landmark' : imp.kind === 'district' ? 'District' : 'Entering', true);
+        showBanner(imp.name, imp.letters || imp.sub || '', 3800, imp.kind === 'landmark' ? 'Landmark' : 'Entering', true);
         shownAt.set(imp, now); lastBanner = imp.name; lastBannerAt = now;
       }
     }
@@ -1591,6 +1615,11 @@ export async function init(ctx) {
     open() {
       fm.vx = ctx.avatar.pos.x; fm.vz = ctx.avatar.pos.z; fm.s = touch() ? 0.7 : 0.95;
       fm.resize(); fm.labels = buildLabels(); fm.pins = gamePins(); fm.dirty = true;   // the world is paused while the map is open
+      // A pin on a landmark's own spot (Field goals, Late for Class, Steal the T) is drawn beside the gold one: fmDraw sets dx dy (px).
+      for (const p of fm.pins) for (const l of fm.labels) {
+        const x = p.x - l.x, z = p.z - l.z, d = Math.hypot(x, z);
+        if (l.f === 'l' && d < 25) p.by = d > 0.5 ? { d, x: x / d, z: z / d } : { d: 0, x: 1, z: 0 };
+      }
       fm.kb = false; pick(null);
       setText(fm.cur, coordStr(fm.vx, fm.vz));
       $('.rb-map-tip').textContent = touch() ? 'Drag to pan · pinch to zoom · tap a place' : 'Drag or arrows to pan · wheel or + - to zoom · click a place';
@@ -1618,14 +1647,14 @@ export async function init(ctx) {
   function fmItems() {
     const L = [];
     for (const l of fm.labels) if (l.f === 'l') L.push({ x: l.x, z: l.z, name: ctx.landmarks.get(l.k)?.meta.name || l.t, lm: l.k, kind: 'Landmark', text: ctx.landmarks.get(l.k)?.meta.facts?.[0] || '' });
-    for (const p of fm.pins) L.push({ x: p.x, z: p.z, name: p.title || p.t, kind: p.cat === 'game' ? 'Minigame' : 'Collectible', text: p.text || '' });
+    for (const p of fm.pins) L.push({ x: p.x, z: p.z, name: p.title || p.t, kind: p.cat === 'game' ? 'Minigame' : 'Collectible', text: p.text || '', pin: p });
     for (const [k, m] of ctx.markers) if (k !== 'ui:pin' && !pinned(k)) L.push({ x: m.x, z: m.z, name: String(m.label || 'Marker'), kind: 'Place', text: '' });
     return L;
   }
   function pickAt(cx, cy) {
     const s = fm.s, wx = fm.vx + (cx - fm.W / 2) / s, wz = fm.vz + (cy - fm.H / 2) / s;
     let best = null, bd = touch() ? 26 : 18;
-    for (const q of fmItems()) { const d = Math.hypot(q.x - wx, q.z - wz) * s; if (d < bd) { bd = d; best = q; } }
+    for (const q of fmItems()) { const d = Math.hypot((q.x - wx) * s + (q.pin?.dx || 0), (q.z - wz) * s + (q.pin?.dy || 0)); if (d < bd) { bd = d; best = q; } }
     if (!best) {
       places.query(wx, wz);
       const p = places.best >= 0 && places.list[places.best].kind !== 'campus' ? places.list[places.best] : null;
@@ -1744,7 +1773,8 @@ export async function init(ctx) {
   }
   ctx.ui.mapPins = gamePins;   // debug / tests: what the full map pins right now
   // Markers the static pins already show (the full map skips them; the minimap and waypoints keep them).
-  const PINNED = new Set(['yjsp', 'scc', 'trad:cake', 'trad:mini', 'trad:t', 'dining:join-nav', 'dining:join-willage']);
+  // The Wreck, the nearest Stinger stop and the BeltLine trailhead are no places, games or collectibles: not on the full map either.
+  const PINNED = new Set(['yjsp', 'scc', 'trad:cake', 'trad:mini', 'trad:t', 'dining:join-nav', 'dining:join-willage', 'wreck', 'stingers:stop', 'beltline:trailhead']);
   const pinned = (k) => PINNED.has(k) || k.startsWith('game:');
   const FONTS = { d: '700 13px "RB Mono", ui-monospace, monospace', l: '700 12px "RB Mono", ui-monospace, monospace', a: '500 12px "RB Mono", ui-monospace, monospace', g: '700 12px "RB Mono", ui-monospace, monospace', b: '500 12px "RB Mono", ui-monospace, monospace', m: '700 12px "RB Mono", ui-monospace, monospace' };
   const FILL = { d: '#ffffff', l: '#ffffff', a: 'rgba(255,255,255,.8)', g: '#ffffff', b: 'rgba(255,255,255,.66)', m: '#ffffff' };
@@ -1786,12 +1816,13 @@ export async function init(ctx) {
     label(px, pz, 'YOU', 'm', 20);
     // Names keep off every pin. Important landmarks first, so their names win over markers and game pins.
     const gold = fm.labels.filter((l) => l.f === 'l');
-    for (const [list, r] of [[gold, 5], [fm.pins || [], 7]]) for (const p of list) { const x = (p.x - ox) * s, y = (p.z - oz) * s; placed.push([x - r, y - r, x + r, y + r]); }
+    for (const p of fm.pins || []) if (p.by) { const o = Math.max(0, 14 - p.by.d * s); p.dx = p.by.x * o; p.dy = p.by.z * o; }
+    for (const [list, r] of [[gold, 5], [fm.pins || [], 7]]) for (const p of list) { const x = (p.x - ox) * s + (p.dx || 0), y = (p.z - oz) * s + (p.dy || 0); placed.push([x - r, y - r, x + r, y + r]); }
     for (const l of gold) {
       const x = (l.x - ox) * s, y = (l.z - oz) * s, d = Math.hypot(x - px, y - pz);
       if (x < -60 || y < -20 || x > W + 60 || y > H + 20) continue;
       g.fillStyle = '#EAAA00'; g.strokeStyle = '#001a33'; g.lineWidth = 1; hexPath(g, x, y, 6); g.fill(); g.stroke();
-      name(x, y, l.t, 'l', d < 14 ? 20 + d : 13);   // clear of your own arrow
+      name(x, y, l.t, 'l', d < 14 ? 20 + d : 15);   // clear of your own arrow
     }
     // Markers, then places by priority.
     for (const [k, m] of ctx.markers) {
@@ -1805,7 +1836,7 @@ export async function init(ctx) {
     }
     // Collectibles (blue diamonds) and minigames (purple circles with a navy dot).
     for (const p of fm.pins || []) {
-      const x = (p.x - ox) * s, y = (p.z - oz) * s;
+      const x = (p.x - ox) * s + (p.dx || 0), y = (p.z - oz) * s + (p.dy || 0);
       if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
       g.strokeStyle = '#001a33'; g.lineWidth = 1.5; g.beginPath();
       if (p.cat === 'collect') { g.fillStyle = PIN.collect; g.moveTo(x, y - 7); g.lineTo(x + 7, y); g.lineTo(x, y + 7); g.lineTo(x - 7, y); g.closePath(); }
@@ -1822,7 +1853,7 @@ export async function init(ctx) {
       label(x, y, l.f === 'g' && s > 2.2 ? l.t2 : l.t, l.f);
     }
     if (fm.sel) {
-      const x = (fm.sel.x - ox) * s, y = (fm.sel.z - oz) * s;
+      const x = (fm.sel.x - ox) * s + (fm.sel.pin?.dx || 0), y = (fm.sel.z - oz) * s + (fm.sel.pin?.dy || 0);
       for (const [w, c] of [[5, '#001a33'], [2.5, '#ffffff']]) { g.lineWidth = w; g.strokeStyle = c; hexPath(g, x, y, 15); g.stroke(); }
     }
     if (fm.kb) for (const [w, c] of [[5, '#001a33'], [2, '#EAAA00']]) {   // the keyboard's cross

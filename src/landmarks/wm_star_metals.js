@@ -387,30 +387,20 @@ export async function build(ctx) {
       for (let j = 0; j + 1 < D.length; j++) { skirt(rows[0][j], rows[0][j + 1]); skirt(rows[rows.length - 1][j], rows[rows.length - 1][j + 1]); }
       treeless([...rows.map((r) => [r[0][0], r[0][2]]), ...rows.slice().reverse().map((r) => [r[D.length - 1][0], r[D.length - 1][2]])].flat());
     }
-    // skip the 11th St mouth, the tavern lot and the residences' south drive
+    // skip the 11th St mouth, the tavern lot, the residences' south drive, and for trees a corner with a stop sign and a street light
     const gap = (x, z) => (z > -931 && z < -914 && x > -1336) || (z > -1006 && z < -998) || (z > -900 && z < -880 && x < -1322);
-    const trunk = new THREE.CylinderGeometry(0.11, 0.16, 1, 5, 1, true);
-    const crown = new THREE.IcosahedronGeometry(1, 1);
-    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), T = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
-    const addGeo = (g, m) => {
-      const p = g.attributes.position, nn = g.attributes.normal, idx = g.index, base = nv, nm = new THREE.Matrix3().getNormalMatrix(m), v = new THREE.Vector3(), w = new THREE.Vector3();
-      for (let i = 0; i < p.count; i++) {
-        v.fromBufferAttribute(p, i).applyMatrix4(m); w.fromBufferAttribute(nn, i).applyMatrix3(nm).normalize();
-        vx(v.x, v.y, v.z, w.x, w.y, w.z, v.x + v.z, v.y);
-      }
-      if (idx) for (let i = 0; i < idx.count; i++) I.push(base + idx.getX(i)); else for (let i = 0; i < p.count; i++) I.push(base + i);
-    };
+    const taken = [[-1330.9, -901.5], [-1335.2, -988.8]];
+    const trees = [];   // [x, z, species 0 oak, scale]: the trees module plants them
     let ti = 0;
     for (const d of [HM_HW + 2.2, -(HM_HW + 2.2)]) along(9.5, d, (x, z) => {
-      if (near(x, z) || gap(x, z)) return;
-      const y = gy(x, z) - 0.3, h = 3.6 + 0.8 * ((ti * 0.618) % 1), r = 1.5 + 0.4 * ((ti * 0.381) % 1);
-      ti++;
-      style(PLAIN, '#5A4A3C'); addGeo(trunk, M.compose(T.set(x, y + (h * 0.6 + 0.3) / 2, z), Q.identity(), S.set(1, h * 0.6 + 0.3, 1)));
-      style(GREEN, ti % 3 ? '#5D7F38' : '#6B8A3E', (ti * 0.13) % 1); addGeo(crown, M.compose(T.set(x, y + h, z), Q.setFromAxisAngle(UP, ti), S.set(r, r * 1.3, r)));
+      if (near(x, z) || gap(x, z) || taken.some(([a, b]) => Math.hypot(x - a, z - b) < 2)) return;
+      const y = gy(x, z) - 0.3;
+      trees.push(x, z, 0, 0.34 + 0.08 * ((ti++ * 0.618) % 1));
       // tree pit kerb, a touch above the new west sidewalk slab (+0.06)
       style(PLAIN, '#4B4A47'); const pit = sq(x, z, 1.4); walls(pit, y, y + 0.43); cap(pit, y + 0.43);
-      C2.addCircle(x, z, 0.2, { top: y + h, bottom: y - 1, id: `wm_star_metals:tree${ti}` });
     });
+    const prevT = ctx.anchors.landmarkTrees;
+    ctx.anchors.landmarkTrees = prevT ? Float32Array.from([...prevT, ...trees]) : new Float32Array(trees);
     let li = 0;
     for (const d of [HM_HW + 0.7, -(HM_HW + 0.7)]) along(28, d, (x, z, nx, nz) => {
       if (gap(x, z) || blocked.some((r) => pip(x, z, r))) return;

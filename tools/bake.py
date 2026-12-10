@@ -1,13 +1,16 @@
-"""Bake data/raw (Overpass JSON + the 3DEP elevation raster) into the game's data pack:
+"""Bake data/raw (Overpass JSON + the 3DEP elevation raster) into the game's data:
   data/world.json      vectors in local decimetres (see AGENTS.md "World data")
   data/terrain.bin.gz  Int16 decimetres, rows along +z, each row delta-coded along +x, gzip
-  data/manifest.json   file names and sizes (the loading bar's denominator)
+and repack those two, without loss, into the files the game downloads (see pack(); src/core/data.js unpacks them):
+  data/world.v2.bin.gz, data/terrain.v2.bin.gz
+  data/manifest.v2.json   file names and sizes (the loading bar's denominator)
 
 python3 tools/bake.py            everything
 python3 tools/bake.py terrain    terrain only: rewrites terrain.bin.gz and world.json's "terrain"/"h0", keeps the rest
 python3 tools/bake.py world      world.json only: keeps terrain.bin.gz as it is
+python3 tools/bake.py pack       only repacks world.json and terrain.bin.gz
 """
-import gzip, json, math, os, re, sys
+import gzip, json, math, os, re, sys, zlib
 from array import array
 
 from PIL import Image
@@ -64,6 +67,14 @@ DEM_FIX = {(-115, 20): 7.25, (-115, 25): 7.2, (-115, 30): 7.1, (-115, 35): 7.0,
            (-110, 15): 7.3, (-110, 20): 7.25, (-110, 25): 7.2, (-110, 30): 7.1, (-110, 35): 7.0}
 
 
+def put(name, data):
+    """Swap the file in atomically so a page loading mid-bake never sees half of it."""
+    p = os.path.join(OUT, name)
+    with open(p + ".tmp", "wb") as f:
+        f.write(data)
+    os.replace(p + ".tmp", p)
+
+
 def bake_terrain():
     g = GRID
     if not dem_covers():
@@ -83,24 +94,61 @@ def bake_terrain():
             prev = v
     if sys.byteorder != "little":
         H.byteswap()
-    with gzip.open(os.path.join(OUT, "terrain.bin.gz.tmp"), "wb", compresslevel=9) as f:
-        f.write(H.tobytes())
+    put("terrain.bin.gz", gzip.compress(H.tobytes(), 9, mtime=0))
     print("terrain %d x %d, origin ground %+.2f m above the H0 datum" % (g["nx"], g["nz"], elev(LAT0, LON0) - H0))
 
 
+def gz_ints(values, head=b""):
+    """gzip of head + values: zigzag (sign in the lowest bit), all low bytes, then all middle, then all high ones."""
+    z = [v << 1 if v >= 0 else ~v << 1 | 1 for v in values]
+    c = zlib.compressobj(9, zlib.DEFLATED, 31, 9, zlib.Z_FILTERED)
+    return c.compress(head + b"".join(bytes(v >> s & 255 for v in z) for s in (0, 8, 16))) + c.flush()
+
+
+# In the names of the packed files. A change of their layout needs a new number here, in src/core/data.js and in
+# tools/build.mjs, so a page never reads a layout it does not know (an old script, or a file cached before a deploy).
+V = "v2"
+
+
+def pack():
+    """world: uint32 length of the JSON, world.json with every ring and line replaced by its number of values, then the
+    values, each less the one two before it (x from x, z from z, one run through the whole file).
+    terrain: each height less left + up - up-left (0 outside the grid)."""
+    w = json.load(open(os.path.join(OUT, "world.json")))
+    nx, pts = w["terrain"]["nx"], []
+
+    def take(ring):
+        pts.extend(ring)
+        return len(ring)
+    for k, f in (("buildings", "r"), ("roads", "p"), ("areas", "r"), ("barriers", "p")):
+        for o in w[k]:
+            o[f] = take(o[f])
+            if "hl" in o:
+                o["hl"] = [take(h) for h in o["hl"]]
+    w["trees"], w["campus"] = take(w["trees"]), [take(c) for c in w["campus"]]
+    head = json.dumps(w, separators=(",", ":"), ensure_ascii=False).encode()
+
+    d = array("h", gzip.open(os.path.join(OUT, "terrain.bin.gz")).read())   # each less its left neighbour
+    if sys.byteorder != "little":
+        d.byteswap()
+    files = {
+        "world.%s.bin.gz" % V: gz_ints([a - b for a, b in zip(pts, [0, 0] + pts)], len(head).to_bytes(4, "little") + head),
+        "terrain.%s.bin.gz" % V: gz_ints([a - b for a, b in zip(d, [0] * nx + list(d))]),
+    }
+    files["manifest.%s.json" % V] = json.dumps({"files": [{"name": n, "bytes": len(b)} for n, b in files.items()]}).encode()
+    for n, b in files.items():
+        put(n, b)
+    print("packed", {n: len(b) for n, b in files.items()})
+
+
 def write(world):
-    with open(os.path.join(OUT, "world.json.tmp"), "w") as f:
-        json.dump(world, f, separators=(",", ":"), ensure_ascii=False)
-    # Swap in atomically so a page loading mid-bake never sees half a file.
-    for n in ("world.json", "terrain.bin.gz"):
-        os.replace(os.path.join(OUT, n + ".tmp"), os.path.join(OUT, n))
-    files = [{"name": n, "bytes": os.path.getsize(os.path.join(OUT, n))} for n in ("world.json", "terrain.bin.gz")]
-    with open(os.path.join(OUT, "manifest.json.tmp"), "w") as f:
-        json.dump({"files": files}, f)
-    os.replace(os.path.join(OUT, "manifest.json.tmp"), os.path.join(OUT, "manifest.json"))
-    print("wrote", files)
+    put("world.json", json.dumps(world, separators=(",", ":"), ensure_ascii=False).encode())
+    pack()
 
 
+if sys.argv[1:] == ["pack"]:
+    pack()
+    sys.exit()
 if sys.argv[1:] == ["terrain"]:
     bake_terrain()
     w = json.load(open(os.path.join(OUT, "world.json")))
@@ -937,8 +985,6 @@ world = {
     "barriers": barriers, "stops": stops, "busstops": bus_stops, "campus": campus_rings,
 }
 if sys.argv[1:] == ["world"]:
-    import shutil
-    shutil.copyfile(os.path.join(OUT, "terrain.bin.gz"), os.path.join(OUT, "terrain.bin.gz.tmp"))
     # The kept terrain.bin.gz goes with the grid it was baked on, not fetch.GRID (which may have moved since).
     old = json.load(open(os.path.join(OUT, "world.json")))
     world["terrain"], world["h0"] = old["terrain"], old["h0"]

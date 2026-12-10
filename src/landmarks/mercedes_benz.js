@@ -402,6 +402,7 @@ export async function build(ctx) {
     const dx = Math.sin(b), dz = -Math.cos(b);
     let best = 0;
     for (const kk of [k + 7, k, k + 1]) for (const [p, q, r] of facT[kk % 8]) {
+      if ((p[1] < h && q[1] < h && r[1] < h) || (p[1] > h && q[1] > h && r[1] > h)) continue;   // most of them
       const cut = [];
       for (const [u, v] of [[p, q], [q, r], [r, p]]) {
         if (u[1] === v[1] || (u[1] - h) * (v[1] - h) > 0) continue;

@@ -11,9 +11,9 @@ Plain ES modules + three.js r187 (import map: `three`, `three/addons/`). No buil
    third-party models, textures, photos or fonts copied into the project** (the UI agent may add one OFL font).
 3. **Test what you build** with the headless snapshot tool (below), from where a person would stand. Look at your
    own snapshots with the Read tool. A change you did not snapshot is not done.
-4. **Budgets** (spawn view, High preset): whole frame about 10 ms. Your part is listed in the ownership table.
-   Bench before and after (`--bench`). One shared material per kind of thing; merge static geometry; instance
-   repeats. Never allocate per frame in hot loops (reuse vectors).
+4. **Budgets**: see "Frame and memory budgets". Your part is listed in the ownership table. Bench before and after
+   (`--bench`). One shared material per kind of thing; merge static geometry; instance repeats. Never allocate per
+   frame in hot loops (reuse vectors).
 5. **Every world material is made with `ctx.look.litMaterial` / `unlitMaterial`** so light, shadow, fog and the
    tone curve match. No MeshStandardMaterial / Lambert / Phong, no three.js lights, no `scene.fog`, no PBR, no
    normal maps, no photo textures. Small procedural or canvas textures are fine.
@@ -35,13 +35,55 @@ Plain ES modules + three.js r187 (import map: `three`, `three/addons/`). No buil
   ```
   It waits for `rb.ready`, runs `--eval`, renders a few frames, prints `info` (draw calls, triangles, errors) and
   console errors, writes the PNG. `--check` exits 1 on any console error.
-- URL parameters: `play` (skip the title), `snap` (preserve drawing buffer), `only=a,b` (load only these modules;
+- URL parameters: `play` (skip the title), `snap` (preserve drawing buffer, report shader errors), `only=a,b` (load only these modules;
   `landmarks` loads all landmarks), `lm=key1,key2` (only these landmarks), `spawn=x,z[,yawDeg]`,
-  `cam=x,y,z,lookX,lookY,lookZ` (fixed camera), `hour=0..24`, `q=low|medium|high`, `mode=walk|wreck|buzz`.
+  `cam=x,y,z,lookX,lookY,lookZ` (fixed camera), `hour=0..24`, `q=low|medium|high`, `mode=walk|wreck|buzz`,
+  `dbg` (on-screen input and errors for phones, and shader errors), `noshare` (every landmark keeps its own GL program:
+  if a landmark looks wrong only without it, the fault is in `src/core/share.js`).
+  Without `snap` or `dbg` a shader that does not compile fails silently, so always check with `snap`.
 - Debug handles on `window.rb`: `ctx`, `tp(x,z,yawDeg)`, `tpLatLon(lat,lon,yawDeg)`, `cam(x,y,z,lx,ly,lz)` /
   `cam(null)`, `hour(h)`, `mode(name)`, `play()`, `frames(n)` (renders n frames synchronously),
-  `bench(n)` -> `{ms, calls, tris}`, `info()`, `layer(name, visible)`, `layers()`.
+  `bench(n)` -> `{ms, calls, tris, shadowCalls, shadowTris, programs}`, `info()` (the same counts and more),
+  `layer(name, visible)`, `layers()`. `calls` and `tris` are the main pass alone; the shadow pass is counted beside
+  them; `programs` is the number of different GL programs in one frame, both passes (counting it runs a frame or two).
 - Module errors are isolated: a throwing module is logged to `ctx.errors` and skipped, the rest still runs.
+
+## Frame and memory budgets (High, whole game)
+| What | Limit | December 2026, worst of the standard views |
+|---|---|---|
+| Main pass at spawn | 170 calls, 2.2M triangles | 152 calls, 1.91M (night, day) |
+| Main pass anywhere | 260 calls, 3.2M triangles | 253 calls, 3.00M (far west); at the map's corners up to 265 calls and 3.34M |
+| Shadow pass | 90 calls, 0.60M triangles | 61 calls, 0.52M; with a low sun (18:36) up to 90 and 0.61M |
+| Different GL programs in a frame | 85 (the M1's frame time jumps at about 95) | 54 |
+| Frame at 2433x1520 on an M1 Pro | 5 ms on a street, 8 ms anywhere | 3.7 to 5.0 ms; the Fox 6.0 ms |
+| GPU buffers / textures | 220 MB / 340 MB | 201 / 324 MB; 229 / 327 MB after a tour of the whole map. A room's sign textures leave the GPU when you leave it |
+| JS heap after a collection / live canvases | 135 MB / 75 MB | 131 MB, 135 MB after all six interiors / 57 MB |
+| Download, gzipped | JavaScript 1.35 MB, data 0.95 MB | 1.342 MB in 112 files up to the first frame (gzip -9) / 0.948 MB |
+
+Standard views: spawn by day and night, Tech Tower, street level at (725,755) and (210,268), the Fox
+`cam=1180,50,300,1105,36,225`, `cam=1150,55,600,1050,40,500`, `cam=1300,110,2000,1100,20,1200`, the far west
+`cam=-2112,7,-1205,-2000,10,-1205`, the Connector `cam=612,25,-80,612,5,-600`. Trust the counts more than the ms.
+
+How the frame stays inside them (main.js, `src/core/share.js`, `src/core/shadow.js`):
+- **Shared programs.** After the landmarks are built, `shareMaterials` writes the shaders of several landmark materials
+  into one program, as `if (uBody == 0) {...} else if (uBody == 1) {...}`. You write a landmark's shader as before. It
+  is left alone when its `vertexPars` or `fragmentPars` contain `#if`. After boot do not replace a landmark material's
+  `uniforms` object or its shader text, and keep a uniform's value in the object you passed in (`u.value = ...`):
+  a uniform can have another name in the shared program, so never look one up with `material.uniforms.uMine`.
+- **Draw order.** Opaque objects go front to back within a `renderOrder`, the ground layer last. Characters have
+  `renderOrder` 4 and contact discs 3: an opaque thing that must draw over a disc needs a higher one.
+- **Small things.** A single mesh smaller than 0.25% of its distance (radius; about 8 pixels across at full size) leaves
+  layer 0 and comes back at 0.3%. Do not use `layers` for your own hiding; use `visible`.
+- **Shadows of what stands still.** At the end of boot `shadow.bake` gathers every landmark, building and signal mesh
+  over 20 m in radius that uses the default depth material into shadow-only meshes by square (190 to 760 m). From then
+  on its own mesh casts nothing, so a mesh that moves, hides or changes must be under 20 m in radius, be added to the
+  scene outside `build`, or bring its own depth material; `uncastShadow` on a baked mesh does nothing.
+- **First frame.** Everything is drawn once into one pixel behind the loading screen, so nothing uploads while the
+  player looks round. Just before it, normals and colours of landmarks and signals become 16-bit numbers, and after it
+  their sign canvases shrink to 1x1. With cold shaders (a first visit, or a new GPU driver) this frame blocks the page
+  for 5 to 7 s on an M1 Pro at 97%; main.js says so on the loading screen first. A landmark texture is painted
+  once, in `build`; it cannot be repainted later.
+- **Textures.** A mask of which the shader reads one channel gets `tex.format = THREE.RedFormat` (a quarter of the memory).
 
 ## Coordinates and conventions
 - Metres. Origin = centre of Tech Green (33.77466, -84.39733), ground there y ≈ 0.3 (datum: y = NAVD88 elevation − 284.1 m). +x east, +z south, y up.
@@ -55,7 +97,14 @@ Plain ES modules + three.js r187 (import map: `three`, `three/addons/`). No buil
   `heightAt` exactly (vertex (i, j) is at x = x0 + i*dx, z = z0 + j*dx). `ctx.terrain.ringStats(ring)` gives
   min / median / max ground under a footprint.
 
-## World data (`ctx.world`, decoded from `data/world.json`; (c) OpenStreetMap contributors, ODbL)
+## World data (`ctx.world`; (c) OpenStreetMap contributors, ODbL)
+The game loads `data/world.v2.bin.gz` and `data/terrain.v2.bin.gz`, packed from `data/world.json` and
+`data/terrain.bin.gz` by `python3 tools/bake.py pack`: run that after every edit of world.json by hand.
+`python3 tools/bake.py world` rebakes only the world from `data/raw` (`osm_street.json` and `osm_parts.json`, each with
+its query in a `.q` file, hold the street details and the building parts). A change of the packed layout needs a new
+number in `V` (bake.py), in the `manifest.v2.json` name (data.js) and in `MANIFEST` (tools/build.mjs), so that no old
+cached file meets the new decoder.
+
 All rings are flat `Float32Array [x0, z0, x1, z1, ...]` in metres, not closed, outer rings with positive signed
 area `0.5 * sum(x_i z_{i+1} - x_{i+1} z_i)`, holes negative. Outward normal of an outer edge (dx, dz) is
 `normalize(dz, -dx)`.
@@ -68,6 +117,11 @@ area `0.5 * sum(x_i z_{i+1} - x_{i+1} z_i)`, holes negative. Outward normal of a
 - `roads[]`: `{ id, kind (OSM highway value), name, width, pts (polyline), surface, bridge, tunnel, layer, lanes,
   oneway, footway }`. Tunnels are not drawn. Bridges span the I-75/85 Downtown Connector trench: the terrain under
   them is the trench floor, so bridge decks must be built level between their ends (see ground).
+  Street details, where the source has them: `turnLane, turnF, turnB` (turn lanes), `mph`, `cycle` (0 none, 1 / 2 a
+  two-way cycle track along the left / right kerb, 3 a protected one-way lane at the right kerb), `inL` / `inR` (metres
+  of the carriageway that bike, parking and cycle lanes take left / right of the travel lanes), `track`, `buffer`,
+  `sharrow`, `diagonal`, `busLanes`, `signal`, `island`, `calming`.
+- `stops[]` (stop and yield signs): `{ x, z, heading, all, yield, way }`. `busStops[]`: `{ x, z, name, shelter, bench }`.
 - `areas[]`: `{ id, kind, name, ring, holes, tag }`, kind one of: water, wood, pitch, track, stadium, grass,
   playground, parking, bridge, plaza, sand, dirt, campus, sports, lu_residential, lu_commercial, lu_retail,
   lu_industrial, lu_railway, lu_religious, lu_education, lu_institutional, lu_garages.
@@ -105,6 +159,15 @@ area `0.5 * sum(x_i z_{i+1} - x_{i+1} z_i)`, holes negative. Outward normal of a
 | `report(where, err)` | log an error into `ctx.errors` |
 | `frame`, `time`, `dt` | counters |
 
+### Ground (`ctx.ground`, header of src/modules/ground.js)
+- Heights: `heightAt` is bare terrain, `surfaceAt` terrain or deck, `visibleAt` the mesh you see, `drawnAt` the same
+  with the street or walk lying on it. `collide.groundAt` counts drawn streets, walks and kerbs too. `coverAt` gives the class.
+- `approaches[]`, one per arm of a junction (a service drive can have one): `{ id, node, nx, nz, x, z, tx, tz, hw, l, r,
+  lanes, lw, signal, stop (0 none, 1 stop sign, 2 all-way), rx, rz, sk (bar direction and stretch), bikes (gap in the
+  bar), fork }`. The module also exports `oneLine`.
+- In the road vertices the surface code is negative for concrete (the shader reads `abs(vRoad.w)`).
+- The terrain picks its detail levels in `scene.onBeforeRender`. If you need that hook, keep the old function and call it.
+
 ### Look (`src/core/look.js`)
 ```js
 const mat = ctx.look.litMaterial({
@@ -121,6 +184,8 @@ In `fragmentMain` you have `vWorld`, `n`, `vColor` (if vertex/instance colours),
 fog: windows, lamps, signs), `alpha`, `shadeK` (ambient occlusion multiplier), the noise helpers, `uNight`,
 `uTime`. Lighting is two-tone: lit = albedo x sun tint, shade = albedo x sky multiplier, so pick albedos as the
 real material colour in sunlight. Instanced meshes work as-is (instanceMatrix, instanceColor).
+Lamps light what stands near them through `uLampMap` (trees.js fills it, `lampLight` in look.js reads it); there are no
+light pools on the ground to place. `src/core/cars.js` has the car bodies (`carGeometries`, `carColor`, `CAR_TYPES`).
 For casters with custom vertex code or cut-outs, pass a `ctx.look.depthMaterial({...same vertex options,
 depthMain: 'if (...) discard;'})` as the second argument of `castShadow`.
 
@@ -130,7 +195,7 @@ depthMain: 'if (...) discard;'})` as the second argument of `castShadow`.
 - `resolve(pos, radius, height)` pushes a body out of walls whose span overlaps `[pos.y, pos.y + height]`.
 - `groundAt(x, z, y, stepUp=0.5)`: highest walkable top at most `stepUp` above `y` (roofs and decks are walkable).
 - `segmentHit(ax, ay, az, bx, by, bz)` -> t in [0, 1] (1 = clear): camera pull-in and line of sight.
-- `shapesAt(x, z)`.
+- `shapesAt(x, z)`; `forEach(fn)` calls fn with every live shape (at boot, not in a frame).
 
 ### Avatar and modes (`ctx.avatar`)
 ```
@@ -143,28 +208,32 @@ setMode(name), look (saved character look), buffs: Map name -> { speedMul, until
   `pos`/`yaw`/`vel`, handles its own collision and sets `cam` targets; the rig in player.js eases toward them.
 - player.js owns `walk`, the camera rig (`cameraDrivers.play`), the character, `avatar.applyLook(look)`,
   `avatar.wear(over | null)` (a temporary outfit over the saved look, not saved), `avatar.LOOK_OPTIONS`,
-  `avatar.buffs`, `ctx.characters.make(look)`.
+  `avatar.buffs`, `ctx.characters.make(look)`, `ctx.characters.near` (people near enough to be heard), and
+  `ctx.contact.add(x, y, z, yaw, halfW, halfL, pitch)`: a soft contact shadow for this frame, called every frame.
 - wreck.js owns `wreck`; buzz.js owns `buzz`. Entering a mode hides the walking character (`avatar.object`) and
   shows the mode's own model; leaving restores it.
 
 ### Input (`ctx.input`)
 Actions: forward back left right sprint jump down interact (Q) inventory (E, owned by ui.js) transform (B) fire (F / left click) ability (G /
-right click) ability2 (X) map (M) scan (Tab / T) menu (Esc) horn (H) reset (R) camera (V) slot1-3.
-`held(a)`, `pressed(a)` (one frame), `move {x: right, y: forward}` (keys or stick, length <= 1), `look {dx, dy}`
-(pixels this frame), `zoom`, `state.touch`, `setButtons([{action, label, hidden}])`, `showButton(action, on)`.
+right click) ability2 (X) map (M) scan (Tab / T) menu (Esc) horn (H) reset (R) camera (V) logbook (J) slot1-3.
+`held(a)`, `pressed(a)` (one frame), `press(a)` (as if its key had been tapped), `move {x: right, y: forward}` (keys or stick, length <= 1), `look {dx, dy}`
+(pixels this frame), `zoom`, `state.touch`, `state.arrowLook` (the arrows turn the view: on foot and as Buzz), `setButtons([{action, label, hidden}])`, `showButton(action, on)`.
 Gameplay modules tell the UI which touch buttons they need through `ctx.emit('ui:buttons', {owner, buttons})`;
 the UI merges them.
 
 ### UI (`ctx.ui`; core stub in src/core/ui.js, styled by src/modules/ui.js with the same signatures)
 `banner(title, sub, ms)`, `toast(text, ms)`, `prompt(text | null)`, `panel(id, html | null)` (small HUD panels:
 timers, scores), `choose(title, [{label, value}]) -> Promise(value | null)`, `hasMenus` (true once the UI module
-owns pause / settings). Keep text short; one font, white text, hierarchy by opacity.
+owns pause / settings), `results({kicker, title, value, lines, medal, best, next, again, map})` (the card after a game),
+`reducedMotion`. `map: {x, z, name}` on a results card opens the map at that place. The CSS variable `--ui` (1 to 1.5)
+is the HUD size chosen in Settings: style.js zooms the boxes by it, so divide vw / vh lengths inside them by it. Keep text short; one font, white text, hierarchy by opacity.
 
 ### Interact (`ctx.interact`)
 `add({ id, pos: Vector3 (live), r, label, when?(ctx), use(ctx) })`, `remove(id)`. One prompt at a time; the
 nearest wins; `Q` (or the touch USE button) calls `use`. Show the key as Q in prompts; E opens the inventory.
 
 ### Audio (`ctx.audio`)
+`amb` is the ambience bus (`setAmbience(0..1)` its level; the `ambience` module plays places and hours on it).
 Synthesised only: `tone({type, f, f1, dur, gain, attack, at, dest})`, `noise({dur, gain, filter, f, f1, q,
 attack, at, dest})`, or `ac` / `out` for anything more elaborate. Unlocks on the first gesture; null before that.
 
@@ -176,12 +245,20 @@ Shared named things. The owner sets them; readers must cope with them missing.
 - `nav`, `brittain`, `willage`: `{ pos (door, Vector3), name }` — set by the dining hall landmarks.
 - `tacoBell`: `{ pos }` — set by the taco_bell landmark.
 - `sidewaysGrave`: `{ pos }` — set by the tech_tower landmark.
+- `landmarkTrees`: flat `[x, z, species, scale]` groups a landmark wants planted exactly there.
 - `techTowerT` also carries `face` (compass heading in radians the letter faces).
 
 ### Gameplay hand-offs
-- `ctx.activity`: `null` or `{ name, stop() }`. Only one mission, round or race runs at a time. Before starting one,
+- `ctx.games` (games.js, described in its header): register, claim, countdown and finish a game with it. With `?only=`
+  a game module also needs `games`.
+- `ctx.activity`: `null` or `{ name, stop(), timed?, allow?, maxSpeed? }`. Only one mission, round or race runs at a time. Before starting one,
   check it; if another is running, offer `ctx.ui.choose('Quit <name>?', ...)` and call its `stop()` on yes. Set it
   when yours starts and set it back to `null` when yours ends or is stopped.
+- `ctx.camOverride = { pos, look }` (Vector3s) is a fixed or game camera; `null` gives the view back. `camera.fov` may change
+  with it.
+- `ctx.multiplayer` (only where there is a server): `{ name, setName(text) }`.
+- Save keys in use: look, hour, quality, autoQuality, settings, hotbar, pin, log, pos, guide, hints, games, dining, traditions, rockets,
+  teamVehicles.
 - `ctx.wreck` (wreck.js): `{ object, pos, yaw, speed, occupied, park(pos, yaw) }`.
 - `ctx.buzz` (buzz.js): `{ active, carry(object3d), drop() -> object3d | null, carrying }`. `carry` reparents the
   object under Buzz (it dangles below); `drop` hands it back, detached.
@@ -198,8 +275,10 @@ export function update(dt, ctx) {}   // optional, keep it tiny
 ```
 - `osmIds` are removed from the procedural building pass and from collision (parts whose outline is listed go
   too). A road id (a footbridge the landmark builds itself) is also left out of the ground pass. Add your own colliders with `ctx.collide` (ids prefixed with your key).
+- `meta.minor`: modelled, but drawn and named as an ordinary building. `meta.keepNames`: its OSM names stay as places.
+- Set `ring.grassOk = true` on a `ctx.treeless` ring where grass tufts may still grow (a lawn).
 - Budget: about 20k triangles and at most 3 draw calls per landmark (merge into 1-3 meshes, share materials;
-  Bobby Dodd Stadium and frat row may use up to 60k and 6 calls). Model what reads at 20-60 m; paint smaller
+  Bobby Dodd Stadium and frat row may use up to 60k and 6 calls), and one sign atlas of at most 1024x1024. Model what reads at 20-60 m; paint smaller
   detail in the shader. Offset coplanar faces a few centimetres instead of polygon-offset hacks.
 - `meta.facts` (2-4 short lines) feed the Tech Scan overlay; `meta.anchor` is where the title flyover circles.
 - Research notes and real photos: `research/<topic>.md` (photos listed there were viewed; re-view them).

@@ -1050,6 +1050,7 @@ export async function build(ctx) {
   if (!ATLAS.tex) {
     const at = new THREE.CanvasTexture(ATLAS.cv);
     at.colorSpace = THREE.NoColorSpace;
+    at.format = THREE.RedFormat;   // the shader reads one channel: a quarter of the memory
     at.anisotropy = Math.min(8, maxAniso);
     at.minFilter = THREE.LinearMipmapLinearFilter;
     ATLAS.tex = at;

@@ -8,7 +8,7 @@
 //   billboard blob (far, one static mesh), crossfaded per tree with screen dither; near and mid re-picked every
 //   25 m of camera travel. Shadows: leaf cards within ~45 m, a lumpy crown stand-in beyond (shadow pass only).
 // - Grass tufts in clumps near the camera. GT lamp posts (some with navy and Tech Gold banners), benches, bins and
-//   bike racks; lamps glow at night with a soft pool of light on the ground.
+//   bike racks. Every lamp goes into the lamp map (U.uLampMap), from which look.js lights all that stands near it.
 import * as THREE from 'three';
 import { inRing } from '../ui/places.js';
 
@@ -123,11 +123,15 @@ function quad2(G, P, n, col, flex) {
 const IGN = 'float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }';
 const TREE_VPARS = /* glsl */ `
 uniform vec4 uLod;
-uniform float uCardR;
 varying vec2 vUv;
 varying float vFadeA;
 varying float vFadeB;
-varying float vSeed;`;
+varying float vSeed;
+#ifdef SHADOW
+uniform float uCardR;
+uniform vec4 uShadowParams;
+varying vec3 vCut;
+#endif`;
 const TREE_VWORLD = /* glsl */ `
   vec3 base = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
   vSeed = hash2(floor(base.xz * 1.3));
@@ -139,12 +143,13 @@ const TREE_VWORLD = /* glsl */ `
   float dCam = distance(base, uCamPos);
   vFadeA = clamp((dCam - uLod.x - (vSeed - 0.5) * uLod.y) / 6.0 + 0.5, 0.0, 1.0);
   vFadeB = clamp((dCam - uLod.z - (vSeed - 0.5) * uLod.w) / 16.0 + 0.5, 0.0, 1.0);
-  // Shadow pass: leaf cards cast within uCardR, the crown stand-in beyond (collapsed triangles draw nothing).
-#ifdef CARD_SHADOW
-  if (dCam > uCardR + (vSeed - 0.5) * 16.0) wp.xyz = base;
-#endif
-#ifdef PROXY_SHADOW
-  if (dCam <= uCardR + (vSeed - 0.5) * 16.0) wp.xyz = base;
+  // Shadow pass: leaf cards (SHADOW 0) cast within uCardR, the crown stand-in (SHADOW 1) beyond (collapsed triangles draw
+  // nothing). Over the last 6 m each texel takes one or the other, by its place from the tree's foot, so the pattern
+  // stays put when the map slides along with the player.
+#ifdef SHADOW
+  vec4 foot = projectionMatrix * viewMatrix * vec4(base, 1.0);
+  vCut = vec3(floor((foot.xy * 0.5 + 0.5) / uShadowParams.x), clamp((dCam - uCardR - (vSeed - 0.5) * 16.0) / 6.0 + 1.0, 0.0, 1.0));
+  if (vCut.z == 1.0 - float(SHADOW)) wp.xyz = base;
 #endif`;
 const TREE_FPARS = /* glsl */ `
 uniform sampler2D uLeaf;
@@ -153,6 +158,10 @@ varying float vFadeA;
 varying float vFadeB;
 varying float vSeed;
 ${IGN}
+#ifdef SHADOW
+varying vec3 vCut;
+bool shadowCut() { return (ign(gl_FragCoord.xy - vCut.xy) < vCut.z) == (SHADOW == 0); }
+#endif
 bool tierCut() {
   float d = ign(gl_FragCoord.xy);
 #if TIER == 0
@@ -336,6 +345,18 @@ export async function init(ctx) {
     return null;
   }
 
+  // Juniper St's bike lane is a way of its own with planters between it and the street (ground.js planters). A post or
+  // trunk on the lane or on that strip (to the lane's left) goes to the sidewalk behind the lane.
+  const bikeways = world.roads.filter((r) => /^Juniper St One-Way/.test(r.name));
+  function offStrip(x, z) {
+    for (const { pts: p, width } of bikeways) for (let i = 0; i + 3 < p.length; i += 2) {
+      const ax = p[i], az = p[i + 1], dx = p[i + 2] - ax, dz = p[i + 3] - az, L = Math.hypot(dx, dz);
+      const s = ((x - ax) * dx + (z - az) * dz) / L, u = ((x - ax) * dz - (z - az) * dx) / L, out = -(width / 2 + 1.1);   // s along, u to the left
+      if (s >= -1 && s <= L + 1 && u > out && u < 5.5) return [ax + (dx * s + dz * out) / L, az + (dz * s - dx * out) / L];
+    }
+    return [x, z];
+  }
+
   // ================================================================ placement
   const OAK = 0, MAG = 1, CREPE = 2, PINE = 3;
   const SPEC = [{ R: 7.5, gap: 5.0 }, { R: 4.6, gap: 3.6 }, { R: 3.0, gap: 2.6 }, { R: 4.0, gap: 3.2 }];
@@ -373,7 +394,8 @@ export async function init(ctx) {
       if (l) l.push(r); else TL.set(k, [r]);
     }
   }
-  const treeless = (x, z) => (TL.get(okey(Math.floor(x / TLC), Math.floor(z / TLC))) || []).some((r) => inRing(r, x, z));
+  const ringsAt = (x, z) => (TL.get(okey(Math.floor(x / TLC), Math.floor(z / TLC))) || []).filter((r) => inRing(r, x, z));
+  const treeless = (x, z) => ringsAt(x, z).length > 0;
   // ty: the height a tree stands at, or NaN for the terrain. Only landmark trees on a lid set it (the 5th Street
   // Bridge's planters stand on the deck, not on the motorway under it). Under a road bridge (BeltLine trees under
   // Highland Ave) a tree stays on the ground, so plain bridge decks do not count.
@@ -381,6 +403,7 @@ export async function init(ctx) {
   const lids = (ctx.ground?.decks || []).filter((d) => d.kind === 'lid');
   const lidY = (x, z) => { for (const d of lids) if (inRing(d.ring, x, z)) return d.heightAt(x, z); return NaN; };
   function plant(x, z, mix, mapped = false, grate = false) {   // grate: a street tree in a paved sidewalk
+    [x, z] = offStrip(x, z);
     if (treeless(x, z) || !Number.isNaN(lidY(x, z))) return false;   // generic trees would stand under a lid, at the terrain
     let h = hash(x, z, 11), sp = 0;
     while (sp < 3 && h >= mix[sp]) { h -= mix[sp]; sp++; }
@@ -407,10 +430,13 @@ export async function init(ctx) {
   function putProp(type, x, z, yaw) {
     const o = offRoad(x, z);
     if (!o) return;
-    [x, z] = o;
+    [x, z] = offStrip(o[0], o[1]);
     // not on a bridge or lid deck (or a raised street lane): the prop would stand at the terrain under it
     if (ctx.ground?.surfaceAt && ctx.ground.surfaceAt(x, z) - ctx.heightAt(x, z) > 0.3) return;
-    PROPS[type].push(x, ctx.collide.groundAt(x, z, ctx.heightAt(x, z) + 0.3, 0), z, yaw); occupy(x, z, 1.2);   // on landmark paving too
+    const y = ctx.collide.groundAt(x, z, ctx.heightAt(x, z) + 0.3, 0);   // on landmark paving too
+    // not inside a building (landmarks and corrected footprints reach past the class raster); posts are narrower
+    if (ctx.collide.shapesAt(x, z).some((s) => s.bottom < y + 1 && s.top > y + 3 && Math.max(s.maxx - s.minx, s.maxz - s.minz) > 1.5)) return;
+    PROPS[type].push(x, y, z, yaw); occupy(x, z, 1.2);
     if (type === 'lamp' || type === 'banner' || type === 'street') { const k = Math.floor(x / LG) * 65536 + Math.floor(z / LG), l = lamps.get(k); if (l) l.push(x, z); else lamps.set(k, [x, z]); }
   }
   function lampRoom(x, z) {
@@ -430,6 +456,7 @@ export async function init(ctx) {
     return hash(x, z, 52) * TAU;
   }
   for (const p of world.props) {
+    if (treeless(p.x, p.z)) continue;   // the landmark there places its own
     if (p.k === 'lamp') putProp('lamp', p.x, p.z, 0);
     else if (p.k === 'bench') putProp('bench', p.x, p.z, faceWalk(p.x, p.z));
     else if (p.k === 'bin') putProp('bin', p.x, p.z, hash(p.x, p.z, 51) * TAU);
@@ -484,8 +511,11 @@ export async function init(ctx) {
   // Landmarks light their own frontages (Star Metals, the Interlock, the BeltLine): no city light within 12 m of one
   // of their lamp posts (colliders named '<key>:lamp...'). Only searched near a landmark's anchor.
   const lmAnchors = [...(ctx.landmarks?.values() || [])].map((l) => l.meta?.anchor).filter(Boolean);
+  const lmLamps = [];
+  ctx.collide.forEach((p) => { if (/:lamp/.test(p.id)) lmLamps.push(p); });
   function nearLandmarkLamp(x, z) {
     if (!lmAnchors.some(([ax, az]) => Math.abs(ax - x) < 350 && Math.abs(az - z) < 350)) return false;
+    if (!lmLamps.some((p) => p.minx < x + 12 && p.maxx > x - 12 && p.minz < z + 12 && p.maxz > z - 12)) return false;
     for (let dx = -12; dx <= 12; dx += 0.3) for (let dz = -12; dz <= 12; dz += 0.3) {
       if (dx * dx + dz * dz > 144) continue;
       for (const s of ctx.collide.shapesAt(x + dx, z + dz)) if (/:lamp/.test(s.id)) return true;
@@ -615,9 +645,10 @@ export async function init(ctx) {
   function skeleton(sp, G, rnd) {
     const [b0, b1] = BARK[sp], tips = [], limbs = [];   // limbs: [from, to, radius], kept by the mid tier
     if (sp === OAK) {   // willow oak: short trunk, six scaffold limbs, broad rounded crown
-      tube(G, V(0, -0.4, 0), V(0.05, 1.1, 0), 0.62, 0.45, 7, b0, b0);
+      tube(G, V(0, -0.4, 0), V(0.01, 0.3, 0), 1.0, 0.64, 10, b0, b0);   // root flare
+      tube(G, V(0.008, 0.25, 0), V(0.05, 1.1, 0), 0.64, 0.47, 10, b0, b0);   // each section starts inside the one below: their rings lean apart
       const top = V(0.25, 5.0, 0.12);
-      tube(G, V(0.05, 1.1, 0), top, 0.45, 0.36, 7, b0, b1, 0, 0.02);
+      tube(G, V(0.047, 1.05, 0), top, 0.47, 0.36, 10, b0, b1, 0, 0.02);
       for (let i = 0; i < 6; i++) {
         const az = (i / 6) * TAU + rnd() * 0.7, tilt = 0.35 + rnd() * 0.5, L = 7 + rnd() * 2.5;
         const s = V(0.2 * rnd(), 4.2 + rnd() * 2.3, 0.1 * rnd());
@@ -648,7 +679,7 @@ export async function init(ctx) {
         const y = 1.5 + (i / (nb - 1)) * 10, az = i * 2.39996 + rnd() * 0.5;
         const reach = 4.6 * Math.pow(1 - (y - 1.5) / 11.5, 0.7) * (0.8 + rnd() * 0.3) + 0.7;
         const s = V(0, y, 0), e = s.clone().addScaledVector(dirFrom(az, 1.2 - 0.03 * i), reach);
-        tube(G, s, e, 0.1, 0.03, 3, b1, b1, 0.05, 0.35);
+        tube(G, s, s.clone().lerp(e, 0.7), 0.1, 0.04, 3, b1, b1, 0.05, 0.25);   // ends inside the leaves
         tips.push(e, s.clone().lerp(e, 0.45).add(V(0, 0.5, 0)));
       }
       tips.push(V(0, 13, 0));
@@ -679,7 +710,7 @@ export async function init(ctx) {
       const y = 13.6 + (i / 11) * 8.8 + rnd() * 0.6, az = i * 2.39996 + rnd() * 0.8;
       const s = V(0.08, y, 0.03), L = 3.9 - (y - 13.5) * 0.24 + rnd() * 0.9;
       const e = s.clone().addScaledVector(dirFrom(az, 1.25 - (y - 13.5) * 0.05), L);
-      tube(G, s, e, 0.1, 0.03, 3, b1, b1, 0.05, 0.3);
+      tube(G, s, s.clone().lerp(e, 0.7), 0.1, 0.04, 3, b1, b1, 0.05, 0.2);   // ends inside the needles
       tips.push(e.add(V(0, 0.4, 0)), s.clone().lerp(e, 0.55).add(V(0, 0.3, 0)));
     }
     tips.push(V(0.05, 23.9, 0));
@@ -704,6 +735,7 @@ export async function init(ctx) {
 
   function makeSpecies(sp) {
     const rnd = mulberry(1000 + sp * 77), G = new Geo(), S = skeleton(sp, G, rnd);
+    if (sp === CREPE) for (let i = 0; i < G.t.length; i += 2) G.t[i] = -2;   // uv.x -2: smooth bark
     const cl = [];
     S.tips.forEach((t, g) => {
       const out = V(t.x, 0, t.z);
@@ -821,9 +853,18 @@ export async function init(ctx) {
       if (tierCut()) discard;
       if (ign(gl_FragCoord.yx) < clamp((4.5 - distance(vWorld, uCamPos)) / 3.0, 0.0, 1.0)) discard;   // dissolve within 4.5 m of the camera: never a screen full of leaves
       n = normalize(vNormalW);   // spherical crown normals: no back-face flip
-      if (vUv.x >= 0.0) {
+      float dc = distance(vWorld, uCamPos);
+      if (vUv.x < 0.0) {
+        if (vUv.x > -1.5 && dc < 36.0) {   // bark ridges, the fine ones only close up; |angle| so there is no seam
+          float a = abs(atan(n.z, n.x + 1e-4));
+          float rg = 0.6 * mix(vnoise(vec2(a * 11.5 + vSeed * 50.0, vWorld.y * 1.1)), 0.5, smoothstep(16.0, 36.0, dc))
+            + 0.4 * mix(vnoise(vec2(a * 25.0, vWorld.y * 3.7 + vSeed * 90.0)), 0.5, smoothstep(6.0, 16.0, dc));
+          albedo *= 0.625 + 0.75 * smoothstep(0.3, 0.7, rg);
+        }
+      } else {
         vec4 lf = texture(uLeaf, vUv);
-        if (lf.a < leafCut()) discard;
+        // a card seen edge-on is a splinter, not leaves
+        if (lf.a < leafCut() || abs(dot(normalize(cross(dFdx(vWorld), dFdy(vWorld))), vWorld - uCamPos)) < 0.16 * dc) discard;
         albedo = vColor * (0.62 + 0.6 * lf.r);
         vec3 bloom = mix(vec3(0.80, 0.16, 0.36), vec3(0.55, 0.36, 0.78), step(0.55, fract(vSeed * 7.0)));
         albedo = mix(albedo, bloom * (0.7 + 0.4 * lf.r), lf.g * step(0.6, vSeed));   // October: a few crepe myrtles still in bloom
@@ -831,10 +872,10 @@ export async function init(ctx) {
       }`,
   });
   const nearDepth = look.depthMaterial({
-    ...treeOpts(0, { CARD_SHADOW: 1 }),
-    depthMain: 'if (tierCut() || (vUv.x >= 0.0 && texture(uLeaf, vUv).a < leafCut())) discard;',
+    ...treeOpts(0, { SHADOW: 0 }),
+    depthMain: 'if (shadowCut() || (vUv.x >= 0.0 && texture(uLeaf, vUv).a < leafCut())) discard;',
   });
-  const proxyDepth = look.depthMaterial({ ...treeOpts(1, { PROXY_SHADOW: 1 }), side: THREE.FrontSide });
+  const proxyDepth = look.depthMaterial({ ...treeOpts(1, { SHADOW: 1 }), side: THREE.FrontSide, depthMain: 'if (shadowCut()) discard;' });
   const farMat = look.litMaterial({
     vertexColors: true, uniforms: { uLod },
     vertexPars: 'attribute vec3 aR; uniform vec4 uLod; varying vec2 vUv; varying float vFadeB; varying float vSeed;',
@@ -1000,7 +1041,7 @@ export async function init(ctx) {
     return out;
   }
   function pickTrees(open = false) {   // open: skip the shadow-box test (the sun is about to jump)
-    const p = camera.position, L = uLod.value, M = 32, S = ctx.U.uSunDir.value;
+    const p = camera.position, L = uLod.value, M = 27, S = ctx.U.uSunDir.value;   // M: the 25 m of travel between picks
     if (open) shSun.set(0, 0, 0); else shSun.copy(S);   // open: force the boxed re-pick next frame, once the new sun is set
     shR.set(0, Math.abs(S.y) > 0.995 ? 0 : 1, Math.abs(S.y) > 0.995 ? -1 : 0).cross(S).normalize();   // shadow camera right and up
     shU.crossVectors(S, shR);
@@ -1025,14 +1066,12 @@ export async function init(ctx) {
   // ================================================================ grass tufts
   function tuftGeo() {
     const G = new Geo(), rnd = mulberry(77), white = new THREE.Color(1, 1, 1);
-    for (let b = 0; b < 7; b++) {
-      const a = rnd() * TAU, lean = 0.15 + rnd() * 0.35, h = 0.17 + rnd() * 0.15, w = 0.025 + rnd() * 0.015;
-      const ox = Math.cos(a) * 0.09 * rnd(), oz = Math.sin(a) * 0.09 * rnd(), dx = Math.cos(a), dz = Math.sin(a);
-      const bl = V(ox + dz * w, 0, oz - dx * w), br = V(ox - dz * w, 0, oz + dx * w);
-      const ml = V(ox + dx * lean * h * 0.4 + dz * w * 0.6, h * 0.55, oz + dz * lean * h * 0.4 - dx * w * 0.6);
-      const mr = V(ox + dx * lean * h * 0.4 - dz * w * 0.6, h * 0.55, oz + dz * lean * h * 0.4 + dx * w * 0.6);
-      const tp = V(ox + dx * lean * h, h, oz + dz * lean * h), nm = V(dx * 0.35, 1, dz * 0.35).normalize();
-      for (const [p, f] of [[bl, 0], [br, 0], [mr, 0.55], [bl, 0], [mr, 0.55], [ml, 0.55], [ml, 0.55], [mr, 0.55], [tp, 1]]) G.v(p, nm, white, f, 0, 0);
+    for (let b = 0; b < 12; b++) {   // short one-triangle blades, spread wide enough for tufts to run together
+      const a = rnd() * TAU, lean = 0.2 + rnd() * 0.5, h = 0.06 + rnd() * 0.08, w = 0.006 + rnd() * 0.006, r = 0.28 * Math.sqrt(rnd()), o = rnd() * TAU;
+      const ox = Math.cos(o) * r, oz = Math.sin(o) * r, dx = Math.cos(a), dz = Math.sin(a), nm = V(dx * 0.35, 1, dz * 0.35).normalize();
+      G.v(V(ox + dz * w, 0, oz - dx * w), nm, white, 0, 0, 0);
+      G.v(V(ox - dz * w, 0, oz + dx * w), nm, white, 0, 0, 0);
+      G.v(V(ox + dx * lean * h, h, oz + dz * lean * h), nm, white, 1, 0, 0);
     }
     return G.build();
   }
@@ -1043,14 +1082,16 @@ export async function init(ctx) {
   const tuftAttr = new THREE.InstancedBufferAttribute(new Float32Array(GRASS_CAP * 4), 4).setUsage(THREE.DynamicDrawUsage);
   grassGeo.setAttribute('aT', tuftAttr);
   grassGeo.instanceCount = 0;
-  const uGrassR = { value: 45 };
+  // Each tuft has its own reach, uGrassR * (0.25 .. 1), most of them short: dense at your feet, thin further out.
+  const uGrassR = { value: 45 }, tuftR = (w) => 0.25 + 0.75 * ((w * 7.31) % 1) ** 4;
   const grassMat = look.litMaterial({
     vertexColors: true, side: THREE.DoubleSide,
     uniforms: { uGrassR, uLawn: { value: look.linV('#6B9A45') } },
     vertexPars: 'attribute vec4 aT; uniform float uGrassR; varying float vH; varying float vSd;',
     vertexMain: /* glsl */ `
       float an = aT.w * 6.2832, cs = cos(an), sn = sin(an);
-      float sc = (0.7 + 0.6 * fract(aT.w * 13.7)) * (1.0 - smoothstep(uGrassR * 0.6, uGrassR, distance(aT.xyz, uCamPos)));
+      float reach = fract(aT.w * 7.31); reach *= reach; reach = uGrassR * (0.25 + 0.75 * reach * reach);
+      float sc = (0.7 + 0.6 * fract(aT.w * 13.7)) * (1.0 - smoothstep(reach * 0.6, reach, distance(aT.xyz, uCamPos)));
       transformed = vec3(cs * position.x - sn * position.z, position.y, sn * position.x + cs * position.z) * sc + aT.xyz;
       objectNormal = vec3(cs * normal.x - sn * normal.z, normal.y, sn * normal.x + cs * normal.z);
       vH = color.a; vSd = aT.w;`,
@@ -1064,22 +1105,24 @@ export async function init(ctx) {
   const grass = new THREE.Mesh(grassGeo, grassMat);
   grass.frustumCulled = false;
   ctx.addLayer('grass', grass);
+  const tuftOk = (x, z) => { const r = ringsAt(x, z); return r.length ? r.every((q) => q.grassOk) : (clsAt(x, z) & 15) !== K_BLDG; };
   const isGrass = cover
-    ? (x, z) => cover(x, z) === 'grass' && !onHard(x, z, 0.3) && (clsAt(x, z) & 15) !== K_BLDG && !treeless(x, z)
+    ? (x, z) => cover(x, z) === 'grass' && !onHard(x, z, 0.3) && tuftOk(x, z)
     : (x, z) => { const G = gridAt(x, z), k = cellOf(G, x, z); if (k < 0 || G.hard[k] < 4) return false; const c = G.cls[k], kk = c & 15; return (kk === K_LAWN || (kk === 0 && (c & (F_CAMPUS | F_HOME)) !== 0)) && !treeless(x, z); };
   const chunks = new Map();
   function chunk(ci, cj) {
     const key = ci * 65536 + cj;
     let a = chunks.get(key);
     if (a) return a;
-    const out = [], S = 0.8;
+    const out = [], S = 0.5;
     for (let u = 0; u < CH / S; u++) for (let v = 0; v < CH / S; v++) {
       const x = ci * CH + (u + hash(ci * 40 + u, cj * 40 + v, 41)) * S, z = cj * CH + (v + hash(ci * 40 + u, cj * 40 + v, 42)) * S;
-      if (noise(x * 0.23, z * 0.23) * 0.65 + noise(x * 0.9, z * 0.9) * 0.35 < 0.5 || !isGrass(x, z)) continue;
-      out.push(x, ctx.heightAt(x, z), z, hash(x, z, 43));
+      if (noise(x * 0.23, z * 0.23) * 0.65 + noise(x * 0.9, z * 0.9) * 0.35 < 0.42 || !isGrass(x, z) || inMulch(x, z)) continue;
+      out.push([x, ctx.heightAt(x, z), z, hash(x, z, 43)]);
     }
     if (chunks.size > 3000) chunks.clear();
-    chunks.set(key, (a = new Float32Array(out)));
+    out.sort((p, q) => tuftR(q[3]) - tuftR(p[3]));   // longest reach first: pickGrass stops early in far chunks
+    chunks.set(key, (a = new Float32Array(out.flat())));
     return a;
   }
   function pickGrass() {
@@ -1089,10 +1132,16 @@ export async function init(ctx) {
       for (let ci = Math.floor((p.x - R) / CH); ci <= Math.floor((p.x + R) / CH); ci++) {
         for (let cj = Math.floor((p.z - R) / CH); cj <= Math.floor((p.z + R) / CH); cj++) {
           const dx = Math.max(ci * CH - p.x, 0, p.x - (ci + 1) * CH), dz = Math.max(cj * CH - p.z, 0, p.z - (cj + 1) * CH);
-          if (dx * dx + dz * dz > R * R) continue;
-          const a = chunk(ci, cj), m = Math.min(a.length, (GRASS_CAP - cnt) * 4);
-          arr.set(a.subarray(0, m), cnt * 4);
-          cnt += m / 4;
+          const d2 = dx * dx + dz * dz;
+          if (d2 > R * R) continue;
+          const a = chunk(ci, cj);
+          for (let i = 0; i < a.length && cnt < GRASS_CAP; i += 4) {
+            const r = R * tuftR(a[i + 3]) + 3, x = a[i] - p.x, y = a[i + 1] - p.y, z = a[i + 2] - p.z;   // + 3 m: the travel until the next pick
+            if (d2 > r * r) break;
+            if (x * x + y * y + z * z > r * r) continue;
+            for (let q = 0; q < 4; q++) arr[cnt * 4 + q] = a[i + q];
+            cnt++;
+          }
         }
       }
     }
@@ -1162,12 +1211,27 @@ export async function init(ctx) {
     fragmentPars: 'varying float vGlow;',
     fragmentMain: 'albedo *= 1.0 - 0.5 * uNight * vGlow; emissive = vec3(1.0, 0.74, 0.42) * 2.4 * uNight * vGlow;',
   });
-  const poolMat = look.unlitMaterial({
-    fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: [-2, -8],
-    vertexPars: 'varying vec2 vQ;', vertexMain: 'vQ = position.xy;',
-    fragmentPars: 'varying vec2 vQ;',
-    fragmentMain: 'float f = 1.0 - smoothstep(0.0, 1.0, length(vQ)); albedo = vec3(0.0); emissive = vec3(1.0, 0.72, 0.4) * f * f * 0.11 * uNight;',
-  });
+  // Mulch rings at the trunks on campus lawns: one low cone each, every corner just over the ground (which folds every
+  // 5 m). pickProps copies the ones near the camera into one mesh. (A changing index stalled frames for 0.5 s.)
+  const MU = 14, MCAP = 400, mulchP = [], mulchN = [];   // corners round a ring, rings drawn, positions and normals of all rings
+  const mulch = [], ringed = new Uint8Array(n), mulchR = (i) => (TS[i] === OAK ? 1.6 : 1) * Math.hypot(TA[i], TB[i]);   // tree indices; an oak's root flare is wide
+  for (let i = 0; i < n; i++) {
+    const x = TX[i], z = TZ[i], c = clsAt(x, z);
+    if (TS[i] !== CREPE && c & F_CAMPUS && (c & 15) !== K_WOOD && cover && cover(x, z) === 'grass' && !onHard(x, z, Math.min(2, 1.2 * mulchR(i) + 0.1))) {
+      const R = 1.1 * mulchR(i), y0 = ctx.heightAt(x, z), up = TY[i] - y0;
+      let poke = false;   // a sharp fold that would come up through the cone (1 tree in 80): no ring
+      for (let k = 0; k < MU * 2; k++) {
+        const a = (k / MU / 2) * TAU, dx = R * Math.cos(a), dz = R * Math.sin(a), rim = ctx.heightAt(x + dx, z + dz) + 0.02;
+        for (const t of [0.3, 0.5, 0.7, 0.85]) poke ||= ctx.heightAt(x + dx * t, z + dz * t) > (y0 + 0.09) * (1 - t) + rim * t;
+      }
+      if (poke) continue;
+      for (let k = 0; k < MU * 2; k++) {   // outer corner, middle (closed: a trunk close to the camera is see-through)
+        const a = ((k >> 1) / MU) * TAU, r = (k & 1 ? 0.01 : 1.1) * mulchR(i), px = x + r * Math.cos(a), pz = z + r * Math.sin(a);
+        mulchP.push(px, ctx.heightAt(px, pz) + up + (k & 1 ? 0.09 : 0.02), pz); mulchN.push(...ctx.terrain.normalAt(px, pz, V()));
+      }
+      ringed[i] = 1; mulch.push(i);
+    }
+  }
   const propGroup = new THREE.Group();
   const KINDS = { lamp: lampGeo(false), banner: lampGeo(true), street: streetGeo(), bench: benchGeo(), bin: binGeo(), bikes: bikesGeo() };
   const propMesh = {};
@@ -1179,19 +1243,56 @@ export async function init(ctx) {
     propGroup.add(propMesh[k]);
     ctx.castShadow(propMesh[k]);
   }
-  const lampCount = (PROPS.lamp.length + PROPS.banner.length + PROPS.street.length) / 4;
-  const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), poolMat, Math.max(1, lampCount));
-  pools.count = 0;
-  pools.frustumCulled = false;
-  propGroup.add(pools);
+  // The lamp map (U.uLampMap, read by lampLight in look.js, which explains the bytes): for each 10 m cell the four
+  // lamps that reach it best.
+  {
+    const CL = 10, { x0, z0, xMax, zMax } = ctx.terrain, nx = Math.ceil((xMax - x0) / CL), nz = Math.ceil((zMax - z0) / CL);
+    const d = new Uint8Array(nx * nz * 16), best = new Float32Array(nx * nz * 4);
+    const light = (x, y, z, street) => {
+      const R = street ? 18 : 13;   // as in lampLight
+      for (let j = Math.max(0, Math.floor((z - R - z0) / CL)); j <= Math.min(nz - 1, Math.floor((z + R - z0) / CL)); j++) {
+        for (let i = Math.max(0, Math.floor((x - R - x0) / CL)); i <= Math.min(nx - 1, Math.floor((x + R - x0) / CL)); i++) {
+          const dx = x - x0 - (i + 0.5) * CL, dz = z - z0 - (j + 0.5) * CL, k = (j * nx + i) * 4;
+          const f = 1 - Math.hypot(Math.max(0, Math.abs(dx) - CL / 2), Math.max(0, Math.abs(dz) - CL / 2)) / R;
+          let q = k + 4;   // its place among the cell's four, strongest first
+          while (q > k && f > best[q - 1]) q--;
+          if (q === k + 4) continue;
+          best.copyWithin(q + 1, q, k + 3); d.copyWithin(q * 4 + 4, q * 4, k * 4 + 12);
+          best[q] = f;
+          [dx / 0.25 + 128, dz / 0.25 + 128, (y + 40) * 2, street ? 255 : 128].forEach((v, b) => { d[q * 4 + b] = clamp(Math.round(v), 0, 255); });
+        }
+      }
+    };
+    for (const k of ['lamp', 'banner']) for (let i = 0, l = PROPS[k]; i < l.length; i += 4) light(l[i], l[i + 1], l[i + 2], false);
+    for (let i = 0, l = PROPS.street; i < l.length; i += 4) light(l[i] + Math.sin(l[i + 3]) * 2.2, l[i + 1], l[i + 2] - Math.cos(l[i + 3]) * 2.2, true);   // under the head
+    // Lamp posts that landmarks built: colliders named '<key>:lamp...', as tall as the post.
+    ctx.collide.forEach?.((s) => {
+      if (!/:lamp/.test(s.id)) return;
+      const x = (s.minx + s.maxx) / 2, z = (s.minz + s.maxz) / 2, tall = s.top - ctx.collide.groundAt(x, z, s.top - 1, 0) > 7;
+      light(x, s.top - (tall ? 8.6 : 4.2), z, tall);
+    });
+    const t = new THREE.DataTexture(d, nx * 4, nz);
+    t.needsUpdate = true;
+    ctx.U.uLampMap.value = t; ctx.U.uLampOrg.value.set(x0, z0);
+  }
+  const MG = new Geo(), BROWN = lin('#5A4632'), zero = V();
+  for (let v = 0; v < MCAP * MU * 2; v++) MG.add(zero, zero, BROWN, 0, 0, 0);
+  for (let j = 0; j < MCAP; j++) for (let k = 0, b = j * MU * 2; k < MU; k++) {
+    const o = b + k * 2, q = b + ((k + 1) % MU) * 2;
+    MG.i.push(o, q + 1, q, o, o + 1, q + 1);
+  }
+  const mulchGeo = MG.build();
+  for (const k of ['position', 'normal']) mulchGeo.getAttribute(k).setUsage(THREE.DynamicDrawUsage);
+  const mulchMesh = new THREE.InstancedMesh(mulchGeo, furnMat, 1);   // one instance: furnMat keeps its one GL program
+  mulchMesh.setMatrixAt(0, new THREE.Matrix4());
+  mulchMesh.frustumCulled = false;
+  propGroup.add(mulchMesh);
   ctx.addLayer('props', propGroup);
   freeze(propGroup);
-  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _n = new THREE.Vector3(), _up = new THREE.Vector3(0, 0, 1);
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
   let propR = 300;
-  const groundY = (x, z) => (ctx.ground?.visibleAt ? ctx.ground.visibleAt(x, z) : ctx.heightAt(x, z));   // on the street ribbon
   function pickProps() {
     const p = camera.position, R2 = propR * propR;
-    let pc = 0;
     for (const [k, list] of Object.entries(PROPS)) {
       const m = propMesh[k];
       let c = 0;
@@ -1200,18 +1301,21 @@ export async function init(ctx) {
         if (dx * dx + dy * dy + dz * dz > R2) continue;
         _q.setFromAxisAngle(_s.set(0, 1, 0), -list[i + 3]);
         m.setMatrixAt(c++, _m.compose(_p.set(list[i], list[i + 1], list[i + 2]), _q, _s.set(1, 1, 1)));
-        if (k === 'lamp' || k === 'banner' || k === 'street') {   // light pool: a disc tilted to the terrain
-          const st = k === 'street', px = list[i] + (st ? Math.sin(list[i + 3]) * 2.2 : 0), pz = list[i + 2] - (st ? Math.cos(list[i + 3]) * 2.2 : 0);
-          ctx.terrain.normalAt(px, pz, _n);
-          _q.setFromUnitVectors(_up, _n);
-          pools.setMatrixAt(pc++, _m.compose(_p.set(px, (st ? groundY(px, pz) : list[i + 1]) + 0.06, pz), _q, _s.set(st ? 9 : 6.5, st ? 9 : 6.5, 1)));
-        }
       }
       m.count = c;
       m.instanceMatrix.needsUpdate = true;
     }
-    pools.count = pc;
-    pools.instanceMatrix.needsUpdate = true;
+    const P = mulchGeo.getAttribute('position'), N = mulchGeo.getAttribute('normal'), L = MU * 6;
+    const MR = 120;   // at every quality: nearer, a ring would pop in before a walker's eyes
+    let c = 0;
+    for (let j = 0; j < mulch.length && c < MCAP; j++) {
+      const i = mulch[j], dx = TX[i] - p.x, dy = TY[i] - p.y, dz = TZ[i] - p.z;
+      if (dx * dx + dy * dy + dz * dz > MR * MR) continue;
+      for (let k = 0; k < L; k++) { P.array[c * L + k] = mulchP[j * L + k]; N.array[c * L + k] = mulchN[j * L + k]; }
+      c++;
+    }
+    mulchGeo.setDrawRange(0, c * L);   // MU * 6 indices a ring, too
+    for (const at of [P, N]) { at.clearUpdateRanges(); at.addUpdateRange(0, Math.max(1, c * L)); at.needsUpdate = true; }
   }
 
   // ================================================================ quality, re-picking
@@ -1253,6 +1357,16 @@ export async function init(ctx) {
     }
     return hit;
   }
+  function inMulch(x, z) {   // on a tree's mulch ring: no grass tufts
+    const R = 2.6;   // no ring is wider
+    for (let j = gj(z - R); j <= gj(z + R); j++) for (let i = gi(x - R); i <= gi(x + R); i++) {
+      for (let k = gStart[i + j * gnx], e = gStart[i + j * gnx + 1]; k < e; k++) {
+        const t = gIdx[k];
+        if (ringed[t] && Math.hypot(x - TX[t], z - TZ[t]) < 1.2 * mulchR(t)) return true;
+      }
+    }
+    return false;
+  }
   ctx.trees = { count: n, x: TX, z: TZ, species: TS, props: PROPS, pushOut };   // read-only positions for other modules
 
   return {
@@ -1268,7 +1382,6 @@ export async function init(ctx) {
       }
       if (p.distanceToSquared(farAt) > FAR_MOVE * FAR_MOVE) sortFar();
       if (p.distanceToSquared(lastGrass) > 9) { lastGrass.copy(p); pickGrass(); }
-      pools.visible = ctx.U.uNight.value > 0.03;
     },
   };
 }

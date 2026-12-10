@@ -30,6 +30,14 @@ export async function init(ctx) {
   let myName = '';
   try { myName = localStorage.getItem('rb-name') || ''; } catch {}
   if (!myName) myName = 'Jacket ' + String(1000 + Math.floor(Math.random() * 9000));
+  // The server drops a name that comes within 1 s of the last one, so the latest is sent 1.5 s after it.
+  let nameAt = -1e9, nameT = 0;
+  function sendName() {
+    clearTimeout(nameT);
+    const wait = nameAt + 1500 - performance.now();
+    if (wait > 0) nameT = setTimeout(sendName, wait);
+    else if (room) { nameAt = performance.now(); room.send('name', myName); }
+  }
   const nameOf = (id) => names.get(id) || 'Player ' + id.slice(-4);
 
   // Shared time of day: while connected the server's clock sets the hour (not with ?hour= or ?snap, which pin it).
@@ -154,7 +162,7 @@ export async function init(ctx) {
       if (n) {
         myName = n;
         try { localStorage.setItem('rb-name', n); } catch {}
-        room?.send('name', n);
+        sendName();
       }
       return myName;
     },
@@ -314,7 +322,7 @@ export async function init(ctx) {
         messages.scrollTop = messages.scrollHeight;
       });
       room.onDrop(() => { setStatus('Reconnecting…'); });
-      room.onReconnect(() => { setStatus('Online'); lastSent = null; lookDirty = true; room.send('name', myName); room.send('snapshot'); });
+      room.onReconnect(() => { setStatus('Online'); lastSent = null; lookDirty = true; sendName(); room.send('snapshot'); });
       room.onLeave(() => {
         if (room !== joined) return;
         room = null;
@@ -323,7 +331,7 @@ export async function init(ctx) {
         setStatus('Solo · reconnecting');
         retry = 3;
       });
-      room.send('name', myName);
+      sendName();
       room.send('look', ctx.avatar.look);
       lastLookSent = performance.now();
       lookDirty = false;

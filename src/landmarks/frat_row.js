@@ -881,8 +881,8 @@ export async function build(ctx) {
       box(F, -9.9, -9.2, h - 0.1, h + 0.02, -4.5, 1.0, dk, KP(0.02), null, true, true);
     }
     // buff pier with the vertical letters, balcony further north
-    box(F, -3.5, -2.3, F.lo, 10.3, 0, 0.35, bf, KW(sty(0)), [F.Y, 3.4, 0, 1]);
-    word(F, 'ΑΕΠ', -2.9, 6.3, 0.35, 1.05, c.trim, { sans: true, vertical: true });
+    box(F, -3.5, -2.3, F.lo, 10.3, 0, 0.45, bf, KW(sty(0)), [F.Y, 3.4, 0, 1]);   // 0.1 proud of the fascia
+    word(F, 'ΑΕΠ', -2.9, 6.3, 0.45, 1.05, c.trim, { sans: true, vertical: true });
     box(F, 3.4, 7.6, 3.2, 3.4, 0, 1.3, c.conc, KP(-0.05), null, true, true);
     rail(F, 3.4, 1.28, 7.6, 1.28, 3.4, 4.4, c.iron, 3, 0.11);
     flight(F, -6.85, 0.3, 0, 1, 2.4, 0.15, c.conc);
@@ -1430,6 +1430,7 @@ function glyphAtlas(THREE) {
     }
   }
   const tex = new THREE.CanvasTexture(cv);
+  tex.format = THREE.RedFormat;   // the shader reads one channel: a quarter of the memory
   tex.anisotropy = 4;
   return { map, tex };
 }

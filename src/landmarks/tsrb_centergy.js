@@ -29,7 +29,7 @@ export const meta = {
 
 const IDS = ['w42706824', 'w42706826', 'w792229254', 'w792229255'];
 // Kinds of surface (painted by the facade shader).
-const TB = 0, TG = 1, CP = 2, CG = 3, LB = 4, WS = 5, ROOF = 6, PLAIN = 7, PAVE = 8, LEAF = 9, STORE = 10, GREYP = 11;
+const TB = 0, TG = 1, CP = 2, CG = 3, LB = 4, WS = 5, ROOF = 6, PLAIN = 7, PAVE = 8, STORE = 10, GREYP = 11;
 // TSRB's own brick, darker and browner than the GT blocks across 5th St (research, TSRB "Materials and colours"); the
 // trims are the shared 2003 family's (research, "Shared materials").
 const BRICK = ['#6C4939', '#86503E', '#925C4C'], STONE = '#DAD4CB', STEEL = '#F0F2F1', SOFFIT = '#A0A2A6', ALU = '#B9BDBF';
@@ -392,34 +392,12 @@ export async function build(ctx) {
       }
     }
   }
-  // Trees in the beds: vase-shaped street trees (c09, c12) that branch low and widen upward, four jittered blobs each,
-  // leafy for October. The crowns by the tower are drawn in so they clear its walls.
-  const ico = new THREE.IcosahedronGeometry(1, 1), ip = ico.attributes.position.array;
+  // Trees in the beds (c09, c12): planted by the trees module from ctx.anchors.landmarkTrees ([x, z, species 0 oak,
+  // scale]). Those by the tower are small, so their crowns clear its walls.
   const jit = (a, b, c) => { const h = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453; return h - Math.floor(h); };
-  const LEAVES = ['#4F7A33', '#39582D', '#5E8236', '#4C6A35'];
-  TREES.forEach(([x, z], t) => {
-    const g = H(x, z), sc = 0.86 + 0.26 * jit(x, z, 3);
-    style(PLAIN, '#4E4339');
-    prism(x, z, 0.22 * sc, 0.13 * sc, g - 0.3, g + 6.0 * sc, 6);
-    style(LEAF, LEAVES[t % 4], [0, (t * 0.137) % 1, 0, 0]);
-    const blobs = [[0, 10.4, 0, 3.2], [2.3, 8.4, 0.7, 2.6], [-2.1, 8.7, -1.0, 2.7], [0.3, 5.4, 0.6, 2.0]];
-    const nar = z < -290 ? 0.7 : 1;
-    const rot = jit(z, x, 7) * Math.PI * 2, cr = Math.cos(rot), sr = Math.sin(rot);
-    for (const [bx0, oy, bz0, sz0] of blobs) {
-      const ox = (bx0 * cr - bz0 * sr) * sc * nar, oz = (bx0 * sr + bz0 * cr) * sc * nar, sz = sz0 * sc * nar;
-      const P = (k) => { const r = sz * (0.82 + 0.36 * jit(ip[k] + t, ip[k + 1] + ox, ip[k + 2] + oz)); return [x + ox + ip[k] * r, g + oy * sc + ip[k + 1] * r * 0.85, z + oz + ip[k + 2] * r]; };
-      for (let k = 0; k < ip.length; k += 9) {
-        const v = [P(k), P(k + 3), P(k + 6)];
-        const cx = (ip[k] + ip[k + 3] + ip[k + 6]) / 3, cy = (ip[k + 1] + ip[k + 4] + ip[k + 7]) / 3, cz = (ip[k + 2] + ip[k + 5] + ip[k + 8]) / 3;
-        const cl = Math.hypot(cx, cy, cz) || 1;
-        let nx = cx / cl, ny = cy / cl + 0.25, nz = cz / cl;
-        const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
-        const ids = v.map((p) => vx(p[0], p[1], p[2], nx, ny, nz, 0, 0, 0));
-        tri(ids[0], ids[1], ids[2], cx, cy, cz);
-      }
-    }
-  });
-  ico.dispose();
+  const trees = TREES.flatMap(([x, z]) => [x, z, 0, (0.86 + 0.26 * jit(x, z, 3)) * (z < -290 ? 0.6 : 0.85)]);
+  const prevT = ctx.anchors.landmarkTrees;
+  ctx.anchors.landmarkTrees = prevT ? Float32Array.from([...prevT, ...trees]) : new Float32Array(trees);
   // Black lamp posts with warm globes along the east edge of the axis.
   const glb = new THREE.IcosahedronGeometry(1, 0), gp = glb.attributes.position.array;
   for (const [x, z] of LAMPS) {
@@ -472,7 +450,6 @@ export async function build(ctx) {
   C.addPolygon(F(rect(713.8, 725.8, -303.0, -300.2)), { top: yC(C_LOB - 0.45), bottom: yC(C_LOB - 0.9), id: id('tower-canopy') });
   C.addPolygon(F(SL), { top: yC(S_PAR - 0.4), bottom: ybC - 2, id: id('slab') });
   C.addPolygon(F(LW), { top: yC(L_COR - 0.35), bottom: ybC - 2, id: id('wing') });
-  TREES.forEach(([x, z], k) => C.addCircle(x, z, 0.25, { top: H(x, z) + 4, bottom: H(x, z) - 1, id: id(`tree${k}`), walkable: false }, 8));
   LAMPS.forEach(([x, z], k) => C.addCircle(x, z, 0.15, { top: H(x, z) + 4.6, bottom: H(x, z) - 1, id: id(`lamp${k}`), walkable: false }, 6));
 
   // ------------------------------------------------------------------ no generated trees, tufts or furniture here
@@ -776,11 +753,6 @@ if (kind == 0) {
   buff = mix(vColor * 0.98, buff, smoothstep(1.2, 3.0, 0.3 / max(au, av)));
   redc = mix(uPaveR * 0.97, redc, smoothstep(1.2, 3.0, 0.1 / max(au, av)));
   albedo = mix(buff, redc, red) * (0.9 + 0.18 * fbm3(vec2(u, v) * 0.21));
-  wallAO = false;
-} else if (kind == 9) {
-  // ---- tree crowns: leaf dabs in world space, darker underneath
-  albedo = vColor * (0.72 + 0.4 * vnoise(vWorld.xz * 1.3 + vWorld.y * 0.9)) * (0.82 + 0.22 * n0.y);
-  shadeK *= 0.82 + 0.18 * clamp(n0.y + 0.5, 0.0, 1.0);
   wallAO = false;
 } else if (kind == 10) {
   // ---- shop glass: mullions every 1.5 m and a transom over a lit room

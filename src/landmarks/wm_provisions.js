@@ -171,7 +171,7 @@ export async function build(ctx) {
     if (bottom) cap(r, y0, false);
     return r;
   }
-  // Low-poly blob (octahedron split once) for tree crowns and shrubs.
+  // Low-poly blob (octahedron split once) for the planters' shrubs.
   function blob(cx, cy, cz, rx, ry, rz) {
     const V = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
     const F = [[0, 2, 4], [4, 2, 1], [1, 2, 5], [5, 2, 0], [4, 3, 0], [1, 3, 4], [5, 3, 1], [0, 3, 5]];
@@ -539,17 +539,12 @@ export async function build(ctx) {
     const [x, z] = wp(u, vv);
     props.push(['tree', x, z, gTop(x, z) + 0.02]);
   }
+  const trees = [];   // [x, z, species 0 oak, scale]: the trees module plants them
   for (const [k, x, z, y] of props) {
     if (k === 'tree') {
-      style(PLAIN, '#5A4A3C', (x * 0.37) % 1);
+      trees.push(x, z, 0, 0.34 + 0.08 * ((trees.length * 0.1545) % 1));
       pad = y;
-      obox(x, z, 0.14, 0.14, 0.4, gLow(x, z) - 0.5, y + 3.2, false);
-      // tree pit grate
-      style(STEEL, '#3A3936', 0.1); obox(x, z, 0.7, 0.7, 0, y - 0.05, y + 0.015, true);
-      style(GREEN, '#557A32', (x * 0.13 + z * 0.07) % 1);
-      blob(x, y + 4.6, z, 2.3, 1.9, 2.3);
-      blob(x + 0.6, y + 5.6, z - 0.4, 1.5, 1.3, 1.5);
-      C2.addCircle(x, z, 0.25, { top: y + 3, bottom: y - 1, id: 'wm_provisions:tree', walkable: false });
+      style(STEEL, '#3A3936', 0.1); obox(x, z, 0.7, 0.7, 0, y - 0.05, y + 0.015, true);   // tree pit grate
     } else if (k === 'lamp') {
       style(STEEL, '#1E1F20', 0.3);
       pad = y;
@@ -567,6 +562,8 @@ export async function build(ctx) {
       C2.addCircle(x, z, 0.7, { top: y + 0.6, bottom: y - 1, id: 'wm_provisions:planter' });
     }
   }
+  const prevT = ctx.anchors.landmarkTrees;
+  ctx.anchors.landmarkTrees = prevT ? Float32Array.from([...prevT, ...trees]) : new Float32Array(trees);
 
   // ------------------------------------------------------------------ main mesh
   const geo = new THREE.BufferGeometry();

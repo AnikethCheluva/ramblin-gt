@@ -35,10 +35,10 @@ const IND_T = new Set(['industrial', 'warehouse', 'hangar', 'manufacture', 'serv
 const COM_T = new Set(['retail', 'commercial', 'supermarket', 'store', 'fast_food', 'retail;apartments']);
 const COM_A = new Set(['restaurant', 'fast_food', 'bar', 'cafe', 'bank', 'fuel', 'pharmacy', 'nightclub', 'pub', 'atm']);
 // Older GT buildings on and around the Hill: red brick, limestone trim, hipped slate roofs where small.
-const HISTORIC_RE = /lyman|carnegie|savant|swann|french building|holland|bradley|chapin|smith building|old civil|william emerson|hall building|guggenheim|knight building|engineering science and mechanics|alumni and faculty|information technology engineering|daniel|coon building|brittain|success center|academy of medicine|president/i;
+const HISTORIC_RE = /carnegie|bradley|chapin|william emerson|alumni and faculty|success center|president/i;   // the others are landmarks
 const GREEK_RE = /^((alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|omicron|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega)\s*){2,3}$/i;
 // The 1960s-70s campus buildings with concrete-banded ribbon windows (others are forced in data.js FIX).
-const CONCRETE_RE = /boggs|howey|weber space|groseclose|business services|o'keefe gym/i;
+const CONCRETE_RE = /weber space|groseclose|business services|o'keefe gym/i;
 const OLD_DORMS_RE =/brown resid|harris resid|cloudman|howell|harrison resid|smith resid/i;
 // The Downtown Connector centre line (x by z), from the motorway carriageways in world.json.
 const CONN = [[-1300, 542], [-900, 566], [-500, 583], [-300, 595], [-200, 611], [-100, 631], [0, 645], [100, 658], [200, 660], [400, 672], [600, 660], [800, 770], [1000, 1075]];
@@ -654,8 +654,11 @@ export async function init(ctx) {
 
 // ------------------------------------------------------------- the facade material
 function facadeMaterial(ctx) {
-  return ctx.look.litMaterial({
+  // RICH: brick courses, window reveals and sky reflections. Compiled out on Low, and on phones below High.
+  const rich = () => (ctx.quality.name === 'low' || (ctx.isTouch && ctx.quality.name !== 'high') ? '0.0' : '1.0');
+  const mat = ctx.look.litMaterial({
     vertexColors: true,
+    defines: { RICH: rich() },
     vertexPars: /* glsl */ `
 attribute vec3 aTrim; attribute vec3 aGlass; attribute vec4 aWin; attribute vec4 aFac; attribute vec4 aUV;
 varying vec3 vTrim; varying vec3 vGlass; varying vec4 vWin; varying vec4 vFac; varying vec4 vUV;`,
@@ -688,6 +691,23 @@ if (sf < 0.5) {
   float baseH = BASEH[si];
   albedo = wallC * mix(0.84, 1.05, smoothstep(0.0, max(Hb, 8.0), v));
   albedo *= 0.93 + 0.14 * vnoise(vec2(u * 0.55 + seed * 97.0, v * 0.4 + seed * 41.0));
+  vec3 wall0 = albedo, Tn = vec3(-n.z, 0.0, n.x), Vd = vWorld - uCamPos;   // Tn: the wall's own right hand, +u
+  float dist = max(length(Vd), 0.01);
+  Vd /= dist;
+  // red walls: running bond up close, 3-brick tone blocks further off. Both keep the wall's average colour, and each
+  // fades before it is finer than a few pixels on either axis (oblique walls squeeze u first). Reds have r/b 3.8 and up,
+  // buff and cream 2.5 and down: those stay plain, mortar would not show on them.
+  float qu = L > 0.0 ? u : dot(vWorld, Tn), aq = max(fwidth(qu), 1e-4);   // gable ends carry no u
+  if (RICH > 0.5 && max(av / 0.2032, aq / 0.61) < 0.8 && wallC.r > 3.2 * wallC.b && luma(wallC) < 0.4) {
+    float kB = 1.0 - smoothstep(0.12, 0.32, max(av / 0.0677, aq / 0.2032));
+    float kT = 1.0 - smoothstep(0.3, 0.8, max(av / 0.2032, aq / 0.61));
+    vec2 tb = vec2(qu / 0.61, v / 0.2032), bb = vec2(qu / 0.2032, v / 0.0677);
+    tb.x += 0.5 * mod(floor(tb.y), 2.0); bb.x += 0.5 * mod(floor(bb.y), 2.0);
+    vec2 jd = (0.5 - abs(fract(bb) - 0.5)) * vec2(0.2032, 0.0677);
+    float joint = max(thin(jd.x, 0.005, aq), thin(jd.y, 0.005, av));
+    albedo *= 1.0 + 0.14 * kT * (hash2(floor(tb) + floor(seed * 91.0)) - 0.5) + 0.26 * kB * (hash2(floor(bb)) - 0.5);
+    albedo += (vec3(0.38, 0.34, 0.30) - wall0) * 0.55 * (joint - 0.19) * kB;
+  }
   vec3 wallA = albedo;
   float bay = vWin.x;
   float nb = max(1.0, floor(L / bay + 0.5));
@@ -705,10 +725,11 @@ if (sf < 0.5) {
   bool curtain = cwF || (si == 1 && L > 18.0 && hash2(vec2(floor(L * 4.7), seed * 255.0)) < 0.06);
   float winM = 0.0;              // glass mask for night lights
   // Window cells smaller than a few pixels fade to their average colour and glow: no shimmer on far facades.
+  float rk = RICH * (1.0 - smoothstep(60.0, 110.0, dist));   // window reveals fade out as they get thinner than a pixel
   float fine = smoothstep(1.6, 4.5, min(bw / au, fh / av));
   vec3 avgC = wallA;
   float avgW = 0.0;
-  vec2 cell = vec2(bi + wallId, fi + floor(seed * 113.0));
+  vec2 cell = vec2(bi + wallId, fi + floor(seed * 113.0)), pane = cell;
   float officeK = (si == 1 || si == 5 || si == 6 || si == 11 || si == 2) ? 1.0 : 0.0;
 
   if (si == 4) {
@@ -750,22 +771,38 @@ if (sf < 0.5) {
     }
     float paneW = (si == 7 || si == 8) ? 0.55 : si == 0 ? 0.62 : si == 12 ? 0.34 : 1.15;
     float frameW = (si == 7 || si == 8) ? 0.08 : 0.05;
-    vec3 frameC = (si == 0 || si == 3 || si == 7 || si == 8 || si == 12) ? vTrim : vTrim * 0.32;
     float win = inside(abs(fx), -1.0, ww, au) * inside(fy, sill, head, av) * rowOk;
     float frame = inside(abs(fx), -1.0, ww + frameW, au) * inside(fy, sill - frameW, head + frameW, av) * rowOk - win;
+    bool cased = si == 0 || si == 3 || si == 7 || si == 8 || si == 12;   // stone or painted casing, else a dark metal frame
+    vec3 frameC = cased ? vTrim : vTrim * 0.32;
+    // the glass sits RD behind the wall face: (gx, gy) is where the view ray meets it, outside the opening it meets
+    // the reveal. Walking the same depth toward the sun gives the shadow the reveal throws on the glass.
+    float gx = fx, gy = fy, inG = 1.0, sunIn = 1.0, sash = 0.0;
+    if (rk > 0.0) {
+      const float RD = 0.14;
+      float vd = RD * rk / max(-dot(Vd, n), 0.15), sn = dot(uSunDir, n), sd = RD * rk / max(sn, 0.1);
+      gx += vd * dot(Vd, Tn); gy += vd * Vd.y;
+      inG = mix(1.0, inside(abs(gx), -1.0, ww, au) * inside(gy, sill, head, av), rk);
+      sunIn = inside(abs(gx + sd * dot(uSunDir, Tn)), -1.0, ww, max(au, 0.03)) * inside(gy + sd * uSunDir.y, -1.0, head, max(av, 0.03));
+      sunIn = 1.0 - 0.5 * rk * (1.0 - sunIn) * smoothstep(0.0, 0.15, sn);
+      sash = rk * max(thin(abs(abs(gx) - ww), 0.06, au), thin(min(abs(gy - sill), abs(gy - head)), 0.06, av));
+    }
+    if (!cased) frame *= 1.0 - rk;                                     // metal frames go back with the glass
     float np = max(1.0, floor(2.0 * ww / paneW + 0.5));
     float pw = 2.0 * ww / np;
-    float mull = thin(abs(fract((fx + ww) / pw + 0.5) - 0.5) * pw, 0.03, au);
+    pane = cell + vec2(37.0 * floor((gx + ww) / pw), 0.0);
+    float mull = max(sash, thin(abs(fract((gx + ww) / pw + 0.5) - 0.5) * pw, 0.03, au));
     float tk = (si == 7 || si == 8) ? 0.5 : (si == 0 || si == 12) ? 0.68 : -1.0;
-    float trans = tk > 0.0 ? thin(abs(fy - mix(sill, head, tk)), 0.03, av) : 0.0;
-    float wy = clamp((fy - sill) / max(head - sill, 0.05), 0.0, 1.0);
+    float trans = tk > 0.0 ? thin(abs(gy - mix(sill, head, tk)), 0.03, av) : 0.0;
+    float wy = clamp((gy - sill) / max(head - sill, 0.05), 0.0, 1.0);
     float hc = hash2(cell);
     vec3 g = vGlass * (0.84 + 0.24 * hc) * (0.78 + 0.3 * wy) + uHorizon * 0.04 * smoothstep(0.0, 40.0, v);
     if (si == 12) g *= vec3(0.8 + 0.5 * hash2(cell + 3.0), 0.75 + 0.4 * hash2(cell + 9.0), 1.0);
-    g *= 1.0 - 0.45 * smoothstep(0.84, 1.0, wy);                      // head shadow in the reveal
+    g *= 1.0 - 0.45 * (1.0 - rk) * smoothstep(0.84, 1.0, wy);         // far off: a painted head shadow instead of the reveal
     float blind = step(0.8, hc) * step(1.0 - wy, 0.15 + 0.45 * hash2b(cell));
     g = mix(g, vec3(0.3, 0.28, 0.24), blind * 0.35);
-    vec3 c = mix(g, frameC, max(mull, trans));
+    vec3 c = mix(g, frameC, max(mull, trans)) * sunIn;
+    c = mix(gy > head ? wall0 * 0.42 : gy < sill ? (cased ? vTrim : wall0) * 0.95 : wall0 * 0.62, c, inG);   // head, sill, jamb
     if (si == 2) {                                                     // 60s-70s: concrete slab band over each window row
       float spd = inside(fy, head + 0.02, fh + 0.12, av) * inside(v, baseH + 1.0, Hb, av) * step(1.5, L);
       albedo = mix(albedo, vTrim * (0.94 + 0.1 * vnoise(vec2(u, v) * 0.8)), spd);
@@ -789,7 +826,7 @@ if (sf < 0.5) {
     if (si == 10) albedo *= 0.94 + 0.06 * smoothstep(0.2, 0.5, abs(fract(u / 0.3) - 0.5) * 2.0) * min(1.0, 0.015 / au);   // ribbed metal
     albedo = mix(albedo, c, win);
     albedo = mix(albedo, frameC, clamp(frame, 0.0, 1.0));
-    winM = win * (1.0 - mull) * (1.0 - blind * 0.6);
+    winM = win * inG * (1.0 - max(mull, trans * rk)) * (1.0 - blind * 0.6);
     avgW = (2.0 * ww / bw) * clamp((head - sill) / fh, 0.0, 1.0) * rowOk;
     avgC = mix(wallA, vGlass * 0.9, avgW);
   }
@@ -800,6 +837,7 @@ if (sf < 0.5) {
     float nb2 = max(1.0, floor(L / 1.8 + 0.5)), bw2 = L / nb2;
     float lm = max(thin(abs(fract(u / bw2 + 0.5) - 0.5) * bw2, 0.05, au), thin(abs(v - 3.4), 0.04, av));
     float gl = inside(v, 0.3, LH - 0.85, av);
+    pane = mix(pane, vec2(floor(u / bw2) + wallId, step(3.4, v)), step(v, LH));
     vec3 sg = vGlass * 0.5 + vec3(0.02, 0.024, 0.026);
     vec3 fas = vTrim * 0.28;
     vec3 lc = mix(fas, mix(sg, vec3(0.03), lm), gl);
@@ -808,6 +846,19 @@ if (sf < 0.5) {
     lglow = lz * gl * (1.0 - lm);
   }
   albedo = mix(avgC, albedo, fine);
+  // the sky in the glass, every pane tilted a hair differently, over a dark tree line; gone in the far haze
+  float gm = RICH * mix(mix(avgW, winM, fine), mix(0.6, lglow, fine), lz) * exp(-0.003 * dist) * smoothstep(700.0, 450.0, dist) * (1.0 - 0.85 * uNight);
+  if (gm > 0.01) {
+    float th = hash2(pane);
+    vec3 R = reflect(Vd, normalize(n + (Tn * (th - 0.5) + vec3(0.0, fract(th * 15.94) - 0.5, 0.0)) * 0.05 * rk));
+    vec3 sky = mix(horizonColor(R), uSkyMid, smoothstep(0.0, 0.5, R.y));
+    sky = mix(uHorizon * 0.22, sky, smoothstep(0.03, 0.10, R.y + 0.05 * vnoise(vec2(u, v) * 0.35)));
+    float fr = 1.0 - clamp(dot(R, n), 0.0, 1.0);
+    fr *= fr;
+    gm *= 0.10 + 0.75 * fr * fr;
+    albedo *= 1.0 - gm;
+    emissive += sky * gm;
+  }
   // base course, cornice / parapet band with its shadow line, ground contact
   vec3 baseC = mix(vTrim, wallC, 0.4) * 0.68;
   albedo = mix(albedo, v < 0.0 ? wallA * 0.9 : baseC, 1.0 - inside(v, baseH, 1e6, av));   // below the pad: brick lower storeys, not a plinth
@@ -849,6 +900,8 @@ if (sf < 0.5) {
 }
 `,
   });
+  ctx.on('quality', () => { if (mat.defines.RICH !== rich()) { mat.defines.RICH = rich(); mat.needsUpdate = true; } });
+  return mat;
 }
 
 // ------------------------------------------------------------- helpers

@@ -214,7 +214,7 @@ export async function build(ctx) {
 
   // ------------------------------------------------ 2022 planting (hg_campanile2022, gtnews): OSM tags the beds round the
   // plaza natural=wood, but they are fresh red-brown mulch with 3-6 m saplings, so trees.js keeps out of them (and of one
-  // lawn) and they get mulch and saplings here. The beds are concave: triangulate, then drape each triangle.
+  // lawn) and they get mulch here, with saplings from the trees module. The beds are concave: triangulate, then drape each triangle.
   const rings = [];
   for (const id of ['w1453498880', 'w1453498881', 'w1453498882', 'w1453230951', 'w1453498876', 'w1453498877', 'w1453668245', 'w1453668246', 'w1453668247', 'w1453668248', 'w1453668250', 'w1453668244']) {
     const a = ctx.world.areas.find((q) => q.id === id);
@@ -236,23 +236,16 @@ export async function build(ctx) {
     return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t);
   }));
   const SKIP = [[-117.6, 66.3, -65.6, 85.3], [-65.6, 66.5, -47.0, 77.0], [-112.7, 42.5, -100.8, 59.7], [-117.6, 8.0, -114.2, 39.0]];
-  const G = 5.5, xs = rings.flat().map((p) => p[0]), zs = rings.flat().map((p) => p[1]);
+  const saplings = [], G = 5.5, xs = rings.flat().map((p) => p[0]), zs = rings.flat().map((p) => p[1]);
   for (let gi = Math.floor(Math.min(...xs) / G); gi <= Math.floor(Math.max(...xs) / G); gi++) for (let gj = Math.floor(Math.min(...zs) / G); gj <= Math.floor(Math.max(...zs) / G); gj++) {
     const x = (gi + 0.5 + (hs(gi, gj) * 2 - 1) * 1.5 / G) * G, z = (gj + 0.5 + (hs(gj, gi) * 2 - 1) * 1.5 / G) * G;
     if (Math.hypot(x - CX, z - CZ) < 25.1 || SKIP.some((b) => x > b[0] && x < b[2] && z > b[1] && z < b[3])) continue;
     if (!rings.some((r) => inRing(x, z, r) && edgeD(x, z, r) >= 1)) continue;
-    const g = H(x, z), s = 0.8 + 0.4 * hs(gi + 7, gj - 3), c = [x, g + 3.4 * s, z], a0 = hs(gi - 5, gj + 9) * 3;
-    k.S(K.STEEL, '#5A4636'); k.beam([x, g, z], [x, g + 2.6 * s, z], 0.09);
-    k.S(K.MULCH, '#6F8F45');   // dappled like leaves
-    const eq = [0, 1, 2, 3].map((q) => [x + 1.2 * s * Math.cos(a0 + q * Math.PI / 2), c[1], z + 1.2 * s * Math.sin(a0 + q * Math.PI / 2)]);
-    for (let q = 0; q < 4; q++) for (const tip of [[x, g + 4.6 * s, z], [x, g + 2.2 * s, z]]) {   // octahedron crown, faces facing out of c
-      const A = eq[q], B = eq[(q + 1) % 4], u = A.map((v, i) => v - tip[i]), w = B.map((v, i) => v - tip[i]);
-      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
-      const L = Math.hypot(...n) * Math.sign(n.reduce((acc, v, i) => acc + v * ((tip[i] + A[i] + B[i]) / 3 - c[i]), 0));
-      k.face([tip, A, B], n.map((v) => v / L));
-    }
-    col.addCircle(x, z, 0.12, { top: g + 2.6 * s, bottom: g - 0.5, id: ID + 'tree', walkable: false }, 6);
+    saplings.push(x, z, 0, 0.3 + 0.1 * hs(gi + 7, gj - 3));
   }
+  // young oaks, 5-7 m: the trees module plants them ([x, z, species 0 oak, scale])
+  const prevT = ctx.anchors.landmarkTrees;
+  ctx.anchors.landmarkTrees = prevT ? Float32Array.from([...prevT, ...saplings]) : new Float32Array(saplings);
 
   // ------------------------------------------------ the tower: granite base, steel collar, twisted louvred shaft, crown
   const TX = -78.9, TZ = 39.3, y0 = H(TX, TZ) + 0.05, deg = Math.PI / 180;

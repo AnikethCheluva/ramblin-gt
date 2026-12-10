@@ -41,29 +41,52 @@ export function makeTerrain(meta, H) {
   }
 
   // Grid mesh over vertex range [i0..i1] x [j0..j1] with a vertex stride `step`. step 1 matches heightAt exactly.
-  function gridGeometry(i0, j0, i1, j1, step = 1) {
+  // With skirt (m) the mesh is a terrain tile: its edges hang down that far, which hides the cracks beside a tile of
+  // another step, and a coarse one is lowered until it stands nowhere over heightAt, so it never covers a road.
+  function gridGeometry(i0, j0, i1, j1, step = 1, skirt = 0) {
     i0 = Math.max(0, i0); j0 = Math.max(0, j0); i1 = Math.min(nx - 1, i1); j1 = Math.min(nz - 1, j1);
-    const cols = Math.floor((i1 - i0) / step) + 1, rows = Math.floor((j1 - j0) / step) + 1;
-    const pos = new Float32Array(cols * rows * 3), nor = new Float32Array(cols * rows * 3);
-    const n = new THREE.Vector3();
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-      const i = i0 + c * step, j = j0 + r * step, k = (r * cols + c) * 3;
-      const x = x0 + i * dx, z = z0 + j * dx;
-      pos[k] = x; pos[k + 1] = H[j * nx + i]; pos[k + 2] = z;
-      normalAt(x, z, n); nor[k] = n.x; nor[k + 1] = n.y; nor[k + 2] = n.z;
+    const cols = Math.floor((i1 - i0) / step) + 1, rows = Math.floor((j1 - j0) / step) + 1, n = cols * rows;
+    const rim = skirt ? 2 * (cols + rows) - 4 : 0;
+    const pos = new Float32Array((n + rim) * 3), nor = new Float32Array((n + rim) * 3);
+    for (let r = 0, k = 0; r < rows; r++) for (let c = 0; c < cols; c++, k += 3) {
+      const i = i0 + c * step, j = j0 + r * step, q = j * nx + i;
+      pos[k] = x0 + i * dx; pos[k + 1] = H[q]; pos[k + 2] = z0 + j * dx;
+      // normalAt, read off the grid
+      const hx = H[i < nx - 1 ? q + 1 : q] - H[i ? q - 1 : q], hz = H[j < nz - 1 ? q + nx : q] - H[j ? q - nx : q], l = Math.hypot(hx, 2 * dx, hz);
+      nor[k] = -hx / l; nor[k + 1] = (2 * dx) / l; nor[k + 2] = -hz / l;
     }
-    const idx = new Uint32Array((cols - 1) * (rows - 1) * 6);
+    if (skirt && step > 1) {
+      const drop = new Float32Array(n);
+      for (let r = 0; r < rows - 1; r++) for (let c = 0; c < cols - 1; c++) {
+        const k = r * cols + c, q = (j0 + r * step) * nx + i0 + c * step;
+        const h00 = H[q], h10 = H[q + step], h01 = H[q + step * nx], h11 = H[q + step * nx + step];
+        let over = 0;
+        for (let v = 0; v <= step; v++) for (let u = 0; u <= step; u++) {
+          const a = u / step, b = v / step, y = u + v <= step ? h00 + (h10 - h00) * a + (h01 - h00) * b : h11 + (h01 - h11) * (1 - a) + (h10 - h11) * (1 - b);
+          over = Math.max(over, y - H[q + v * nx + u]);
+        }
+        if (over) for (const e of [k, k + 1, k + cols, k + cols + 1]) drop[e] = Math.max(drop[e], over);
+      }
+      for (let k = 0; k < n; k++) pos[k * 3 + 1] -= drop[k];
+    }
+    const idx = new (n + rim > 65535 ? Uint32Array : Uint16Array)((cols - 1) * (rows - 1) * 6 + rim * 6);
     let q = 0;
     for (let r = 0; r < rows - 1; r++) for (let c = 0; c < cols - 1; c++) {
       const a = r * cols + c, b = a + 1, cc = a + cols, d = cc + 1;
       idx[q++] = a; idx[q++] = cc; idx[q++] = b;
       idx[q++] = b; idx[q++] = cc; idx[q++] = d;
     }
+    for (let e = 0, a = 0; e < rim; e++) {   // round the rim: north, east, south, west; a faces outward
+      const s = e < cols - 1 ? 1 : e < cols + rows - 2 ? cols : e < 2 * cols + rows - 3 ? -1 : -cols, d = n + e, d2 = n + ((e + 1) % rim);
+      pos[d * 3] = pos[a * 3]; pos[d * 3 + 1] = pos[a * 3 + 1] - skirt; pos[d * 3 + 2] = pos[a * 3 + 2];
+      nor[d * 3] = nor[a * 3]; nor[d * 3 + 1] = nor[a * 3 + 1]; nor[d * 3 + 2] = nor[a * 3 + 2];
+      idx[q++] = a; idx[q++] = a + s; idx[q++] = d; idx[q++] = d; idx[q++] = a + s; idx[q++] = d2;
+      a += s;
+    }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
-    g.computeBoundingBox(); g.computeBoundingSphere();
     return g;
   }
 

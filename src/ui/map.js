@@ -98,6 +98,7 @@ export function createMapArt(world, isLandmarkId, isGreek, extraPaths = []) {
   const FK = 0.25;
   let fx0 = Infinity, fz0 = Infinity, fx1 = -Infinity, fz1 = -Infinity;
   for (const t of tileList) { fx0 = Math.min(fx0, t.x0); fz0 = Math.min(fz0, t.z0); fx1 = Math.max(fx1, t.x0 + TILE); fz1 = Math.max(fz1, t.z0 + TILE); }
+  if (world.terrain) { const t = world.terrain; fx0 = Math.max(fx0, t.x0); fz0 = Math.max(fz0, t.z0); fx1 = Math.min(fx1, t.xMax); fz1 = Math.min(fz1, t.zMax); }   // roads run on past the ground there is
   const far = document.createElement('canvas');
   far.width = Math.ceil((fx1 - fx0) * FK); far.height = Math.ceil((fz1 - fz0) * FK);
   const fgc = far.getContext('2d');

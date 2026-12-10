@@ -874,7 +874,7 @@ void lamp(float mk, vec3 c, bool on, inout vec3 A, inout vec3 E, float K) {
       const m = new THREE.Mesh(g, mat);
       m.matrixAutoUpdate = false;
       group.add(m);
-      ctx.castShadow(m);
+      if (!tris) ctx.castShadow(m);   // baked at boot (shadow.js); the shadow stays when the quality changes
     }
     tris = idx.length / 3;
   }

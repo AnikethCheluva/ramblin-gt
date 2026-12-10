@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadData } from './core/data.js';
 import { U, updateLook, litMaterial, unlitMaterial, depthMaterial, lin, linV, GT, sunPosition, GLSL_LOOK, GLSL_COMMON } from './core/look.js';
 import { createSky } from './core/sky.js';
+import { shareMaterials, packGeometry, freeCanvases } from './core/share.js';
 import { createShadow, SHADOW_LAYER } from './core/shadow.js';
 import { createCollide } from './core/collide.js';
 import { createInput } from './core/input.js';
@@ -41,6 +42,7 @@ const MODULES = [
   ['late_for_class', () => import('./modules/late_for_class.js')],
   ['pi_mile', () => import('./modules/pi_mile.js')],
   ['parade', () => import('./modules/parade.js')],
+  ['ambience', () => import('./modules/ambience.js')],
 ];
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
@@ -91,6 +93,11 @@ async function main() {
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: true });
   renderer.setClearColor(0x0b1a2e, 1);
   renderer.autoClear = true;
+  // Reading the shader logs blocks at the first use of every program: only where somebody reads the console.
+  renderer.debug.checkShaderErrors = params.has('snap') || params.has('dbg');
+  // Opaque objects front to back, the ground last: what a building hides is never shaded.
+  const late = (o) => (o.userData.late ? 1 : 0);
+  renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || late(a.object) - late(b.object) || a.z - b.z || a.id - b.id);
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     const box = document.createElement('div');
@@ -255,12 +262,16 @@ async function main() {
       for (const { key, mod } of lms) {
         try {
           const g = await mod.build(ctx);
-          if (g) { g.name = g.name || `landmark:${key}`; scene.add(g); compiling.push(renderer.compileAsync(g, camera, scene)); }
+          if (g) { g.name = g.name || `landmark:${key}`; scene.add(g); }
           ctx.landmarks.set(key, { meta: mod.meta, group: g || null, update: mod.update || null });
           if (mod.update) updaters.push({ name: `landmark:${key}`, fn: mod.update });
         } catch (e) { report(`landmark ${key}`, e); }
         await maybeYield();
       }
+      const groups = [...ctx.landmarks.values()].map((L) => L.group).filter(Boolean), mats = [];
+      for (const g of groups) g.traverse((o) => { if (o.isMesh) mats.push(o.material); });
+      if (!params.has('noshare')) shareMaterials(mats);
+      for (const g of groups) compiling.push(renderer.compileAsync(g, camera, scene));
       continue;
     }
     try {
@@ -271,6 +282,26 @@ async function main() {
       for (const o of scene.children.slice(n0)) compiling.push(renderer.compileAsync(o, camera, scene));   // link shaders in the background while the next modules build
     } catch (e) { report(`module ${name}`, e); }
     await maybeYield();
+  }
+
+  // --------------------------------------------------------------- what the main pass may skip
+  ctx.layers.get('ground')?.traverse((o) => { o.userData.late = true; });
+  // Landmarks and props that would cover only a few pixels (radius under 0.25% of their distance) leave the main pass
+  // and come back at 0.3%, so nothing flickers at the limit. Only layer 0 changes: `visible` belongs to the modules and
+  // shadows are cast on layer 1.
+  const small = [], ball = new THREE.Sphere();
+  scene.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || !o.frustumCulled || !(o.layers.mask & 1)) return;
+    if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+    small.push(o);
+  });
+  function skipSmall() {
+    for (let i = 0; i < small.length; i++) {
+      const o = small[i];
+      ball.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
+      const k = ball.radius / ball.center.distanceTo(camera.position);
+      if (k < 0.0025) o.layers.disable(0); else if (k > 0.003) o.layers.enable(0);
+    }
   }
 
   // --------------------------------------------------------------- resize and quality
@@ -340,6 +371,7 @@ async function main() {
     if (ctx.state === 'play' || ctx.state === 'pause') focus.copy(ctx.avatar.pos);
     else { camera.getWorldDirection(fwd); focus.copy(camera.position).addScaledVector(fwd, 120); focus.y = t.heightAt(focus.x, focus.z); }
     shadow.update(focus);
+    skipSmall();
     renderer.render(scene, camera);
     input.endFrame();
   }
@@ -369,6 +401,15 @@ async function main() {
   }
 
   // --------------------------------------------------------------- debug handles
+  // Different GL programs in one frame, shadow pass included. Runs the frames it counts.
+  function countPrograms() {
+    const seen = new Set(), use = gl.useProgram;
+    gl.useProgram = (p) => { seen.add(p); use.call(gl, p); };
+    for (let i = 0; i < ctx.quality.shadowEvery; i++) frame(1 / 60);
+    delete gl.useProgram;
+    seen.delete(null);
+    return seen.size;
+  }
   Object.assign(window.rb, {
     ctx, THREE,
     tp(x, z, yawDeg) {
@@ -391,13 +432,14 @@ async function main() {
       for (let i = 0; i < n; i++) frame(1 / 60);
       glc.readPixels(0, 0, 1, 1, glc.RGBA, glc.UNSIGNED_BYTE, px);
       const ms = (performance.now() - t0) / n;
-      return { ms: +ms.toFixed(2), calls: renderer.info.render.calls, tris: renderer.info.render.triangles };
+      return { ms: +ms.toFixed(2), calls: renderer.info.render.calls, tris: renderer.info.render.triangles, shadowCalls: shadow.calls, shadowTris: shadow.tris, programs: countPrograms() };
     },
     info() {
-      const i = renderer.info;
+      const i = renderer.info, programs = countPrograms();
       return {
         state: ctx.state, mode: ctx.avatar.mode, hour: +ctx.clock.hour.toFixed(2),
         pos: ctx.avatar.pos.toArray().map((v) => +v.toFixed(1)), calls: i.render.calls, tris: i.render.triangles,
+        shadowCalls: shadow.calls, shadowTris: shadow.tris, programs,   // calls and tris are the main pass alone
         geometries: i.memory.geometries, textures: i.memory.textures, casters: shadow.casters,
         pixelRatio: +renderer.getPixelRatio().toFixed(2), glError: renderer.getContext().getError(), errors: ctx.errors.slice(-8),
       };
@@ -414,8 +456,22 @@ async function main() {
   if (params.has('cam')) { const v = params.get('cam').split(',').map(Number); window.rb.cam(...v); }
   ctx.setState(startPlay ? 'play' : 'title');
   if (params.get('mode')) ctx.avatar.setMode(params.get('mode'));
-  boot.set(0.97, 'First frame');
+  boot.set(0.97, 'Slow on first visit only');
   await Promise.all(compiling.map((p) => p.catch((e) => report('compile', e))));
+  await new Promise((r) => setTimeout(r, 50));   // let the line above show: with cold shaders the next frame blocks for seconds
+  const still = [...ctx.landmarks.values()].map((L) => L.group).concat(ctx.layers.get('signals')).filter(Boolean);
+  still.forEach(packGeometry);
+  scene.updateMatrixWorld();
+  shadow.bake([...still, ctx.layers.get('buildings'), ctx.layers.get('ground')].filter(Boolean));
+  // The first frame draws everything there is, whatever the view, into one pixel: all geometry and textures are on the
+  // GPU before the player turns round.
+  const culled = [];
+  scene.traverse((o) => { if (o.isMesh && o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
+  renderer.setScissor(0, 0, 1, 1); renderer.setScissorTest(true);
+  frame(1 / 60);
+  renderer.setScissorTest(false);
+  for (const o of culled) o.frustumCulled = true;
+  freeCanvases(renderer, still);
   frame(1 / 60);
   boot.set(1, 'Hive ready');
   clearTimeout(slow);

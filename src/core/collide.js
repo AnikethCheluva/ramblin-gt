@@ -6,7 +6,7 @@ export function createCollide(bounds, heightAt, cell = 16) {
   const nx = Math.ceil((bounds.x1 - x0) / cell) + 1, nz = Math.ceil((bounds.z1 - z0) / cell) + 1;
   const segCells = new Map(), polyCells = new Map(), byId = new Map();   // byId: id -> poly indices
   const polys = [];                 // {rings:[Float32Array], top, bottom, id, walkable, alive, minx, maxx, minz, maxz}
-  const segs = [];                  // [ax, az, bx, bz, polyIndex] flattened per segment as objects for clarity
+  const segs = [];                  // ax, az, bx, bz, poly index of every segment end to end (an object each took 12 MB)
   let stamp = 1;
   const seen = new Uint32Array(1 << 20);   // per-segment visit stamps (grown on demand)
   const pseen = new Uint32Array(1 << 18);
@@ -30,11 +30,10 @@ export function createCollide(bounds, heightAt, cell = 16) {
       const n = r.length / 2;
       for (let i = 0; i < n; i++) {
         const a = i * 2, b = ((i + 1) % n) * 2;
-        const s = { ax: r[a], az: r[a + 1], bx: r[b], bz: r[b + 1], p: pi };
-        const si = segs.length;
-        segs.push(s);
-        for (let j = ci(Math.min(s.ax, s.bx)); j <= ci(Math.max(s.ax, s.bx)); j++)
-          for (let k = cj(Math.min(s.az, s.bz)); k <= cj(Math.max(s.az, s.bz)); k++) push(segCells, k * nx + j, si);
+        const si = segs.length / 5;
+        segs.push(r[a], r[a + 1], r[b], r[b + 1], pi);
+        for (let j = ci(Math.min(r[a], r[b])); j <= ci(Math.max(r[a], r[b])); j++)
+          for (let k = cj(Math.min(r[a + 1], r[b + 1])); k <= cj(Math.max(r[a + 1], r[b + 1])); k++) push(segCells, k * nx + j, si);
       }
     }
     return pi;
@@ -65,7 +64,7 @@ export function createCollide(bounds, heightAt, cell = 16) {
         const pc = polyCells.get(k * nx + j);
         if (pc) { const i = pc.indexOf(pi); if (i >= 0) pc.splice(i, 1); }
         const sc = segCells.get(k * nx + j);
-        if (sc) for (let i = sc.length - 1; i >= 0; i--) if (segs[sc[i]].p === pi) sc.splice(i, 1);
+        if (sc) for (let i = sc.length - 1; i >= 0; i--) if (segs[sc[i] * 5 + 4] === pi) sc.splice(i, 1);
       }
     }
     byId.delete(id);
@@ -134,9 +133,9 @@ export function createCollide(bounds, heightAt, cell = 16) {
         for (let c = 0; c < sc.length; c++) {
           const si = sc[c];
           if (si < seen.length) { if (seen[si] === st) continue; seen[si] = st; }
-          const s = segs[si], p = polys[s.p];
+          const s = si * 5, p = polys[segs[s + 4]];
           if (!p.alive || pos.y >= p.top - 0.05 || pos.y + height <= p.bottom || (step && p.walkable && p.top <= pos.y + step)) continue;
-          const q = closest(pos.x, pos.z, s.ax, s.az, s.bx, s.bz);
+          const q = closest(pos.x, pos.z, segs[s], segs[s + 1], segs[s + 2], segs[s + 3]);
           const dx = pos.x - q[0], dz = pos.z - q[1], d2 = dx * dx + dz * dz;
           if (d2 >= radius * radius) continue;
           const d = Math.sqrt(d2) || 1e-6;
@@ -172,9 +171,9 @@ export function createCollide(bounds, heightAt, cell = 16) {
         for (let c = 0; c < sc.length; c++) {
           const si = sc[c];
           if (si < seen.length) { if (seen[si] === st) continue; seen[si] = st; }
-          const g = segs[si], p = polys[g.p];
+          const g = si * 5, p = polys[segs[g + 4]];
           if (!p.alive) continue;
-          const t = segX(ax, az, bx, bz, g.ax, g.az, g.bx, g.bz);
+          const t = segX(ax, az, bx, bz, segs[g], segs[g + 1], segs[g + 2], segs[g + 3]);
           if (t < 0 || t >= tMin) continue;
           const y = ay + (by - ay) * t;
           if (y < p.top && y > p.bottom) tMin = t;
@@ -199,5 +198,7 @@ export function createCollide(bounds, heightAt, cell = 16) {
     return out;
   }
 
-  return { addPolygon, addCircle, addBox, remove, groundAt, resolve, segmentHit, shapesAt, get count() { return polys.length; } };
+  const forEach = (fn) => { for (const p of polys) if (p.alive) fn(p); };   // every live shape (boot-time use)
+
+  return { forEach, addPolygon, addCircle, addBox, remove, groundAt, resolve, segmentHit, shapesAt, get count() { return polys.length; } };
 }

@@ -2,7 +2,7 @@
 // Everything is in ROOM-LOCAL metres: origin = the building's main door at floor level, -z points into the building
 // (the way you face when you walk in), +x to your right, y up. A `yaw` is a heading in that frame (0 = facing -z).
 // All opaque parts land in ONE vertex-coloured mesh (one litMaterial, patterns painted in its shader by `kind`),
-// glass in a second; signs share one canvas atlas. Colliders are registered at once (world coordinates).
+// glass and the soft dark edges round what stands on a floor in a second; signs share one canvas atlas. Colliders are registered at once (world coordinates).
 import * as THREE from 'three';
 
 export const KINDS = { plain: 0, tile: 1, wood: 2, carpet: 3, brick: 4, light: 5, window: 6, sign: 7, glowsign: 8, stone: 9, books: 10 };
@@ -54,6 +54,15 @@ const FMAIN = /* glsl */ `
     albedo = vUv2.y < 0.6 + 0.36 * h2 ? c * (0.8 + 0.3 * h2) * smoothstep(0.02, 0.09, gap) : albedo * 0.35;
   }`;
 
+// The second mesh: glass, and contact shadows (aKind 20 + strength; uv = metres from the middle of the footprint, colour
+// = its half width, half depth and how far the shade reaches past it).
+const GLASS_MAIN = /* glsl */ `
+  alpha = 0.22; emissive = albedo * 0.04;
+  if (vKind > 19.5) {
+    alpha = (vKind - 20.0) * (1.0 - smoothstep(0.0, vColor.z, length(max(abs(vUv2) - vColor.xy, 0.0))));
+    albedo = emissive = vec3(0.0);
+  }`;
+
 // opts: { ctx, key, origin: {x, y, z}, rot (three rotation.y of the room), layer }
 export function createKit(ctx, { key, origin, rot }) {
   const { lin } = ctx.look;
@@ -61,6 +70,8 @@ export function createKit(ctx, { key, origin, rot }) {
   const mk = () => ({ p: [], n: [], c: [], uv: [], k: [] });
   const solid = mk(), glass = mk();
   const colliders = [], ceilings = [];
+  const floors = [], stands = [];   // [x0, z0, x1, z1, y]; [x, y, z, height, half width, half depth, yaw, reach, strength]
+  const stand = (x, y, z, h, hw, hd, yaw = 0, reach = 0.32, k = 0.4) => { stands.push([x, y, z, h, hw, hd, yaw, reach, k]); };
   let nid = 0, seed = 1;
   const _c = new THREE.Color();
   const kindOf = (k) => (typeof k === 'number' ? k : KINDS[k ?? 'plain'] ?? 0);
@@ -97,7 +108,8 @@ export function createKit(ctx, { key, origin, rot }) {
   }
 
   // Box: centre (x, z), bottom y, size w (x) h (y) d (z), turned by o.yaw. o: { yaw, kind, ao: [bottom, top], top: false
-  // (skip the top face), bottom: false (skip the bottom face, default when y is 0), solid, walk, buf }
+  // (skip the top face), bottom: false (skip the bottom face, default when y is 0), solid, walk, buf, shade: false (no
+  // contact shadow) }
   function box(x, y, z, w, h, d, color, o = {}) {
     const ps = Math.sin(o.yaw || 0), pc = Math.cos(o.yaw || 0), hw = w / 2, hd = d / 2, y0 = y, y1 = y + h;
     const T = (px, py, pz) => [x + px * pc - pz * ps, py, z + px * ps + pz * pc];
@@ -110,6 +122,7 @@ export function createKit(ctx, { key, origin, rot }) {
     quad(buf, T(hw, y0, -hd), T(-hw, y0, -hd), T(-hw, y1, -hd), T(hw, y1, -hd), N(0, -1), color, kd, side);
     if (o.top !== false) quad(buf, T(-hw, y1, hd), T(hw, y1, hd), T(hw, y1, -hd), T(-hw, y1, -hd), [0, 1, 0], color, kd, [a1, a1, a1, a1]);
     if (o.bottom ?? y !== 0) quad(buf, T(-hw, y0, -hd), T(hw, y0, -hd), T(hw, y0, hd), T(-hw, y0, hd), [0, -1, 0], color, kd, [a0, a0, a0, a0]);
+    if (o.shade !== false && h > 0.12 && Math.min(w, d) > 0.12) stand(x, y, z, h, hw, hd, o.yaw);
     if (o.solid) collideBox(x, z, w, d, { y, h, yaw: o.yaw, walk: o.walk });
   }
 
@@ -139,6 +152,7 @@ export function createKit(ctx, { key, origin, rot }) {
   function cyl(x, y, z, r, h, color, o = {}) {
     const s = o.sides || 12;
     add(new THREE.CylinderGeometry(o.r2 ?? r, r, h, s, 1, o.open === true).translate(0, h / 2, 0).rotateY(s === 4 ? Math.PI / 4 : 0), color, { ...o, x, y, z });
+    if (h > 0.12 && r > 0.06) stand(x, y, z, h, r * 0.6, r * 0.6, 0, 0.25 + r * 0.45);
     if (o.solid) collideCircle(x, z, r, { y, h, walk: o.walk });
   }
 
@@ -166,7 +180,10 @@ export function createKit(ctx, { key, origin, rot }) {
     return collideRing(ring, o);
   }
   // A walkable floor plate (top at y) that blocks nothing standing on it.
-  const floorCollider = (x0, z0, x1, z1, y, t = 1) => collideRing([x0, z0, x1, z0, x1, z1, x0, z1], { y: y - t, h: t });
+  const floorCollider = (x0, z0, x1, z1, y, t = 1) => {
+    floors.push([Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1), y]);
+    return collideRing([x0, z0, x1, z0, x1, z1, x0, z1], { y: y - t, h: t });
+  };
   // Where the camera must stay below: inside the rectangle, for a player whose feet are more than 1 m under y.
   const ceiling = (x0, z0, x1, z1, y) => { ceilings.push([Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1), y]); };
   function ceilingAt(x, z, feet) {
@@ -224,6 +241,7 @@ export function createKit(ctx, { key, origin, rot }) {
         const tt = sh ? 0.3 : t, off = sh ? 0 : t / 2;
         const v0 = u0 === 0 ? -tt : u0, v1 = u1 === len ? len + tt : u1, m = (v0 + v1) / 2, full = yb === y;
         const cx = S.ax + dx * m - S.nx * off, cz = S.az + dz * m - S.nz * off;
+        if (full) stand(S.ax + (dx * (u0 + u1)) / 2, y, S.az + (dz * (u0 + u1)) / 2, yt - yb, dx ? (u1 - u0) / 2 : 0, dz ? (u1 - u0) / 2 : 0, 0, 0.35, 0.35);
         collideBox(cx, cz, dx ? v1 - v0 : tt, dz ? v1 - v0 : tt, { y: full ? yb - 1 : yb, h: yt - yb + (full ? 1 : 0) + (yt === y + h ? 1 : 0), walk: false });
       });
       for (const wdw of (o.windows || []).filter((p) => p.side === name)) {
@@ -253,9 +271,10 @@ export function createKit(ctx, { key, origin, rot }) {
     const fx = Math.sin(yaw), fz = -Math.cos(yaw);
     for (let i = 0; i < n; i++) {
       const cx = x + fx * run * (i + 0.5), cz = z + fz * run * (i + 0.5);
-      box(cx, y, cz, w, rise * (i + 1), run, o.color || '#BDB6A8', { yaw, kind: o.kind, ao: [0.8, 1], bottom: false });
+      box(cx, y, cz, w, rise * (i + 1), run, o.color || '#BDB6A8', { yaw, kind: o.kind, ao: [0.8, 1], bottom: false, shade: false });
       if (o.solid !== false) collideBox(cx, cz, w, run, { y: y - 0.5, h: rise * (i + 1) + 0.5, yaw });
     }
+    stand(x + (fx * run * n) / 2, y, z + (fz * run * n) / 2, rise * n, w / 2, (run * n) / 2, yaw);
     return { x: x + fx * run * n, z: z + fz * run * n, y: y + rise * n };
   }
 
@@ -284,12 +303,14 @@ export function createKit(ctx, { key, origin, rot }) {
       const px = lx * (w / 2 - 0.08), pz = lz * (d / 2 - 0.08);
       box(x + px * pc - pz * ps, y, z + px * ps + pz * pc, 0.05, h - 0.04, 0.05, o.legs || '#3A3D40', { yaw, ao: [0.8, 1], bottom: false, top: false });
     }
+    stand(x, y, z, h, w / 2 - 0.25, d / 2 - 0.25, yaw, 0.4, 0.35);
     if (o.solid !== false) collideBox(x, z, w, d, { y, h, yaw });
   }
   function chair(x, z, o = {}) {
     const y = o.y || 0, yaw = o.yaw || 0, ps = Math.sin(yaw), pc = Math.cos(yaw), col = o.color || '#2E4A6B';
     const P = (px, pz) => [x + px * pc - pz * ps, z + px * ps + pz * pc];
     box(x, y + 0.43, z, 0.46, 0.05, 0.44, col, { yaw, ao: [0.9, 1], bottom: true });
+    stand(x, y, z, 0.43, 0.06, 0.06, yaw, 0.3, 0.35);
     const [bx, bz] = P(0, 0.2);
     box(bx, y + 0.48, bz, 0.46, 0.42, 0.04, col, { yaw, ao: [0.95, 1], bottom: true });
     for (const [lx, lz] of [[-0.2, -0.18], [0.2, -0.18], [0.2, 0.18], [-0.2, 0.18]]) { const [px, pz] = P(lx, lz); box(px, y, pz, 0.035, 0.43, 0.035, o.legs || '#3A3D40', { ao: [0.8, 1], bottom: false, top: false }); }
@@ -357,6 +378,30 @@ export function createKit(ctx, { key, origin, rot }) {
     vquad(solid, x - rx * hw, z - rz * hw, x + rx * hw, z + rz * hw, y - h / 2, y + h / 2, nx, nz, '#FFFFFF', o.glow ? 'glowsign' : 'sign', [1, 1], [u0, v0, u1, v0, u1, v1, u0, v1]);
   }
 
+  // ------------------------------------------------ contact shadows: soft dark quads round what stands on a floor
+  // Each one is cut to the floor plates it lies on, 1.8 cm up (over the rugs), so none hangs out over an edge.
+  function cut(poly, i, s, v) {   // the part of a polygon of [x, z] with s * (coordinate i) >= s * v
+    const out = [];
+    poly.forEach((a, n) => {
+      const b = poly[(n + 1) % poly.length], da = s * (a[i] - v), db = s * (b[i] - v);
+      if (da >= 0) out.push(a);
+      if (da >= 0 !== db >= 0) out.push([a[0] + ((b[0] - a[0]) * da) / (da - db), a[1] + ((b[1] - a[1]) * da) / (da - db)]);
+    });
+    return out;
+  }
+  function contacts() {
+    for (const [x, y, z, h, hw, hd, yaw, e, k] of stands) for (const [x0, z0, x1, z1, fy] of floors) {
+      if (y > fy + 0.03 || y + h < fy + 0.12) continue;
+      const ps = Math.sin(yaw), pc = Math.cos(yaw);
+      let p = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([a, b]) => [x + a * (hw + e) * pc - b * (hd + e) * ps, z + a * (hw + e) * ps + b * (hd + e) * pc]);
+      p = cut(cut(cut(cut(p, 0, 1, x0), 0, -1, x1), 1, 1, z0), 1, -1, z1);
+      for (let i = 2; i < p.length; i++) for (const [a, b] of [p[0], p[i - 1], p[i]]) {
+        glass.p.push(a, fy + 0.018, b); glass.n.push(0, 1, 0); glass.c.push(hw, hd, e); glass.k.push(20 + k);
+        glass.uv.push((a - x) * pc + (b - z) * ps, (b - z) * pc - (a - x) * ps);
+      }
+    }
+  }
+
   // ------------------------------------------------ finish: one opaque mesh (+ one glass mesh), placed in the world
   function geometry(b) {
     const g = new THREE.BufferGeometry();
@@ -369,6 +414,7 @@ export function createKit(ctx, { key, origin, rot }) {
     return g;
   }
   function finish() {
+    contacts();
     const group = new THREE.Group();
     group.name = `interior:${key}`;
     group.position.set(origin.x, origin.y, origin.z);
@@ -379,7 +425,9 @@ export function createKit(ctx, { key, origin, rot }) {
     const bounds = new THREE.Box3();
     if (solid.p.length) { const g = geometry(solid); bounds.union(g.boundingBox); group.add(new THREE.Mesh(g, mat)); }
     if (glass.p.length) {
-      const gm = ctx.look.litMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, fragmentMain: 'alpha = 0.22; emissive = albedo * 0.04;' });
+      const gm = ctx.look.litMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        vertexPars: 'attribute float aKind; varying float vKind; varying vec2 vUv2;', vertexMain: 'vKind = aKind; vUv2 = uv;',
+        fragmentPars: 'varying float vKind; varying vec2 vUv2;', fragmentMain: GLASS_MAIN });
       const g = geometry(glass); bounds.union(g.boundingBox);
       const m = new THREE.Mesh(g, gm); m.renderOrder = 1; group.add(m);
     }

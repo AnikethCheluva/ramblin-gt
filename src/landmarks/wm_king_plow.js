@@ -303,13 +303,16 @@ export async function build(ctx) {
     obox(x, z, 1.4, 1.0, Math.atan2(KD[1], KD[0]), Y(h), Y(h + 1.3));
     C2.addBox(x, z, 1.4, 1.0, Math.atan2(KD[1], KD[0]), { top: Y(h + 1.3), bottom: Y(h), id: `wm_king_plow:rtu${s}_${t}` });
   }
+  // Trees: planted by the trees module from ctx.anchors.landmarkTrees ([x, z, species 0 oak, scale]).
+  const trees = [];
+  const tree = (x, z) => trees.push(x, z, 0, 0.36 + 0.06 * Math.abs((x * 0.37 + z * 0.11) % 1));
   // planted strip in the old spur between the front hall and the rear wing
   {
     const strip = kpr([[90, 31.5], [145, 21.5], [145, 29.5], [88, 39.6]]);
     treeless(strip);
   }
   // the aerials show the strip thick with trees; crowns stay inside its 7-9 m width
-  for (const sv of [95, 105, 115, 125, 135]) tree(...kp(sv, 35 - (sv - 92) * 9 / 51), 7, 1.8);
+  for (const sv of [95, 105, 115, 125, 135]) tree(...kp(sv, 35 - (sv - 92) * 9 / 51));
   // sidewalk along the street face, lamps
   // topAt(x, z), if given, sets the top level at each station instead of the highest ground across the ribbon
   const ribbon = (pts, hw, lift, drop, k, hex, uOff = 0, topAt = null) => {
@@ -363,29 +366,6 @@ export async function build(ctx) {
     style(LAMP, '#FFE2B0'); obox(x, z, 0.2, 0.2, 0.785, g + hgt, g + hgt + 0.45, true);
     style(STEEL, '#1E2022'); obox(x, z, 0.24, 0.24, 0.785, g + hgt + 0.45, g + hgt + 0.55);
     C2.addCircle(x, z, 0.15, { top: g + hgt, bottom: g - 0.5, id: `wm_king_plow:lamp${x | 0}_${z | 0}`, walkable: false });
-  }
-  function tree(x, z, h = 6, r = 2.2) {
-    const g = vis(x, z);
-    style(PLAIN, '#5A4636'); obox(x, z, 0.13, 0.13, 0.4, g - 0.5, g + h * 0.45);
-    style(GREEN, '#4F6E33');
-    // rounded crown: three seven-sided rings between a top and a bottom point
-    const N = 7, top = vx(x, g + h, z, 0, 1, 0, 0, 0), bot = vx(x, g + h * 0.36, z, 0, -1, 0, 0, 0);
-    const rings = [[0.82, 0.88, 0.75], [0.62, 1.0, 0.1], [0.45, 0.72, -0.6]].map(([fy, fr, ny], k) => {
-      const out = [];
-      for (let i = 0; i < N; i++) {
-        const a = (i + k * 0.5) * 2 * Math.PI / N + x, c = Math.cos(a), sn = Math.sin(a), rr = r * fr * (0.9 + 0.2 * ((i * 7 + k * 3) % 5) / 4);
-        out.push(vx(x + c * rr, g + h * fy, z + sn * rr, c, ny, sn, 0, 0));
-      }
-      return out;
-    });
-    for (let i = 0; i < N; i++) {
-      const j = (i + 1) % N, [r0, r1, r2] = rings;
-      I.push(top, r0[j], r0[i]);
-      I.push(r0[i], r0[j], r1[j], r0[i], r1[j], r1[i]);
-      I.push(r1[i], r1[j], r2[j], r1[i], r2[j], r2[i]);
-      I.push(bot, r2[i], r2[j]);
-    }
-    C2.addCircle(x, z, 0.2, { top: g + h * 0.45, bottom: g - 0.5, id: `wm_king_plow:tree${x | 0}_${z | 0}`, walkable: false });
   }
   treeless(ccw([...kp(-6, -6), ...kp(212, -6), ...kp(285, 48), ...kp(282, 88), ...kp(80, 58), ...kp(-2, 46)]));
 
@@ -519,10 +499,10 @@ export async function build(ctx) {
         }
       }
       treeless(wpr([[u0 - 4, v0 - 2], [u1 + 2, v0 - 2], [u1 + 2, v1 + 2], [u0 - 4, v1 + 2]]));
-      for (const v of [-146, -134, -122, -110]) tree(...wp(93, v), 7, 2.0);
+      for (const v of [-130, -122.5, -113.5, -105]) tree(...wp(100, v));   // along the low edge: the trees stand on the terrain, under the berm
     }
-    for (const [u, v] of [[44, -112], [52, -120], [44, -128], [60, -112], [70, -122], [48, -136]]) tree(...wp(u, v), 6.5, 2.1);
-    for (const [u, v] of [[86, -100], [40, -151]]) lamp(...wp(u, v), 4.0);
+    for (const [u, v] of [[44, -112], [52, -120], [44, -128], [60, -112], [70, -122], [48, -136]]) tree(...wp(u, v));
+    for (const [u, v] of [[86, -107], [41, -147]]) lamp(...wp(u, v), 4.0);
     // sign wall in front of the office entrance
     {
       const [x, z] = wp(82, -20), g = vis(x, z);
@@ -605,6 +585,8 @@ export async function build(ctx) {
   }
 
   // ------------------------------------------------------------------ main mesh
+  const prevT = ctx.anchors.landmarkTrees;
+  ctx.anchors.landmarkTrees = prevT ? Float32Array.from([...prevT, ...trees]) : new Float32Array(trees);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
@@ -659,6 +641,7 @@ function signMesh(ctx) {
   row('WESTSIDE PAPER', 512, 3, W - 512, 12 / 0.6, 0.3, '600');
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.NoColorSpace;
+  tex.format = THREE.RedFormat;   // the shader reads one channel: a quarter of the memory
   tex.anisotropy = 4;
   const SP = [], SC = [], ST = [], SN = [], SI = [];
   let sn = 0;

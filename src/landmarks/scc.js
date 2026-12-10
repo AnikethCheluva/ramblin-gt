@@ -149,6 +149,7 @@ function textAtlas(THREE) {
   fit('STUDENT COMPETITION CENTER', 512, 984, 40, 1010);
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.NoColorSpace;
+  t.format = THREE.RedFormat;   // the shader reads one channel: a quarter of the memory
   t.anisotropy = 4;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   return t;
