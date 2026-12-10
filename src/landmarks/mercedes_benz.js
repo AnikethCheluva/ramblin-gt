@@ -17,6 +17,7 @@
 export const meta = {
   key: 'mercedes_benz',
   name: 'Mercedes-Benz Stadium',
+  far: true,   // stands in for src/downtown/stadium.js until downtown is loaded
   osmIds: ['w536744534'],
   anchor: [-326, 2128],
   facts: [

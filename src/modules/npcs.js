@@ -16,6 +16,7 @@
 //   npc: { pos (Vector3, feet), yaw, look, owner, visible, air, hy (hop height) }
 import * as THREE from 'three';
 import { carGeometries, pickCarType, CAR_PARS, CAR_TYPES } from '../core/cars.js';
+import { RECT } from '../regions/downtown.data.js';
 
 // Cycleways too: on campus they are the shared paths (Tech Green's ring, Atlantic Drive's mall).
 const WALKWAYS = new Set(['footway', 'path', 'pedestrian', 'steps', 'cycleway']);
@@ -28,6 +29,13 @@ const TAU = Math.PI * 2;
 const wrap = (a) => a - TAU * Math.round(a / TAU);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const rnd = (a, b) => a + Math.random() * (b - a);
+const inRect = (x, z) => x > RECT[0] && x < RECT[2] && z > RECT[1] && z < RECT[3];
+// Downtown's streets and paths come in while you play (the 'region' event): both graphs take them on behind their own
+// edges, so nobody under way loses his place. run(steps): a generator's work, all now, or 6 ms at a time.
+const run = (g) => { while (!g.next().done); };
+async function runSlowly(g) { for (let t = performance.now(); !g.next().done;) if (performance.now() - t > 6) { await new Promise((ok) => setTimeout(ok)); t = performance.now(); } }
+// Where downtown is full of people: the stadium and its plaza, the aquarium, the Coca-Cola place, the park. [x, z, r]
+const HOT = [[-330, 2130, 230], [206, 1245, 160], [438, 1345, 130], [382, 1567, 190]];
 
 export function createNpcs(ctx) {
   const col = ctx.collide, camera = ctx.camera, A = ctx.avatar, TR = ctx.terrain;
@@ -47,69 +55,86 @@ export function createNpcs(ctx) {
   // ---------------------------------------------------------------- the walkway graph
   // Nodes are OSM vertices (shared vertices join ways), edges the segments between them. Each edge is checked once,
   // when a student first wants it: an edge that runs through a wall is never used.
-  const key = new Map(), nx = [], nz = [], ea = [], eb = [];
-  for (const r of ctx.world.roads) {
-    if (!WALKWAYS.has(r.kind) || r.tunnel) continue;
-    const p = r.pts;
-    let prev = -1;
-    for (let i = 0; i < p.length; i += 2) {
-      const k = (Math.round(p[i] * 10) + 60000) * 120000 + Math.round(p[i + 1] * 10) + 60000;
-      let n = key.get(k);
-      if (n === undefined) { n = nx.length; key.set(k, n); nx.push(p[i]); nz.push(p[i + 1]); }
-      if (prev >= 0 && prev !== n) { ea.push(prev); eb.push(n); }
-      prev = n;
-    }
-  }
-  const NN = nx.length, NE = ea.length;
-  const NX = Float32Array.from(nx), NZ = Float32Array.from(nz), EA = Int32Array.from(ea), EB = Int32Array.from(eb);
-  const EL = new Float32Array(NE), EOK = new Uint8Array(NE), ECOMP = new Float32Array(NE), ELANE = new Float32Array(NE);
-  for (let e = 0; e < NE; e++) EL[e] = Math.max(0.05, Math.hypot(NX[EB[e]] - NX[EA[e]], NZ[EB[e]] - NZ[EA[e]]));
-  // adjacency (CSR)
-  const AS = new Int32Array(NN + 1), AE = new Int32Array(NE * 2);
-  for (let e = 0; e < NE; e++) { AS[EA[e] + 1]++; AS[EB[e] + 1]++; }
-  for (let i = 0; i < NN; i++) AS[i + 1] += AS[i];
-  { const fill = AS.slice(0, NN); for (let e = 0; e < NE; e++) { AE[fill[EA[e]]++] = e; AE[fill[EB[e]]++] = e; } }
-  // connected walkway length per edge: students only start on networks longer than a stub
-  {
-    const par = new Int32Array(NN).map((_, i) => i), len = new Float32Array(NN);
-    const f = (i) => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
-    for (let e = 0; e < NE; e++) { const a = f(EA[e]), b = f(EB[e]); if (a !== b) par[a] = b; }
-    for (let e = 0; e < NE; e++) len[f(EA[e])] += EL[e];
-    for (let e = 0; e < NE; e++) ECOMP[e] = len[f(EA[e])];
-  }
-  // edge grid (CSR) for spawning near the player
+  const key = new Map(), nx = [], nz = [], ea = [], eb = [], er = [];   // er: the edge's way
+  let NN = 0, NE = 0, E0 = Infinity, NX, NZ, EA, EB, EL, EOK, ECOMP, ELANE, AS, AE, CS, CE;   // E0: the first edge of downtown's own
   const GX0 = TR.x0, GZ0 = TR.z0, GW = Math.ceil((TR.xMax - TR.x0) / CELL) + 1, GH = Math.ceil((TR.zMax - TR.z0) / CELL) + 1;
   const cellOf = (x, z) => { const i = Math.floor((x - GX0) / CELL), j = Math.floor((z - GZ0) / CELL); return i < 0 || j < 0 || i >= GW || j >= GH ? -1 : j * GW + i; };
-  const CS = new Int32Array(GW * GH + 1);
-  let CE;
-  {
+  function* addWays(roads, gone) {   // gone: ways that the new ones replace
+    for (const r of roads) {
+      if (!WALKWAYS.has(r.kind) || r.tunnel) continue;
+      yield;
+      const p = r.pts;
+      let prev = -1;
+      for (let i = 0; i < p.length; i += 2) {
+        const k = (Math.round(p[i] * 10) + 60000) * 120000 + Math.round(p[i + 1] * 10) + 60000;
+        let n = key.get(k);
+        if (n === undefined) { n = nx.length; key.set(k, n); nx.push(p[i]); nz.push(p[i + 1]); }
+        if (prev >= 0 && prev !== n) { ea.push(prev); eb.push(n); er.push(r); }
+        prev = n;
+      }
+    }
+    const NN1 = nx.length, NE1 = ea.length, NX1 = Float32Array.from(nx), NZ1 = Float32Array.from(nz), EA1 = Int32Array.from(ea), EB1 = Int32Array.from(eb);
+    const EL1 = new Float32Array(NE1), EOK1 = new Uint8Array(NE1), ECOMP1 = new Float32Array(NE1), ELANE1 = new Float32Array(NE1);
+    if (NE) { EOK1.set(EOK); ELANE1.set(ELANE); }
+    for (let e = 0; e < NE1; e++) { EL1[e] = Math.max(0.05, Math.hypot(NX1[EB1[e]] - NX1[EA1[e]], NZ1[EB1[e]] - NZ1[EA1[e]])); if (gone?.has(er[e])) EOK1[e] = 2; }
+    yield;
+    // adjacency (CSR)
+    const AS1 = new Int32Array(NN1 + 1), AE1 = new Int32Array(NE1 * 2);
+    for (let e = 0; e < NE1; e++) { AS1[EA1[e] + 1]++; AS1[EB1[e] + 1]++; }
+    for (let i = 0; i < NN1; i++) AS1[i + 1] += AS1[i];
+    { const fill = AS1.slice(0, NN1); for (let e = 0; e < NE1; e++) { AE1[fill[EA1[e]]++] = e; AE1[fill[EB1[e]]++] = e; } }
+    yield;
+    // connected walkway length per edge: students only start on networks longer than a stub
+    {
+      const par = new Int32Array(NN1).map((_, i) => i), len = new Float32Array(NN1);
+      const f = (i) => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+      for (let e = 0; e < NE1; e++) { const a = f(EA1[e]), b = f(EB1[e]); if (a !== b) par[a] = b; }
+      for (let e = 0; e < NE1; e++) len[f(EA1[e])] += EL1[e];
+      for (let e = 0; e < NE1; e++) ECOMP1[e] = len[f(EA1[e])];
+    }
+    yield;
+    // edge grid (CSR) for spawning near the player
+    const CS1 = new Int32Array(GW * GH + 1);
     const cells = (e, fn) => {
-      const i0 = Math.floor((Math.min(NX[EA[e]], NX[EB[e]]) - GX0) / CELL), i1 = Math.floor((Math.max(NX[EA[e]], NX[EB[e]]) - GX0) / CELL);
-      const j0 = Math.floor((Math.min(NZ[EA[e]], NZ[EB[e]]) - GZ0) / CELL), j1 = Math.floor((Math.max(NZ[EA[e]], NZ[EB[e]]) - GZ0) / CELL);
+      if (EOK1[e] === 2) return;
+      const i0 = Math.floor((Math.min(NX1[EA1[e]], NX1[EB1[e]]) - GX0) / CELL), i1 = Math.floor((Math.max(NX1[EA1[e]], NX1[EB1[e]]) - GX0) / CELL);
+      const j0 = Math.floor((Math.min(NZ1[EA1[e]], NZ1[EB1[e]]) - GZ0) / CELL), j1 = Math.floor((Math.max(NZ1[EA1[e]], NZ1[EB1[e]]) - GZ0) / CELL);
       for (let j = Math.max(0, j0); j <= Math.min(GH - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(GW - 1, i1); i++) fn(j * GW + i);
     };
-    for (let e = 0; e < NE; e++) cells(e, (c) => CS[c + 1]++);
-    for (let c = 0; c < GW * GH; c++) CS[c + 1] += CS[c];
-    CE = new Int32Array(CS[GW * GH]);
-    const fill = CS.slice(0, GW * GH);
-    for (let e = 0; e < NE; e++) cells(e, (c) => { CE[fill[c]++] = e; });
+    for (let e = 0; e < NE1; e++) cells(e, (c) => CS1[c + 1]++);
+    for (let c = 0; c < GW * GH; c++) CS1[c + 1] += CS1[c];
+    const CE1 = new Int32Array(CS1[GW * GH]), fill = CS1.slice(0, GW * GH);
+    for (let e = 0; e < NE1; e++) cells(e, (c) => { CE1[fill[c]++] = e; });
+    if (gone) E0 = NE;
+    NN = NN1; NE = NE1; NX = NX1; NZ = NZ1; EA = EA1; EB = EB1; EL = EL1; EOK = EOK1; ECOMP = ECOMP1; ELANE = ELANE1; AS = AS1; AE = AE1; CS = CS1; CE = CE1;
   }
+  run(addWays(ctx.world.roads));
+  ctx.on('region', async ({ world }) => {
+    const now = new Set(world.roads), old = new Set(ctx.world.roads), gone = new Set(ctx.world.roads.filter((r) => !now.has(r)));
+    await runSlowly(addWays(world.roads.filter((r) => !old.has(r)), gone));
+    for (const r of recs) if ((r.mode === WALK || r.mode === LOITER) && r.e >= 0 && EOK[r.e] === 2) retire(r);
+    fill = ctx.state === 'play' && inRect(A.pos.x, A.pos.z);
+  });
   // A body-height wall at (x, z)? (the walkway's own deck or a low step does not count)
   function blocked(x, z) {
     const y = surface(x, z);
     for (const p of col.shapesAt(x, z)) if (p.bottom < y + 1.6 && p.top > y + 0.4) return true;
     return false;
   }
+  // Downtown has walks on two levels and the crowd stays on top: not on a street under a deck (road.low), nor on the street
+  // below a footbridge that ground.js has no deck for. up: how far the top is above the terrain there.
+  const offLevel = (w, up) => (w.low && up > 1) || (w.bridge && w.layer && !w.footway && up < 0.5);
   // Also how far off the centre line students may walk: a path that hugs a wall keeps them near its middle.
   function edgeOk(e) {
     if (EOK[e]) return EOK[e] === 1;
     const ax = NX[EA[e]], az = NZ[EA[e]], bx = NX[EB[e]], bz = NZ[EB[e]], n = Math.max(1, Math.ceil(EL[e] / 2));
     const px = -(bz - az) / EL[e], pz = (bx - ax) / EL[e];
-    let ok = true, side = 1.05;
+    let ok = true, side = 1.05, y0 = NaN;
     for (let i = 0; i <= n && ok; i++) {
-      const x = ax + ((bx - ax) * i) / n, z = az + ((bz - az) * i) / n;
-      if (blocked(x, z)) ok = false;
+      const x = ax + ((bx - ax) * i) / n, z = az + ((bz - az) * i) / n, y = surface(x, z);
+      if (blocked(x, z) || (e >= E0 && (offLevel(er[e], y - ctx.heightAt(x, z)) || (er[e].kind !== 'steps' && Math.abs(y - y0) > 1.3)))) ok = false;   // (or it meets the side of a deck)
       else if (side > 0.2 && (blocked(x + px * 1.3, z + pz * 1.3) || blocked(x - px * 1.3, z - pz * 1.3))) side = 0.2;
+      y0 = y;
     }
     EOK[e] = ok ? 1 : 2;
     ELANE[e] = side;
@@ -247,7 +272,10 @@ export function createNpcs(ctx) {
   function targetCount() {
     const q = ctx.quality || {}, scale = q.detail >= 0.9 ? 1 : q.detail >= 0.6 ? 0.8 : 0.6;
     const cap = Math.round(api.max * scale * (ctx.isTouch ? 0.75 : 1));
-    return Math.round(4 + (cap - 4) * busy(((ctx.clock.hour % 24) + 24) % 24));
+    let b = busy(((ctx.clock.hour % 24) + 24) % 24);
+    const x = near.x, z = near.z;
+    if (E0 < Infinity && inRect(x, z)) b = HOT.some((h) => (h[0] - x) ** 2 + (h[1] - z) ** 2 < h[2] * h[2]) ? Math.min(1, b * 1.5) : b * 0.7;   // downtown (estimated): full at the sights, fewer elsewhere
+    return Math.round(4 + (cap - 4) * b);
   }
   function nextEdge(r) {
     const n = r.from === EA[r.e] ? EB[r.e] : EA[r.e], L = EL[r.e];
@@ -532,44 +560,66 @@ function createTraffic(ctx) {
   // ---- directed street graph: OSM vertices are nodes, segments edges (a -> b in way order; one-way: only that way)
   const key = new Map(), nxA = [], nzA = [], ea = [], eb = [], ow = [], hw = [], ln = [], vm = [], br = [], iL = [], iR = [], lbk = [], way = [];
   const inCore = (x, z) => !core || (x > core[0] && x < core[2] && z > core[1] && z < core[3]);
-  for (const r of ctx.world.roads) {
-    const v = Math.min(DRIVE[r.kind], r.mph ? r.mph * 0.447 : 99);
-    if (!v || (r.tunnel && !BIG_TUNNEL.test(r.kind))) continue;
-    const p = r.pts;
-    let prev = -1;
-    for (let i = 0; i < p.length; i += 2) {
-      const k = (Math.round(p[i] * 10) + 60000) * 120000 + Math.round(p[i + 1] * 10) + 60000;
-      let n = key.get(k);
-      if (n === undefined) { n = nxA.length; key.set(k, n); nxA.push(p[i]); nzA.push(p[i + 1]); }
-      if (prev >= 0 && prev !== n && inCore(p[i], p[i + 1])) {
-        ea.push(prev); eb.push(n); ow.push(r.oneway ? 1 : 0); hw.push(r.width / 2); ln.push(r.lanes || 0); vm.push(v); br.push(r.bridge ? 1 : 0);
-        iL.push(r.inL); iR.push(r.inR); lbk.push(r.lanesBack || 0); way.push(r);
-      }
-      prev = n;
-    }
-  }
-  const NN = nxA.length, NE = ea.length, NX = Float32Array.from(nxA), NZ = Float32Array.from(nzA), EA = Int32Array.from(ea), EB = Int32Array.from(eb);
-  // stop lines: way, node and direction -> ctx.ground.approaches entry
-  const APS = new Map();
-  for (const a of ctx.ground?.approaches || []) {
-    const n = a.stop && key.get((Math.round(a.nx * 10) + 60000) * 120000 + Math.round(a.nz * 10) + 60000);
-    if (n !== undefined && a.stop) APS.set(`${a.id}|${n}|${-a.legs[0].ds}`, a);
-  }
-  const codesOf = (e, dir) => ((dir > 0 ? way[e].turnF : way[e].turnB) || '').split('|');
-  const EL = new Float32Array(NE);
-  for (let e = 0; e < NE; e++) EL[e] = Math.max(0.05, Math.hypot(NX[EB[e]] - NX[EA[e]], NZ[EB[e]] - NZ[EA[e]]));
-  const AS = new Int32Array(NN + 1), AE = new Int32Array(NE * 2);
-  for (let e = 0; e < NE; e++) { AS[EA[e] + 1]++; AS[EB[e] + 1]++; }
-  for (let i = 0; i < NN; i++) AS[i + 1] += AS[i];
-  { const f = AS.slice(0, NN); for (let e = 0; e < NE; e++) { AE[f[EA[e]]++] = e; AE[f[EB[e]]++] = e; } }
-  // edge grid (CSR, by midpoint) for spawning
+  let NE = 0, E0 = Infinity, NX, NZ, EA, EB, EL, AS, AE, CS, CE, LANES;   // E0: the first edge of downtown's own
+  const APS = new Map(), dead = new Set();
   const GX0 = TR.x0, GZ0 = TR.z0, GW = Math.ceil((TR.xMax - TR.x0) / TCELL2) + 1, GH = Math.ceil((TR.zMax - TR.z0) / TCELL2) + 1;
   const cellOf = (x, z) => { const i = Math.floor((x - GX0) / TCELL2), j = Math.floor((z - GZ0) / TCELL2); return i < 0 || j < 0 || i >= GW || j >= GH ? -1 : j * GW + i; };
-  const CS = new Int32Array(GW * GH + 1), CE = new Int32Array(NE);
-  const mid = (e) => cellOf((NX[EA[e]] + NX[EB[e]]) / 2, (NZ[EA[e]] + NZ[EB[e]]) / 2);
-  for (let e = 0; e < NE; e++) { const c = mid(e); if (c >= 0) CS[c + 1]++; }
-  for (let c = 0; c < GW * GH; c++) CS[c + 1] += CS[c];
-  { const f = CS.slice(0, GW * GH); for (let e = 0; e < NE; e++) { const c = mid(e); if (c >= 0) CE[f[c]++] = e; } }
+  const codesOf = (e, dir) => ((dir > 0 ? way[e].turnF : way[e].turnB) || '').split('|');
+  function* addWays(roads, take) {   // take: which points of a way to take on
+    for (const r of roads) {
+      const v = Math.min(DRIVE[r.kind], r.mph ? r.mph * 0.447 : 99);
+      if (!v || (r.tunnel && !BIG_TUNNEL.test(r.kind))) continue;
+      yield;
+      const p = r.pts;
+      let prev = -1;
+      for (let i = 0; i < p.length; i += 2) {
+        const k = (Math.round(p[i] * 10) + 60000) * 120000 + Math.round(p[i + 1] * 10) + 60000;
+        let n = key.get(k);
+        if (n === undefined) { n = nxA.length; key.set(k, n); nxA.push(p[i]); nzA.push(p[i + 1]); }
+        if (prev >= 0 && prev !== n && take(p[i], p[i + 1])) {
+          ea.push(prev); eb.push(n); ow.push(r.oneway ? 1 : 0); hw.push(r.width / 2); ln.push(r.lanes || 0); vm.push(v); br.push(r.bridge ? 1 : 0);
+          iL.push(r.inL); iR.push(r.inR); lbk.push(r.lanesBack || 0); way.push(r);
+        }
+        prev = n;
+      }
+    }
+  }
+  function* index(stops) {   // stops: ground.js's approaches
+    const NN1 = nxA.length, NE1 = ea.length, NX1 = Float32Array.from(nxA), NZ1 = Float32Array.from(nzA), EA1 = Int32Array.from(ea), EB1 = Int32Array.from(eb);
+    // stop lines: way, node and direction -> ctx.ground.approaches entry
+    for (const a of stops) {
+      const n = a.stop && key.get((Math.round(a.nx * 10) + 60000) * 120000 + Math.round(a.nz * 10) + 60000);
+      if (n !== undefined && a.stop) APS.set(`${a.id}|${n}|${-a.legs[0].ds}`, a);
+    }
+    yield;
+    const EL1 = new Float32Array(NE1);
+    for (let e = 0; e < NE1; e++) EL1[e] = Math.max(0.05, Math.hypot(NX1[EB1[e]] - NX1[EA1[e]], NZ1[EB1[e]] - NZ1[EA1[e]]));
+    const AS1 = new Int32Array(NN1 + 1), AE1 = new Int32Array(NE1 * 2), on = (e) => !dead.has(way[e]);
+    for (let e = 0; e < NE1; e++) if (on(e)) { AS1[EA1[e] + 1]++; AS1[EB1[e] + 1]++; }
+    for (let i = 0; i < NN1; i++) AS1[i + 1] += AS1[i];
+    { const f = AS1.slice(0, NN1); for (let e = 0; e < NE1; e++) if (on(e)) { AE1[f[EA1[e]]++] = e; AE1[f[EB1[e]]++] = e; } }
+    yield;
+    // edge grid (CSR, by midpoint) for spawning
+    const CS1 = new Int32Array(GW * GH + 1), CE1 = new Int32Array(NE1);
+    const mid = (e) => (on(e) ? cellOf((NX1[EA1[e]] + NX1[EB1[e]]) / 2, (NZ1[EA1[e]] + NZ1[EB1[e]]) / 2) : -1);
+    for (let e = 0; e < NE1; e++) { const c = mid(e); if (c >= 0) CS1[c + 1]++; }
+    for (let c = 0; c < GW * GH; c++) CS1[c + 1] += CS1[c];
+    { const f = CS1.slice(0, GW * GH); for (let e = 0; e < NE1; e++) { const c = mid(e); if (c >= 0) CE1[f[c]++] = e; } }
+    yield;
+    const L1 = new Uint8Array(NE1 * 4);   // edge, direction (1 back) -> lanesAt's two
+    for (let e = 0; e < NE1; e++) { if (!(e & 255)) yield; for (const d of [0, 1]) L1.set(lanesAt(e, d ? -1 : 1), e * 4 + d * 2); }
+    NE = NE1; NX = NX1; NZ = NZ1; EA = EA1; EB = EB1; EL = EL1; AS = AS1; AE = AE1; CS = CS1; CE = CE1; LANES = L1;
+  }
+  run(addWays(ctx.world.roads, inCore)); run(index(ctx.ground?.approaches || []));
+  ctx.on('region', async ({ world }) => {
+    const now = new Set(world.roads), old = new Set(ctx.world.roads);
+    for (const r of ctx.world.roads) if (!now.has(r)) dead.add(r);
+    // downtown's streets, and the rest of the campus streets that run on into it
+    const e0 = NE;
+    function* both() { yield* addWays(world.roads.filter((r) => old.has(r)), (x, z) => !inCore(x, z) && inRect(x, z)); yield* addWays(world.roads.filter((r) => !old.has(r)), inRect); yield; yield* index(api.approaches || []); E0 = e0; }
+    await runSlowly(both());
+    for (const c of list) if (c.on && (dead.has(way[c.e]) || c.path.some((p) => dead.has(way[p[0]])))) c.on = false;
+  });
 
   // ---- model: the shared car body (src/core/cars.js). aCar: which of its four body types, brake lights on. The instance
   // scale stretches the plain sedan of the shadow pass to the size of the type; the shader takes it out again here.
@@ -614,6 +664,8 @@ function createTraffic(ctx) {
     near.length = 0;
     const S = ctx.stingers;
     if (S) for (let i = 0, B = S.buses; i < B.length; i++) { const b = B[i]; if (b.on && !b.hid && (b.x - px) ** 2 + (b.z - pz) ** 2 < T_FAR * T_FAR) near.push(b); }
+    const C = ctx.streetcar?.bodies;   // and the streetcar's halves (src/downtown/streetcar.js), in the same terms
+    if (C) for (let i = 0; i < C.length; i++) { const b = C[i]; if (b.on && (b.x - px) ** 2 + (b.z - pz) ** 2 < T_FAR * T_FAR) near.push(b); }
   };
   // Height of the street as drawn (its ribbon lies 5-6 cm over the ground or the deck) at (x, z) for a car near height y;
   // the collision ground where that is clearly higher (decks that landmarks build) or the deck there is one to pass under.
@@ -633,8 +685,6 @@ function createTraffic(ctx) {
     const N = Math.max(2, ln[e] || 2 * Math.round(W / 7)), lb = Math.min(lbk[e], N - 1), n = dir > 0 ? (lb ? N - lb : N >> 1) : lb || N >> 1;
     return [n + (!lb && N % 2 && codesOf(e, dir).length === n + 1 ? 1 : 0), N];
   }
-  const LANES = new Uint8Array(NE * 4);   // edge, direction (1 back) -> those two
-  for (let e = 0; e < NE; e++) for (const d of [0, 1]) LANES.set(lanesAt(e, d ? -1 : 1), e * 4 + d * 2);
   const lanesFor = (e, dir) => LANES[e * 4 + (dir > 0 ? 0 : 2)];
   function laneOff(e, dir, lane) {   // lane 0: the kerb lane
     const n = lanesFor(e, dir), N = LANES[e * 4 + (dir > 0 ? 1 : 3)], e0 = -hw[e] + iL[e], w = (hw[e] - iR[e] - e0) / N, k = Math.min(lane, n - 1);
@@ -732,8 +782,8 @@ function createTraffic(ctx) {
       for (const o of list) if (o.on && (o.x - tp.x) ** 2 + (o.z - tp.z) ** 2 < 400) close = true;
       for (const b of near) if ((b.x - tp.x) ** 2 + (b.z - tp.z) ** 2 < 225) close = true;
       if (close) continue;
-      const g0 = ctx.heightAt(tp.x, tp.z);
-      c.y = col.groundAt(tp.x, tp.z, g0 + (br[e] ? 40 : 0.5), 0.6);
+      const g0 = e < E0 ? ctx.heightAt(tp.x, tp.z) : roadAt(way[e].id, tp.x, tp.z);   // downtown streets lie on decks under and over each other
+      c.y = col.groundAt(tp.x, tp.z, g0 + (e < E0 && br[e] ? 40 : 0.5), 0.6);
       if (col.shapesAt(tp.x, tp.z).some((p) => p.bottom < c.y + 1.5 && p.top > c.y + 0.4)) continue;
       c.fx = tp.x; c.fz = tp.z; c.x = tp.x + tp.ux * CAR_TYPES[c.type].zf; c.z = tp.z + tp.uz * CAR_TYPES[c.type].zf; c.yaw = Math.atan2(tp.ux, -tp.uz); c.pitch = c.roll = c.brake = 0; c.v = vm[e] * 0.8; c.on = c.fresh = true;
       c.col = Math.floor(Math.random() * CAR_COL.length);
@@ -787,7 +837,7 @@ function createTraffic(ctx) {
   }
   function busAhead(i, c, tgt) {
     for (let n = 0; n < near.length && tgt >= 0; n++) {
-      const b = near[n], ty = ctx.stingers.TYPES[b.R.type];
+      const b = near[n], ty = b.ty || ctx.stingers.TYPES[b.R.type];
       if ((c.x - b.x) ** 2 + (c.z - b.z) ** 2 > 2500 || Math.abs(b.y - c.y) > 3) continue;
       const run = b.v * 1.1, o = ty.len / 2 + run;   // where it is now, and where it drives in 2.2 s if it crosses the car's way
       tgt = bodyAhead(i, c, b.x, b.z, b.dx, b.dz, ty.len / 2, ty.hw, tgt, c.half);
@@ -821,6 +871,7 @@ function createTraffic(ctx) {
     return Math.min(tgt, Math.sqrt(6 * Math.max(0, d - 0.8)));
   }
   function update(dt, px, pz, live) {
+    ctx.streetcar?.update(dt);   // from here, as it also runs where downtown is put away
     if (!NE) return;
     clock += dt;
     if (live && dt > 0) {
@@ -940,9 +991,11 @@ function createTraffic(ctx) {
     cars.instanceMatrix.needsUpdate = aCar.needsUpdate = true;
     if (cars.instanceColor) cars.instanceColor.needsUpdate = true;
   }
-  return {
+  const api = {
     update, list,
+    approaches: null,   // downtown's stop lines (ground.js's approaches of the region), set by src/downtown/traffic.js
     set inView(f) { npcsInView = f; },
-    stats: () => ({ cars: list.filter((c) => c.on).length, edges: NE }),
+    stats: () => ({ cars: list.filter((c) => c.on).length, edges: NE, downtown: E0 < Infinity ? NE - E0 : 0 }),
   };
+  return api;
 }

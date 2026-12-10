@@ -9,6 +9,8 @@ python3 tools/bake.py            everything
 python3 tools/bake.py terrain    terrain only: rewrites terrain.bin.gz and world.json's "terrain"/"h0", keeps the rest
 python3 tools/bake.py world      world.json only: keeps terrain.bin.gz as it is
 python3 tools/bake.py pack       only repacks world.json and terrain.bin.gz
+python3 tools/bake.py downtown   the second detailed region (fetch.DOWNTOWN) alone: data/downtown.<hash>.bin.gz and its name
+                                 in src/regions/downtown.data.js. world.json and the terrain stay as they are.
 """
 import gzip, json, math, os, re, sys, zlib
 from array import array
@@ -19,11 +21,12 @@ from shapely.geometry.polygon import orient
 from shapely.ops import polygonize, unary_union
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fetch import CORE, GRID, LAT0, LON0, OUTER, bb, dem_covers, overpass  # noqa: E402
+from fetch import CORE, DOWNTOWN, DT_M, GRID, LAT0, LON0, OUTER, bb, dem_covers, overpass  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, "data", "raw")
 OUT = os.environ.get("BAKE_OUT") or os.path.join(ROOT, "data")
+DT = sys.argv[1:] == ["downtown"]
 KX = 111320 * math.cos(math.radians(LAT0))
 KZ = 110574.0
 CAMPUS_REL = 3341535
@@ -75,8 +78,14 @@ def put(name, data):
     os.replace(p + ".tmp", p)
 
 
+# Downtown's streets as surveyed: kerb to kerb widths, lanes, the middle of the road, the decks and their heights, and the
+# street over Peachtree Center station, which the 3DEP grid lost (up to 5.3 m too low). Not downloaded by the page.
+STREETS = json.load(open(os.path.join(ROOT, "data", "downtown_streets.json")))
+
+
 def bake_terrain():
     g = GRID
+    up = {(i, j): v for i, j, v in STREETS["raise"]}
     if not dem_covers():
         sys.exit("terrain: data/raw/dem3dep.tif does not cover fetch.GRID - run python3 tools/fetch.py terrain first")
     H = array("h")
@@ -89,7 +98,7 @@ def bake_terrain():
             v = DEM_FIX[(x, z)] if (x, z) in DEM_FIX else elev(lat, LON0 + x / KX) - H0
             if not -3000 < v < 3000:
                 sys.exit("terrain: no data at %g, %g" % (x, z))
-            v = int(round(v * 10))
+            v = int(round(v * 10)) + up.get((i, j), 0)
             H.append(v - prev)
             prev = v
     if sys.byteorder != "little":
@@ -110,12 +119,10 @@ def gz_ints(values, head=b""):
 V = "v2"
 
 
-def pack():
-    """world: uint32 length of the JSON, world.json with every ring and line replaced by its number of values, then the
-    values, each less the one two before it (x from x, z from z, one run through the whole file).
-    terrain: each height less left + up - up-left (0 outside the grid)."""
-    w = json.load(open(os.path.join(OUT, "world.json")))
-    nx, pts = w["terrain"]["nx"], []
+def pack_world(w):
+    """uint32 length of the JSON, the world with every ring and line replaced by its number of values, then the values,
+    each less the one two before it (x from x, z from z, one run through the whole file)."""
+    pts = []
 
     def take(ring):
         pts.extend(ring)
@@ -125,14 +132,27 @@ def pack():
             o[f] = take(o[f])
             if "hl" in o:
                 o["hl"] = [take(h) for h in o["hl"]]
+    if "decks" in w:     # outlines in dm, heights in 1/20 m
+        w["decks"] = {**w["decks"], "rings": [take(r) for r in w["decks"]["rings"]], "h": take(w["decks"]["h"])}
     w["trees"], w["campus"] = take(w["trees"]), [take(c) for c in w["campus"]]
+    for k in ("grown", "bars"):
+        if k in w:
+            w[k] = take(w[k])
+    if "marks" in w:
+        w["marks"]["p"] = take(w["marks"]["p"])
     head = json.dumps(w, separators=(",", ":"), ensure_ascii=False).encode()
+    return gz_ints([a - b for a, b in zip(pts, [0, 0] + pts)], len(head).to_bytes(4, "little") + head)
 
+
+def pack():
+    """world: pack_world(). terrain: each height less left + up - up-left (0 outside the grid)."""
+    w = json.load(open(os.path.join(OUT, "world.json")))
+    nx = w["terrain"]["nx"]
     d = array("h", gzip.open(os.path.join(OUT, "terrain.bin.gz")).read())   # each less its left neighbour
     if sys.byteorder != "little":
         d.byteswap()
     files = {
-        "world.%s.bin.gz" % V: gz_ints([a - b for a, b in zip(pts, [0, 0] + pts)], len(head).to_bytes(4, "little") + head),
+        "world.%s.bin.gz" % V: pack_world(w),
         "terrain.%s.bin.gz" % V: gz_ints([a - b for a, b in zip(d, [0] * nx + list(d))]),
     }
     files["manifest.%s.json" % V] = json.dumps({"files": [{"name": n, "bytes": len(b)} for n, b in files.items()]}).encode()
@@ -213,6 +233,8 @@ for name, q in DETAIL.items():    # fetched only when missing (no .q beside them
     detail_els += el
 
 els = load("osm_core.json") + detail_els
+if DT:
+    els += load("osm_downtown.json")
 outer_els = load("osm_outer.json")
 nodes, ways, rels = {}, {}, {}
 outer_ids = set()
@@ -236,11 +258,19 @@ for src, is_outer in ((els, False), (outer_els, True)):
             if is_outer:
                 outer_ids.add(("r", e["id"]))
 
+if DT:
+    for n, (dx, dz) in STREETS["nodes"].items():
+        if int(n) in nodes:
+            nodes[int(n)] = (nodes[int(n)][0] + dx, nodes[int(n)][1] + dz)
+
 core_ids_w = {e["id"] for e in els if e["type"] == "way"}
 core_ids_r = {e["id"] for e in els if e["type"] == "relation"}
 cS, cW, cN, cE = CORE
 cx0, cz1 = proj(cS, cW)
 cx1, cz0 = proj(cN, cE)
+core_z1 = cz1
+if DT:      # the same rules, with the region's rectangle in the core's place
+    cx0, cz0, cx1, cz1 = DOWNTOWN
 
 
 def way_coords(w):
@@ -728,6 +758,49 @@ for key, e in ways.items():
         flat = lambda c: [v for xy in c for v in (dm(xy[0]), dm(xy[1]))]
         rd["p"] = flat(a)
         pieces.append({**rd, "id": rd["id"] + "b", "p": flat(b)})
+    if DT and str(key) in STREETS["ways"]:     # one piece for each surveyed block of the way
+        flat, at = (lambda c: [v for xy in c for v in (dm(xy[0]), dm(xy[1]))]), lambda n: (dm(nodes[n][0]), dm(nodes[n][1]))
+        ps, cuts = list(zip(rd["p"][::2], rd["p"][1::2])), []
+        for a, b, f in STREETS["ways"][str(key)]:
+            i = cuts[-1][1] if cuts else 0
+            if at(a) in ps[i:] and at(b) in ps[i + 1:]:
+                i = ps.index(at(a), i)
+                cuts.append((i, ps.index(at(b), i + 1), f))
+        runs, i = [], 0
+        for a, b, f in cuts:
+            runs += ([(i, a, None)] if a > i else []) + [(a, b, f)]
+            i = b
+        runs += [(i, len(ps) - 1, None)] if i < len(ps) - 1 else []
+        joined = []
+        for r in runs:          # blocks that look the same stay one road
+            q = joined and joined[-1]
+            if q and q[2] and r[2] and abs(q[2]["w"] - r[2]["w"]) <= 0.6 and {**q[2], "w": 0} == {**r[2], "w": 0}:
+                joined[-1] = (q[0], r[1], q[2])
+            else:
+                joined.append(r)
+        pieces = []
+        for n, (a, b, f) in enumerate(joined):
+            q = {**rd, "id": rd["id"] + "_" * (n > 0) + (str(n) if n else ""), "p": [v for xy in ps[a:b + 1] for v in xy]}
+            if f:
+                f, w = dict(f), f["w"]
+                q["_wt"], q["_fit"] = w, 1
+                q.pop("_cw", None)
+                if "s" in f:
+                    q["s"] = f["s"]
+                if "ln" in f:
+                    q["_ln"] = q["_li"] = f.pop("ln")
+                    for k in ("pk", "bl", "cy", "lb", "tw"):
+                        q[k] = f.get(k, 0)
+                        if not q[k]:
+                            del q[k]
+            if n:
+                q.pop("tb", None)
+            if n < len(joined) - 1:
+                q.pop("tl", None)
+            pieces.append(q)
+    if DT and (t.get("covered") == "yes" or rd.get("tn") or rd.get("ly", 0) < 0 or key in STREETS["low"]):
+        for q in pieces:
+            q["lo"] = 1
     for q in pieces:
         for k, v in STREET_ID.get(q["id"], {}).items():
             q[k] = v
@@ -794,7 +867,7 @@ for rd in roads:
             wends.setdefault(k, []).append(rd)
 got = []
 for rd in roads:
-    if rd["k"] not in VEHICLE or rd["k"] in ("motorway", "motorway_link") or not rd.get("n") or plen(rd["p"]) > 60:
+    if rd.get("_fit") or rd["k"] not in VEHICLE or rd["k"] in ("motorway", "motorway_link") or not rd.get("n") or plen(rd["p"]) > 60:
         continue
     nb = [[o["w"] for o in wends.get(k, []) if o is not rd and o.get("n") == rd["n"] and bool(o.get("ow")) == bool(rd.get("ow"))]
           for k in ((rd["p"][0], rd["p"][1]), (rd["p"][-2], rd["p"][-1]))]
@@ -805,6 +878,8 @@ for rd in roads:
 for rd, w in got:
     rd["w"] = w
 for rd in roads:
+    rd.pop("_fit", None)
+for rd in roads:
     n, tw = rd.get("ln", 0), rd.get("tw")
     nb = 0 if rd.get("ow") else (n - 1) // 2 if tw else rd.get("lb") or n // 2
     for k, m in (("tl", (n - 1) // 2 if tw else n - nb), ("tb", nb)):
@@ -812,8 +887,8 @@ for rd in roads:
             rd[k] = fit_codes(rd[k], m, tw)
 pts = {}
 for rd in roads:
-    if int(rd["id"][1:].rstrip("b")) not in PATH_ID:
-        pts.setdefault(rd["id"].rstrip("b"), set()).update(zip(rd["p"][::2], rd["p"][1::2]))
+    if int(rd["id"][1:].split("_")[0].rstrip("b")) not in PATH_ID:
+        pts.setdefault(rd["id"].split("_")[0].rstrip("b"), set()).update(zip(rd["p"][::2], rd["p"][1::2]))
 for key, e in ways.items():
     for n in e["nodes"] if "w%s" % (key,) in pts else ():
         assert node_use[n] < 2 or n not in nodes or (dm(nodes[n][0]), dm(nodes[n][1])) in pts["w%d" % key], "way %s lost shared node %d" % (key, n)
@@ -952,7 +1027,7 @@ for key, e in ways.items():
     if not isinstance(key, tuple) and t.get("highway") in VEHICLE:
         for i, n in enumerate(e["nodes"]):
             on_way.setdefault(n, []).append((e, i, t))
-for e in load("osm_street.json"):
+for e in [e for e in load("osm_downtown.json") if e["type"] == "node" and (e.get("tags") or {}).get("highway") in ("stop", "give_way", "bus_stop")] if DT else load("osm_street.json"):
     t, (x, z) = e["tags"], proj(e["lat"], e["lon"])
     if t["highway"] == "bus_stop":
         bus_stops.append({"x": dm(x), "z": dm(z), **({"n": t["name"]} if t.get("name") else {}),
@@ -984,6 +1059,87 @@ world = {
     "buildings": buildings, "roads": roads, "areas": areas, "trees": trees, "pois": pois, "props": props,
     "barriers": barriers, "stops": stops, "busstops": bus_stops, "campus": campus_rings,
 }
+if DT:
+    import hashlib
+    # Streets and areas whole wherever they touch the region + DT_M, so both sides of the seam lay a street from the same
+    # line. Buildings with their middle inside it (+ 40 m for context; src/regions/downtown.js draws the ones inside).
+    # Trees, props, signs and places south of the core's data only: world.json has the ones north of that line.
+    def box(v):
+        return min(v[::2]) / 10, min(v[1::2]) / 10, max(v[::2]) / 10, max(v[1::2]) / 10
+
+    def near(v, m):
+        a, b, c, d = box(v)
+        return a < cx1 + m and c > cx0 - m and b < cz1 + m and d > cz0 - m
+
+    def mid(v, m):
+        g = Polygon(list(zip(v[::2], v[1::2]))).centroid
+        return cx0 - m <= g.x / 10 <= cx1 + m and cz0 - m <= g.y / 10 <= cz1 + m
+
+    def inside(x, z):
+        return cx0 <= x / 10 <= cx1 and core_z1 < z / 10 <= cz1
+    for k, f in (("roads", "p"), ("areas", "r"), ("barriers", "p")):
+        world[k] = [o for o in world[k] if near(o[f], DT_M if k != "barriers" else 0)]
+    world["barriers"] = [o for o in world["barriers"] if inside(o["p"][0], o["p"][1])]
+    world["buildings"] = [b for b in world["buildings"] if mid(b["r"], 40)]
+    # Ordinary buildings as measured: roof heights, the higher roofs as parts of their own, facade types and colours.
+    M = json.load(open(os.path.join(ROOT, "data", "downtown_buildings.json")))
+    world["buildings"] = [b for b in world["buildings"] if b["id"] not in M["drop"]]
+    for b in list(world["buildings"]):
+        e = dict(M["b"].get(b["id"], {}))
+        mh = e.get("h")
+        for n, (h, rings) in enumerate(e.pop("st", [])):
+            world["buildings"] += [{"id": "%ss%d%s" % (b["id"], n, i or ""), "r": r, "h": h, "mh": mh, "t": b["t"], "part": 1, "of": b["id"], **({"rc": e["rc"]} if "rc" in e else {})} for i, r in enumerate(rings)]
+            mh = h
+        b.update(e)
+    for k in ("pois", "props", "stops", "busstops"):
+        world[k] = [o for o in world[k] if inside(o["x"], o["z"])]
+    # Trees as the lidar saw them; a mapped one counts where no measured tree stands within 5 m (planted since).
+    T = list(zip(STREETS["trees"][0][::2], STREETS["trees"][0][1::2]))
+    new = [p for p in zip(trees[::2], trees[1::2]) if inside(*p) and not any(abs(p[0] - x) < 50 and abs(p[1] - z) < 50 for x, z in T)]
+    world["trees"], world["grown"] = [v for p in T + new for v in p], STREETS["trees"][1]
+    # Painted arrows, turned the way the lane under them runs.
+    P = []
+    for x, z, k in STREETS["marks"]:
+        best = (1e9,)
+        for r in world["roads"]:
+            if r["k"] in ("footway", "path", "steps", "cycleway", "pedestrian", "corridor", "service") or r.get("tn"):
+                continue
+            p, hw = r["p"], r["w"] / 2
+            for i in range(0, len(p) - 2, 2):
+                dx, dz = p[i + 2] - p[i], p[i + 3] - p[i + 1]
+                L = math.hypot(dx, dz)
+                if not L or not -20 < ((x - p[i]) * dx + (z - p[i + 1]) * dz) / L < L + 20:
+                    continue
+                o = ((z - p[i + 1]) * dx - (x - p[i]) * dz) / L     # to the right of the way
+                if abs(o) < hw + 10 and abs(o) < best[0]:
+                    n, b = r.get("ln", 2), 0 if r.get("ow") else r.get("lb") or r.get("ln", 2) // 2
+                    back = not r.get("ow") and o < -hw + 2 * hw * b / n - (5 if r.get("tw") else 0)
+                    best = (abs(o), round(math.degrees(math.atan2(dx, -dz))) % 360 + (180 if back else 0))
+        if len(best) > 1:
+            P.append((x, z, best[1] % 360 // 2, k))
+    world["marks"] = {"p": [v for q in P for v in q[:2]], "a": [q[2] for q in P], "k": "".join(q[3] for q in P)}
+    world["bars"] = STREETS["bars"]
+    print("marks", len(P), "of", len(STREETS["marks"]))
+    world["props"] += [{"k": "kiosk", "x": dm(x), "z": dm(z)} for x, z in STREETS["kiosks"]]
+    for a in world["areas"]:    # OSM still has these as building sites: the plazas of Centennial Yards (open since June 2026) and of Grady's Correll Pavilion
+        if a["id"] in ("w1458176290", "w270880931"):
+            a["k"] = "plaza"
+    world.update(region="downtown", core=list(DOWNTOWN), outer=None, terrain=None, campus=[], decks=STREETS["decks"])
+    put("downtown.json", json.dumps(world, separators=(",", ":"), ensure_ascii=False).encode())    # to read and to test; not downloaded
+    print("downtown", {k: len(v) for k, v in world.items() if isinstance(v, list)})
+    b = pack_world(world)
+    name = "downtown.%s.bin.gz" % hashlib.sha256(b).hexdigest()[:8]
+    for f in os.listdir(OUT):
+        if re.match(r"downtown\.[0-9a-f]{8}\.bin\.gz$", f) and f != name:
+            os.remove(os.path.join(OUT, f))
+    put(name, b)
+    if "BAKE_OUT" not in os.environ:
+        with open(os.path.join(ROOT, "src", "regions", "downtown.data.js"), "w") as f:
+            f.write("// Written by tools/bake.py downtown. The name changes with the content, so a page never meets another bake's file.\n"
+                    "export const FILE = 'data/%s', BYTES = %d;\n"
+                    "export const RECT = [%d, %d, %d, %d];   // x0, z0, x1, z1 (metres)\n" % (name, len(b), *DOWNTOWN))
+    print("packed", name, len(b))
+    sys.exit()
 if sys.argv[1:] == ["world"]:
     # The kept terrain.bin.gz goes with the grid it was baked on, not fetch.GRID (which may have moved since).
     old = json.load(open(os.path.join(OUT, "world.json")))

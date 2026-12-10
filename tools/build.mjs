@@ -41,7 +41,8 @@ const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
 if (html.includes('importmap') || html.includes('./src/main.js')) throw new Error('index.html rewrite failed');
 fs.writeFileSync(path.join(dist, 'index.html'), html);
 
-for (const f of pack) fs.cpSync(path.join(root, 'data', f), path.join(dist, 'data', f));
+const region = /data\/([\w.]+)/.exec(fs.readFileSync(path.join(root, 'src/regions/downtown.data.js'), 'utf8'))[1];   // fetched while you play: not preloaded
+for (const f of [...pack, region]) fs.cpSync(path.join(root, 'data', f), path.join(dist, 'data', f));
 if (fs.existsSync(path.join(root, 'assets'))) fs.cpSync(path.join(root, 'assets'), path.join(dist, 'assets'), { recursive: true });
 
 // Cache headers live in the root vercel.json; copy them for deploys made straight from dist/.

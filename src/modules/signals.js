@@ -74,6 +74,7 @@
 import * as THREE from 'three';
 
 const NAMES = ["Northside Dr","Deering Rd","Peachtree St","Peachtree Cir","Spring St","SCAD Way","W Peachtree St","18th St","17th St","Bishop St","Market St","State St","16th St","Village St","15th St","Williams St","Hemphill Ave","14th St","Crescent Ave","Techwood Dr","12th St","11th St","10th St","Fowler St","Atlantic Dr","Peachtree Pl","8th St","Marietta St","Howell Mill Rd","Abercrombie Pl","Hampton St","3rd St","6th St","Biltmore Pl","5th St","Ferst Dr","Armstead Pl","4th St","Bobby Dodd Way","Regents Dr","Tech Pkwy","Means St","Bankhead Ave","Donald Lee Hollowell Pkwy","Juniper St","Ponce de Leon Ave","North Ave","Luckie St","Centennial Olympic Park Dr","Courtland St","Linden Ave","Merritts Ave","Cameron Madison Alexander Blvd","Pine St","Ted Turner Dr","13th St","Mecaslin St","Snyder St","Piedmont Ave","7th St","Ivan Allen Jr Blvd","Lambert St","Holly St"];
+const inRing = (r, x, z) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > z) !== (r[j + 1] > z) && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
 export const SITES = [
   ['sig001', "Northside Dr & Deering Rd", -974.7, -2378, 's', 0, [[1,3,2,14.2,0,5.3,7.8,-981.7,-2385.9,0,0,5,0],[91,1,1,7,0,9.4,11.9,-962.8,-2381.4,0,0,1,1],[180,3,2,14.2,0,7.3,9.8,-967.6,-2368.2,0,0,5,0],[268,1,1,4.5,0,-1,10,-984.6,-2375.4,0,0,0,-1]]],
   ['sig003', "Peachtree St & Peachtree Circle (Buford-Spring Connector ramp)", 886.4, -2327.9, 's', 0, [[2,3,3,19.6,0,19.7,22.2,877,-2350.4,0,0,4,2],[74,2,2,14,3,16.6,19.1,897.9,-2344.3,901.8,-2338.4,1,3],[181,3,3,19.6,0,-1,16.4,895.7,-2311.3,0,0,4,2],[273,2,0,7.2,1,11.6,14.1,872.1,-2324.5,872.5,-2331.7,3,-1]]],
@@ -249,13 +250,18 @@ const RING = [];
 for (let i = -12; i <= 12; i++) for (let j = -12; j <= 12; j++) if (i * i + j * j <= 144) RING.push([i, j]);
 RING.sort((p, q) => p[0] ** 2 + p[1] ** 2 - q[0] ** 2 - q[1] ** 2);
 
-export async function init(ctx) {
+// Downtown runs it again (ctx.region: the region's world and ground) on a table of its own, { rows, names }, made by
+// src/downtown/traffic.js; its sites join ctx.signals once the region is in.
+export async function init(ctx, { rows = SITES, names = NAMES } = {}) {
+  const REG = !!ctx.region, due = ctx.due || (() => false), rest = async () => { if (due()) await ctx.rest(); };
+  const hurry = (g) => { for (; ;) { const r = g.next(); if (r.done) return r.value; } };                         // a generator's result, in one go
+  const steps = async (g) => { for (; ;) { const r = g.next(); if (r.done) return r.value; await rest(); } };   // or in steps of a few ms
   const ground = (x, z) => (ctx.ground?.surfaceAt ? ctx.ground.surfaceAt(x, z) : ctx.heightAt(x, z));
   const col = Object.fromEntries(Object.entries(HEX).map(([k, h]) => [k, ctx.look.linV(h)]));
 
   // ---------------------------------------------------------------- sites and legs
   const sites = [], approaches = ctx.ground?.approaches || [], near = approaches.filter((a) => a.signal);
-  for (const [id, name, x, z, kind, flags, L] of SITES) {
+  for (const [id, name, x, z, kind, flags, L] of rows) {
     const s = { id, name, x, z, y: ground(x, z), kind, flags, legs: [], poles: [], idx: sites.length, t: NaN, seg: null, rem: 0 };
     for (const [b, nin, nout, w, ow, cw, stop, krx, krz, klx, klz, rank, ni] of L) {
       const br = b * D2R, ux = Math.sin(br), uz = -Math.cos(br), dx = -ux, dz = -uz, rx = uz, rz = -ux;   // d: travel in, r: its right
@@ -285,10 +291,10 @@ export async function init(ctx) {
       l.left = kind === 's' && l.app && l.ow !== 1 && l.nin >= 2 && (l.nin >= 3 || l.nin > l.nout);
     }
     s.span = !!(flags & 8);
-    s.black = !s.span && x > 600 && z < 450;
+    s.black = !s.span && (REG || (x > 600 && z < 450));
     // backplates only where dated photos show them: North Ave west of the Connector (Techwood, 2025) and the 2024 13th
     // St signals; North Ave & Piedmont (2021), 5th & Spring and W Peachtree & Linden show bare heads
-    s.plate = !s.span && s.legs.some((l) => (l.ni === NORTH_AVE && x < 700) || l.ni === THIRTEENTH);
+    s.plate = !REG && !s.span && s.legs.some((l) => (l.ni === NORTH_AVE && x < 700) || l.ni === THIRTEENTH);
     sites.push(s);
   }
 
@@ -353,9 +359,10 @@ export async function init(ctx) {
   const OC = 16, want = new Set(), cells = new Map();
   const ck = (i, j) => (i + 4096) * 8192 + j + 4096;
   // Stop and speed limit signs: { x, z (on the centreline), tx, tz (travel), hw (kerb), mph (0: a stop sign) }
-  const signs = approaches.filter((a) => a.stop).map((a) => ({ x: a.x, z: a.z, tx: a.tx, tz: a.tz, hw: a.hw, mph: 0 }));
+  const there = REG ? ctx.region.ground.approaches : [];   // the campus has put up the ones at the seam
+  const signs = approaches.filter((a) => a.stop && !there.some((b) => b.id === a.id && Math.hypot(a.x - b.x, a.z - b.z) < 5)).map((a) => ({ x: a.x, z: a.z, tx: a.tx, tz: a.tz, hw: a.hw, mph: 0 }));
   const ways = new Map(ctx.world.roads.map((r) => [r.id, r]));
-  for (const [id, dir] of SPEED) {
+  for (const [id, dir] of REG ? [] : SPEED) {
     const r = ways.get(id), p = r?.pts;
     if (!p || !r.mph) { console.info(`signals: no way ${id} for its speed limit sign`); continue; }
     const q = dir > 0 ? p : p.map((_, i) => p[p.length - 2 - (i & ~1) + (i & 1)]);
@@ -374,7 +381,9 @@ export async function init(ctx) {
       if (a[a.length - 1] !== o) a.push(o);
     }
   };
+  await rest();
   for (const r of ctx.world.roads) {
+    if (due()) await ctx.rest();
     const veh = (VEH.test(r.kind) || r.kind === 'cycleway') && !r.tunnel, cr = r.footway === 'crossing';
     if (!veh && !cr) continue;
     const p = r.pts, hw = veh ? r.width / 2 : 0, m = hw + 2;
@@ -389,7 +398,17 @@ export async function init(ctx) {
   }
   const pt = (x, z, r) => put(x - r, z - r, x + r, z + r, { t: 2, x, z, r });
   const TR = ctx.trees;
-  if (TR) {
+  if (REG) {   // its trees come later (ctx.treeless keeps them off the poles), its walls wait for the swap
+    for (let i = 0, t = ctx.world.trees; i < t.length; i += 2) pt(t[i], t[i + 1], 1.2);
+    for (const q of ctx.world.props) if (q.k === 'lamp') pt(q.x, q.z, 0.8);
+    for (const b of ctx.world.buildings) {
+      if (b.mh > 4) continue;
+      let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+      for (let i = 0; i < b.ring.length; i += 2) { x0 = Math.min(x0, b.ring[i]); x1 = Math.max(x1, b.ring[i]); z0 = Math.min(z0, b.ring[i + 1]); z1 = Math.max(z1, b.ring[i + 1]); }
+      put(x0, z0, x1, z1, { t: 3, ring: b.ring });
+    }
+    await rest();
+  } else if (TR) {
     for (let i = 0; i < TR.count; i++) pt(TR.x[i], TR.z[i], 1.2);
     for (const k in TR.props) { const a = TR.props[k]; for (let i = 0; i < a.length; i += 4) pt(a[i], a[i + 2], k === 'lamp' || k === 'banner' ? 0.8 : 1.0); }
   }
@@ -403,11 +422,13 @@ export async function init(ctx) {
     const a = cells.get(ck(Math.floor(x / OC), Math.floor(z / OC)));
     if (a) for (const o of a) {
       if (o.t === 2) { if (Math.hypot(x - o.x, z - o.z) < o.r) return 'tree'; continue; }
+      if (o.t === 3) { if (inRing(o.ring, x, z)) return 'building'; continue; }
       const [d, t] = segD(o, x, z);
       if (o.t === 0 ? d < o.hw + 0.5 : d < (t > 0 && t < 1 ? 1.7 : 0.8)) return o.t === 0 ? 'road' : 'crosswalk';
     }
     const y = ground(x, z);
-    for (const p of ctx.collide.shapesAt(x, z)) if (p.top > y + 1 && p.bottom < y + 2.5) return 'building';
+    if (REG && s && s.y !== undefined && Math.abs(y - s.y) > 2.5) return 'road';   // off the side of a viaduct
+    if (!REG) for (const p of ctx.collide.shapesAt(x, z)) if (p.top > y + 1 && p.bottom < y + 2.5) return 'building';
     if (s) for (const p of s.poles) if (Math.hypot(p.x - x, p.z - z) < 1.2) return 'pole';
     return '';
   }
@@ -435,11 +456,12 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- hardware layout
   // Quadrant suffix for street blades: west of Peachtree St is NW, east is NE (Peachtree's line from the sites on it).
-  const PI_ = NAMES.indexOf('Peachtree St');
+  const PI_ = names.indexOf('Peachtree St');
   const peach = sites.filter((s) => s.legs.some((l) => l.ni === PI_)).map((s) => [s.z, s.x]).sort((a, b) => a[0] - b[0]);
   const peachX = (z) => { for (let i = 1; i < peach.length; i++) if (z <= peach[i][0]) { const [z0, x0] = peach[i - 1], [z1, x1] = peach[i]; return x0 + ((x1 - x0) * (z - z0)) / (z1 - z0 || 1); } return peach.length ? peach[peach.length - 1][1] : 1e9; };
   const heads = [], arms = [], blades = [], cables = [], buttons = [];
   for (const s of sites) {
+    if (due()) await ctx.rest();
     const C = s, apps = s.legs.filter((l) => l.app).sort((a, b) => a.g - b.g), sp = [];
     const slot = (g) => s.idx * 2 + g;
     // the main-street approach whose far-right corner is this cross-street approach's far-left corner (it travels 90
@@ -489,7 +511,7 @@ export async function init(ctx) {
         // street name blade: the cross street, between the pole and the nearest head (or the first two heads)
         const X = s.kind === 's' ? s.legs.filter((o) => o.ni >= 0 && Math.abs(o.ux * L.dx + o.uz * L.dz) < 0.6).sort((a, b) => b.rank - a.rank)[0] : null;
         if (X) {
-          const nm = NAMES[X.ni], label = nm + (nm === 'Peachtree St' || C.x > peachX(C.z) + 5 ? ' NE' : ' NW');
+          const nm = names[X.ni], label = REG ? nm : nm + (nm === 'Peachtree St' || C.x > peachX(C.z) + 5 ? ' NE' : ' NW');
           const h0 = hs[0].lat, h1 = hs.length > 1 ? hs[1].lat : null;
           let c = null;
           if (sg * (latP - h0) - 0.63 >= 2.2) c = (latP - sg * 0.3 + h0 + sg * 0.33) / 2;
@@ -568,7 +590,7 @@ export async function init(ctx) {
   }
 
   // ---------------------------------------------------------------- street-name blade atlas
-  const labels = [...new Set(blades.map((b) => b.label))], ROWH = 48;
+  const labels = [...new Set(blades.map((b) => b.label))], ROWH = REG ? 28 : 48;
   const atH = 1 << Math.ceil(Math.log2(Math.max(64, Math.ceil(labels.length / 2) * ROWH + 128)));
   const cv = document.createElement('canvas');
   cv.width = 512; cv.height = atH;
@@ -576,17 +598,18 @@ export async function init(ctx) {
   g2.fillStyle = HEX.blade; g2.fillRect(0, 0, 512, atH);
   g2.textBaseline = 'middle';
   labels.forEach((t, i) => {
-    const x0 = (i & 1) * 256, y0 = (i >> 1) * ROWH, sfx = t.slice(-2), nm = t.slice(0, -3);
-    g2.strokeStyle = '#F2F2EE'; g2.lineWidth = 2.5; g2.beginPath(); g2.roundRect(x0 + 5, y0 + 5, 246, ROWH - 10, 5); g2.stroke();
+    const x0 = (i & 1) * 256, y0 = 0, sfx = t.slice(-2), nm = t.slice(0, -3);
+    g2.save(); g2.translate(0, (i >> 1) * ROWH); g2.scale(1, ROWH / 48);
+    g2.strokeStyle = '#F2F2EE'; g2.lineWidth = 2.5; g2.beginPath(); g2.roundRect(x0 + 5, y0 + 5, 246, 38, 5); g2.stroke();
     g2.fillStyle = '#F2F2EE';
     g2.font = 'bold 27px "Arial Narrow", Arial, Helvetica, sans-serif';
     const w1 = g2.measureText(nm).width;
     g2.font = 'bold 15px "Arial Narrow", Arial, Helvetica, sans-serif';
     const w2 = g2.measureText(sfx).width, k = Math.min(1, 222 / (w1 + 6 + w2));
-    g2.save(); g2.translate(x0 + 128 - ((w1 + 6 + w2) * k) / 2, y0 + ROWH / 2 + 1); g2.scale(k, 1);
+    g2.save(); g2.translate(x0 + 128 - ((w1 + 6 + w2) * k) / 2, y0 + 25); g2.scale(k, 1);
     g2.font = 'bold 27px "Arial Narrow", Arial, Helvetica, sans-serif'; g2.fillText(nm, 0, 0);
     g2.font = 'bold 15px "Arial Narrow", Arial, Helvetica, sans-serif'; g2.fillText(sfx, w1 + 6, -4);
-    g2.restore();
+    g2.restore(); g2.restore();
   });
   // sign faces in 128 px squares along the bottom: STOP, then one per speed
   const FACE = [0, ...new Set(signs.map((q) => q.mph).filter(Boolean))].slice(0, 4);
@@ -609,7 +632,7 @@ export async function init(ctx) {
   for (const b of blades) b.row = labels.indexOf(b.label);
 
   // ---------------------------------------------------------------- geometry
-  function build(detail) {
+  function* build(detail) {
     const full = detail >= 0.6;
     const P = [], N = [], Cc = [], S = [], I = [];
     const vert = (x, y, z, nx, ny, nz, c, k, s, u, v) => { P.push(x, y, z); N.push(nx, ny, nz); Cc.push(c.x, c.y, c.z); S.push(k, s, u, v); return P.length / 3 - 1; };
@@ -671,6 +694,7 @@ export async function init(ctx) {
     }
     // poles, foundations, arms
     for (const p of poles) {
+      yield;
       const h = p.kind === 'mast' ? Math.max(p.h, p.top || 0) : p.h, r = p.kind === 'post' ? 0.075 : p.kind === 'wood' ? 0.16 : 0.2;
       if (full && p.kind === 'mast') tube(p.x, p.y - 0.3, p.z, p.x, p.y + 0.12, p.z, 0.55, 0.55, 8, col.base);
       tube(p.x, p.y - 0.2, p.z, p.x, p.y + h, p.z, r, r * 0.72, p.kind === 'post' ? 6 : 8, p.color);
@@ -693,6 +717,7 @@ export async function init(ctx) {
     for (const c of cables) tube(c[0], c[1], c[2], c[3], c[4], c[5], 0.02, 0.02, 3, col.cable, false);
     // heads
     for (const h of heads) {
+      yield;
       const [hx, hy, hz, pw, ph, lk] = HEADS[h.t], body = h.yellow ? (h.t === 'p' ? col.ped : col.yhead) : col.head;
       frame(h.x, h.y, h.z, h.yaw);
       boxL(0, 0, 0, hx, hy, hz, body, { c: col.head, k: lk, s: h.slot });
@@ -848,7 +873,7 @@ void lamp(float mk, vec3 c, bool on, inout vec3 A, inout vec3 E, float K) {
   });
   // The merged geometry is drawn as one mesh per 1.6 km cell (all sharing its vertex buffers, each with its own index
   // and bounding sphere), so the main and shadow passes skip the cells out of their view.
-  const CELL = 1600;   // (the few signals west of -CELL go with their neighbours)
+  const CELL = REG ? 4096 : 1600;   // (the few signals west of -CELL go with their neighbours)
   const group = new THREE.Group();
   let tris = 0;
   function place(geo) {
@@ -878,24 +903,28 @@ void lamp(float mk, vec3 c, bool on, inout vec3 A, inout vec3 E, float K) {
     }
     tris = idx.length / 3;
   }
-  place(build(ctx.quality?.detail ?? 1));
+  place(await steps(build(ctx.quality?.detail ?? 1)));
+  await rest();
   ctx.addLayer('signals', group);
   let tier = (ctx.quality?.detail ?? 1) >= 0.6;
   ctx.on('quality', () => {
     const t = (ctx.quality?.detail ?? 1) >= 0.6;
     if (t === tier) return;
-    tier = t; place(build(ctx.quality.detail));
+    tier = t; place(hurry(build(ctx.quality.detail)));
   });
   for (const p of poles) ctx.collide.addCircle(p.x, p.z, p.kind === 'post' ? 0.1 : 0.22, { top: p.y + (p.top || p.h), bottom: p.y - 1, id: 'signals', walkable: false }, 8);
   for (const q of signs) ctx.collide.addCircle(q.px, q.pz, 0.06, { top: q.y + 2.85, bottom: q.y - 1, id: 'signals:sign', walkable: false }, 6);
 
+  if (REG) for (const p of [...poles, ...signs.map((q) => ({ x: q.px, z: q.pz }))]) ctx.treeless.push(new Float32Array([p.x - 0.9, p.z - 0.9, p.x + 0.9, p.z - 0.9, p.x + 0.9, p.z + 0.9, p.x - 0.9, p.z + 0.9]));
+
   // OSM signal nodes no site covers (data changed: rebuild the table)
-  const lost = ctx.world.props.filter((q) => q.k === 'signal' && !sites.some((s) => Math.hypot(s.x - q.x, s.z - q.z) < 45) && Math.hypot(q.x - 713, q.z - 877) > 40);
+  const lost = REG ? [] : ctx.world.props.filter((q) => q.k === 'signal' && !sites.some((s) => Math.hypot(s.x - q.x, s.z - q.z) < 45) && Math.hypot(q.x - 713, q.z - 877) > 40);
   if (lost.length) console.info(`signals: ${lost.length} OSM signal nodes are not in the site table`, lost.map((q) => [Math.round(q.x), Math.round(q.z)]));
 
   // ---------------------------------------------------------------- queries for traffic
-  const SC = 100, grid = new Map(), gk = (i, j) => (i + 512) * 1024 + j + 512;
-  for (const s of sites) { const k = gk(Math.floor(s.x / SC), Math.floor(s.z / SC)); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(s); }
+  const SC = 100, grid = new Map(), gk = (i, j) => (i + 512) * 1024 + j + 512, all = [];
+  const add = (list) => { for (const s of list) { const k = gk(Math.floor(s.x / SC), Math.floor(s.z / SC)); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(s); all.push(s); } };
+  if (!REG) add(sites);
   const goes = (v) => v === GREEN || v === DARK || v === FLASH_Y;
   function approach(s, fx, fz) {
     let best = null, bd = 0.8;
@@ -927,16 +956,18 @@ void lamp(float mk, vec3 c, bool on, inout vec3 A, inout vec3 E, float K) {
     }
     return best;
   }
+  const stats = { sites: sites.length, heads: heads.length, poles: poles.filter((p) => p.kind !== 'post').length, posts: poles.filter((p) => p.kind === 'post').length, arms: arms.length, blades: blades.length, signs: signs.length, misplaced, blocked, tris: () => tris };
   const NAMEOF = ['red', 'yellow', 'green', 'dark', 'flashing yellow', 'flashing red', 'red'];
-  ctx.signals = {
-    sites,
+  if (REG) ctx.on('region', () => { ctx.signals.add(sites); ctx.signals.region = stats; });
+  else ctx.signals = {
+    sites: all,
     at(x, z, r = 40) {
       let best = null, bd = r;
-      for (const s of sites) { const d = Math.hypot(s.x - x, s.z - z); if (d < bd) { bd = d; best = s; } }
+      for (const s of all) { const d = Math.hypot(s.x - x, s.z - z); if (d < bd) { bd = d; best = s; } }
       return best;
     },
     stateFor(site, yaw) {
-      const s = typeof site === 'string' ? sites.find((q) => q.id === site) : site;
+      const s = typeof site === 'string' ? all.find((q) => q.id === site) : site;
       const L = s && approach(s, Math.sin(yaw), -Math.cos(yaw));
       if (!L) return null;
       evalSite(s, now());
@@ -945,14 +976,14 @@ void lamp(float mk, vec3 c, bool on, inout vec3 A, inout vec3 E, float K) {
     stopAhead,
     now,
     get skew() { return skew; }, set skew(v) { skew = v; },
-    stats: { sites: sites.length, heads: heads.length, poles: poles.filter((p) => p.kind !== 'post').length, posts: poles.filter((p) => p.kind === 'post').length, arms: arms.length, blades: blades.length, signs: signs.length, misplaced, blocked, tris: () => tris },
+stats, add,
   };
 
   const cam = ctx.camera.position;
   let rr = 0;
   return {
     update() {
-      const t = now();
+      const t = ctx.signals.now();
       let ch = false;
       rr = (rr + 4) % sites.length;
       for (let i = 0; i < sites.length; i++) {

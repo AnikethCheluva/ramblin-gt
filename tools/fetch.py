@@ -1,7 +1,7 @@
 """Bake-time fetch: OpenStreetMap (Overpass) and the USGS 3DEP elevation raster. Cached in data/raw/; the game never
 calls these.
 
-python3 tools/fetch.py [osm] [terrain]
+python3 tools/fetch.py [osm] [terrain] [downtown]
 """
 import json, math, os, sys, time, urllib.parse, urllib.request
 
@@ -15,6 +15,11 @@ LAT0, LON0 = 33.77466, -84.39733
 # (Howell Mill, Marietta St, Huff Rd, King Plow) has its side streets, warehouses, trees and 5 m terrain too.
 CORE = (33.7660, -84.4200, 33.7965, -84.3830)          # S, W, N, E
 _KX = 111320 * math.cos(math.radians(LAT0))
+# Downtown, the second detailed region (data/downtown.<hash>.bin.gz, loaded while you play; src/regions/downtown.js): metres
+# [x0, z0, x1, z1] on the 20 m outer grid. Its north edge is the seam with the core, 57 m inside it so both sides know
+# every street at the seam; the query box reaches DT_M further out for the same reason.
+DOWNTOWN = (-1000.0, 900.0, 1400.0, 2640.0)
+DT_M = 80.0
 # Outer OSM bbox = the terrain grid below (x -2400..3680, z -2720..2640), so the east and north have streets too.
 OUTER = (LAT0 - 2640 / 110574, LON0 - 2400 / _KX, LAT0 + 2720 / 110574, LON0 + 3680 / _KX)
 # Terrain grid (metres, +x east, +z south), same extent as OUTER: wider than ±2.4 km to the east and north so Piedmont Park, the BeltLine
@@ -29,6 +34,8 @@ ENDPOINTS = [
     "https://overpass.kumi.systems/api/interpreter",
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 ]
+
+DT_BOX = (LAT0 - (DOWNTOWN[3] + DT_M) / 110574, LON0 + (DOWNTOWN[0] - DT_M) / _KX, LAT0 - (DOWNTOWN[1] - DT_M) / 110574, LON0 + (DOWNTOWN[2] + DT_M) / _KX)
 
 
 def bb(b):
@@ -131,6 +138,42 @@ def overpass(query, out):
     sys.exit("overpass failed: " + out)
 
 
+def osm_map(box, out, nx=4, nz=4):
+    """Everything OSM has in `box`, from the main API in nx x nz calls (at most 50,000 nodes each), with the missing
+    members of the building and area relations. Same shape as an Overpass answer, stop signs and bus stops included."""
+    key = "osm_map %s" % bb(box)
+    if os.path.exists(out) and os.path.exists(out + ".q") and open(out + ".q").read() == key:
+        print("cached", out)
+        return
+    els = {}
+
+    def get(path):
+        for wait in (5, 20, 60, 0):
+            try:
+                with urllib.request.urlopen(urllib.request.Request("https://api.openstreetmap.org/api/0.6/" + path, headers={**UA, "Accept": "application/json"}), timeout=180) as r:
+                    for e in json.loads(r.read())["elements"]:
+                        els[e["type"], e["id"]] = {k: e[k] for k in ("type", "id", "lat", "lon", "nodes", "members", "tags") if k in e}
+                return
+            except Exception as e:
+                print("fail", path, str(e)[:120], flush=True)
+                if not wait:
+                    sys.exit("osm_map failed: " + path)
+                time.sleep(wait)
+    S, W, N, E = box
+    for j in range(nz):
+        for i in range(nx):
+            get("map.json?bbox=%.6f,%.6f,%.6f,%.6f" % (W + (E - W) * i / nx, S + (N - S) * j / nz, W + (E - W) * (i + 1) / nx, S + (N - S) * (j + 1) / nz))
+            print("ok", j, i, len(els), flush=True)
+    for (t, i), e in list(els.items()):
+        if t == "relation" and (e.get("tags") or {}).get("type") == "multipolygon" and any(m["type"] == "way" and ("way", m["ref"]) not in els for m in e["members"]):
+            get("relation/%d/full.json" % i)
+    with open(out, "w") as f:
+        json.dump({"elements": list(els.values())}, f, separators=(",", ":"), ensure_ascii=False)
+    with open(out + ".q", "w") as f:
+        f.write(key)
+    print("ok", out, os.path.getsize(out) // 1024, "KB", len(els), "elements", flush=True)
+
+
 def dem_bbox(m=20.0):
     """GRID + m metres as (W, S, E, N) degrees: the DEM the bake needs (its 5 m tent filter reaches 2.5 m past GRID)."""
     KZ, g = 110574.0, GRID
@@ -188,3 +231,5 @@ if __name__ == "__main__":
         overpass(Q_OUTER.format(b=bb(OUTER)), os.path.join(RAW, "osm_outer.json"))
         overpass(Q_STREET.format(b=bb(CORE)), os.path.join(RAW, "osm_street.json"))
         overpass(Q_PARTS.format(b=bb(OUTER)), os.path.join(RAW, "osm_parts.json"))
+    if "osm" in what or "downtown" in what:
+        osm_map(DT_BOX, os.path.join(RAW, "osm_downtown.json"))
