@@ -87,6 +87,7 @@ try {
   await second.locator('[data-toggle]').click();
   await second.keyboard.up('w');
   assert.equal(await second.evaluate(() => window.rb.ctx.input.held('forward')), false);
+  await second.waitForFunction(() => window.rb.ctx.avatar.vel.length() < 0.05, null, { timeout: 10000 });   // the last steps, on a slow machine
   const beforeChat = await second.evaluate(() => window.rb.ctx.avatar.pos.toArray());
   await second.locator('input[aria-label="Message"]').fill('Hello campus');
   await second.locator('input[aria-label="Message"]').press('w');

@@ -40,6 +40,7 @@ const MODULES = [
   ['field_goal', () => import('./modules/field_goal.js')],
   ['hoops', () => import('./modules/hoops.js')],
   ['autocross', () => import('./modules/autocross.js')],
+  ['baja', () => import('./modules/baja.js')],
   ['late_for_class', () => import('./modules/late_for_class.js')],
   ['pi_mile', () => import('./modules/pi_mile.js')],
   ['parade', () => import('./modules/parade.js')],

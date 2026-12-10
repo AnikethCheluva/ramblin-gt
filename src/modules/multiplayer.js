@@ -677,6 +677,7 @@ export async function init(ctx) {
         const object = peer.root;
         const sample = peer.sample;
         if (!peer.poses.sample(now, sample)) continue;
+        ctx.baja?.peer(sample);   // the Baja course lies only in its racers' world
         const dx = sample.x - object.position.x, dy = sample.y - object.position.y, dz = sample.z - object.position.z;
         const distance = Math.hypot(dx, dy, dz);
         object.position.set(sample.x, sample.y, sample.z);

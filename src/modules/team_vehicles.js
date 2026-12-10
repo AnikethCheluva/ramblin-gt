@@ -114,7 +114,7 @@ varying vec3 vLocal;
 varying vec3 vNL;
 varying vec2 vT;
 uniform sampler2D uTex;
-uniform float uDrv, uLights, uBrake, uPlate;
+uniform float uDrv, uLights, uBrake, uPlate, uMud;
 uniform vec4 uBand[${NV}];    // stripe bottom, top, edge width, slope along z
 uniform vec3 uBandLo[${NV}];
 uniform vec3 uBandMid[${NV}];
@@ -173,6 +173,10 @@ if (m > 8.5 && m < 9.5) {                          // paint with a stripe band (
   float gap = smoothstep(0.4, 0.46, d) * (1.0 - smoothstep(0.2, 0.5, fwidth(p.x)));
   albedo = mix(albedo, hc, on * (1.0 - gap));
   m = 0.0;
+}
+if (id == 4 && uMud > 0.0) {                       // the Baja after a mud pit: cage, plates, helmet and wheels all turn one clay brown
+  float k = smoothstep(1.0 - uMud, 1.2 - uMud, vnoise(vLocal.zy * 8.0 + vLocal.x * 5.0) * 0.75 + 0.3 * (1.0 - vLocal.y / 1.5));
+  albedo = mix(albedo, uBandLo[4], k); if (k > 0.5) m = 4.0;
 }
 if (m < 0.5) {
   emissive += sky * fres * 0.12 + uSunColor * glint * 0.3;
@@ -615,7 +619,7 @@ export async function init(ctx) {
     uBandMid: { value: DEFS.map((d) => look.linV(d.mid || '#000000')) },
     uBandEdge: { value: DEFS.map((d) => look.linV(d.edge || '#000000')) },
     uGold: { value: look.linV('#C9A85C') }, uNavy: { value: look.linV('#14284B') },
-    uTex: { value: tex }, uDrv: { value: -1 }, uLights: { value: 0 }, uBrake: { value: 0 }, uPlate: { value: 0 },
+    uTex: { value: tex }, uDrv: { value: -1 }, uLights: { value: 0 }, uBrake: { value: 0 }, uPlate: { value: 0 }, uMud: { value: 0 },
   };
   const vopts = { vertexPars: VPARS, vertexMain: VMAIN, uniforms: uni, side: THREE.DoubleSide };
   const mesh = new THREE.Mesh(geo, look.litMaterial({ ...vopts, vertexColors: true, fragmentPars: FPARS, fragmentMain: FMAIN }));
@@ -687,7 +691,7 @@ export async function init(ctx) {
     S.y = collide.groundAt(x, z, (Number.isFinite(y) ? y : ctx.heightAt(x, z)) + 0.3);
     S.vx = S.vz = S.vy = S.vf = S.w = S.aLong = S.steer = 0;
     S.bp = S.bpv = S.br = S.brv = S.bb = S.bbv = 0;
-    S.air = false;
+    S.air = false; S.ax = null;
     ground(S, 0);
     pose(S);
     if (!S.occupied) { collider(S); S.settle = 0; }
@@ -716,9 +720,29 @@ export async function init(ctx) {
     S.vx = (S.vx - 1.25 * vn * nx) * 0.9; S.vz = (S.vz - 1.25 * vn * nz) * 0.9;
     return -vn;
   }
+  // An off-road car's two axles, each thrown and caught by the ground on its own: the front leaves a lip with the ramp's climb
+  // while the rear still climbs. ax: [yFront, vyFront, yRear, vyRear].
+  function axles(S, dt, g) {
+    const X = S.ax ||= [S.y, 0, S.y, 0], gw = S.gw, v = Math.abs(S.vf), was = S.air;
+    let off = 0, thump = 0;
+    for (let i = 0; i < 4; i += 2) {
+      const gy = (gw[i] + gw[i + 1]) / 2, y0 = X[i], yb = y0 + X[i + 1] * dt - 0.5 * g * dt * dt;
+      if (gy >= yb) {   // on the ground: its climb goes into the axle through the springs
+        const climb = clamp((gy - y0) / dt, -12, Math.max(1.5, v * 0.6));
+        thump = Math.max(thump, climb - X[i + 1]);
+        X[i + 1] = climb < X[i + 1] ? climb : X[i + 1] + (climb - X[i + 1]) * (1 - Math.exp(-dt / 0.05)); X[i] = gy;
+      } else { X[i + 1] -= g * dt; X[i] = yb; if (yb - gy > 0.06) off++; }   // the last 6 cm: the springs still hold the wheels down
+    }
+    const lo = X[0] < X[2] ? 0 : 2, hi = 2 - lo, k = S.d.wb * 0.9;   // one axle over a ledge: the belly catches it at 42 degrees
+    if (X[hi] - X[lo] > k) { X[lo] = X[hi] - k; X[lo + 1] = Math.max(X[lo + 1], X[hi + 1]); }
+    S.y = (X[0] + X[2]) / 2; S.vy = (X[1] + X[3]) / 2; S.air = off === 2;
+    S.pitch = Math.atan2(X[0] - X[2], S.d.wb);
+    if (was && !S.air && thump > 2.5) { S.bbv -= thump * 0.5; if (S.occupied) bump(thump * 0.3); }
+  }
   function sim(S, dt, drive, autoThr = 0, autoSteer = 0) {
     if (!(dt > 0)) return;
-    const H = S.H, d = S.d, GR = H.grip, g = H.g || G;
+    const d = S.d, F = collide.surface?.(S.x, S.z, S.y), h0 = S.H;   // F: { pull, grip, side, slope, roll, drag } under the car (the Baja course), or null
+    const H = F ? (F[d.key] ||= { ...h0, acc: h0.acc * F.pull, pw: h0.pw * F.pull, grip: h0.grip * F.grip, kLat: h0.kLat * F.side, slope: h0.slope * F.slope }) : h0, GR = H.grip, g = H.g || G;
     let fx = Math.sin(S.yaw), fz = -Math.cos(S.yaw), vf = S.vx * fx + S.vz * fz;
     const v = Math.abs(vf), pbrake = !S.occupied && !autoThr;
     let thr = autoThr, steerIn = autoSteer, open = false, hand = false;
@@ -750,6 +774,7 @@ export async function init(ctx) {
       }
       if (hand || pbrake) { a -= Math.sign(vf) * (pbrake ? 8 : 5); braking = braking || v > 0.5; }
       a -= Math.sign(vf) * drag(H, vf);
+      if (F) a -= Math.sign(vf) * Math.min(v / dt, F.roll + F.drag * v);   // mud and loose dirt hold the wheels
       if (vf > vmax) a -= Math.min(2, (vf - vmax) * 1.2);   // Shift let go: it eases down to town speed
       a -= 9.8 * Math.sin(S.pitch) * (pbrake && v < 0.5 ? 0 : H.slope);
       if (v > 4 && over > 0.8) a -= Math.sign(vf) * 2.5 * (over - 0.8);
@@ -772,14 +797,16 @@ export async function init(ctx) {
     S.vf = S.vx * Math.sin(S.yaw) - S.vz * Math.cos(S.yaw);
     // vertical: hug the road, fly off ledges, land with a thump (the Baja floats longer and soaks it up)
     const h = ground(S, dt), up = h - S.y;
-    if (!S.air) {
+    const ax = H.off && collide.surface;   // only while the Baja course lies there: everywhere else the car drives as before
+    if (ax) axles(S, dt, g); else S.ax = null;
+    if (!ax && !S.air) {
       if (up > -(0.05 + Math.abs(S.vf) * dt * 0.35)) {
         if (up > 0.04) S.bb -= up * 0.6;
         S.vy = up > 0.05 ? 0 : clamp(up / dt, -12, 1.5);
         S.y = h;
       } else S.air = true;
     }
-    if (S.air) {
+    if (!ax && S.air) {
       const yb = S.y + S.vy * dt - 0.5 * g * dt * dt;
       if (h >= yb - 0.005) {
         if (S.vy < -2.5) { S.bbv += S.vy * (H.off ? 0.5 : 0.3); if (S.occupied) bump(-S.vy * (H.off ? 0.3 : 0.6)); }
@@ -984,6 +1011,7 @@ export async function init(ctx) {
     list: DEFS, got, pick, collect: (key) => { const S = VS.find((s) => s.d.key === key); if (S) collect(S); },
     state: (key) => VS.find((s) => s.d.key === key), tris, noExit: false,
     home(x, z, r) { for (const S of VS) if (!S.occupied && Math.hypot(S.x - x, S.z - z) < r) { S.autoOn = 0; park(S, ...S.bay); } },
+    set mud(k) { uni.uMud.value = k; },   // 0-1: mud on the Baja
     set gold(on) { uni.uPlate.value = on ? 1 : 0; },
     // One car for other players (multiplayer): its slice of the shared index buffer, placed by its Object3D (uM = identity).
     makeVisual(key) {
