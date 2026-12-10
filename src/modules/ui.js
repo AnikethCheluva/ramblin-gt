@@ -1,4 +1,4 @@
-// RAMBLIN' game layer: title flyover and menus, pause, settings, controls, credits, character editor, HUD (readout,
+// GT Simulator game layer: title flyover and menus, pause, settings, controls, credits, character editor, HUD (readout,
 // compass, minimap, full map, banners, toasts, prompt, panels), Tech Scan, waypoints, touch buttons, UI blips.
 // DOM and 2D canvas only. Text updates run at 4 Hz; per-frame work (minimap blit, overlay transforms) runs in a rAF
 // callback queued after the core's, so overlays line up with the frame just rendered. See AGENTS.md "ctx.ui".
@@ -101,8 +101,8 @@ const MARKUP = `
   <div class="rb-scrim"></div><div class="rb-hexfield"></div>
   <div class="rb-t-main">
     <div class="rb-k"><i class="rb-hexi"></i>33.7747° N · 84.3973° W · Atlanta, Georgia</div>
-    <h1 class="rb-wordmark" aria-label="RAMBLIN'">RAMBLIN<svg class="rb-sting" viewBox="-2 -1 18 32" aria-hidden="true"><use href="#rb-sting"/></svg></h1>
-    <div class="rb-t-sub">a walkable Georgia Tech<span class="rb-t-by">made by @anikethcheluva</span></div>
+    <h1 class="rb-wordmark" aria-label="GT Simulator"><b>GT</b> SIMULATOR</h1>
+    <div class="rb-t-sub">made by @anikethcheluva</div>
     <div class="rb-menuwrap"><div class="rb-menu rb-panel" data-menu="title">
       <button class="rb-mi" data-act="play"><span class="rb-mi-i"></span><span class="rb-mi-t">Play</span><span class="rb-mi-x"></span></button>
       <button class="rb-mi" data-act="restart" hidden><span class="rb-mi-i"></span>Start at Tech Green</button>
@@ -548,7 +548,7 @@ export async function init(ctx) {
   // The bar is 10 saved slots (save key 'hotbar': mode ids or null), arranged in the inventory (E, below). What the player
   // owns comes from the base list and the two garages' got sets, so only the layout is saved.
   const BASE_INFO = { walk: 'On foot · Shift sprints', 'rocket-bike': 'Hop on anywhere', buzz: 'Fly as Buzz · B also transforms',
-    wreck: 'Walk up to the Wreck to drive it', trike: 'Walk up to the trike to ride it' };
+    wreck: '1930 Ford Model A · comes to where you are', trike: 'Mini 500 trike · comes to where you are' };
   function items() {   // id -> { name, icon, group (0 transport, 1 cars, 2 rockets), owned, info, hint }
     const m = new Map(), tv = ctx.teamVehicles, rk = ctx.rockets;
     for (const [id, name] of BASE_SLOTS) m.set(id, { name, icon: ICON[id], group: 0, owned: true, info: BASE_INFO[id] });
@@ -558,7 +558,7 @@ export async function init(ctx) {
     }
     if (rk) for (const r of rk.list) {
       m.set(`rocket:${r.id}`, { name: `YJSP ${r.name}`, icon: RKT_ICON(RKT[r.id] || RKT.darcy2), group: 2, owned: rk.got.has(r.id),
-        info: `Top ${r.top} m/s · Fuel ${r.fuel} s${r.agile != null ? ` · Agility ${r.agile}` : ''}`, hint: 'Collect it at its plaque outside Montgomery Knight' });
+        info: `Lift-off at ${r.g.toFixed(1)} g · Burns ${Math.round(r.burn)} s`, hint: 'Collect it at its plaque outside Montgomery Knight' });
     }
     return m;
   }
@@ -634,33 +634,32 @@ export async function init(ctx) {
     if (bar[slot]) selectTransport(bar[slot]);   // an empty slot does nothing
   }, true);
 
+  ctx.ui.transport = selectTransport;
   function selectTransport(target) {
     if (ctx.state !== 'play') return;
-    let current = ctx.avatar.mode;
+    const current = ctx.avatar.mode;
     if (target === current) return;
     if (ctx.activity && !ctx.activity.allow?.includes(target)) { ctx.ui.toast(ctx.inside ? 'Step outside first' : `Finish ${ctx.activity.name} first`); return; }
-    if (target.startsWith('rocket:')) { ctx.rockets?.pick(target.slice(7)); return; }   // YJSP rockets: stand it up here and board
-    if (current.startsWith('rocket:')) { if (!ctx.rockets?.getOut() || target === 'walk') return; current = ctx.avatar.mode; }   // only on the pad
-    if (target.startsWith('veh:')) { ctx.teamVehicles?.pick(target.slice(4)); return; }   // SCC garage: summon and drive
-    if (current === 'buzz' && target === 'walk') return input.press('transform');   // same as B: land, then change back
-    if (current !== 'walk' && current !== 'rocket-bike' && !current.startsWith('veh:')) {
-      ctx.ui.toast(current !== 'buzz' ? 'Leave your current vehicle first.' : touch() ? 'Tap WALK to land first.' : 'Press B to land and return to walking.');
+    const A = ctx.avatar, wreck = ctx.wreck, trad = ctx.traditions;
+    if (target === 'walk') {   // a car pulls over first, Buzz lands first (as B does), a rocket wants the ground
+      if (current === 'buzz') input.press('transform');
+      else if (current.startsWith('veh:') && ctx.teamVehicles) ctx.teamVehicles.getOut();
+      else if (!current.startsWith('rocket:') || ctx.rockets?.getOut()) A.setMode('walk');
       return;
     }
-    if (target === 'walk' && current.startsWith('veh:') && ctx.teamVehicles?.getOut) { ctx.teamVehicles.getOut(); return; }   // pull over first
-    if (target === 'walk') { ctx.avatar.setMode('walk'); return; }
-    if (current !== 'walk') { ctx.ui.toast('Switch to walking first.'); return; }
-    if (target === 'wreck' || target === 'trike') {
-      const interaction = ctx.interact.current;
-      if (interaction && interaction.id === (target === 'wreck' ? 'wreck' : 'trad:trike')) interaction.use(ctx);
-      else {
-        const t = target === 'wreck' ? ctx.wreck?.pos : ctx.traditions?.state().trike;
-        if (t) setPin({ x: t.x ?? t[0], z: t.z ?? t[2], label: target === 'wreck' ? "Ramblin' Wreck" : 'Trike' });
-        ctx.ui.toast(`Walk to the ${target === 'wreck' ? 'Wreck to drive' : 'trike to ride'} it. Waypoint set.`);
-      }
-      return;
+    if (current !== 'walk') {   // straight from one thing into the next: step out here, down on the ground
+      const x = A.pos.x, y = A.pos.y, z = A.pos.z;
+      A.setMode('walk');
+      A.pos.y = ctx.collide.groundAt(A.pos.x, A.pos.z, Math.min(A.pos.y, 450) + 0.3);
+      if (Math.hypot(A.pos.x - x, A.pos.y - y, A.pos.z - z) > 8) ctx.emit('teleport', { x: A.pos.x, z: A.pos.z });
     }
-    if (ctx.avatar.modes.has(target)) ctx.avatar.setMode(target);
+    if (target.startsWith('rocket:')) ctx.rockets?.pick(target.slice(7));   // YJSP rockets: stand it up here and board
+    else if (target.startsWith('veh:')) ctx.teamVehicles?.pick(target.slice(4));   // SCC garage: summon and drive
+    else if (target === 'wreck' && wreck) {   // the Wreck and the trike come to you too
+      if (Math.hypot(wreck.pos.x - A.pos.x, wreck.pos.z - A.pos.z) > 6) wreck.park(A.pos, A.yaw);
+      A.setMode('wreck');
+    } else if (target === 'trike' && trad) trad.ride(A.pos, A.yaw);
+    else if (A.modes.has(target)) A.setMode(target);
   }
 
   // ---------------------------------------------------------------- inventory (E): everything owned, and the 10-slot bar
@@ -1508,7 +1507,7 @@ export async function init(ctx) {
   }
   function buildCredits(body) {
     body.innerHTML = `<div class="rb-credits"><section>
-      <p><b>RAMBLIN'</b> — a walkable, stylised Georgia Tech at 1:1.</p>
+      <p><b>GT Simulator</b>: Georgia Tech at 1:1.</p>
       <p><b>Map data</b> © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, ODbL. The baked campus data is a derivative database under the ODbL.</p>
       <p><b>Elevation</b> AWS Terrain Tiles (Mapzen Terrarium) from USGS 3DEP / NED, public domain.</p>
       <p><b>Typeface</b> JetBrains Mono, SIL Open Font License 1.1.</p>

@@ -673,9 +673,9 @@ if (wm > 0.0) {
 }
 albedo = gc;
 // Far away the ground melts into the horizon colour (fog alone is capped).
-float far = smoothstep(4000.0, 8500.0, dist);
+float far = smoothstep(4000.0, 8500.0, length(toCam.xz));   // level distance: from a rocket 15 km up the city is still there
 albedo *= 1.0 - far;
-emissive += horizonColor(toCam / max(dist, 1e-3)) * (1.0 - uFog.w) * far;
+if (far > 0.0) emissive += horizonColor(toCam / max(dist, 1e-3)) * (1.0 - fogAmount(vWorld)) * far;
 `;
 
 const ROAD_VERT_PARS = /* glsl */ `

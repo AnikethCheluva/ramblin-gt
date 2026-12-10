@@ -6,29 +6,24 @@
 //   Fuel only burns while the engine runs. Empty, it cuts out: the rocket coasts, the fins swing its nose into the
 //   airflow (nose-down on the way back), and a parachute opens near the ground, as on every real YJSP flight. Q opens
 //   it early. Touchdown puts you on foot beside the rocket, which refuels there before it can fly again.
+//   They fly on their real thrust, mass and burn time (ROCKETS in src/core/motion.js): a full burn straight up takes
+//   18 s at most 23 s, passes Mach 1 (not GoldiLOX) and ends at the height the team reached. Over HIGH there is only air.
 //   Too fast into the ground (no parachute) and it ends up lying on its side; walls bounce it off.
 // Draw calls while flying: the rocket and one instanced effects mesh (plume, smoke, dust and the parachute).
 //   ctx.rockets = { list, got (Set of ids), pick(id), collect(id), getOut() -> true once on foot, makeVisual(id) }
 //   save key 'rockets': { got: [ids] }
 import * as THREE from 'three';
+import { ROCKETS, rocketForces, soundSpeed } from '../core/motion.js';
 
 const HALF_PI = Math.PI / 2, G = 9.81;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
-// Game stats from the real flights: top speed grows with the square root of the apogee, fuel is about half the real
-// burn (6-14 s), and the kick keeps the real thrust-to-weight order (Darcy II about 8 g at lift-off, Felicette about
-// 4.6 g) but is about 2.2 times stronger for gameplay (Darcy II about 17.5 g, Felicette about 10.5 g).
-// top: m/s, fuel: s, acc: s to reach 90% of top speed in level flight, agile: steering rate multiplier.
-const STATS = {
-  goldilox: { top: 70, fuel: 6, acc: 2.5, agile: 1.0 },
-  darcy2: { top: 140, fuel: 7, acc: 1.2, agile: 1.4 },
-  felicette: { top: 175, fuel: 12, acc: 2.5, agile: 0.75 },
-  vespula: { top: 195, fuel: 10, acc: 2.0, agile: 0.9 },
-};
 // Plume colours: KeroLOX burns bright orange-yellow, nitrous oxide / IPA a paler bluish white. [core, mid, outer]
 const PLUME = { kerolox: ['#FFF4C2', '#FFB43A', '#FF6A1A'], n2o_ipa: ['#FFFFFF', '#D4E4FF', '#8DB2FF'] };
 const SMOKE = { kerolox: '#B9B5AD', n2o_ipa: '#DCDAD4' };
-const CEIL = 500, SOFT = 420;          // the air "thins" above SOFT: climbing thrust fades out, hard stop at CEIL
+const HIGH = 450;                      // above every building: no walls or roofs (and not the rooms 2 km up, interiors.js)
+const CHUTE_MAX = 600;                 // m above the ground: higher up the parachute stays in (it would hang for half an hour)
+const FAST = 250;                      // m/s: from here the turn rate falls with speed (about 25 g of turn at most)
 const REFUEL = 8;                      // s on the ground to fill up again after a flight
 const CHUTE_VY = -7;                   // m/s under the parachute
 const PARK = 'rockets:parked';
@@ -44,8 +39,8 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- rockets
   const group = new THREE.Group();
-  const list = anchors.filter((a) => STATS[a.id]).map((a) => {
-    const st = STATS[a.id], T = (1.47 * st.top) / st.acc;   // quadratic drag: 90% of top speed after acc s (atanh 0.9)
+  const list = anchors.filter((a) => ROCKETS[a.id]).map((a) => {
+    const st = ROCKETS[a.id];
     const mesh = a.model();
     // centre the rocket on its own origin (it turns about its middle) and turn the lettering toward the chase camera
     mesh.geometry.rotateY(Math.PI).translate(0, -a.length / 2, 0);
@@ -57,8 +52,8 @@ export async function init(ctx) {
     return {
       id: a.id, name: a.name, a, st, mesh, mode: `rocket:${a.id}`, len: a.length, r: a.diameter / 2,
       reach: mesh.geometry.boundingBox.max.x,   // fin tips at 45 degrees: half the width across, and the height lying down
-      T, k: T / (st.top * st.top), puff: a.propellant === 'kerolox' ? 1 : 0.55, plume: PLUME[a.propellant] || PLUME.kerolox, smoke: SMOKE[a.propellant] || SMOKE.kerolox,
-      C: new THREE.Vector3(), V: new THREE.Vector3(), yaw: 0, elev: HALF_PI, phase: 'home', fuel: st.fuel, refuel: false,
+      puff: a.propellant === 'kerolox' ? 1 : 0.55, plume: PLUME[a.propellant] || PLUME.kerolox, smoke: SMOKE[a.propellant] || SMOKE.kerolox,
+      C: new THREE.Vector3(), V: new THREE.Vector3(), yaw: 0, elev: HALF_PI, phase: 'home', fuel: st.burn, top: 0, refuel: false,
       offT: 0, agl: 0, gy: 0, chute: 0, chuteGone: 0, smokeAcc: 0, burning: false,
     };
   });
@@ -202,7 +197,7 @@ export async function init(ctx) {
   // ---------------------------------------------------------------- placing, parking, getting out
   let D = null;   // the rocket that is out of its display (one at a time)
   const dir = (R, out) => { const c = Math.cos(R.elev); out.set(c * Math.sin(R.yaw), Math.sin(R.elev), -c * Math.cos(R.yaw)); return out; };
-  const _d = new THREE.Vector3(), _p = new THREE.Vector3(), _q = new THREE.Vector3();
+  const _f = [0, 0], _d = new THREE.Vector3(), _p = new THREE.Vector3(), _q = new THREE.Vector3();
   function pose(R) {
     R.mesh.position.copy(R.C);
     R.mesh.rotation.set(R.elev - HALF_PI, -R.yaw, 0);
@@ -355,11 +350,12 @@ export async function init(ctx) {
     const prevLow = C.y + lowEnd * d.y * h - spread, prevTop = C.y - lowEnd * d.y * h + spread;
     _o.copy(C);
     C.addScaledVector(V, dt);
+    const high = Math.min(_o.y, C.y) > HIGH;
     // walls: the swept paths of the nose and the aft end
     let t = 1;
     for (let s = 1; s >= -1; s -= 2) {
       const ox = _o.x + s * d.x * h, oy = _o.y + s * d.y * h, oz = _o.z + s * d.z * h;
-      const tt = collide.segmentHit(ox, oy, oz, ox + V.x * dt, oy + V.y * dt, oz + V.z * dt);
+      const tt = high ? 1 : collide.segmentHit(ox, oy, oz, ox + V.x * dt, oy + V.y * dt, oz + V.z * dt);
       if (tt < t) { t = tt; _q.set(ox + V.x * dt * tt, oy + V.y * dt * tt - 0.4, oz + V.z * dt * tt); }
     }
     if (t < 1) {
@@ -382,14 +378,13 @@ export async function init(ctx) {
     const cx = clamp(C.x, TR.x0 + 30, TR.xMax - 30), cz = clamp(C.z, TR.z0 + 30, TR.zMax - 30);
     if (cx !== C.x) { C.x = cx; V.x = 0; }
     if (cz !== C.z) { C.z = cz; V.z = 0; }
-    if (C.y > CEIL) { C.y = CEIL; if (V.y > 0) V.y = 0; }
-    // the lowest end against the ground and roofs (anything not above where it was last frame)
+        // the lowest end against the ground and roofs (anything not above where it was last frame)
     const d2 = dir(R, _d), lx = C.x + lowEnd * d2.x * h, lz = C.z + lowEnd * d2.z * h, low = C.y + lowEnd * d2.y * h - spread;
-    const g = collide.groundAt(lx, lz, Math.max(prevLow, low) + 0.05, 0.3);
+    const g = high ? ctx.heightAt(lx, lz) : collide.groundAt(lx, lz, Math.max(prevLow, low) + 0.05, 0.3);
     R.agl = low - g; R.gy = g; R.lx = lx; R.lz = lz;
     // the high end against the undersides of decks, bridges and canopies it climbs into (only when rising)
     const top = C.y - lowEnd * d2.y * h + spread;
-    if (top > prevTop) {
+    if (!high && top > prevTop) {
       let under = Infinity;
       for (const p of collide.shapesAt(C.x - lowEnd * d2.x * h, C.z - lowEnd * d2.z * h)) if (p.bottom >= prevTop - 0.05 && p.bottom < top && p.bottom < under) under = p.bottom;
       if (under < Infinity) {
@@ -400,17 +395,31 @@ export async function init(ctx) {
     return g;
   }
 
+  // Kilometres up: the sky dome and the camera's far plane move out so the whole map stays in sight below, the near plane
+  // too (or the depth buffer could not tell a road from the ground).
+  const sky = ctx.scene.getObjectByName('sky'), far0 = ctx.camera.far, near0 = ctx.camera.near;
+  function seeFar(y) {
+    const k = clamp((y - 1000) / 1000, 0, 1), far = far0 + y * k;
+    if (ctx.camera.far === far) return;
+    ctx.camera.far = far; ctx.camera.near = near0 + 3 * k;
+    ctx.camera.updateProjectionMatrix();
+    if (sky) sky.scale.setScalar(far / far0);
+  }
+
   function flight(R, dt) {
     const m = input.move, thrust = input.held('jump') || (input.held('sprint') && !touch()), V = R.V, C = R.C;
     toastT -= dt;
     if (R.phase === 'pad') {
       R.yaw = wrap(R.yaw + m.x * 1.2 * dt);   // aim the heading before launch
       if (thrust) {
-        if (R.refuel) { if (toastT <= 0) { ctx.ui.toast(`Refuelling: ${Math.round((100 * R.fuel) / R.st.fuel)}%`, 1200); toastT = 1.3; } }
-        else { setPhase(R, 'fly'); R.offT = 0; ignite(); }
+        if (R.refuel) { if (toastT <= 0) { ctx.ui.toast(`Refuelling: ${Math.round((100 * R.fuel) / R.st.burn)}%`, 1200); toastT = 1.3; } }
+        else { setPhase(R, 'fly'); R.offT = 0; R.top = 0; ignite(); }
       }
     }
-    if (R.phase === 'fly' && (input.pressed('interact') || input.pressed('down')) && R.agl > 6) openChute(R);
+    if (R.phase === 'fly' && (input.pressed('interact') || input.pressed('down')) && R.agl > 6) {
+      if (R.agl < CHUTE_MAX) openChute(R);
+      else ctx.ui.toast('Too high for the parachute: it opens by itself near the ground.', 2200);
+    }
     if (R.phase === 'fly') {
       const burn = thrust && R.fuel > 0;
       if (burn) {
@@ -420,10 +429,9 @@ export async function init(ctx) {
       R.burning = burn;
       R.offT = burn ? 0 : R.offT + dt;
       // steering: thrust vectoring while it burns, only the fins after
-      const rate = R.st.agile * (burn ? 1 : 0.35);
+      const sp = V.length(), rate = R.st.agile * (burn ? 1 : 0.35) / Math.max(1, sp / FAST);
       R.elev = clamp(R.elev - m.y * 1.3 * rate * dt, -1.45, HALF_PI);
       R.yaw = wrap(R.yaw + m.x * 1.6 * rate * dt);
-      const sp = V.length();
       if (!burn && sp > 2) {   // weathervaning: the fins swing the nose into the airflow (nose-down on the way back)
         const k = 1 - Math.exp(-(0.8 + sp / 20) * dt), hs = Math.hypot(V.x, V.z);
         R.elev += (Math.asin(clamp(V.y / sp, -1, 1)) - R.elev) * k;
@@ -431,16 +439,16 @@ export async function init(ctx) {
       }
       const d = dir(R, _d);
       // forces: thrust along the nose, gravity, quadratic drag; the fins turn the velocity toward the nose
-      if (burn) {
-        const fade = d.y > 0 ? clamp((CEIL - C.y) / (CEIL - SOFT), 0, 1) : 1;
-        V.x += d.x * R.T * dt; V.z += d.z * R.T * dt; V.y += d.y * R.T * fade * dt;
-      }
+      const [T, drag] = rocketForces(R.st, R.fuel, C.y, _f), vy = V.y;
+      if (burn) V.addScaledVector(d, T * dt);
       V.y -= G * dt;
-      V.multiplyScalar(1 / (1 + R.k * sp * dt));
+      V.multiplyScalar(1 / (1 + drag * V.length() * dt));
+      R.top = Math.max(R.top, sp / soundSpeed(C.y));
       if (sp > 5) {
         const along = V.dot(d), k = 1 - Math.exp(-(burn ? 2.5 : 1) * Math.min(1, sp / 60) * dt);
         V.x -= (V.x - d.x * along) * k; V.y -= (V.y - d.y * along) * k; V.z -= (V.z - d.z * along) * k;
       }
+      if (vy > 0 && V.y <= 0 && R.agl > 1000) ctx.ui.toast(`Apogee ${(R.agl / 1000).toFixed(1)} km · fastest Mach ${R.top.toFixed(2)}`, 4000);
       const g = move(R, dt);
       // the recovery parachute: out of fuel (or the engine idle a moment), falling, close to the ground
       if ((R.fuel <= 0 || R.offT > 0.6) && V.y < -6 && R.agl < 20 + 0.8 * -V.y) openChute(R);
@@ -471,12 +479,14 @@ export async function init(ctx) {
     idle = L.dx || L.dy ? 0 : idle + dt;
     if (idle > 0.8) {
       const phi = sp > 8 ? Math.asin(clamp(V.y / sp, -1, 1)) : 0;
-      const tp = R.phase === 'fly' ? clamp(-0.2 + 0.32 * phi, -0.85, 0.3) : R.phase === 'chute' ? -0.12 : 0.05;
+      const high = clamp((C.y - 400) / 1200, 0, 1);   // up there the view is the city below
+      const tp = R.phase === 'fly' ? THREE.MathUtils.lerp(clamp(-0.2 + 0.32 * phi, -0.85, 0.3), -0.9, high) : R.phase === 'chute' ? -0.12 : 0.05;
       const k = 1 - Math.exp(-2.5 * dt);
       A.camYaw = wrap(A.camYaw + wrap(R.yaw - A.camYaw) * k);
       A.camPitch += (tp - A.camPitch) * k;
     }
-    const f = clamp(sp / R.st.top, 0, 1), hang = R.phase === 'chute' ? 1 : 0;   // under the canopy: back off to see it
+    seeFar(C.y);
+    const f = clamp(sp / 300, 0, 1), hang = R.phase === 'chute' ? 1 : 0;   // under the canopy: back off to see it
     A.cam.fov = 60 + 20 * f; A.cam.dist = R.len + 4.5 + 3 * f + 6 * hang; A.cam.height = 0.3 + (R.len / 2 + 1.5) * hang;
   }
 
@@ -495,15 +505,15 @@ export async function init(ctx) {
         au.noise({ dur: 0.08, gain: 0.08, filter: 'lowpass', f: 700, q: 0.7, attack: 0.003 });   // the hatch
         tipT = told.v ? 0 : 12;
         if (!told.v) { told.v = true; ctx.save.set('rockets:told', true); }
-        if (R.refuel) ctx.ui.toast(`Refuelling: ${Math.round((100 * R.fuel) / R.st.fuel)}%`, 1500);
+        if (R.refuel) ctx.ui.toast(`Refuelling: ${Math.round((100 * R.fuel) / R.st.burn)}%`, 1500);
       },
       exit() {
         if (R.phase === 'fly' || R.phase === 'chute') {   // forced out mid-flight (teleport, debug): drop it where it is
-          const g = collide.groundAt(R.C.x, R.C.z, R.C.y);
+          const g = collide.groundAt(R.C.x, R.C.z, Math.min(R.C.y, HIGH));
           R.V.set(0, 0, 0); R.burning = false; R.chute = 0; R.gy = g; R.elev = HALF_PI; R.C.y = g + R.len / 2; R.refuel = true; pose(R);
         }
         if (R.phase === 'pad' || R.phase === 'fly' || R.phase === 'chute') R.phase = 'parked';
-        A.cam.lockY = false;
+        A.cam.lockY = false; seeFar(0);
         park(R);
         exitSpot(R, A.pos);
         A.yaw = A.camYaw; A.vel.set(0, 0, 0);
@@ -525,7 +535,7 @@ export async function init(ctx) {
     pose(D);
   });
   ctx.rockets = {
-    list: list.map((R) => ({ id: R.id, name: R.name, top: R.st.top, fuel: R.st.fuel, agile: R.st.agile })),
+    list: list.map((R) => ({ id: R.id, name: R.name, thrust: R.st.thrust, g: R.st.thrust / R.st.wet / G, burn: R.st.burn })),
     got, pick, getOut, collect: (id) => { const R = byId.get(id); if (R) collect(R); },
     state: (id) => byId.get(id),
     // Other players' rocket (multiplayer): the same geometry and material, turned about its middle by the caller.
@@ -565,8 +575,8 @@ export async function init(ctx) {
     update(dt) {
       for (const R of list) {
         if (!R.refuel || R.phase === 'fly' || R.phase === 'chute') continue;
-        R.fuel = Math.min(R.st.fuel, R.fuel + (R.st.fuel / REFUEL) * dt);
-        if (R.fuel >= R.st.fuel) { R.refuel = false; if (aboard() && D === R) ctx.ui.toast('Fuelled up', 1200); }
+        R.fuel = Math.min(R.st.burn, R.fuel + (R.st.burn / REFUEL) * dt);
+        if (R.fuel >= R.st.burn) { R.refuel = false; if (aboard() && D === R) ctx.ui.toast('Fuelled up', 1200); }
       }
       if ((audioT -= dt) <= 0) { audioT = 1 / 15; soundTick(aboard() ? D : null); }
       const R = D;
@@ -644,11 +654,11 @@ export async function init(ctx) {
         tipT -= dt;
         if ((panelT -= dt) <= 0) {
           panelT = 0.1;
-          const f = R.fuel / R.st.fuel, sp = R.V.length();
+          const f = R.fuel / R.st.burn, sp = R.V.length();
           const status = R.phase === 'pad' ? (R.refuel ? `Refuelling ${Math.round(f * 100)}%` : 'Ready') : R.phase === 'chute' ? 'Parachute' : R.burning ? 'Burn' : R.fuel <= 0 ? 'Engine out' : 'Coast';
           const tip = tipT > 0 ? `<div style="opacity:.75;margin-top:6px;line-height:1.45">${touch() ? 'THRUST burns · stick steers · CHUTE' : 'Space or Shift burn · W/S pitch · A/D turn · Q parachute'}</div>` : '';
           const alt = Math.max(0, R.phase === 'pad' ? 0 : R.agl);
-          ctx.ui.panel('rocket', `<div class="rb-k">YJSP · ${R.name}</div><b style="font-size:20px">${Math.round(sp * 2.237)}</b> mph · ${Math.round(alt)} m up${R.C.y >= SOFT ? ' · ceiling' : ''}`
+          ctx.ui.panel('rocket', `<div class="rb-k">YJSP · ${R.name}</div><b style="font-size:20px">${Math.round(sp * 2.237)}</b> mph · ${sp > 240 ? `Mach ${(sp / soundSpeed(R.C.y)).toFixed(2)} · ` : ''}${alt < 2000 ? `${Math.round(alt)} m` : `${(alt / 1000).toFixed(1)} km`} up`
             + `<div style="margin-top:7px;height:7px;width:180px;max-width:100%;background:rgba(255,255,255,.14)"><div style="height:100%;width:${(f * 100).toFixed(1)}%;background:${f < 0.25 ? '#E0573A' : '#EAAA00'}"></div></div>`
             + `<div class="rb-k" style="margin-top:5px">Fuel ${(R.fuel).toFixed(1)} s · ${status}</div>${tip}`);
         }

@@ -3,10 +3,12 @@
 //
 // - Where a bus is is a pure function of the wall clock (Date.now) and its route slot, so every player sees the same
 //   bus at the same place. The game clock (ctx.clock.hour) only decides how many buses each route runs.
+// - Speeds: buses pull away at 1.0 m/s2, drive at the street's speed limit (25 mph on campus), slow for curves and brake
+//   at 1.2 m/s2. What the tracker's time to the next stop has left over, a bus spends standing at the stop, 12 to 22 s.
 // - Each route's tracker path (street centrelines) is resampled every ~2 m and moved into the right-hand kerb lane of
 //   the nearest OSM street (between its bike and parking lanes); heights come from ctx.ground.visibleAt. Buses pull to
 //   the kerb at each stop (into the bike or parking lane where there is one) and dwell with the doors open.
-// - A bus never drives into the player or the Wreck: it slows and waits behind them, then catches up (+4 m/s at most).
+// - A bus never drives into the player or the Wreck: it slows and waits behind them, then catches up at the stops.
 //   That hold is a local pose offset along the lane (slot.lag); the timetable itself never changes. Buses within
 //   600 m of the camera stop the same way at red signals (ctx.signals.stopAhead), 0.5 m short of the stop bar; the
 //   next-stop ETA adds the time a bus is held back, and a bus out of sight drops it. A late bus still calls at its stops.
@@ -22,7 +24,8 @@
 import * as THREE from 'three';
 import { CY_W } from '../core/data.js';
 
-const STEP = 2, DWELL = 14, LATE = 9, LAYOVER = 40, DRAW_FAR = 1500;
+const STEP = 2, DWELL = [12, 22], LATE = 9, LAYOVER = 40, DRAW_FAR = 1500;   // s a bus stands at a stop: shortest, longest
+const MPH = 0.447, LIMIT = { trunk: 35, primary: 35, secondary: 30, service: 15, living_street: 15 };   // where the map has no speed limit; 25 elsewhere
 const WRECK_C = [0.95, -0.15, -1.25];   // wreck.js collision circles (centre offsets along its axis, radius 0.83)
 const RB = [[7, 7.25, 1], [7.25, 7.5, 2], [7.5, 17, 3], [17, 20, 2], [20, 22, 1]];
 // key (in DATA), HUD name, destination sign, tracker colour, body (0 hybrid, 1 diesel), weekday [from h, to h, buses]
@@ -72,7 +75,7 @@ export async function init(ctx) {
     }
   }
   // The street that runs along (tx, tz) at (x, z): out = [lane centre right of its centreline, half width, nearest
-  // centreline point x, z, half width to the kerb lane's usable edge]. False if there is none within 9 m.
+  // centreline point x, z, half width to the kerb lane's usable edge, speed limit (m/s)]. False if there is none within 9 m.
   function laneOf(x, z, tx, tz, out) {
     let best = 9 + 6, br = null, fw = true;
     const ci = Math.floor(x / RC), cj = Math.floor(z / RC);
@@ -97,6 +100,7 @@ export async function init(ctx) {
     out[0] = fw ? e1 - w / 2 : -e0 - w / 2;   // centre of the kerb travel lane, right of travel
     if (!br.oneway) { const uc = br.lanesBack ? e0 + w * Math.min(br.lanesBack, n - 1) : (e0 + e1) / 2; out[0] = Math.max(out[0], (fw ? uc : -uc) + 1.45); }
     out[1] = h;
+    out[5] = MPH * Math.min(35, br.mph || LIMIT[br.kind] || 25);
     out[4] = h - ((fw ? br.cycle > 1 : br.cycle === 1) ? CY_W[br.cycle] : 0);   // the kerb a bus may pull to: never into a cycle track on its right
     return true;
   }
@@ -124,7 +128,7 @@ export async function init(ctx) {
   }
 
   // ---------------------------------------------------------------- routes: lane samples, stops, timetable
-  const routes = [], tmp = [0, 0, 0, 0, 0];
+  const routes = [], tmp = [0, 0, 0, 0, 0, 0];
   const offMap = (x, z) => x < T.x0 + 20 || x > T.xMax - 20 || z < T.z0 + 20 || z > T.zMax - 20;
   ROUTES.forEach((def, ri) => {
     const raw = DATA[def.key];
@@ -225,23 +229,29 @@ export async function init(ctx) {
       for (let k = 0; k < NL; k++) { const c = LY[k], ny = k + 1 < NL ? LY[k + 1] : f0; LY[k] = Math.max(c - 0.06, (py + 2 * c + ny) / 4); py = c; }
     }
     for (let k = 0; k < NL; k++) LY[k] += 0.05;   // the street's ribbon lies that much over the ground
-    // Speed cap from the curve (~1.6 m/s2 sideways, 3..14 m/s; brake 1.2, pull away 1.0 m/s2). Travel within a leg is
-    // planned in U, a distance stretched by 14 / cap, so the bus slows for turns and the leg still takes its time.
+    // Speed cap: the street's limit (the highest within 12 m, so a side street at a junction does not count) and the curve
+    // (~1.6 m/s2 sideways, 3 m/s at least); brake 1.2, pull away 1.0 m/s2.
+    const lim = new Float32Array(NL);
+    for (let k = 0, last = 25 * MPH; k < NL; k++) {
+      const a = (k + NL - 2) % NL, b = (k + 2) % NL, tx = LX[b] - LX[a], tz = LZ[b] - LZ[a], l = Math.hypot(tx, tz) || 1;
+      if (LH[k]) last = 14; else if (laneOf(LX[k], LZ[k], tx / l, tz / l, tmp)) last = tmp[5];
+      lim[k] = last;
+    }
     const VC = new Float32Array(NL);
     for (let k = 0; k < NL; k++) {
       const a = (k + NL - 3) % NL, b = (k + 3) % NL;
       const h1 = Math.atan2(LX[k] - LX[a], LZ[k] - LZ[a]), h2 = Math.atan2(LX[b] - LX[k], LZ[b] - LZ[k]);
       let da = Math.abs(h2 - h1);
       if (da > Math.PI) da = 2 * Math.PI - da;
-      VC[k] = LH[k] ? 14 : clamp(Math.sqrt((1.6 * 3 * lst) / Math.max(da, 1e-3)), 3, 14);
+      let top = 0;
+      for (let d = -6; d <= 6; d++) top = Math.max(top, lim[(k + d + NL) % NL]);
+      VC[k] = LH[k] ? 14 : clamp(Math.sqrt((1.6 * 3 * lst) / Math.max(da, 1e-3)), 3, top);
     }
     for (let pass = 0; pass < 2; pass++) for (let i = 0; i < NL; i++) {
       const k = i, kp = (k + NL - 1) % NL, kb = NL - 1 - i, kn = (kb + 1) % NL;
       VC[k] = Math.min(VC[k], Math.sqrt(VC[kp] * VC[kp] + 2.0 * lst));
       VC[kb] = Math.min(VC[kb], Math.sqrt(VC[kn] * VC[kn] + 2.4 * lst));
     }
-    const U = new Float64Array(NL + 1);
-    for (let k = 0; k < NL; k++) U[k + 1] = U[k] + (lst * 14) / VC[k];
     // stops: the first close pass of the path after the previous stop; stops off the terrain fold into the leg
     const stops = [], legT = [];
     let from = 0;
@@ -255,7 +265,7 @@ export async function init(ctx) {
           if (d < bd) { bd = d; k = qq; } else if (k >= 0 && d > bd + 15) break;
         }
       }
-      if (k < 0) { from += 100; if (stops.length) legT[legT.length - 1] += secs + DWELL; return; }
+      if (k < 0) { from += 100; if (stops.length) legT[legT.length - 1] += secs; return; }
       from = k > N - 50 ? 0 : k + 1;
       let kl = 0;
       while (kl < NL - 1 && O[kl] < k) kl++;   // the lane sample made from path sample k
@@ -285,20 +295,35 @@ export async function init(ctx) {
       st.pull = p > 0.2 ? p : 0;
       st.dy = st.pull ? surf(LX[k] - tz * st.pull, LZ[k] + tx * st.pull) - surf(LX[k], LZ[k]) : 0;   // kerb-side camber
     }
-    const m = stops.length, start = new Float64Array(m + 1), dw = new Float32Array(m), dist = new Float32Array(m), du = new Float32Array(m);
-    const UT = U[NL];
-    for (let j = 0; j < m; j++) {
-      dw[j] = DWELL + (j === 0 ? LAYOVER : 0);
-      const k1 = stops[(j + 1) % m].k, k2 = stops[j].k;
-      dist[j] = (((k1 - k2) % NL) + NL) % NL * lst;
-      du[j] = (((U[k1] - U[k2]) % UT) + UT) % UT;
-      legT[j] = Math.max(legT[j], du[j] / 12 + 4);   // U-speed <= 12 m/s, so never faster than ~43 km/h
-      start[j + 1] = start[j] + dw[j] + legT[j];
-    }
+    const m = stops.length, start = new Float64Array(m + 1), dw = new Float32Array(m);
     // legs that leave the map (Emory beyond Piedmont Rd): riders get off at the stop before
     const legOff = stops.map((st, j) => { for (let k = st.k, n = 0; n < NL && k !== stops[(j + 1) % m].k; k = (k + 1) % NL, n++) if (LH[k]) return true; return false; });
+    // The drive: V = speed at each lane sample, TM = seconds since the stop before it (TM of a stop: the whole leg there).
+    const V = Float32Array.from(VC), TM = new Float32Array(NL);
+    for (const st of stops) V[st.k] = 0;
+    for (let pass = 0; pass < 2; pass++) for (let i = 0; i < NL; i++) {
+      const k = i, kp = (k + NL - 1) % NL, kb = NL - 1 - i, kn = (kb + 1) % NL;
+      V[k] = Math.min(V[k], Math.sqrt(V[kp] * V[kp] + 2.0 * lst));
+      V[kb] = Math.min(V[kb], Math.sqrt(V[kn] * V[kn] + 2.4 * lst));
+    }
+    for (let j = 0; j < m; j++) {
+      const k1 = stops[j].k, n = (stops[(j + 1) % m].k - k1 + NL) % NL || NL;
+      let t = 0, hid = 0;
+      for (let i = 1; i <= n; i++) { const a = (k1 + i - 1) % NL, b = (k1 + i) % NL; t += (2 * lst) / (V[a] + V[b]); TM[b] = t; hid += LH[b]; }
+      // the tracker's time includes the stop and the traffic; off the map it is spent out there
+      const spare = legT[j] - t;
+      dw[j] = clamp(spare, ...DWELL) + (j === 0 ? LAYOVER : 0);
+      if (legOff[j] && spare > DWELL[1]) {
+        const x = (spare - DWELL[1]) / hid;
+        let add = 0;
+        for (let i = 1; i <= n; i++) { const b = (k1 + i) % NL; if (LH[b]) add += x; TM[b] += add; }
+        t += add;
+      }
+      legT[j] = t;
+      start[j + 1] = start[j] + dw[j] + t;
+    }
     const maxN = Math.max(...def.svc.map((v) => v[2]));
-    routes.push({ ...def, ri, L: NL * lst, N: NL, st: lst, LX, LZ, LY, KERB, HID: LH, U, UT, stops, legT, dw, dist, du, legOff, start, P: start[m], m, maxN, ph: ri * 97.3, VC, want: 0 });
+    routes.push({ ...def, ri, L: NL * lst, N: NL, st: lst, LX, LZ, LY, KERB, HID: LH, V, TM, stops, legT, dw, legOff, start, P: start[m], m, maxN, ph: ri * 97.3, VC, want: 0 });
   });
 
   // ---------------------------------------------------------------- the buses: one slot per peak bus of each route
@@ -343,18 +368,13 @@ export async function init(ctx) {
       s = R.stops[j].s; b.v = 0; b.dwell = true;
       b.door = smooth(0.6, 1.8, tau) * (1 - smooth(D - 2.6, D - 1.2, tau));
     } else {
-      // pull away, run, brake, in U (see the speed cap); then back to metres along the lane
-      const TT = R.legT[j], d = R.du[j], td = tau - D, tr = Math.min(7, TT / 3), vm = d / (TT - tr);
-      let x, v;
-      if (td < tr) { x = (0.5 * vm * td * td) / tr; v = (vm * td) / tr; }
-      else if (td > TT - tr) { const q = TT - td; x = d - (0.5 * vm * q * q) / tr; v = (vm * q) / tr; }
-      else { x = vm * (td - tr / 2); v = vm; }
-      let u = R.U[R.stops[j].k] + x;
-      if (u >= R.UT) u -= R.UT;
-      let lo = 0, hi = R.N;
-      while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (R.U[mid] <= u) lo = mid; else hi = mid; }
-      const g = R.U[lo + 1] - R.U[lo];
-      s = (lo + (u - R.U[lo]) / g) * R.st; b.v = (v * R.st) / g; b.dwell = false; b.door = 0;
+      // between two lane samples: steady acceleration (off the map: steady speed)
+      const td = tau - D, k1 = R.stops[j].k, n = (R.stops[(j + 1) % R.m].k - k1 + R.N) % R.N || R.N;
+      let lo = 0, hi = n;
+      while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (R.TM[(k1 + mid) % R.N] <= td) lo = mid; else hi = mid; }
+      const a = (k1 + lo) % R.N, c = (k1 + hi) % R.N, t0 = lo ? R.TM[a] : 0, g = R.TM[c] - t0, q = clamp(td - t0, 0, g), dv = R.HID[c] ? 0 : (R.V[c] - R.V[a]) / g, v0 = R.HID[c] ? R.st / g : R.V[a];
+      s = (k1 + lo) * R.st + q * (v0 + 0.5 * dv * q); b.v = v0 + dv * q; b.dwell = false; b.door = 0;
+      if (s >= R.L) s -= R.L;
     }
     b.j = b.tj = j; b.eta = R.start[j + 1] - loc; b.wait = tau < D ? D - tau : 0;
     b.s0 = s; b.v0 = b.v;
@@ -367,7 +387,7 @@ export async function init(ctx) {
         let d = R.stops[k].s - s;
         d -= Math.round(d / R.L) * R.L;
         if (d < 0.02) break;
-        b.eta = d / 7; b.j = k = (k + R.m - 1) % R.m;
+        b.eta = d / 9; b.j = k = (k + R.m - 1) % R.m;
       }
       if (b.serve > 0) { b.j = b.late; b.dwell = true; b.door = smooth(0.6, 1.8, b.serve) * (1 - smooth(LATE - 2.6, LATE - 1.2, b.serve)); }
     }
@@ -733,12 +753,12 @@ export async function init(ctx) {
     return true;
   }
   // Clear distance (m) from the bus's nose to a body (centre p, half width rl, half length rlong, heading yaw) on its
-  // path within 40 m ahead, Infinity if none; 0 if the body is already alongside in the way. Oncoming bodies only count
+  // path within 55 m ahead, Infinity if none; 0 if the body is already alongside in the way. Oncoming bodies only count
   // when they are head-on (narrow streets pass with centimetres to spare).
   const lr = { x: 0, y: 0, z: 0, h: 0 }, lr2 = { x: 0, y: 0, z: 0, h: 0 };
   function blockGap(b, p, rl, rlong, yaw) {
     const R = b.R, ty = TYPES[R.type], ox = p.x - b.x, oz = p.z - b.z, d = ox * b.dx + oz * b.dz;
-    if (d < -ty.len / 2 || d > 40 + ty.len / 2 + rlong || ox * ox + oz * oz > 2500) return Infinity;
+    if (d < -ty.len / 2 || d > 55 + ty.len / 2 + rlong || ox * ox + oz * oz > 4400) return Infinity;
     laneAt(R, b.sd + d, lr); laneAt(R, b.sd + d + 1, lr2);   // the lane (plus kerb pull) where the bus will be
     const tx = lr2.x - lr.x, tz = lr2.z - lr.z, l = Math.hypot(tx, tz) || 1;
     const side = ((p.x - lr.x) * -tz + (p.z - lr.z) * tx) / l - pullAt(R, b.j, b.sd + d);
@@ -797,7 +817,7 @@ export async function init(ctx) {
         if (!(Math.abs(ds) < 60) || (gap === Infinity && (b.lag < 0.05 || !seen))) { b.lag = b.serve = 0; b.vd = b.v0; }   // new, jumped, unseen; free
         else {
           const R = b.R, i = Math.floor((((b.sd / R.st) % R.N) + R.N) % R.N);
-          let want = b.lag > 0.05 ? Math.min(b.v0 + Math.min(4, 0.5 * b.lag), Math.max(b.v0, R.VC[i])) : b.v0;
+          let want = b.lag > 0.05 ? Math.min(b.v0 + Math.sqrt(1.6 * b.lag), Math.max(b.v0, R.VC[i])) : b.v0;   // late: as fast as the street allows, easing in where the timetable's bus is
           // A late bus still calls at each stop: it stands there LATE seconds (b.serve), unless it can join the timetable's
           // own halt. b.late: the stop it called at.
           const nj = (b.j + 1) % R.m;
@@ -811,7 +831,7 @@ export async function init(ctx) {
             }
           }
           if (gap < Infinity) want = Math.min(want, Math.sqrt(Math.max(0, 5 * (gap - 2.5))));   // stop 2.5 m short at 2.5 m/s2
-          b.vd = want < b.vd ? want : Math.min(want, b.vd + 1.5 * Math.min(dt, 0.1));
+          b.vd = clamp(want, b.vd - 6 * Math.min(dt, 0.1), b.vd + 1.5 * Math.min(dt, 0.1));   // 6 m/s2: an emergency stop for who steps in front
           b.lag = Math.max(0, b.lag + ds - b.vd * Math.min(dt, 0.1));
           if (b.lag > 0) pose(b, t);
         }
