@@ -143,6 +143,10 @@ export async function init(ctx) {
   css.textContent = `
     .rb-mp [data-party] { position: relative; border-left: 1px solid rgba(179,163,105,.45) !important; }
     .rb-mp [data-party].new::after { content: ''; position: absolute; right: 5px; top: 6px; width: 7px; height: 7px; background: var(--rb-buzz); clip-path: var(--rb-hexclip); }
+    /* The keys that open them, with a keyboard only. The dot of .new is a ::before on touch screens. */
+    .rb-root:not(.rb-touchui) .rb-mp :is([data-toggle], [data-party])::before { margin-right: 7px; padding: 1px 5px; border: 1px solid rgba(255,209,92,.6); color: #FFD15C; font-size: 11px; font-weight: 700; letter-spacing: 0; }
+    .rb-root:not(.rb-touchui) .rb-mp [data-toggle]::before { content: 'C'; }
+    .rb-root:not(.rb-touchui) .rb-mp [data-party]::before { content: 'P'; }
     .rb-party { pointer-events: auto; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 12px; background: #01203d; box-sizing: border-box; overflow: auto;
       max-height: calc(100dvh / var(--ui) - var(--mp-top) - 58px - var(--sat, 0px) - var(--sab, 0px)); }
     .rb-party[hidden] { display: none; }
@@ -240,7 +244,7 @@ export async function init(ctx) {
   function render() {
     const p = mine(), n = S.list.length;
     open.textContent = p ? `Party ${p.members.length}` : n ? `Party (${n})` : 'Party';
-    open.title = ctx.isTouch ? '' : 'P';
+    open.title = ctx.isTouch ? '' : 'Party (P)';
     open.hidden = !net.id;
     if (!net.id) { setOpen(false); invite(null); }
     if (box.hidden) { drawn = ''; return; }
