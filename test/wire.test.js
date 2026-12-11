@@ -14,7 +14,7 @@ test('poses survive the compact stream', () => {
     let o = 0, base = null;
     path.forEach((p, i) => {
       const q = quantise(p, p.t), [head, fields] = encodeFields(q, deltas ? base : null);
-      o = put(buf, o, 7, head | (i === 2 ? JUMP : 0) | (i % 3), i ? null : encodeText('aB3_-xyz9'), i === 0 ? encodeText('veh:solar') : i === 3 ? encodeText('walk') : null, fields);
+      o = put(buf, o, 7, head | (i === 2 ? JUMP : 0) | (i % 4), i ? null : encodeText('aB3_-xyz9'), i === 0 ? encodeText('veh:solar') : i === 3 ? encodeText('walk') : null, fields);
       base = q;
     });
     const got = decode(buf.subarray(0, o));
@@ -27,7 +27,7 @@ test('poses survive the compact stream', () => {
       assert.equal(g.id, 'aB3_-xyz9');
       assert.equal(g.mode, i < 3 ? 'veh:solar' : 'walk');
       assert.equal(g.teleport, i === 2);
-      assert.equal(g.late, LATE[i % 3]);
+      assert.equal(g.late, LATE[i % 4]);
       if (i) { assert.equal((g.t - got[i - 1].t) % 65536, (p.t - path[i - 1].t) % 65536); assert.ok(g.seq > got[i - 1].seq); }
     });
   }

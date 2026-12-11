@@ -6,25 +6,26 @@ import { COLUMNS, parseLog, summary, toCells } from '../tools/stats.mjs';
 // A server with a clock that the test moves: 10 s a step.
 function sample(start = '2026-12-11T15:00:05Z') {
   let now = Date.parse(start);
-  const lines = [], lobby = { key: 'tech-green', name: 'Tech Green', n: 0, max: 40 };
+  const lines = [];
   const stats = createStats(() => now, (line) => lines.push(line));
-  stats.lobbies(() => [lobby]);
-  return { stats, lines, lobby, wait(seconds) { for (let s = 0; s < seconds; s += 10) { now += 10000; stats.tick(); } } };
+  stats.door(() => ({ max: 100, mb: 1000, shut: null }));
+  return { stats, lines, wait(seconds) { for (let s = 0; s < seconds; s += 10) { now += 10000; stats.tick(); } } };
 }
 
 test('a minute becomes one log line of counts, and none while nobody is there', () => {
-  const { stats, lines, lobby, wait } = sample();
+  const { stats, lines, wait } = sample();
   wait(120);
   assert.equal(lines.length, 0);
   stats.open(); stats.refuse('full'); stats.sent(250000);
-  lobby.n = 2; stats.join('tech-green', 'secret-browser-1'); stats.join('tech-green', 'secret-browser-1');
-  lobby.n = 1; stats.leave('tech-green', 90);
+  stats.join('secret-browser-1'); stats.join('secret-browser-1');
+  stats.leave(90);
   wait(60);
   assert.equal(lines.length, 1);
   const row = JSON.parse(lines[0].slice('[stats] '.length));
   assert.equal(row.t, '2026-12-11T15:02:00.000Z');
   for (const [key, value] of Object.entries({ online: 2, solo: 0, opens: 1, joins: 2, refused: 1, left: 1, played: 90, peak: 2, browsers: 1, mb: .25 })) assert.equal(row[key], value, key);
-  assert.deepEqual(row.lobbies, { 'tech-green': 1 });
+  assert.equal(stats.view().online, 1);
+  assert.equal(stats.view().door.mb, 1000);
   assert.ok(!(lines[0] + JSON.stringify(stats.view())).includes('secret'));
 });
 
@@ -39,11 +40,11 @@ test('single players: each beacon every 2 minutes counts once and goes when it s
 });
 
 test('memory is bounded to a day, nothing measured is null, and a new Atlanta day starts over', () => {
-  const { stats, lobby, wait } = sample('2026-12-11T04:50:00Z');   // 23:50 in Atlanta
+  const { stats, wait } = sample('2026-12-11T04:50:00Z');   // 23:50 in Atlanta
   assert.deepEqual(stats.load(), { cpu: null, lag: null, mb: 0 });
   assert.equal(stats.view().median, null);
-  lobby.n = 3; stats.join('tech-green', 'a');
-  lobby.n = 1; stats.leave('tech-green', 60); stats.leave('tech-green', 300);
+  for (let i = 0; i < 3; i++) stats.join('a');
+  stats.leave(60); stats.leave(300);
   assert.equal(stats.view().median, 180);
   wait(300);
   assert.deepEqual([stats.view().peak, stats.view().browsers], [3, 1]);
@@ -59,8 +60,9 @@ test('memory is bounded to a day, nothing measured is null, and a new Atlanta da
 });
 
 test('the log reader takes only whole stats lines and sums them by day', () => {
-  const { stats, lines, lobby, wait } = sample();
-  lobby.n = 4; stats.join('tech-green', 'a'); stats.leave('tech-green', 120);
+  const { stats, lines, wait } = sample();
+  for (let i = 0; i < 4; i++) stats.join('a');
+  stats.leave(120);
   wait(120);
   const entry = (message) => JSON.stringify({ id: 'x', labels: [{ name: 'type', value: 'app' }], message, timestamp: '2026-12-11T15:01:00.970211715Z' }, null, 2);
   const log = [...lines, '[report] {"said":["[stats] {"]}', '[stats] {"t":"2026-', '', 'a } { b'].map(entry).join('');   // as the CLI prints it
@@ -69,7 +71,22 @@ test('the log reader takes only whole stats lines and sums them by day', () => {
   const cells = entries.map((e) => toCells(e.message)).filter(Boolean);
   assert.equal(cells.length, 2);
   assert.equal(cells[0].length, COLUMNS.length);
-  assert.equal(cells[0].at(-1), 'tech-green:4');
-  assert.match(summary(cells.map((c) => c.join(','))), /2026-12-11 +4 +0 +0 +1 +0 +2\.0 min/);
+  assert.match(summary(cells.map((c) => c.join(','))), /2026-12-11 +4 +0 +0 +4 +0 +2\.0 min/);
   assert.deepEqual(parseLog(''), []);
+});
+
+test('the pages cannot use up the data: a purse for them, and nothing once the data is gone', async () => {
+  let now = 1e12, shut = null;
+  const stats = createStats(() => now, () => {}), paths = {};
+  stats.door(() => ({ max: 100, mb: 1000, shut }));
+  stats.routes({ get: (path, fn) => { paths[path] = fn; }, post() {} });
+  const ask = (path) => { const r = { code: 200, bytes: 0, set: () => r, status: (c) => { r.code = c; return r; }, end: (b) => { r.bytes = b?.length || 0; } }; paths[path]({ headers: {}, query: {} }, r); return r; };
+  let bytes = 0;
+  for (let i = 0; i < 600; i++) { now += 100; bytes += ask(i % 2 ? '/stats' : '/stats.json').bytes; }   // a minute of it
+  assert.ok(bytes > 5e5 && bytes < 1.2e6, `${bytes} bytes`);
+  assert.equal(ask('/stats').code, 503);
+  now += 60000;
+  assert.equal(ask('/stats').code, 200);
+  shut = 'data';
+  assert.deepEqual([ask('/stats').code, ask('/stats.json').bytes], [503, 0]);
 });

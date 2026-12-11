@@ -4,8 +4,8 @@ import { Stream } from '../server/stream.js';
 import { createDecoder, LATE } from '../server/wire.js';
 import { PoseBuffer } from '../src/modules/pose-buffer.js';
 
-// A lobby without a network: players send 15 poses a second along path(ms), the stream steps every 50 ms, every viewer decodes.
-function lobby(paths, { rounds = () => null } = {}) {
+// A room without a network: players send 15 poses a second along path(ms), the stream steps every 50 ms, every viewer decodes.
+function room(paths, { rounds = () => null } = {}) {
   const got = new Map(), decoders = new Map(), sent = [];
   let bytes = 0, messages = 0, now = 0;
   const stream = new Stream((id, b) => { bytes += b.length; messages++; for (const p of decoders.get(id)(b)) got.get(id).push({ ...p, at: now }); });
@@ -26,7 +26,7 @@ function lobby(paths, { rounds = () => null } = {}) {
 const turning = (x0, z0, speed = 6) => (t) => { const a = t / 1500; return { x: x0 + Math.sin(a) * speed * 1.5, z: z0 - Math.cos(a) * speed * 1.5, y: Math.abs(Math.sin(t / 300)), yaw: a }; };
 
 test('someone near is shown as if every pose had come', () => {
-  const l = lobby({ me: () => ({ x: 0 }), runner: turning(40, 0), straight: (t) => ({ x: 20 + t / 200, z: 9, yaw: 1.57 }) });
+  const l = room({ me: () => ({ x: 0 }), runner: turning(40, 0), straight: (t) => ({ x: 20 + t / 200, z: 9, yaw: 1.57 }) });
   l.run(12000);
   for (const [id, t0] of [['runner', 1000], ['straight', 2000]]) {
     const shown = new PoseBuffer(LATE[0]), ideal = new PoseBuffer(LATE[0]), list = l.got.get('me').filter((p) => p.id === id), all = l.sent.filter((p) => p.id === id), a = {}, b = {};
@@ -44,16 +44,16 @@ test('someone near is shown as if every pose had come', () => {
 });
 
 test('far ones come seldom, and their newest place is not older than two seconds', () => {
-  const l = lobby({ me: () => ({ x: 0 }), near: turning(20, 0), middle: turning(200, 0), far: turning(800, 0) });
+  const l = room({ me: () => ({ x: 0 }), near: turning(20, 0), middle: turning(200, 0), far: turning(800, 0) });
   l.run(20000);
   const of = (id) => l.got.get('me').filter((p) => p.id === id);
   assert.ok(of('near').length > 190 && of('middle').length < 75 && of('far').length < 14, [of('near').length, of('middle').length, of('far').length].join());
   for (const [id, ms] of [['near', 170], ['middle', 420], ['far', 1950]]) of(id).forEach((p, i, all) => { if (i) assert.ok(p.at - all[i - 1].at <= ms, `${id}: ${p.at - all[i - 1].at} ms`); });
-  assert.deepEqual([...new Set(of('far').map((p) => p.late))], [LATE[2]]);
+  assert.deepEqual([...new Set(of('far').map((p) => p.late))], [LATE[3]]);
 });
 
 test('who stands still is told once; jumps and modes are not lost at any distance', () => {
-  const l = lobby({
+  const l = room({
     me: () => ({ x: 0 }), statue: () => ({ x: 5 }),
     jumper: (t) => ({ x: t < 5000 ? 900 : 950, teleport: t >= 5000 && t < 5067, mode: t < 5000 ? 'walk' : 'veh:solar', z: t / 1000 }),
     leaver: (t) => (t < 5000 ? { x: 10, z: t / 1000 } : { x: 10, y: 2000, z: 9, teleport: t < 5067 }),   // into a room: seen to go at once
@@ -77,7 +77,7 @@ test('who stands still is told once; jumps and modes are not lost at any distanc
 });
 
 test('a passenger has the driver near, and a round keeps its players together', () => {
-  const party = {}, l = lobby({
+  const party = {}, l = room({
     driver: (t) => ({ x: t / 50, mode: 'veh:solar' }), rider: (t) => (t < 3000 ? { x: 1 } : { x: 700, mode: 'ride:driver:1' }), far: (t) => ({ x: -900, z: t / 100 }),
   }, { rounds: (id) => (id === 'driver' ? null : party) });
   l.run(12000);
@@ -89,7 +89,17 @@ test('a passenger has the driver near, and a round keeps its players together', 
 
 // 20 players spread over campus: bytes a second and player. The old stream sent each of them 20 x 15 x 70 = 21 000.
 test('a campus of twenty costs a small part of what it did', () => {
-  const l = lobby(Object.fromEntries(Array.from({ length: 20 }, (_, i) => ['player-' + i, turning((i % 5) * 300 - 600, Math.floor(i / 5) * 300 - 450)])));
+  const l = room(Object.fromEntries(Array.from({ length: 20 }, (_, i) => ['player-' + i, turning((i % 5) * 300 - 600, Math.floor(i / 5) * 300 - 450)])));
   l.run(20000);
   assert.ok(l.bytes / 20 / 20 < 700, `${Math.round(l.bytes / 400)} B/s`);
+});
+
+test('a crowd: the nearest as near ones, everybody within 60 m at least 3 times a second, and a limit to it all', () => {
+  const ring = (n, r) => Array.from({ length: n }, (_, i) => [`at${r}-${i}`, turning(Math.cos((i / n) * 6.28) * r, Math.sin((i / n) * 6.28) * r, 3)]);
+  const l = room({ me: () => ({ x: 0 }), ...Object.fromEntries([...ring(10, 8), ...ring(15, 22), ...ring(50, 45), ...ring(24, 100)]) });
+  l.run(10000);
+  const gaps = (r) => { const worst = []; for (const id of l.got.keys()) if (id.startsWith(`at${r}-`)) { const p = l.got.get('me').filter((q) => q.id === id && q.at > 2000); worst.push(Math.max(...p.map((q, i) => (i ? q.at - p[i - 1].at : 0)))); } return Math.max(...worst); };
+  assert.ok(gaps(8) <= 200 && gaps(22) <= 250 && gaps(45) <= 420 && gaps(100) > 1000, [8, 22, 45, 100].map(gaps).join());
+  const mine = l.got.get('me').filter((p) => p.at >= 5000).length / 5;
+  assert.ok(mine < 450, `${mine} poses a second of 99 people`);
 });

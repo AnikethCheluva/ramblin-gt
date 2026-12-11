@@ -1,13 +1,13 @@
 import * as THREE from 'three';
-import { createDecoder } from '../../server/wire.js';
-import { checkLobbies, createSession, pick } from './lobby.js';
+import { createDecoder, LOOK_KEYS } from '../../server/wire.js';
 import { createTags } from './name-tags.js';
 import { lateAt, PoseBuffer } from './pose-buffer.js';
+import { checkWorld, createSession } from './session.js';
 
 const VERSION = 3;
 const INTERVAL = 1 / 15;
 const DELAY = 170;   // ms others are shown late when a server sends every pose: one pose interval, its 20 Hz and some jitter
-const FRESH = 10000;   // ms a list of lobbies is good enough to join by
+const FRESH = 10000;   // ms an answer about the shared world is good enough to join by
 const BEACON = 120000;   // ms between two signs of life of a single player (a bare POST /solo: only counted, server/stats.js)
 // Passengers: free seats per vehicle mode (server/room.js has the same). at: [right, up, back] m, where they show on the car;
 // cars without it have dark glass, so only the name is drawn.
@@ -69,9 +69,16 @@ export async function init(ctx) {
     /* Chat sits under the readout (on touch phones also under the hotbar there). */
     .rb-mp { --mp-top: 208px; position: fixed; left: calc(var(--rb-pad, 14px) + var(--sal, 0px)); top: calc(var(--mp-top) + var(--sat, 0px)); z-index: 20; width: min(300px, 80vw / var(--ui)); color: #fff; font: 12px/1.4 var(--rb-font); pointer-events: none; }
     .rb-mp-bar { display: inline-flex; align-items: center; height: 36px; background: var(--rb-plate); border: 1px solid rgba(179,163,105,.45); color: var(--rb-t2); }
-    .rb-mp .rb-mp-bar .rb-btn[hidden] { display: none; }
-    .rb-mp [data-lobby] { color: var(--rb-t2); font-weight: 400; }
-    .rb-mp [data-toggle]:not([hidden]) + [data-lobby] { padding-left: 0; }
+    .rb-mp .rb-mp-bar [hidden] { display: none; }
+    .rb-mp [data-mode] { color: var(--rb-t2); font-weight: 400; }
+    .rb-mp [data-toggle]:not([hidden]) + [data-mode] { padding-left: 0; }
+    /* "Multiplayer has room": a small piece of the bar, in place of the words "Single player" */
+    .rb-mp-room { display: inline-flex; height: 100%; }
+    .rb-mp .rb-mp-room .rb-btn { font-weight: 400; color: #fff; }
+    .rb-mp-room .rb-mp-dot { background: var(--rb-buzz); }
+    .rb-mp-room b { margin-left: 10px; color: var(--rb-buzz); font-weight: 600; }
+    .rb-mp .rb-mp-room .rb-btn + .rb-btn { min-width: 32px; padding: 0 10px; border-left: 1px solid rgba(179,163,105,.45) !important; color: var(--rb-t2); }
+    .rb-touchui .rb-mp .rb-mp-room .rb-btn + .rb-btn { min-width: 44px; font-size: 18px; }
     .rb-mp .rb-mp-bar .rb-btn { min-height: 100%; padding: 0 12px; border: 0 !important; letter-spacing: .08em; text-transform: none; }
     .rb-mp .rb-btn, .rb-mp [data-chat] { pointer-events: auto; }
     .rb-mp-dot { flex: none; width: 9px; height: 10.4px; margin-right: 7px; clip-path: var(--rb-hexclip); background: #54585A; }
@@ -100,33 +107,7 @@ export async function init(ctx) {
     .rb-touchui .rb-mp-bar { height: 46px; }   /* its buttons: 44 */
     .rb-touchui .rb-mp [data-chat] { max-height: calc(100dvh - var(--mp-top) - 66px - var(--sat, 0px) - var(--sab, 0px)); }
     .rb-touchui .rb-mp form input { font-size: 16px; }   /* iOS zooms the page on smaller ones */
-    .rb-mp [data-lobby]:hover, .rb-mp [data-lobby]:focus-visible { color: #fff; }
-    /* Title: Single player and Lobbies share a row under Play; where the window is low, other short rows pair up too, so the
-       menu stays inside it. */
-    .rb-title .rb-menuwrap, .rb-title .rb-menu { width: 340px; }
-    .rb-title .rb-menu { display: grid; grid-template-columns: 1.42fr 1fr; }
-    .rb-title .rb-mi { grid-column: 1 / -1; }
-    .rb-title .rb-mi.half { grid-column: auto; gap: 12px; padding-right: 10px; font-size: 14px; letter-spacing: .08em; white-space: nowrap; }
-    .rb-title .rb-mi.half + .half { padding-left: 8px; }
-    .rb-title .rb-mi.last .rb-mi-i { background: var(--rb-honey); color: #001c36; }
-    @media (max-height: 760px) and (orientation: landscape) {
-      .rb-title :is([data-act="controls"], [data-act="credits"]) { grid-column: auto; }
-      .rb-title [data-act="credits"] { padding-left: 8px; }
-    }
-    @media (max-height: 660px) and (orientation: landscape) { .rb-t-main { top: calc(8vh + var(--sat, 0px)); } .rb-t-sub { margin-bottom: 18px; } }
-    @media (max-width: 760px), (max-height: 520px) { .rb-title .rb-menuwrap, .rb-title .rb-menu { width: 100%; max-width: 360px; } }
-    @media (max-height: 520px) and (orientation: landscape) {
-      .rb-t-main { top: calc(4vh + var(--sat, 0px)); } .rb-t-sub { margin-bottom: 10px; }
-      .rb-title :is([data-act="customize"], [data-act="settings"]) { grid-column: auto; }
-      .rb-title [data-act="settings"] { padding-left: 8px; }
-    }
-    /* the list of lobbies, a sheet like Settings */
-    .rb-sheet .rb-lob { margin: 10px -20px 0; padding: 0; }
-    .rb-lob .rb-mi { width: 100%; letter-spacing: .06em; text-transform: none; }
-    .rb-lob .rb-mi:disabled { cursor: default; opacity: .62; background: none; }
-    .rb-lob .rb-mi.sel:disabled { opacity: 1; background: linear-gradient(90deg, rgba(179,163,105,.22), rgba(179,163,105,0) 80%); }
-    .rb-lob .rb-mi:disabled .rb-mi-i { transform: none; }
-    .rb-lob-a:not(:empty) { margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--rb-rule); }
+    .rb-mp [data-mode]:hover, .rb-mp [data-mode]:focus-visible { color: #fff; }
     /* landscape phones: straight under the readout, above the thumb's resting height (panels stack below, see style.js) */
     @media (max-height: 520px) and (orientation: landscape) {
       .rb-touchui .rb-mp { --mp-top: 126px; }
@@ -173,8 +154,7 @@ export async function init(ctx) {
   panel.setAttribute('aria-label', 'Campus chat');
   panel.hidden = true;
   panel.className = 'rb-mp';
-  panel.innerHTML = `<div class="rb-mp-bar"><button class="rb-btn" type="button" data-toggle aria-expanded="false">Chat</button><button class="rb-btn" type="button" data-lobby title="Lobbies"><i class="rb-mp-dot"></i><span data-status></span><span data-online></span></button></div>
-    <div class="rb-panel rb-invite" data-offer role="status" hidden></div>
+  panel.innerHTML = `<div class="rb-mp-bar"><button class="rb-btn" type="button" data-toggle aria-expanded="false">Chat</button><button class="rb-btn" type="button" data-mode title="Multiplayer or single player"><i class="rb-mp-dot"></i><span data-status></span><span data-online></span></button><span class="rb-mp-room" role="status" hidden></span></div>
     <div class="rb-panel" data-chat hidden><div data-messages role="log" aria-live="polite"></div>
     <form><input maxlength="240" aria-label="Message" autocomplete="off" enterkeyhint="send"><button class="rb-btn" type="submit">Send</button></form></div>`;
   (document.querySelector('.rb-root') || document.body).appendChild(panel);
@@ -185,18 +165,19 @@ export async function init(ctx) {
   const online = panel.querySelector('[data-online]');
   const send = panel.querySelector('form button');
   const toggle = panel.querySelector('[data-toggle]');
+  const modeButton = panel.querySelector('[data-mode]'), notice = panel.querySelector('.rb-mp-room');
   const LINE = { title: '', solo: 'Single player', joining: 'Connecting…', online: 'Online', lost: 'Reconnecting…', alone: 'Single player', old: 'Game updated · Refresh' };
   const session = createSession();
   function show() {   // after every change of state
     const { state } = session, text = LINE[state];
     if (status.textContent !== text) status.textContent = text;
     panel.classList.toggle('on', state === 'online');
-    toggle.hidden = state === 'solo';
-    if (state === 'solo') setChat(false);
+    toggle.hidden = state === 'solo' || state === 'alone' || state === 'old';
+    if (toggle.hidden) setChat(false);
     input.disabled = send.disabled = !room;
-    input.placeholder = room ? ctx.isTouch ? 'Message' : 'Message (Enter to send)' : 'You are playing solo.';
-    showOffer();
-    ctx.emit('mp:lobby');
+    input.placeholder = room ? ctx.isTouch ? 'Message' : 'Message (Enter to send)' : 'Not connected.';
+    showNotice();
+    ctx.emit('mp:mode');
   }
   // Settings shows the name field (ui.js); only where there is a server to play on.
   if (endpoint) ctx.multiplayer = {
@@ -226,15 +207,13 @@ export async function init(ctx) {
       panel, setChat: (open) => setChat(open),
       get relock() { return relock; }, set relock(v) { relock = v; },
     },
-    // For the title, the pause menu and the list of lobbies (ui.js), which listen to 'mp:lobby'.
-    lobby: {
-      get state() { return session.state; }, get why() { return session.why; },
-      get key() { return here?.key ?? null; }, get name() { return here?.name || ''; }, get online() { return room ? onlineNow : 0; },
-      get list() { return list; }, get failed() { return listFailed; },   // null until the first answer
-      get invite() { return invite; }, set invite(v) { invite = v; },   // the lobby of an invite link, until it is used
-      get solo() { return !invite && ctx.save.get('solo', false); },   // what was played last
-      choose, ask: () => lobbies(5000).catch(() => {}),
-      get link() { return here?.key ? `${location.origin}${location.pathname}?lobby=${encodeURIComponent(here.key)}` : ''; },
+    // For the title and the pause menu (ui.js), which listen to 'mp:mode'.
+    mode: {
+      get state() { return session.state; },
+      get online() { return room ? onlineNow : asks() && world ? world.n : 0; },   // 0: nobody, or not known
+      get full() { return !room && asks() && !!world && !world.open; },
+      get solo() { return ctx.save.get('solo', false); },   // what was played last
+      choose, ask,
     },
     get name() { return myName; },
     setName(text) {
@@ -304,7 +283,7 @@ export async function init(ctx) {
   }
   note('Say hi to everyone on campus. Be kind, and keep phone numbers and addresses private. ' + (ctx.isTouch ? 'Tap' : 'Click') + ' a name to mute or report.');
   let onlineNow = 0;
-  const setOnline = (n) => { onlineNow = n; online.textContent = n > 0 ? n + ' online' : ''; ctx.emit('mp:lobby'); };
+  const setOnline = (n) => { onlineNow = n; online.textContent = n > 0 ? n + ' online' : ''; ctx.emit('mp:mode'); };
   let relock = false;   // the mouse was captured when the chat or the party panel opened: capture it again after
   function setChat(open) {
     if (chat.hidden !== open) return;
@@ -553,7 +532,9 @@ export async function init(ctx) {
       setForm(peer, pose.mode);
     }
     if (pose.late) pose.seq = (peer.poses.samples.at(-1)?.seq || 0) + 1;   // counts this player's poses, as the old stream does (dining_wars.js)
-    const jump = !peer.late || pose.teleport;
+    // At once the right delay for someone new, who jumped, or who sets off after a rest: while they stood, you may have come
+    // from far away, and nothing was sent about them.
+    const last = peer.poses.samples.at(-1), jump = !peer.late || pose.teleport || performance.now() - peer.poses.delay > last?.time + 300;
     peer.late = pose.late || 0;
     if (jump) peer.poses.delay = delayOf(peer);
     if (peer.poses.add(pose, timeOf(peer, pose.t, performance.now())) && pose.teleport) {
@@ -563,54 +544,61 @@ export async function init(ctx) {
   // ms this player is shown late. The compact stream sends far players seldom (server/wire.js).
   const delayOf = (peer) => (peer.late ? Math.max(peer.late, lateAt(peer.root.position.distanceTo(A.pos))) : DELAY);
 
-  // ---------------------------------------------------------------- lobbies: the states are in lobby.js
-  // ?lobby=<key>: a friend's invite link. `wish`: the lobby picked from the list, `last`: where this player was.
-  let here = null, wish = '', last = '', invite = (endpoint && ctx.params.get('lobby')) || '';
-  let list = null, listAt = -1e9, listFailed = false, asking = null, titleAt = 0, titleWait = 0;
-  let soloAt = -1e9, soloFails = 0, offerLeft = 0;
+  // ---------------------------------------------------------------- multiplayer or single player: the states are in session.js
+  let world = null, worldAt = -1e9, asking = null, titleAt = 0, titleWait = 0;   // world: the last answer, { open, id, n }
+  let soloAt = -1e9, soloFails = 0;
+  if (ctx.params.has('lobby')) ctx.save.set('solo', false);   // ?lobby= is an invitation to play together
+  // Who chose single player while there was room does not ask, so what was heard last says nothing to them.
+  const asks = () => session.state === 'title' || session.waits;
 
-  async function fetchLobbies() {
-    const ask = async (path) => {
+  async function fetchWorld() {
+    const get = async (path) => {
       const response = await fetch(new URL(path, endpoint), { cache: 'no-store', signal: AbortSignal.timeout?.(90000) });   // a server that sleeps answers once it is awake
       if (!response.ok) throw new Error('Multiplayer is not available');
       return response.json();
     };
-    try { return checkLobbies(await ask('/lobbies')); } catch (error) {
+    try { return checkWorld(await get('/lobbies')); } catch (error) {
       if (error.name === 'TimeoutError') throw error;
-      const { roomId } = await ask('/session');   // an older server: one lobby, no name and no numbers
-      return { open: !!roomId, lobbies: roomId ? [{ key: '', name: 'Campus', id: roomId, n: 0, max: Infinity }] : [] };
+      const { roomId } = await get('/session');   // an older server: no numbers
+      return { open: !!roomId, id: roomId, n: 0 };
     }
   }
-  function lobbies(age) {   // a list at most `age` ms old; one request at a time
-    if (performance.now() - listAt < age) return Promise.resolve(list);
-    asking ||= fetchLobbies().then((l) => { list = l; listAt = performance.now(); listFailed = false; return l; }, (error) => { listFailed = true; throw error; })
-      .finally(() => { asking = null; ctx.emit('mp:lobby'); });
+  function look(age) {   // an answer at most `age` ms old; one request at a time
+    if (performance.now() - worldAt < age) return Promise.resolve(world);
+    asking ||= fetchWorld().then((w) => { worldAt = performance.now(); return (world = w); }, (error) => { world = null; throw error; })
+      .finally(() => { asking = null; ctx.emit('mp:mode'); });
     return asking;
+  }
+  // Is there room? For the title, and in the game for those who wait for it.
+  function ask(age = 5000) {
+    if (!asks() || (asking && session.state !== 'title')) return;
+    if (session.state !== 'title') session.askAt = Infinity;
+    look(age).then((w) => w.open, () => false).then((open) => { if (session.heard(open)) enter(); else show(); });
   }
 
   function leave() {
     generation++;
     const current = room;
     getOut();
-    room = here = null;
+    room = null;
     clearPeers();
     setServerTime(null);
     lastSent = null;
     current?.leave().catch(() => {});
   }
-  function choose({ solo = false, key = '' } = {}) {   // from the title (takes effect with 'play') or in the game (now)
-    if (!solo && key && key === here?.key) return;
-    ctx.save.set('solo', solo);
-    wish = key;
-    if (solo || key) invite = '';
-    if (session.state === 'title') return;
+  let next = null;
+  function choose(solo) {   // from the title (takes effect with 'play') or in the game (now)
+    const { full } = ctx.multiplayer.mode;
+    if (!solo || !full) ctx.save.set('solo', solo);   // with no other choice it says nothing about the next time
+    if (session.state === 'title') { next = [solo, full]; return; }
+    if (!solo && session.state === 'old') location.reload();
+    if (solo ? session.alone && session.why !== 'gone' : /^(joining|online|lost|old)$/.test(session.state)) return;   // there already
     if (room) ctx.emit('mp:leave');
     leave();
-    begin();
+    begin(solo);
   }
-  function begin() {
-    const { solo } = ctx.multiplayer.lobby;
-    session.start(solo);
+  function begin(solo, full) {
+    session.start(solo, full);
     show();
     if (!solo) enter();
   }
@@ -621,24 +609,20 @@ export async function init(ctx) {
     show();
   }
 
-  // Into the lobby that was picked or invited to; else the last one, or the fullest with room.
   async function enter() {
-    const attempt = ++generation, asked = wish || invite;
-    const lib = (sdk ||= import('@colyseus/sdk'));   // in parallel with the list
+    const attempt = ++generation;
+    const lib = (sdk ||= import('@colyseus/sdk'));   // in parallel with the question
     lib.catch(() => { if (sdk === lib) sdk = null; });   // a failed load retries with the next try
-    let l = null, refused = '';
     try {
-      for (let n = 0; ; n++) {   // a second time when the list was a few seconds old or the lobby filled up meanwhile
-        const old = l = !n && performance.now() - listAt < FRESH ? list : null;
-        l ||= await lobbies(0);
+      for (let n = 0; ; n++) {   // a second time when the answer was a few seconds old
+        const old = !n && performance.now() - worldAt < FRESH && world, w = old || await look(0);
         if (generation !== attempt) return;
-        if (session.state === 'alone' && session.why !== 'gone') { session.heard(l, asked); wish = invite = ''; show(); return; }   // it took too long: ask first
-        const best = l.open ? pick(l.lobbies, asked || last, refused) : null;
-        if (best && (!asked || best.key === asked)) {
+        if (session.state === 'alone' && session.why !== 'gone') { session.heard(w.open); show(); return; }   // it took too long: ask first
+        if (w.open) {
           try {
-            const { Client } = await lib, joined = await new Client(endpoint).joinById(best.id, { version: VERSION, browser, lite: 1 });
+            const { Client } = await lib, joined = await new Client(endpoint).joinById(w.id, { version: VERSION, browser, lite: 1 });
             if (generation !== attempt) { await joined.leave(); return; }
-            arrive(joined, best);
+            arrive(joined);
             return;
           } catch (error) {
             if (generation !== attempt) return;
@@ -648,16 +632,12 @@ export async function init(ctx) {
               if (generation !== attempt) return;
               continue;
             }
-            console.warn('Lobby not joined:', error);
-            refused = best.id;
+            console.warn('Not let in:', error);
           }
         }
-        if (n || (!old && !refused)) break;
+        if (n || !old) break;
       }
-      const name = l.lobbies.find((x) => x.key === asked)?.name;
-      wish = invite = '';
-      alone(asked ? 'invite' : 'full', `${!asked ? 'Multiplayer is full right now.' : name ? `${name} is full right now.` : 'That lobby is closed.'} You play on your own.`);
-      if (asked) { session.heard(l); show(); }   // the best other one
+      alone('full', 'Multiplayer is full right now. You play on your own.');
     } catch (error) {
       if (generation !== attempt) return;
       console.warn('Multiplayer connection failed:', error);
@@ -665,11 +645,8 @@ export async function init(ctx) {
     }
   }
 
-  function arrive(joined, lobby) {
+  function arrive(joined) {
     room = joined;
-    here = lobby;
-    last = lobby.key;
-    wish = invite = '';
     // The place is kept for 30 s. Random waits: after a restart of the server all pages are in this at once.
     Object.assign(room.reconnection, { minUptime: 0, maxDelay: 8000, backoff: (n, delay) => 2 ** n * delay * (0.5 + Math.random()) });
     const decode = createDecoder();
@@ -692,12 +669,16 @@ export async function init(ctx) {
     parties = false;
     room.onMessage('parties', () => { parties = true; });   // before party.js reads it
     for (const [type, fn] of handlers) room.onMessage(type, fn);
-    room.onMessage('look', ({ id, look }) => {
-      looks.set(id, look);
-      peers.get(id)?.character.setLook(look);
+    const setLook = (id, look) => { looks.set(id, look); peers.get(id)?.character.setLook(look); };
+    room.onMessage('look', ({ id, look }) => setLook(id, look));   // an older server
+    room.onMessage('looks', (list) => {
+      for (const [id, look, name] of list) {
+        if (look) setLook(id, Object.fromEntries(LOOK_KEYS.map((key, i) => [key, look[i]])));
+        if (name) names.set(id, name);
+      }
     });
     room.onMessage('left', ({ id }) => { const p = peers.get(id); if (p) dropPeer(p); peers.delete(id); looks.delete(id); names.delete(id); });
-    room.onMessage('joined', () => { lastSent = null; });
+    room.onMessage('joined', () => { lastSent = null; });   // an older server
     room.onMessage('chat', ({ id, name, text }) => {
       if (id === room?.sessionId) { addLine(Object.assign(document.createElement('div'), { textContent: 'You: ' + text })); toEnd(); return; }
       if (name) names.set(id, name);
@@ -729,43 +710,40 @@ export async function init(ctx) {
     room.send('snapshot');
   }
 
-  // Room again, for someone who wanted a lobby and plays alone: a card under the chat bar, like a party's invitation.
-  const card = panel.querySelector('[data-offer]');
-  function showOffer() {
-    const { offer } = session;
-    if (card.hidden !== !offer) offerLeft = 30;
-    card.hidden = !offer;
-    card.textContent = '';
-    if (!offer) return;
-    const no = button(ctx.isTouch ? 'Not now' : 'N  Not now', decline), yes = button(ctx.isTouch ? 'Join' : 'Y  Join', accept);
-    yes.className = 'rb-btn go'; no.className = 'rb-btn';
-    card.append(Object.assign(document.createElement('span'), { textContent: `${offer.name} has room. Play with others?` }), yes, no);
+  // Room again, for someone who plays alone only because multiplayer was full: one small piece of the chat bar. It stays until it
+  // is used or put away, takes no focus and stops nothing.
+  const go = button('', () => choose(false)), no = button('', () => { session.dismiss(); showNotice(); });
+  go.className = no.className = 'rb-btn';
+  go.innerHTML = `<i class="rb-mp-dot"></i>Multiplayer has room<b>${ctx.isTouch ? '' : 'Y '}Switch</b>`;
+  no.textContent = ctx.isTouch ? '\u00d7' : 'N \u00d7';
+  no.setAttribute('aria-label', 'Dismiss');
+  function showNotice() {
+    const on = session.notice;
+    if (notice.hidden !== on) return;
+    if (notice.contains(document.activeElement)) ctx.canvas.focus();
+    notice.hidden = !on;
+    modeButton.hidden = on;
+    notice.replaceChildren(...(on ? [go, no] : []));   // filled as it appears: a screen reader reads it out
   }
-  function accept() { last = session.offer.key; wish = invite = ''; session.to('joining'); show(); enter(); }
-  function decline() { session.decline(); show(); }
   addEventListener('keydown', (e) => {
-    if (!session.offer || e.repeat || e.ctrlKey || e.metaKey || e.altKey || ctx.state !== 'play' || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-    if (e.code === 'KeyY') { e.preventDefault(); accept(); } else if (e.code === 'KeyN') { e.preventDefault(); decline(); }
+    if (!session.notice || e.repeat || e.ctrlKey || e.metaKey || e.altKey || ctx.state !== 'play' || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (e.code === 'KeyY') { e.preventDefault(); go.click(); } else if (e.code === 'KeyN') { e.preventDefault(); no.click(); }
   });
-  panel.querySelector('[data-lobby]').onclick = () => { if (session.state === 'old') location.reload(); else ctx.emit('mp:open'); };
+  modeButton.onclick = () => { if (session.state === 'old') location.reload(); else ctx.emit('mp:open'); };
 
-  function lobbyTick(dt) {
+  function sessionTick() {
     const now = performance.now();
     if (ctx.state === 'title') {   // once when it shows (this also wakes the server), then less and less often
       if (now < titleAt) return;
       titleAt = now + titleWait;
       titleWait = Math.min(titleWait * 2, 300000);
-      lobbies(5000).catch(() => {});
+      ask();
       return;
     }
     if (session.slow) alone('away', 'Multiplayer is not ready yet. You play on your own.');
     else if (session.over) room?.leave().catch(() => {});
-    else if (session.due) {
-      session.askAt = Infinity;
-      lobbies(0).then((l) => { if (session.heard(l, wish || invite || last)) enter(); else show(); }, () => { if (session.state === 'alone') session.fail('away'); });
-    }
+    else if (session.due) ask(0);
     if (ctx.state !== 'play') return;
-    if (session.offer && (offerLeft -= dt) <= 0) decline();
     if (/^(solo|alone|old)$/.test(session.state) && soloFails < 2 && now - soloAt >= BEACON) {
       soloAt = now;
       fetch(new URL('/solo', endpoint), { method: 'POST', mode: 'no-cors', signal: AbortSignal.timeout?.(10000) }).then(() => { soloFails = 0; }, () => { soloFails++; });
@@ -782,13 +760,14 @@ export async function init(ctx) {
   ctx.on('modeChange', () => { lastSent = null; });
   ctx.on('state', ({ to }) => {
     panel.hidden = !endpoint || to !== 'play';   // the map, inventory, settings and pause menu all run in 'pause': chat stays off them
-    if (to === 'title') { leave(); session.to('title'); titleAt = 0; titleWait = 30000; show(); }
-    else if (to === 'play' && endpoint && session.state === 'title') begin();
+    if (to === 'title') { leave(); session.to('title'); next = null; titleAt = 0; titleWait = 30000; show(); }
+    else if (to === 'play' && endpoint && session.state === 'title') begin(...(next || [ctx.multiplayer.mode.solo]));
+    else if (to === 'pause' && endpoint && session.alone) ask();   // its menu says whether there is room
   });
 
   return {
     update(dt) {
-      if (endpoint) lobbyTick(dt);
+      if (endpoint) sessionTick();
       if (room && lookDirty && performance.now() - lastLookSent >= 200) {
         room.send('look', { ...A.look, ...A.worn });
         lastLookSent = performance.now();
