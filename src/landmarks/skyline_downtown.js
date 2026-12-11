@@ -27,6 +27,8 @@ export async function build(ctx) {
   const treeless = (r) => ctx.treeless && ctx.treeless.push(new Float32Array(r));
   towers(ctx, k);
   still = k.count;
+  // no trees on the streetcar's track east of downtown's own region (Edgewood and Auburn Avenue, Jackson Street)
+  for (const r of [rect(1400, 2112, 2232, 2249), rect(1400, 2105, 2107, 2121), rect(2105, 2131, 2107, 2249)]) treeless(r);
 
   // ============================================================ SkyView Atlanta (61 m wheel, plane along 42 deg)
   {

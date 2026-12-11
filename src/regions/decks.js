@@ -10,7 +10,7 @@ const SLAB = 1.3;      // m from the walking surface to the underside (slab and 
 const CLEAR = 2.1;     // less room than this under a slab is solid: an abutment
 const CS = 5;          // the terrain's grid
 const RAIL = 1.07, WALL = 0.25;
-const HEX = { deck: '#BDB7AA', under: '#8E8A82', side: '#B3AEA2', cream: '#C3AB98', steel: '#8D8F90' };
+const HEX = { deck: '#BDB7AA', under: '#8E8A82', side: '#B3AEA2', cream: '#CBC5B8', steel: '#8D8F90' };
 
 export function makeDecks({ rings, kinds, x0, z0, rows, h }, T) {
   // heights on the grid, a cell or two past the edges too; NaN further off
@@ -119,8 +119,9 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T) {
   // What carries them: undersides, edges, parapets, columns, abutments. vert(x, y, z, u, v, hw, code, colour) adds a corner
   // to ground.js's deck mesh and returns its number, tri(a, b, c) a triangle. bents: [x, z, ux, uz, half width] across streets;
   // clear(x, z): no street or track there. crosses(x, z, ux, uz, d): a street or its sidewalk runs on
-  // across an edge of that direction and height, to the ground or a bridge. rail: the see-through railing's code.
-  async function build({ vert, tri, collide, lin, bents, clear, crosses, rail, due, rest }) {
+  // across an edge of that direction and height, to the ground or a bridge. rail: the see-through railing's code. roofs: the
+  // rings and tops of parking decks one drives onto from a deck; they get an edge wherever no deck goes on at their height.
+  async function build({ vert, tri, collide, lin, bents, clear, crosses, rail, roofs = [], due, rest }) {
     const C = Object.fromEntries(Object.entries(HEX).map(([k, v]) => [k, lin(v)]));
     const quad = (a, b, c, d) => { tri(a, b, c); tri(c, b, d); tri(a, c, b); tri(c, d, b); };   // seen from both sides
     const face = (ax, az, bx, bz, la, lb, ha, hb, col) => quad(vert(ax, ha, az, 0, 0, 0, 0, col), vert(ax, la, az, 0, 0, 0, 0, col), vert(bx, hb, bz, 0, 0, 0, 0, col), vert(bx, lb, bz, 0, 0, 0, 0, col));
@@ -170,6 +171,20 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T) {
           }
           collide.addPolygon(new Float32Array([px, pz, qx, qz, qx + jx, qz + jz, px + jx, pz + jz]), { top: Math.max(ya, yb) + (kind === 5 ? 2.2 : RAIL), bottom: Math.min(la, lb), id: 'ground:parapet', walkable: false });
         }
+      }
+    }
+    for (const { ring: R, top } of roofs) for (let i = 0, n = R.length; i < n; i += 2) {
+      const ax = R[i], az = R[i + 1], bx = R[(i + 2) % n], bz = R[(i + 3) % n], L = Math.hypot(bx - ax, bz - az), m = Math.ceil(L / 2), ux = (bx - ax) / L, uz = (bz - az) / L, jx = -uz * WALL, jz = ux * WALL;   // inward
+      const open = (k) => { const x = ax + ux * L * (k + 0.5) / m + uz * 0.7, z = az + uz * L * (k + 0.5) / m - ux * 0.7; return on(x, z) && Math.abs(over(x, z) - top) < 1; };
+      for (let k = 0, e; k < m; k = e) {
+        e = k + 1;
+        if (open(k)) continue;
+        while (e < m && !open(e)) e++;
+        const px = ax + ux * L * k / m, pz = az + uz * L * k / m, qx = ax + ux * L * e / m, qz = az + uz * L * e / m, y = top + RAIL;
+        face(px, pz, qx, qz, top - 0.1, top - 0.1, y, y, C.side);
+        face(px + jx, pz + jz, qx + jx, qz + jz, top - 0.1, top - 0.1, y, y, C.side);
+        quad(vert(px, y, pz, 0, 0, 0, 0, C.side), vert(px + jx, y, pz + jz, 0, 0, 0, 0, C.side), vert(qx, y, qz, 0, 0, 0, 0, C.side), vert(qx + jx, y, qz + jz, 0, 0, 0, 0, C.side));
+        collide.addPolygon(new Float32Array([px, pz, qx, qz, qx + jx, qz + jz, px + jx, pz + jz]), { top: y, bottom: top - 0.5, id: 'ground:parapet', walkable: false });
       }
     }
     // columns: a row under every bent of a street, else 18 m apart

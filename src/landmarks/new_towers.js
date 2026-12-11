@@ -55,7 +55,7 @@ const CO_LOW = place(rect(-25, 25, -24, 24), CX, CZ, CH);
 // slabs with their long faces split at the bays (local x): walls 1.. of the first long face, then the far end, then back
 const bays = (xs, hd) => [...xs.flatMap((x) => [x, -hd]), ...[...xs].reverse().flatMap((x) => [x, hd])];
 const AS_T = place(bays([-47, -10, -4, 47], 10), 1127.5, 1695, 0.96 * D);
-const LG_T = place(bays([-21, -13, -5, 5, 13, 21], 15), 628, 1837, 50 * D);
+const LG_T = place(bays([-21, -13, -5, 5, 13, 21], 14.5), 620.4, 1843.2, 50 * D);   // its long side 3.5 m behind the kerb of Luckie Street
 
 export const meta = {
   key: 'new_towers',
@@ -349,7 +349,7 @@ export async function build(ctx) {
     walls(LG_T, yb, Y(24), false, () => style(JUN, '#8A6558', 0.77));
     walls(LG_T, Y(24), Y(109), false, (i) => style(JUN, [1, 3, 7, 9].includes(i) ? '#94746A' : '#E6E4DE', 0.83));
     style(ROOF, '#C9C7C0', 0.6); cap(LG_T, Y(108.4));
-    style(PLAIN, '#CFCDC7'); box(place(rect(-9, 9, -6, 6), 628, 1837, 50 * D), Y(108.4), Y(113));
+    style(PLAIN, '#CFCDC7'); box(place(rect(-9, 9, -6, 6), 620.4, 1843.2, 50 * D), Y(108.4), Y(113));
     poly(LG_T, Y(109), yb, 'legacy');
     treeless(offset(LG_T, 3));
   }

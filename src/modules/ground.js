@@ -214,7 +214,7 @@ function roadStyle(r, H, nearSignal) {
       lanes = lanes || (two ? Math.max(2, 2 * Math.round(r.width / 7)) : Math.max(1, Math.round(r.width / 3.5)));
       if (two && (rank >= 3 || r.width >= 9 || r.lanes >= 2)) F |= F_CENTER;
       if (lanes >= (two ? 3 : 2)) F |= F_LANES;
-      if (rank >= 4) F |= F_EDGE;
+      if (rank >= 4 || (r.oneway && s === 'concrete' && /^Centennial Olympic/.test(r.name))) F |= F_EDGE;   // (one-way past the arena: a yellow line on its left)
     }
     // MUTCD 3B.06: the left edge line of a one-way roadway (each side of a divided road, ramps) is yellow.
     if (r.oneway && (F & F_EDGE)) F |= F_DIV;
@@ -1371,6 +1371,13 @@ export async function init(ctx) {
       if (!best || d < best.d) best = { d, q, t };
     }
     return best;
+  };
+  // At a deck's end a street is level across: on the deck or off it, as its middle is (a row's `over` below). What is painted
+  // on it takes the surface at the street's middle too, not at its own.
+  const onMiddle = (x, z) => {
+    const n = nearVeh(x, z), q = n?.q;
+    if (q) { x = q[0] + (q[2] - q[0]) * n.t; z = q[1] + (q[3] - q[1]) * n.t; }
+    return DK.on(x, z) ? DK.over : joinY;
   };
 
   // On-street parking lanes mapped as thin parking areas along a street whose ribbon already carries them (the bake
@@ -2759,7 +2766,7 @@ export async function init(ctx) {
     const endH = (k, u) => { const E = S[S[k].s < L / 2 ? 0 : S.length - 1]; return H(E.x - E.tz * u, E.z + E.tx * u); };
     const yAt = (k, x, z, u = 0) => { const g = H(x, z); if (!level) return g; const w = lvW(S[k]); return Math.max(g, w * LY[k] + (1 - w) * Math.max(g, endH(k, u))); };
     let rows = S.map((o, k) => {
-      if (DK && !storey) over = DK.on(o.x, o.z) ? DK.over : joinY;
+      if (DK && !storey) over = zebra ? onMiddle(o.x, o.z) : DK.on(o.x, o.z) ? DK.over : joinY;
       const bk = overBulge ? bump(k) : 0, sd = sds ? sds[k] : 1, xl = lift ? xLift(o.s) : 0;
       const on = ons[k];
       const jf = st.vehicle || paved ? jfAt(o.s) : 1;
@@ -2902,7 +2909,9 @@ export async function init(ctx) {
   // A painted quad a0 a1 b0 b1 (points [x, z]; b after a).
   function paint4(q, col, list = paintQuads, layer = 3.1, lift = 0.07) {
     const b = batch(blockOf(q[0][0], q[0][1])), n = b.n, c = linCol(col), [A, B, D] = q;
+    if (DK && !storey) over = onMiddle((q[0][0] + q[3][0]) / 2, (q[0][1] + q[3][1]) / 2);
     for (const [x, z] of q) vert(b, x, SURF(x, z) + lift, z, 0, 0, 1, T_PLAIN, 1, layer, c);
+    over = null;
     if ((B[0] - A[0]) * (D[1] - A[1]) - (B[1] - A[1]) * (D[0] - A[0]) < 0) b.idx.push(n, n + 1, n + 2, n + 1, n + 3, n + 2); else b.idx.push(n, n + 2, n + 1, n + 1, n + 2, n + 3);
     roadTris += 2;
     list.push([b, n, n + 1, n + 2, n + 3]);
@@ -3345,7 +3354,7 @@ export async function init(ctx) {
     }
     const clear = (x, z) => { storey = 1; const d = nearVeh(x, z)?.d ?? 9; storey = 0; return d > 1.2 && !RAILS.some((r) => distToLine(x, z, r.pts) < 3); };
     const crosses = (x, z, ux, uz, d) => { const n = nearVeh(x, z), q = n?.q; return !!q && n.d < 3 && (d < 2.2 || !!deckAt(x + uz * 1.5, z - ux * 1.5)) && (n.d < -0.5 || Math.abs((q[2] - q[0]) * ux + (q[3] - q[1]) * uz) < 0.8 * Math.hypot(q[2] - q[0], q[3] - q[1])); };
-    await DK.build({ vert: (x, y, z, u, v, hw, code, col) => vert(DB, x, y, z, u, v, hw, code || plain, 1, 0.5, col), tri: (a, b, c) => DB.idx.push(a, b, c), collide: ctx.collide, lin: linCol, bents, clear, crosses, rail, due, rest: ctx.rest });
+    await DK.build({ vert: (x, y, z, u, v, hw, code, col) => vert(DB, x, y, z, u, v, hw, code || plain, 1, 0.5, col), tri: (a, b, c) => DB.idx.push(a, b, c), collide: ctx.collide, lin: linCol, bents, clear, crosses, rail, roofs: W.buildings.filter((b) => b.id === 'w501389325'), due, rest: ctx.rest });
     const top = new THREE.Mesh(await DK.topGeometry({ due, rest: ctx.rest }), terrainMat);
     top.name = 'ground:plaza';
     freeAfterUpload(top.geometry);

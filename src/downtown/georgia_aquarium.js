@@ -512,6 +512,13 @@ export async function build(ctx) {
       }
     };
     steps(306, 1301, 4.2, 7, -1.06, -.2); steps(320.5, 1315.3, 6.3, 3.6, 2.1, 2.72);
+    // a cream kerb with a silver rail on the open edge between the two flights
+    { const E = [[310.15, 1300.55], [312, 1303.5], [314.2, 1308], [315.4, 1313], [315.25, 1317.4]].map(([x, z]) => [x - .18, z + .04]);
+      for (let i = 0; i + 1 < E.length; i++) {
+        const [a, b] = [E[i], E[i + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], w = Math.atan2(b[1] - a[1], b[0] - a[0]), R = turned(m[0], m[1], l / 2 + .08, .14, w);
+        wall(ring(orient(R)), TR - .6, TR + .35, C.cream); cap(R, TR + .35, C.cream); solid(R, TR + 1.05, TR - 2.5, { walkable: false });
+        const q = turned(m[0], m[1], l / 2, .03, w); wall(ring(orient(q)), TR + .95, TR + 1.02, C.silver); cap(q, TR + 1.02, C.silver); for (const p of [a, b, m]) wall(ring(orient(turned(p[0], p[1], .025, .025, w))), TR + .3, TR + .96, C.silver);
+      } }
     // black railing between the walkway and the gardens
     const FL = curve([[309.5, 1334.5], [309.2, 1341], [309.4, 1346], [311.3, 1351]], .34);
     for (let i = 0; i < FL.length; i++) { const p = FL[i], g = y(p[0], p[1]), w = i % 8 ? .016 : .04; wall(ring(rect(p[0] - w, p[1] - w, p[0] + w, p[1] + w)), g - .1, g + 1.5, '#15171a'); }
