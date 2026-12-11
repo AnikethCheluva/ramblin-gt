@@ -185,12 +185,13 @@ export default async function build({ p, kit, pause, ...S }) {
       const Y = -6.6, far = 95, mid = (z0 + z1) / 2, hw = 25, a0 = z0 - 26, a1 = z1 + 26, flat = (u0, b0, u1, b1, y, c) => p.flat(min(x(u0), x(u1)), b0, max(x(u0), x(u1)), b1, y, true, c);
       const to = [x(0), 4, mid], sky = (a, b, c, d) => p.quad(a, b, c, d, to, '#8D8A80', 'window', undefined, [0.3, 0.1, 0.7, 0.1, 0.7, 0.75, 0.3, 0.75]);
       sky([x(far), -8, a0], [x(far), -8, a1], [x(far), 70, a1], [x(far), 70, a0]); for (const b of [a0, a1]) sky([x(OUT), -8, b], [x(far), -8, b], [x(far), 70, b], [x(OUT), 70, b]);
-      flat(OUT + 0.6, mid - hw, far, mid + hw, Y, '#86888A');
+      p.quad([x(OUT), 70, a0], [x(far), 70, a0], [x(far), 70, a1], [x(OUT), 70, a1], to, '#8D8A80', 'window', undefined, [0.5, 0.75, 0.5, 0.75, 0.5, 0.75, 0.5, 0.75]);
+      flat(OUT + 0.02, mid - hw, far, mid + hw, Y, '#86888A');
       for (const d of [-1, 1]) {
         const e = mid + d * hw, g = mid + d * (hw + 9), b = d > 0 ? a1 : a0;
-        p.quad([x(OUT + 0.6), Y, e], [x(far), Y, e], [x(far), 0.2, g], [x(OUT + 0.6), 0.2, g], [x(30), 20, mid], '#62774F', 'carpet'); flat(OUT + 0.6, min(g, b), far, max(g, b), 0.2, '#9A988F');
+        p.quad([x(OUT + 0.02), Y, e], [x(far), Y, e], [x(far), 0.2, g], [x(OUT + 0.02), 0.2, g], [x(30), 20, mid], '#62774F', 'carpet'); flat(OUT + 0.02, min(g, b), far, max(g, b), 0.2, '#9A988F');
         for (let i = 1; i < 6; i++) for (let u = OUT + 3 + i % 2 * 2; u < far; u += 9) flat(u, mid + d * (3 + i * 3.6) - 0.1, u + 3.4, mid + d * (3 + i * 3.6) + 0.1, Y + 0.03, '#E4E4DE');
-        flat(OUT + 0.6, mid + d * 2.6 - 0.1, far, mid + d * 2.6 + 0.1, Y + 0.03, '#D9B64A'); flat(OUT + 0.6, mid + d * 24.4 - 0.1, far, mid + d * 24.4 + 0.1, Y + 0.03, '#E4E4DE');
+        flat(OUT + 0.02, mid + d * 2.6 - 0.1, far, mid + d * 2.6 + 0.1, Y + 0.03, '#D9B64A'); flat(OUT + 0.02, mid + d * 24.4 - 0.1, far, mid + d * 24.4 + 0.1, Y + 0.03, '#E4E4DE');
         for (let i = 0; i < 26; i++) {                         // cars, in the middle of their lanes
           const u = OUT + 4 + i * 2.85 + (i * 7 % 5) * 0.4, w = mid + d * (4.8 + (i * 5 % 6) * 3.6), c = ['#D8D9D6', '#23262A', '#8E9497', '#7A2320', '#2E4662', '#B9BCBB', '#4A4D50'][i * 3 % 7], car = (l, y, h, b2, k) => kit.box(x(u), Y + y, w, l, h, b2, k, { shade: false, bottom: false, ao: [0.8, 1] });
           car(4.5, 0.3, 0.6, 1.8, c); car(2.5, 0.9, 0.55, 1.6, '#2B3238'); flat(u - 1.1, w - 0.7, u + 1.1, w + 0.7, Y + 1.47, c);

@@ -178,6 +178,7 @@ export function makeParts(kit, atlas = { cells: new Map(), x: 0, y: 0 }) {
       }
       for (let i = 0, m = Math.ceil(L / 1.2); i < m; i++) { const u = L * (i + 0.5) / m, q = P(u, v, 0); C.box(q[0], q[2], tt + 0.06, L / m + (i ? 0 : 0.6), { y: hang ? low(L * i / m) : min(bs, y0), h: top(L * (i + 1) / m) - (hang ? low(L * i / m) : min(bs, y0)), yaw, walk: false }); }
     };
+    if (lanes && cheeks.length && base !== null) quad(P(L - 0.02, -w / 2 - t, base), P(L - 0.02, w / 2 + t, base), P(L - 0.02, w / 2 + t, y1 - 0.02), P(L - 0.02, -w / 2 - t, y1 - 0.02), P(L + 99, 0, y0), cheek, undefined, [0.6, 0.6, 0.9, 0.9]);   // closed below its upper end
     for (const s of cheeks) side(s * (w / 2 + t / 2), hp, t, cheek, cheekKind, base, [lanes ? -s * 0.07 : 0]);
     for (let i = 1; i < lanes; i++) side(w * (i / lanes - 0.5), 0.85, 0.3, '#A9ABAA', undefined, null, [-0.09, 0.09]);   // between the lanes of a bank
     if (lanes) for (const [a, b, h] of [[-1.1, 0, y0], [L, L + 1.1, y1]]) quad(P(a, -w / 2, h + 0.012), P(a, w / 2, h + 0.012), P(b, w / 2, h + 0.012), P(b, -w / 2, h + 0.012), 'up', '#7E8183');   // comb plates
@@ -261,7 +262,8 @@ export function makeParts(kit, atlas = { cells: new Map(), x: 0, y: 0 }) {
   // Long slats along z, hung under a dark void.
   function slats(x0, z0, x1, z1, y, { pitch = 0.3, w = 0.2, color = '#D8D5CC', back = '#15161A', gap = 0.12, holes = [] } = {}) {
     const n = round((x1 - x0) / pitch), p = (x1 - x0) / n;
-    soffit(x0, z0, x1, z1, y + gap, back, undefined, holes);
+    const o = [x0 - 0.012, z0 - 0.012, x1 + 0.012, z1 + 0.012];            // its back, closed all round, just behind the walls
+    soffit(...o, y + gap, back, undefined, holes); rimWalls(...o, y, y + gap, back, undefined, { solid: false });
     for (let i = 0; i < n; i++) { const x = x0 + p * (i + 0.5); pieces(x - w / 2, z0, x + w / 2, z1, holes.filter((h) => h[0] < x && h[2] > x).map((h) => [x - w, h[1], x + w, h[3]]), (...q) => flat(...q, y, false, color)); }
   }
 
