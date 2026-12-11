@@ -12,14 +12,16 @@
 //
 // What the server sends (stream.js): everyone's place once; after that only players who moved. Near (RANGE): every pose they
 // sent, but not those on a straight line between two others. Middle, and members of your party's round anywhere: the newest,
-// some 3 times a second. Far: the newest, every 1.8 s.
+// some 3 times a second. Far: the newest, every 1.8 s. In a crowd only the nearest dozen count as near; the next ones are
+// `half`: the newest, 5 times a second.
 // A jump (teleport) and the last change of mode are never lost. Passengers only when they get in or out, and as far ones.
-// Names, looks, joins and leaves are messages of their own; a player's look always comes before the first pose. The
-// stream begins when the page asks for a 'snapshot', right after it: ask after joining and after every reconnect.
+// Names and leaves are messages of their own. 'looks' [[id, look, name], ...]: the values of LOOK_KEYS in their order, or null;
+// name only when the page starts. The stream begins when the page asks for a 'snapshot', right after the empty one that says
+// "forget everybody" and the 'looks' of all: ask after joining and after every reconnect.
 //
 // Layout: entries back to back, as many as there are bytes.
-//   u8 number      the player's number in this lobby. It is given to somebody else after a 'left'.
-//   u8 head        bits 0-1 rate: 0 near, 1 middle, 2 far. 2 DELTA: the fields are differences from the last entry of this
+//   u8 number      the player's number in the room. It is given to somebody else after a 'left'.
+//   u8 head        bits 0-1 rate: 0 near, 1 half, 2 middle, 3 far. 2 DELTA: the fields are differences from the last entry of this
 //                  player, else from zero. 3 JUMP: teleport. 4 ID, 5 MODE: a text follows. 6 Y, 7 YAW: the field is there (else 0)
 //   [ID]   u8 length, ASCII: the session id; from here on the number means this player
 //   [MODE] u8 length, ASCII: the mode; without it the mode is still the same
@@ -29,8 +31,9 @@
 //   [YAW]  zigzag varint, 1/2048 turn
 // A step on foot is 5 to 7 bytes (the 'poses' entry had 70), a full entry about 14.
 export const DELTA = 4, JUMP = 8, ID = 16, MODE = 32, HAS_Y = 64, HAS_YAW = 128;
-export const RANGE = [130, 350];     // m: near, middle
-export const LATE = [220, 450, 2000];   // ms, by rate: one pose interval (67), the wait for the next message (100, 300, 1800) and some jitter
+export const RANGE = [130, 350];     // m: near (and half), middle
+export const LATE = [220, 340, 450, 2000];   // ms, by rate: one pose interval (67), the wait for the next message (100, 200, 300, 1800) and some jitter
+export const LOOK_KEYS = ['skin', 'hairStyle', 'hairColor', 'top', 'topColor', 'bottom', 'bottomColor', 'shoes', 'hat'];
 const TURN = 2048, TAU = Math.PI * 2, CLOCK = 65536;
 
 /** A pose as whole numbers: [t, x, z, y, yaw]. */

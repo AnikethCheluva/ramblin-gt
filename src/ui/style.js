@@ -67,11 +67,16 @@ a.rb-mi { text-decoration: none; }
 .rb-mi .rb-mi-i { flex: none; display: grid; place-items: center; width: 22px; height: 25.4px; font-size: 12px; font-weight: 600; letter-spacing: 0;
   color: var(--rb-t3); background: var(--rb-hexo); clip-path: var(--rb-hexclip); transition: transform .14s; }
 .rb-mi:hover, .rb-mi:focus-visible, .rb-mi.sel { color: #fff; background: linear-gradient(90deg, rgba(179,163,105,.22), rgba(179,163,105,0) 80%); }
-.rb-mi:hover .rb-mi-i, .rb-mi:focus-visible .rb-mi-i, .rb-mi.sel .rb-mi-i, .rb-title [data-act="play"] .rb-mi-i { background: var(--rb-honey); color: #001c36; }
+.rb-mi:hover .rb-mi-i, .rb-mi:focus-visible .rb-mi-i, .rb-mi.sel .rb-mi-i, .rb-title .go .rb-mi-i { background: var(--rb-honey); color: #001c36; }
 .rb-mi:hover .rb-mi-i, .rb-mi:focus-visible .rb-mi-i { transform: scale(1.1); }
 .rb-mi:active { background: rgba(133,116,55,.45); }
 .rb-mi .rb-mi-x { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; letter-spacing: .02em; text-transform: none; color: var(--rb-t2); }
 .rb-mi-x:empty { display: none; }
+.rb-mi small { display: block; max-width: 258px; margin-top: -2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; letter-spacing: .02em; text-transform: none; color: var(--rb-t2); }
+.rb-mi small:empty { display: none; }
+.rb-mi.here .rb-mi-i { background: var(--rb-honey); color: #001c36; }   /* the mode you play */
+.rb-mi:disabled { cursor: default; background: none; color: var(--rb-t3); }
+.rb-mi:disabled .rb-mi-i { background: var(--rb-hexo); color: var(--rb-t3); transform: none; }
 
 .rb-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 8px 16px; font-size: 12px; font-weight: 600;
   letter-spacing: .16em; text-transform: uppercase; color: var(--rb-t2); border: 1px solid rgba(179,163,105,.45) !important; transition: background .12s, color .12s; }
@@ -322,6 +327,15 @@ a.rb-mi { text-decoration: none; }
 .rb-title .rb-menu { width: 300px; position: relative; z-index: 1; }
 /* the lazy swarm orbits the menu (CSS only; it stops when the title is hidden). It flies under the menu glass. */
 .rb-menuwrap { position: relative; width: 300px; }
+/* low windows: the last rows share a line, so that the menu stays inside */
+@media (max-height: 760px) and (orientation: landscape) {
+  .rb-menuwrap, .rb-title .rb-menu { width: 340px; }
+  .rb-title .rb-menu { display: grid; grid-template-columns: 1.42fr 1fr; }
+  .rb-title .rb-mi { grid-column: 1 / -1; }
+  .rb-title :is([data-act="controls"], [data-act="credits"]) { grid-column: auto; }
+  .rb-title [data-act="credits"] { padding-left: 8px; }
+}
+@media (max-height: 660px) and (orientation: landscape) { .rb-t-main { top: calc(8vh + var(--sat)); } .rb-t-sub { margin-bottom: 18px; } }
 .rb-orbit { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; z-index: 0; }
 .rb-orbit .o, .rb-orbit .o i { position: absolute; left: 0; top: 0; }
 .rb-orbit .o { animation: rbox calc(var(--T) / 2) cubic-bezier(.37,0,.63,1) var(--dx) infinite alternate; }
@@ -645,9 +659,10 @@ body:has(.rb-root:is([data-sheet], [data-overlay="log"])) #credit { display: non
   .rb-menuwrap, .rb-title .rb-menu { width: 100%; max-width: 360px; }
   .rb-mi { min-height: 45px; padding: 8px 18px 8px 16px; font-size: 15px; }
   .rb-mi .rb-mi-i { width: 11px; height: 12.7px; font-size: 12px; text-indent: 30px; overflow: hidden; }
-  .rb-title [data-act="play"] { justify-content: center; min-height: 56px; margin: 0 10px 4px; color: #001c36; font-size: 16px; font-weight: 800;
+  .rb-title .go { justify-content: center; min-height: 56px; margin: 0 10px 4px; color: #001c36; font-size: 16px; font-weight: 800;
     background: var(--rb-honey); box-shadow: inset 0 0 0 1px rgba(249,246,229,.55); }
-  .rb-title [data-act="play"] .rb-mi-i { display: none; }
+  .rb-title .go .rb-mi-i { display: none; }
+  .rb-title .go .rb-mi-x { color: #001c36; }
   .rb-tele { left: calc(6vw + var(--sal)); right: calc(6vw + var(--sar)); width: auto; bottom: calc(64px + var(--sab)); padding: 11px 12px 10px; }
   .rb-tele-c, .rb-tele-row { font-size: 12px; letter-spacing: .06em; }
   .rb-tele-f, .rb-tele-bar { display: none; }
@@ -696,8 +711,10 @@ body:has(.rb-root:is([data-sheet], [data-overlay="log"])) #credit { display: non
   .rb-wordmark b { display: inline; }
   .rb-t-sub { margin-bottom: 10px; }
   .rb-mi { min-height: 44px; padding: 4px 18px 4px 16px; }
-  .rb-title [data-act="play"] { min-height: 48px; }
-  .rb-menuwrap, .rb-title .rb-menu { max-width: 300px; }
+  .rb-title .go { min-height: 48px; }
+  .rb-menuwrap, .rb-title .rb-menu { max-width: 360px; }
+  .rb-title :is([data-act="customize"], [data-act="settings"]) { grid-column: auto; }
+  .rb-title [data-act="settings"] { padding-left: 8px; }
   .rb-tele { left: auto; width: 280px; }
   .rb-ed { left: auto; right: 0; top: 0; bottom: 0; width: min(380px, 50vw); max-height: none; }
   .rb-touchui .rb-mini { width: 96px; height: 100px; top: calc(68px + var(--sat)); }

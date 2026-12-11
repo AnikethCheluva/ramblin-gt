@@ -3,16 +3,18 @@ import { cleanText, moderate, nameAllowed } from './moderation.js';
 import { packState, Parties } from './party.js';
 import { stats } from './stats.js';
 import { Stream } from './stream.js';
+import { LOOK_KEYS } from './wire.js';
 
 export const PROTOCOL_VERSION = 3;
 const AWAY = 600000;   // ms without a pose (a hidden tab): the seat goes to somebody else. The page comes back when it is looked at
-const LOOK_KEYS = ['skin', 'hairStyle', 'hairColor', 'top', 'topColor', 'bottom', 'bottomColor', 'shoes', 'hat'];
+const short = (look) => look && LOOK_KEYS.map((key) => look[key]);
+const LOOK_EVERY = 2000;   // ms between two looks of one player that go out: each goes to everybody
 // Player names: 1-20 printable characters, no control characters.
 export const cleanName = (value) => cleanText(value, 20);
 // Chat safety. A record belongs to a browser (the random id it joins with), so a page refresh does not lift a mute.
 const MIN = 60000;
 export const SAFETY = { strikes: 3, strikeMute: 5 * MIN, reports: 3, reportMute: 10 * MIN, window: 10 * MIN, burst: 6, burstWindow: 10000, repeat: 10000 };
-const records = new Map();   // browser id -> record, kept only for players with a strike or a report; another lobby does not lift a mute
+const records = new Map();   // browser id -> record, kept only for players with a strike or a report
 const newRecord = () => ({ mutedUntil: 0, strikes: [], reports: new Map() });
 const VALID_MODES = new Set(['walk', 'rocket-bike', 'wreck', 'buzz', 'trike']);
 // A passenger's mode names the driver and the seat. SEATS: free seats beside the driver's, per mode (src/modules/multiplayer.js has the same).
@@ -35,6 +37,7 @@ export class CampusRoom extends Room {
   maxMessagesPerSecond = 300;   // beyond this the sender is cut off; play sends up to 60, and a phone's stalled connection delivers seconds of it at once
   autoDispose = false;
   players = new Map();
+  told = 0;   // the number of players that all have been told
 
   recordOf(player) {
     let record = records.get(player.browser);
@@ -72,9 +75,7 @@ export class CampusRoom extends Room {
     return `Message not sent. You are muted for ${SAFETY.strikeMute / MIN} min.`;
   }
 
-  // key: which lobby (lobbies.js)
-  onCreate({ key, max }) {
-    this.key = key;
+  onCreate({ max }) {
     this.maxClients = max;
     this.epoch = Date.now();
     this.stream = new Stream((id, bytes) => this.clients.getById(id)?.sendBytes('p', bytes));
@@ -89,12 +90,17 @@ export class CampusRoom extends Room {
     this.onMessage('party', (client, message) => { if (this.players.has(client.sessionId)) this.parties.op(client.sessionId, message); });
     this.onMessage('pm', (client, message) => this.parties.relay(client.sessionId, message));
     this.clock.setInterval(() => this.parties.publish(), 100);
+    this.clock.setInterval(() => this.parties.publish(true), 2000);
     this.clock.setInterval(() => this.parties.tick(), 1000);
     this.clock.setInterval(() => this.broadcast('time', this.time()), 30000);
     this.clock.setInterval(() => {
       const now = Date.now();
       for (const client of this.clients) if (now - this.players.get(client.sessionId)?.lastUpdate > AWAY) client.leave(4000);
     }, 10000);
+    this.clock.setInterval(() => {
+      if (this.players.size !== this.told) this.broadcast('online', this.told = this.players.size);   // in a rush once for all who came
+      for (const [id, player] of this.players) if (player.newLook) this.sendLook(id, player);
+    }, 1000);
     this.clock.setInterval(() => {
       const moved = this.stream.step(roundOf);
       if (!moved.length) return;
@@ -111,7 +117,8 @@ export class CampusRoom extends Room {
       player.lastLook = now;
       const look = Object.fromEntries(LOOK_KEYS.map((key) => [key, value[key]]));
       player.look = look;
-      this.broadcast('look', { id: client.sessionId, look }, { except: client });
+      player.newLook = true;
+      this.sendLook(client.sessionId, player);
     });
     this.onMessage('name', (client, value) => {
       const player = this.players.get(client.sessionId);
@@ -159,7 +166,7 @@ export class CampusRoom extends Room {
     });
     this.onMessage('snapshot', (client) => {
       const player = this.players.get(client.sessionId), now = Date.now();
-      if (!player || now - player.lastSnapshot < 1000) return;
+      if (!player || now - player.lastSnapshot < 3000) return;
       player.lastSnapshot = now;
       this.sendSnapshot(client);
     });
@@ -177,14 +184,12 @@ export class CampusRoom extends Room {
   onJoin(client, options) {
     const browser = typeof options?.browser === 'string' && /^[\w-]{8,64}$/.test(options.browser) ? options.browser : client.sessionId;
     this.players.set(client.sessionId, {
-      pose: null, look: null, name: '', lite: options?.lite === 1, joined: Date.now(), lastUpdate: Date.now(), lastChat: 0, lastLook: 0, lastName: 0, lastSnapshot: 0,
+      pose: null, look: null, name: '', lite: options?.lite === 1, joined: Date.now(), lastUpdate: Date.now(), lastChat: 0, lastLook: 0, lastName: 0, lastSnapshot: 0, newLook: false, lookSent: 0,
       browser, lastReport: 0, lastText: '', chats: [], said: [],   // chat safety; `browser` is never sent to anyone
     });
     this.stream.join(client.sessionId, false);
-    stats.join(this.key, browser);
+    stats.join(browser);
     if (options?.lite !== 1) this.sendSnapshot(client);   // the others ask for it as soon as they listen: one is enough, it is big
-    this.broadcast('joined', { id: client.sessionId }, { except: client });
-    this.broadcastCount();
   }
 
   async onDrop(client) {
@@ -202,25 +207,38 @@ export class CampusRoom extends Room {
   onReconnect(client) {
     this.parties.connection(client.sessionId, true);
     if (!this.players.get(client.sessionId)?.lite) this.sendSnapshot(client);
-    this.broadcastCount();
   }
 
   time() {
     return { hour: hourAt(Date.now() - this.epoch), rate: DAY.rate };
   }
 
-  broadcastCount() {
-    this.broadcast('online', this.players.size);
+  // Of several in a row the last one: at once, or with the next round of the clock.
+  sendLook(id, player) {
+    const now = Date.now();
+    if (now - player.lookSent < LOOK_EVERY) return;
+    player.lookSent = now;
+    player.newLook = false;
+    const self = this.clients.getById(id), lite = [self], old = [self];
+    for (const client of this.clients) (this.players.get(client.sessionId)?.lite ? lite : old).push(client);
+    this.broadcast('looks', [[id, short(player.look)]], { except: old });
+    if (old.length > 1) this.broadcast('look', { id, look: player.look }, { except: lite });
   }
 
   sendSnapshot(client) {
-    this.stream.reset(client.sessionId, this.players.get(client.sessionId)?.lite);
-    client.send('snapshot', [...this.players].filter(([id, player]) => id !== client.sessionId && player.pose)
-      .map(([id, player]) => ({ id, ...player.pose, ...(player.look ? { look: player.look } : {}), ...(player.name ? { name: player.name } : {}) })));
-    // The page drops every name and look it knows with a snapshot. Those without a pose yet are not in it: they would stay nameless.
-    for (const [id, player] of this.players) if (id !== client.sessionId && !player.pose) {
-      if (player.name) client.send('name', { id, name: player.name });
-      if (player.look) client.send('look', { id, look: player.look });
+    const others = [...this.players].filter(([id]) => id !== client.sessionId), lite = this.players.get(client.sessionId)?.lite;
+    this.stream.reset(client.sessionId, lite);
+    if (lite) {   // the places come with the stream, right after this
+      client.send('snapshot', []);
+      client.send('looks', others.filter(([, player]) => player.look || player.name).map(([id, player]) => [id, short(player.look), player.name]));
+    } else {
+      client.send('snapshot', others.filter(([, player]) => player.pose)
+        .map(([id, player]) => ({ id, ...player.pose, ...(player.look ? { look: player.look } : {}), ...(player.name ? { name: player.name } : {}) })));
+      // The page drops every name and look it knows with a snapshot. Those without a pose yet are not in it: they would stay nameless.
+      for (const [id, player] of others) if (!player.pose) {
+        if (player.name) client.send('name', { id, name: player.name });
+        if (player.look) client.send('look', { id, look: player.look });
+      }
     }
     client.send('online', this.players.size);
     client.send('time', this.time());
@@ -236,9 +254,8 @@ export class CampusRoom extends Room {
     this.stream.leave(client.sessionId);
     this.parties.forget(client.sessionId);
     if (this.players.delete(client.sessionId)) {
-      stats.leave(this.key, (Date.now() - player.joined) / 1000);
+      stats.leave((Date.now() - player.joined) / 1000);
       this.broadcast('left', { id: client.sessionId });
-      this.broadcastCount();
     }
   }
 }

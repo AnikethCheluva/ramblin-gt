@@ -181,3 +181,35 @@ test('a live round survives the lost connection of its only player', () => {
   P.op('a', { op: 'finish', round: 1, value: null }, 7000);
   assert.equal(party().state, 'lobby');
 });
+
+test('what many get costs its sender more, and one player cannot send much to all', () => {
+  const { P, sent, of } = setup(), ids = Array.from({ length: 15 }, (_, i) => 'p' + i);
+  P.op('p0', { op: 'create', game: 'dining', live: true }, 0);
+  for (const id of ids.slice(1)) P.op(id, { op: 'join', id: 1 }, 0);
+  P.op('p0', { op: 'start' }, 0);
+  sent.length = 0;
+  P.relay('p1', ['all', 'throw', new Array(PARTY.few + 1).fill(0.5)], 0);
+  assert.equal(of('pm').length, 0);
+  const spend = (from, type, n, perSecond, from0 = 1000) => { sent.length = 0; for (let t = 0; t < 10000; t += 1000 / perSecond) P.relay(from, ['all', type, new Array(n).fill(0.5)], from0 + t); return of('pm').length / 14; };
+  assert.equal(spend('p1', 'throw', 7, 4), 40, 'what the games send goes through');
+  assert.ok(spend('p2', 'throw', 12, 100) < 80);
+  sent.length = 0;
+  for (let t = 0; t < 10000; t += 200) P.relay('p0', ['all', 'state', new Array(192).fill(0.5)], 1000 + t);
+  assert.equal(of('pm').length / 14, 50, 'the world, 5 times a second');
+  assert.ok(spend('p0', 'state', 240, 100, 20000) < 90);
+});
+
+test('changes go to those in a party at once, to all others together', () => {
+  const { P, sent, of } = setup();
+  P.op('a', { op: 'create', game: 'pi' }, 0); P.op('b', { op: 'join', id: 1 }, 0);
+  P.publish(); P.publish();
+  assert.deepEqual(of('parties').map((s) => s[0]), ['a', 'b']);
+  P.op('b', { op: 'leave' }, 0);
+  P.publish();
+  assert.equal(of('parties', 'b').length, 2, 'who leaves is told');
+  P.publish(true); P.publish(true);
+  assert.equal(of('parties', '*').length, 1);
+  sent.length = 0;
+  P.op('a', { op: 'invite' }, 0);
+  assert.equal(of('party:invite').length, 1);
+});

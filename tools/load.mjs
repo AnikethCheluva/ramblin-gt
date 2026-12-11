@@ -5,7 +5,7 @@
 //     --old 0.1      this share are pages without the compact stream         --server DIR   test the server in another folder
 //     --env K=V,K=V  environment for the server                              --port 2601
 //     --cpu 50       ms of processor time it may use in a second (Render's 0.1 CPU is 100 ms of a slower core: about 50 here)
-//   node tools/load.mjs --test rush | asks | restart | garbage | party     what each of them does is said below; fails with an error
+//   node tools/load.mjs --test rush | asks | joins | restart | garbage | party     what each of them does is said below; fails with an error
 // Bots speak the protocol over bare sockets: the SDK would cost more than the server does. One in eight decodes what it gets.
 import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -32,7 +32,7 @@ async function startServer() {
     { cwd: resolve(arg.server), env: { ...process.env, NODE_ENV: 'production', ...env, PORT: arg.port }, stdio: ['ignore', process.env.SERVER_LOG ? 'inherit' : 'ignore', 'inherit', 'ipc'] });
   for (let i = 0; ; i++) {
     try { if ((await fetch(base + '/healthz')).ok) break; } catch {}
-    if (i > 100) throw new Error('The server did not start');
+    if (i > 300) { child.kill('SIGKILL'); throw new Error('The server did not start'); }
     await sleep(100);
   }
   if (+arg.cpu) spawn('python3', ['-c', BRAKE, String(child.pid), arg.cpu], { stdio: 'inherit' });
@@ -137,15 +137,15 @@ async function measure(server, bots, seconds) {
   await sleep(seconds * 1000);
   const after = await server.probe(), i1 = instructions(server.child.pid), s = (performance.now() - t0) / 1000;
   const bytes = bots.reduce((a, b, i) => a + b.bytes - from[i][0], 0) / s, messages = bots.reduce((a, b, i) => a + b.messages - from[i][1], 0) / s, posed = bots.reduce((a, b, i) => a + b.sent - from[i][2], 0) / s;
-  const near = [], far = [], missing = [], byId = new Map(bots.map((b) => [b.id, b]));
+  const near = [], far = [], missing = [];
   for (const b of bots) if (b.watch) for (const o of bots) {
-    if (o === b || o.room !== b.room) continue;
+    if (o === b) continue;
     const p = b.seen.get(o.id);
     if (!p) { missing.push(o.id); continue; }
     (Math.hypot(o.x - b.x, o.z - b.z) < 120 ? near : far).push(Math.hypot(p.x - o.x, p.z - o.z));
   }
   const worst = (list) => (list.length ? +Math.max(...list).toFixed(1) : null);
-  return { players: bots.length, lobbies: new Set([...byId.values()].map((b) => b.room)).size, kBps: +(bytes / 1000).toFixed(1), MBperHour: +(bytes * 3600 / 1e6).toFixed(0), BpsPerPlayer: Math.round(bytes / bots.length), msgps: Math.round(messages), posesIn: Math.round(posed),
+  return { players: bots.length, kBps: +(bytes / 1000).toFixed(1), MBperHour: +(bytes * 3600 / 1e6).toFixed(0), BpsPerPlayer: Math.round(bytes / bots.length), msgps: Math.round(messages), posesIn: Math.round(posed),
     cpuMsPerS: +((after.cpu - before.cpu) / s).toFixed(1), MinstrPerS: Math.round((i1 - i0) / s / 1e6), lagP50: +after.p50.toFixed(1), lagP99: +after.p99.toFixed(1), lagMax: +after.max.toFixed(1), rssMB: Math.round(after.rss), offNear: worst(near), offFar: worst(far), missing: missing.length, dropped: bots.filter((b) => b.dead).length };
 }
 
@@ -176,15 +176,30 @@ const TESTS = {
   async rush() {
     bots = await joinAll(20, 4); stop = run(bots);
     const late = [], out = await costs(() => many(500, 2000, async (i) => { const b = bot(i, 500); await b.join(await session()); late.push(b); }));
-    const { lobbies } = await ask();
+    const [world] = (await ask()).lobbies;
     bots.push(...late);
-    must(lobbies.every((l) => l.n <= l.max), 'a lobby is overfull');
-    must(lobbies.reduce((n, l) => n + l.n, 0) === 20 + late.length, 'seats are lost: ' + JSON.stringify(lobbies));
+    must(world.n <= world.max, 'too many are in');
+    must(world.n === 20 + late.length, 'seats are lost: ' + JSON.stringify(world));
     must(bots.every((b) => !b.dead), 'a player was thrown out');
     return out;
   },
   // 3000 times /lobbies and /session in 3 s
   asks: () => costs(() => many(3000, 3000, async (i) => { await (await fetch(base + (i % 4 ? '/lobbies' : '/session'))).arrayBuffer(); })),
+  // --players stand still; 20 more come one after the other and go again: what one visit costs the newcomer and the others
+  async joins() {
+    bots = await joinAll(+arg.players, 20); stop = run(bots); await sleep(1500); stop();
+    await sleep(3000);
+    const total = () => bots.reduce((n, b) => n + b.bytes, 0), t0 = total();
+    await sleep(5000);
+    const idle = (total() - t0) / 5, from = total(), t = performance.now();
+    let own = 0;
+    const out = await costs(async () => {
+      for (let i = 0; i < 20; i++) { const b = bot(1000 + i, 1); await b.join(await session()); await sleep(200); b.walk(1e9); await sleep(300); own += b.bytes; b.leave(); await sleep(50); }
+      await sleep(1500);
+      return {};
+    });
+    return { players: bots.length, kBNewcomer: +(own / 20000).toFixed(1), kBOthers: +((total() - from - idle * (performance.now() - t) / 1000) / 20000).toFixed(1), cpuMsEach: +(out.cpuMs / 20).toFixed(1) };
+  },
   // The server is killed with 60 connected and starts again. They come back as the page does: each tries its old place,
   // then asks for a new one after 3 to 30 s, and four times more when there is a crowd at the door.
   async restart() {
