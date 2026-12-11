@@ -61,7 +61,7 @@ const SPAWN = { x: 0, z: 0, yaw: Math.PI / 2 };
 const boot = {
   // loading status lines in the hive voice (the loading screen shows them uppercase); keep each <= 26 characters
   say: { ui: 'Building the hive UI', player: 'Hatching the player', ground: 'Pouring the ground', buildings: 'Raising the halls', trees: 'Planting the quad', landmarks: 'Raising the landmarks', dining_wars: 'Stocking Nav and Willage', buzz: 'Waking Buzz', wreck: 'Polishing the Wreck', traditions: 'Winding the steam whistle' },
-  at: performance.now(), failed: false,
+  at: performance.now(), failed: false, net: true,   // net: files are still on their way
   set(p, msg) {
     this.at = performance.now();
     const bar = $('boot-bar');
@@ -94,8 +94,9 @@ window.rb = { ready: false, fatal: null };
 const again = () => location.reload();
 const slow = setTimeout(() => { const s = $('boot-slow'); if (s) s.hidden = false; }, 12000);
 // Nothing moved for 20 s: a connection that hangs never reports an error.
+clearTimeout(window.rbBootTimer);   // index.html: the game did not start
 const hangs = setInterval(() => {
-  const s = $('boot-slow'), still = performance.now() - boot.at > 20000;
+  const s = $('boot-slow'), still = boot.net && performance.now() - boot.at > 20000;
   if (!s || window.rb.ready || boot.failed) { clearInterval(hangs); return; }
   if (still === !!s.onclick) return;
   if (still) { s.hidden = false; s.dataset.text = s.textContent; }
@@ -134,7 +135,7 @@ async function main() {
   renderer.debug.checkShaderErrors = params.has('snap') || params.has('dbg');
   // Opaque objects front to back, the ground last: what a building hides is never shaded.
   const late = (o) => (o.userData.late ? 1 : 0);
-  renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || late(a.object) - late(b.object) || a.z - b.z || a.id - b.id);
+  renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || late(a.object) - late(b.object) || (a.z < b.z ? -1 : a.z > b.z ? 1 : a.id - b.id));
   // The graphics card took everything back (a driver restart, too little memory, long in the background). The arrays it was
   // filled from are gone, so the page loads again, to the same place: by itself, or asked for when it is the second time soon.
   canvas.addEventListener('webglcontextlost', (e) => {
@@ -144,7 +145,7 @@ async function main() {
     const before = tab.get('lost') || 0, soon = Date.now() - before < 300000, ctx = window.rb.ctx;
     if (soon || IS_TOUCH) try { localStorage.setItem('ramblin:quality', '"low"'); } catch {}   // main() reads it on the way back
     tab.set('lost', Date.now());
-    if (window.rb.ready && ctx.state !== 'title') { const { x, z } = (ctx.inside && ctx.interiors.door(ctx.inside.key)) || ctx.avatar.pos; tab.set('back', { t: Date.now(), x, z, yaw: ctx.avatar.yaw }); }
+    if (window.rb.ready && ctx.state !== 'title') { const { x, y, z } = (ctx.inside && ctx.interiors.door(ctx.inside.key)) || ctx.avatar.pos; tab.set('back', { t: Date.now(), x, y, z, yaw: ctx.avatar.yaw }); }
     const box = document.createElement('div');
     box.id = 'rb-lost';
     box.style.cssText = 'position:fixed;inset:0;display:grid;place-items:center;background:#003057;color:#fff;font:16px/1.5 ui-monospace,Menlo,monospace;z-index:99;padding:16px;text-align:center';
@@ -174,7 +175,8 @@ async function main() {
     });
 
   boot.set(0.02, 'Downloading campus');
-  const world = await loadData('./data/', (p) => boot.set(0.02 + p * 0.68));
+  const world = await loadData('./data/', (p) => { boot.net = p < 1; boot.set(0.02 + p * 0.68); });
+  boot.net = false;
   boot.set(0.72, 'Laying the comb');
 
   const scene = new THREE.Scene();
@@ -312,9 +314,11 @@ async function main() {
   if (enabled('landmarks')) {
     // Import in parallel (keeps registry order and per-landmark error isolation); progress fills 0.72..0.76.
     let n = 0;
+    boot.net = true; boot.at = performance.now();
     const got = await Promise.all(lmPre.map(([L, p]) => p.then(
       (mod) => { boot.set(0.72 + 0.04 * (++n / lmPre.length)); return { L, mod }; },
       (e) => { report(`landmark ${L.key} import`, e); return null; })));
+    boot.net = false;
     for (const g of got) if (g) {
       lms.push({ key: g.L.key, mod: g.mod });
       for (const id of g.mod.meta?.osmIds || []) { ctx.suppress.add(id); if (g.mod.meta.keepNames) ctx.named.add(id); if (g.mod.meta.minor) ctx.minorIds.add(id); }
@@ -466,7 +470,8 @@ async function main() {
     }
     // High above everything the near plane moves out: a 24 bit depth buffer then tells faces apart four times as well.
     // Two steps, not a slide: every change of it rounds all depths anew. (Further up rockets.js takes over.)
-    const p = camera.position, near = !ctx.inside && p.y - collide.groundAt(p.x, p.z, p.y) > (camera.near > 0.3 ? 25 : 40) ? 1.2 : 0.3;
+    // Not where the depth is reversed (no need), nor with the player right before the camera (a wall behind Buzz pushes it in): it would cut him open.
+    const p = camera.position, near = !reversedDepthBuffer && !ctx.inside && p.distanceTo(ctx.avatar.pos) > 4 && p.y - collide.groundAt(p.x, p.z, p.y) > (camera.near > 0.3 ? 25 : 40) ? 1.2 : 0.3;
     if (camera.near !== near && camera.near <= 1.2) { camera.near = near; camera.updateProjectionMatrix(); }
     camera.updateMatrixWorld();
     sky.position.copy(camera.position);
@@ -484,7 +489,7 @@ async function main() {
     input.endFrame();
   }
 
-  let last = performance.now();
+  let last = performance.now(), busy = 0;
   function loop(now) {
     if (lost) return;
     requestAnimationFrame(loop);
@@ -492,7 +497,7 @@ async function main() {
     last = now;
     // Auto (core/quality.js). Before the frame: a canvas that changes its size is blank until something is drawn into it.
     if (ctx.quality.auto && ctx.state === 'play' && !params.has('snap')) {
-      if (ctx.downtown?.state === 'loading') auto.rest(2000);
+      if (ctx.downtown?.state === 'loading' && (busy += ms) < 10000) auto.rest(2000);   // for its first seconds only: a slow computer loads for minutes
       if (auto.frame(ms)) applyQuality();
     }
     try { frame(Math.min(0.1, Math.max(0, ms / 1000))); } catch (e) { report('frame', e); }   // the first rAF stamp can precede last
@@ -550,7 +555,7 @@ async function main() {
 
   // --------------------------------------------------------------- go
   const startPlay = back || params.has('play') || params.has('cam') || !ctx.cameraDrivers.title;
-  ctx.avatar.pos.y = collide.groundAt(ctx.avatar.pos.x, ctx.avatar.pos.z);
+  ctx.avatar.pos.y = collide.groundAt(ctx.avatar.pos.x, ctx.avatar.pos.z, spawn.y);   // (the door of a room lies under its building's roof)
   if (params.has('cam')) { const v = params.get('cam').split(',').map(Number); window.rb.cam(...v); }
   if (begin && (died || tab.get('lost'))) { const off = ctx.on('state', ({ to }) => { if (to === 'play') { off(); ctx.ui.toast(`${died ? 'The game ran out of memory, so the graphics' : 'The graphics stopped, so they'} are on Low for this visit. You can change that in Settings.`, 7000); } }); }
   ctx.setState(startPlay ? 'play' : 'title');

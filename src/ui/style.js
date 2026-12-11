@@ -216,10 +216,12 @@ a.rb-mi { text-decoration: none; }
 .rb-ctl .new { color: #fff; }
 .rb-ctl b { display: inline-block; margin-right: 5px; padding: 0 4px; line-height: 15px; font-weight: 600; text-shadow: none; background: rgba(0,26,51,.66); border: 1px solid rgba(179,163,105,.45); transition: color 1.2s, border-color 1.2s; }
 .rb-ctl .new b { border-color: var(--rb-buzz); color: var(--rb-buzz); }
+@media (min-width: 600px) {   /* narrower, there is no room for it */
 .rb-ctl-on:not(.rb-touchui) .rb-ctl { display: flex; }
 .rb-ctl-on:not(.rb-touchui) { --low: 128px; }   /* the hotbar and what stands over it move up by a line */
 .rb-ctl-on:not(.rb-touchui) .rb-hotbar { bottom: calc(25px + var(--sab)); }
 .rb-ctl-on:not(.rb-touchui) .rb-fg { bottom: calc(102px + var(--sab)); }   /* field_goal.js */
+}
 .rb-touchui .rb-keyonly { display: none; }
 .rb-guide { width: 260px; max-width: 100%; }
 .rb-guide .a { margin-top: 7px; font-size: 14px; font-weight: 600; line-height: 1.5; }

@@ -117,7 +117,19 @@ export function b17At(x, z) {
   return d < B17_HALF ? b17Y(px) : null;
 }
 
+// Where the lidar put one ramp into another (decimetres, as in data/world.json; p: the way's points, y: the deck at its two ends).
+// 16th Street's on-ramp comes up beside the 17th Street viaduct and is level with it before the two lie over each other; the
+// on-ramp from 17th Street leaves its bridge at the bridge's edge, not under it. The HOV ramp between the carriageways at Edgewood Avenue is as high as they are.
+const RAMPS = {
+  'w435231687~1': { y: [-170, -137] }, w435231688: { y: [-137, -100] }, 'w435231688~1': { y: [-100, -73] },
+  w631611890: { p: [6400, -16032, 6375, -16269, 6340, -16473, 6290, -16701], y: [-194, -99] }, 'w631611890~1': { p: [6290, -16701, 6258, -16871], y: [-99, -90] },
+  'w631611890~2': { p: [6258, -16871, 6244, -16924, 6236, -17041], y: [-90, -78] }, 'w631611890~3': { p: [6236, -17041, 6229, -17383] },
+  w1003022423: { y: [225, 224] }, w1003022424: { y: [224, 212] }, w286684571: { y: [212, 186] },
+  'w963930666~2': { p: [6242, -18916, 6243, -19235], y: [-69, -69] }, 'w963930666~3': { p: [6243, -19235, 6245, -19283, 6239, -19627, 6225, -19853], y: [-69, -135] },
+};
+
 export function carveTrench(w, H) {
+  for (const r of w.roads) Object.assign(r, RAMPS[r.id]);
   for (const r of w.roads) if (r.y) DECK_Y.set(r.id, [r.y[0] * 0.1, r.y[1] * 0.1, !!r.y[2]]);
   const { x0, z0, dx, nx, nz } = w.terrain;
   const t0 = performance.now();

@@ -43,3 +43,14 @@ test('pieces of a motorway bridge meet at one height', () => {
   }
   for (const [k, l] of at) assert.ok(Math.max(...l) - Math.min(...l) < 1.5, `${k}: ${l}`);
 });
+
+test('of two rows of cars that come into one lane one ends before it', async () => {
+  const { endApart } = await import('../src/modules/highway.js');
+  const row = (zs) => ({ xs: zs.map((_, i) => i * 4), zs: [...zs], ys: zs.map(() => 0), off: 0 });
+  const straight = Array(50).fill(0), ramp = straight.map((_, i) => Math.max(0, (30 - i) * 0.5)), far = straight.map(() => 4);
+  const rows = [row(straight), row(ramp), row(far)], over = row(straight);
+  over.ys.fill(6);   // a bridge over the lane
+  endApart([...rows, over]);
+  assert.deepEqual([rows[0].xs.length, rows[2].xs.length, over.xs.length], [50, 50, 50]);
+  assert.ok(rows[1].xs.length > 15 && rows[1].xs.length < 27, String(rows[1].xs.length));
+});

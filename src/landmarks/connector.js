@@ -7,6 +7,8 @@
 // median piers under the decks, green overhead signs (plain text, no shields) on the bridge fascias and two gantries,
 // and the whole 17th Street Bridge north of the trench (bridge17). Three draw calls: concrete and metal (kinds painted in the shader), fences (cut out), signs (canvas atlas).
 import { trenchWays, FOOT, B17_LINE, B17_HALF, b17Y } from '../core/trench.js';
+import { trafficRows } from '../modules/highway.js';
+import { TRACK_STREETS } from '../modules/outer_roads.js';   // Auburn Ave and Jackson St, which the map data lacks: the streetcar runs there
 
 export const meta = {
   key: 'connector',
@@ -292,6 +294,8 @@ export async function build(ctx) {
     picket: C('#24272A'), shoulder: C('#5A5C5F'), signBack: C('#8E9294'), vms: C('#1E2124'), walk: C('#BDB7AA'),
   };
   const coll = ctx.collide;
+  // Nothing solid in a lane the traffic drives in: a piece that would stand in one (another road's, as a rule) is left out or moved.
+  const { hits } = trafficRows(ctx);
   const fl = (a) => new Float32Array(a);
   const treeless = [];
   const tops = [];   // wall tops for the high masts
@@ -421,6 +425,7 @@ export async function build(ctx) {
   // Jersey barrier between two samples: 0.81 m, sloped face, its foot 0.62 m in front of the line (q.x, q.z) and the
   // normal (q.nx, q.nz) away from the road. ba, bb: the foot of its back face, where that shows.
   function jersey(a, b, ja, jb, ba, bb) {
+    if (hits(a.x - a.nx * 0.3, a.z - a.nz * 0.3, b.x - b.nx * 0.3, b.z - b.nz * 0.3, 0.3, Math.min(ja, jb) - 0.3, Math.max(ja, jb) + 0.81)) { solidJersey(); return; }
     const A = (q, o, y) => [q.x + q.nx * o, y, q.z + q.nz * o];
     quad(G, A(b, -0.62, jb - 0.3), A(a, -0.62, ja - 0.3), A(a, -0.5, ja + 0.33), A(b, -0.5, jb + 0.33), col.barrier, [BARRIER]);
     quad(G, A(b, -0.5, jb + 0.33), A(a, -0.5, ja + 0.33), A(a, -0.16, ja + 0.81), A(b, -0.16, jb + 0.81), col.barrier, [BARRIER]);
@@ -527,7 +532,7 @@ export async function build(ctx) {
       } else quad(G, A(a, Ta, a.back - 0.4), A(b, Tb, b.back - 0.4), A(b, Tb, b.top + 0.04), A(a, Ta, a.top + 0.04), col.coping, [PLAIN]);
       jersey(a, b, a.yf + 0.03, b.yf + 0.03);
       // fence on the coping: two-sided, cut out in its shader
-      const pk = picket(a), fh = a.between || a.under || b.under ? 0 : pk ? 1.9 : 2.6, fc = pk ? col.picket : col.chain, kind = pk ? PICKET : CHAIN;
+      const pk = picket(a), fh = a.between || a.under || b.under || hits(a.x, a.z, b.x, b.z, 0.4, Math.min(a.top, b.top), Math.max(a.top, b.top) + 2.6) ? 0 : pk ? 1.9 : 2.6, fc = pk ? col.picket : col.chain, kind = pk ? PICKET : CHAIN;
       const f0 = 0.25;
       if (fh) quad(F, A(b, f0, b.top + 0.06), A(a, f0, a.top + 0.06), A(a, f0, a.top + 0.06 + fh), A(b, f0, b.top + 0.06 + fh), fc, [kind, 0, 0, fh], [b.s, 0, a.s, 0, a.s, fh, b.s, fh]);
       // collision: the wall block (walkable top at the rim) and the fence
@@ -748,7 +753,7 @@ export async function build(ctx) {
   }
   for (const q of medians) {
     const y = Math.max(q.yS, q.yN) + 2;
-    if (lamps.some((l) => Math.hypot(l.x - q.x, l.z - q.z) < 52)) continue;
+    if (lamps.some((l) => Math.hypot(l.x - q.x, l.z - q.z) < 52) || hits(q.x, q.z, q.x, q.z, 0.3, y - 2, y + 2)) continue;
     if ([0, 6, -6].some((d) => { const x = q.x + q.uz * d, z = q.z - q.ux * d; return decks.some((e) => inDeckRing(x, z, e) && e.heightAt(x, z) > y); })) continue;   // no pole through a deck
     lamps.push(q);
   }
@@ -868,7 +873,7 @@ export async function build(ctx) {
     const off = a.r.hw + gap / 2, mx = ca.x + ux * off, mz = ca.z + uz * off;
     const len = Math.max(a.s1 - a.s0, b.s1 - b.s0) + 1.5, yaw = Math.atan2(ca.tz, ca.tx);
     const yb = Math.min(H(mx, mz), H(ca.x, ca.z)) - 0.8, yt = a.d.heightAt(mx, mz) - 1.24;
-    if (yt - yb < 2) continue;
+    if (yt - yb < 2 || hits(mx - ca.tx * len / 2, mz - ca.tz * len / 2, mx + ca.tx * len / 2, mz + ca.tz * len / 2, 0.6, yb, yt)) continue;
     box(G, mx, mz, len / 2, 0.6, yb, yt, yaw, col.pier, [WALL, 0, yt]);
     // collide.addBox turns the other way round from box() above, hence -yaw.
     coll.addBox(mx, mz, len / 2, 0.6, -yaw, { top: yt, bottom: yb - 1, id: 'connector:pier', walkable: false });
@@ -916,7 +921,7 @@ export async function build(ctx) {
 
   // ---------------------------------------------------------------- the motorways' own bridges (planks): girders under the
   // slab and bents every 28 m, their columns clear of the streets, tracks and roads below.
-  const below = ctx.world.roads.filter((r) => !FOOT.has(r.kind) && !r.bridge);
+  const below = ctx.world.roads.concat(TRACK_STREETS).filter((r) => !FOOT.has(r.kind) && !r.bridge);
   const cols = [];
   for (const r of planks) {
     const d = r.deck;
@@ -925,7 +930,8 @@ export async function build(ctx) {
     const under1 = below.filter((q) => { for (let i = 0; i < q.pts.length - 2; i += 2) if (Math.max(q.pts[i], q.pts[i + 2]) > bb[0] - 9 && Math.min(q.pts[i], q.pts[i + 2]) < bb[2] + 9 && Math.max(q.pts[i + 1], q.pts[i + 3]) > bb[1] - 9 && Math.min(q.pts[i + 1], q.pts[i + 3]) < bb[3] + 9) return true; return false; });
     const others = decks.filter((e) => e !== d && e.plank && dbb.get(e)[0] < bb[2] && dbb.get(e)[2] > bb[0] && dbb.get(e)[1] < bb[3] && dbb.get(e)[3] > bb[1]);
     const Q = (c, o, y) => [c.x - c.tz * o, y, c.z + c.tx * o];
-    const free = (x, z, y) => !blocked(x, z) && !under1.some((q) => streetNear({ p: q.pts }, x, z)[0] < (q.width || 3.2) / 2 + 1.5) && !others.some((e) => inDeckRing(x, z, e) && e.heightAt(x, z) < y - 2) && !cols.some((q) => Math.hypot(q[0] - x, q[1] - z) < 2.4);
+    const free = (x, z, y) => !blocked(x, z) && !hits(x, z, x, z, nC > 1 ? 0.6 : 0.9, H(x, z) - 1, y) && !under1.some((q) => streetNear({ p: q.pts }, x, z)[0] < (q.width || 3.2) / 2 + 1.5) && !others.some((e) => inDeckRing(x, z, e) && e.heightAt(x, z) < y - 2) && !cols.some((q) => Math.hypot(q[0] - x, q[1] - z) < 2.4);
+    const nC = hw < 5.5 ? 1 : Math.max(2, Math.round((2 * hw) / 7));
     const m = Math.max(1, Math.ceil(r.len / 12)), k = Math.max(2, Math.round((2 * hw) / 3.4));
     let a = null;
     for (let i = 0; i <= m; i++) {
@@ -941,7 +947,7 @@ export async function build(ctx) {
       }
       a = c;
     }
-    const nB = Math.max(1, Math.round(r.len / 28)), nC = hw < 5.5 ? 1 : Math.max(2, Math.round((2 * hw) / 7));
+    const nB = Math.max(1, Math.round(r.len / 28));
     for (let i = 0; i < nB && r.len > 12; i++) {
       let best = null;
       for (const ds of [0, -3, 3, -6, 6, -9, 9, -12, 12]) {
@@ -1039,18 +1045,23 @@ export async function build(ctx) {
   }
   // Truss gantries: two posts beyond the shoulders, a box truss over the lanes (p05, p14, p28).
   for (const g of gantries) {
-    const w = g.r.hw + (g.r.deck ? 2.25 : 2.2), yT = g.top, yB = g.base + 0.2;
+    const w0 = g.r.hw + (g.r.deck ? 2.25 : 2.2), yT = g.top, yB = g.base + 0.2, W = [w0, w0];   // W: left leg, right leg
     for (const sg of [-1, 1]) {
-      const x = g.c.x + g.rx * w * sg, z = g.c.z + g.rz * w * sg, y0 = onWay(g.r, x, z);
+      // a leg that would stand in a ramp beside the road goes to its far side
+      const leg = (w) => { const x = g.c.x + g.rx * w * sg, z = g.c.z + g.rz * w * sg; return { w, x, z, y0: w === w0 || (g.r.deck && inDeckRing(x, z, g.r.deck)) ? onWay(g.r, x, z) : H(x, z) }; };
+      let q = leg(w0);
+      for (let w = w0; w < w0 + 14; w += 0.5) { const t = leg(w), cx = t.x - g.fx * 0.95, cz = t.z - g.fz * 0.95; if (!hits(cx, cz, cx, cz, 0.7, t.y0 - 2, yT)) { q = t; break; } }
+      const { x, z, y0 } = q;
+      W[sg > 0 ? 1 : 0] = q.w;
       member(G, [x - g.fx * 0.5, y0 - 0.3, z - g.fz * 0.5], [x - g.fx * 0.5, yT, z - g.fz * 0.5], 0.32, col.truss);
       member(G, [x - g.fx * 1.4, y0 - 0.3, z - g.fz * 1.4], [x - g.fx * 1.4, yT, z - g.fz * 1.4], 0.32, col.truss);
       coll.addCircle(x - g.fx * 0.95, z - g.fz * 0.95, 0.7, { top: yT, bottom: y0 - 2, id: 'connector:gantry', walkable: false });
     }
     const P = (o, y, d) => [g.c.x + g.rx * o - g.fx * d, y, g.c.z + g.rz * o - g.fz * d];
-    for (const y of [yT, yB]) for (const d of [0.5, 1.4]) member(G, P(-w, y, d), P(w, y, d), 0.16, col.truss);
-    const bays = Math.round((2 * w) / 2.2);
+    for (const y of [yT, yB]) for (const d of [0.5, 1.4]) member(G, P(-W[0], y, d), P(W[1], y, d), 0.16, col.truss);
+    const span = W[0] + W[1], bays = Math.round(span / 2.2);
     for (let i = 0; i < bays; i++) {
-      const o0 = -w + (2 * w * i) / bays, o1 = -w + (2 * w * (i + 1)) / bays;
+      const o0 = -W[0] + (span * i) / bays, o1 = -W[0] + (span * (i + 1)) / bays;
       for (const d of [0.5, 1.4]) member(G, P(o0, yB, d), P(o1, yT, d), 0.07, col.truss);
     }
     if (g.vms) {   // dark variable message sign over the middle lanes

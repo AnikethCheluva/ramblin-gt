@@ -136,11 +136,12 @@ const DECK_FROM = {
   w1047515161: [792.5, 735.2],                             // the east sidewalk's top (w637321696)
   w838446237: [1507, 1380.4],                              // Baker St: the bank falls away beside the NB exit
   w115789929: [1742, 1698.9],                              // Ellis St, over the ramp below its bank
+  w38978515: [546, -2660],                                 // Peachtree St over I-85, at the north edge
 };
 // Where bridges meet in the air: [x, z, height]. Baker St, Piedmont Ave and Ellis St cross on decks over the Connector,
 // and West Peachtree St runs on south of its bridge on one (lidar 2018/19). The NB entry flyover from Williams St comes
 // down on its ramp there, on the rim of the trench.
-const DECK_AT = [[1407.6, 1378, 15.9], [1474, 1379, 14.6], [1629.5, 1756.5, 21.7], [909.5, 969.8, 24.1], [715.6, 620.6, 15.8]];
+const DECK_AT = [[1407.6, 1378, 15.9], [1474, 1379, 14.6], [1629.5, 1756.5, 21.7], [909.5, 969.8, 24.1], [715.6, 620.6, 15.8], [467.1, -2770.3, -10.3]];
 // p with the DECK_FROM points of way id joined at the end nearest them.
 const deckFrom = (id, p) => {
   const q = DECK_FROM[id];
@@ -3629,6 +3630,7 @@ export async function init(ctx) {
       const st = styles.get(r);
       if (st?.vehicle && !r.low && !r.tunnel) for (const o of resample(r.pts, 15)) if (!o.corner && DK.on(o.x, o.z)) bents.push([o.x, o.z, o.tx, o.tz, st.hw + 2]);
     }
+    if (ctx.trafficRows) DK.lane(ctx.trafficRows.hits);
     const clear = (x, z) => { storey = 1; const d = nearVeh(x, z)?.d ?? 9; storey = 0; return d > 1.2 && !RAILS.some((r) => distToLine(x, z, r.pts) < 3); };
     const crosses = (x, z, ux, uz, d) => { const n = nearVeh(x, z), q = n?.q; return !!q && n.d < 3 && (d < 2.2 || !!deckAt(x + uz * 1.5, z - ux * 1.5)) && (n.d < -0.5 || Math.abs((q[2] - q[0]) * ux + (q[3] - q[1]) * uz) < 0.8 * Math.hypot(q[2] - q[0], q[3] - q[1])); };
     await DK.build({ vert: (x, y, z, u, v, hw, code, col) => vert(DB, x, y, z, u, v, hw, code || plain, 1, 0.5, col), tri: (a, b, c) => DB.idx.push(a, b, c), collide: ctx.collide, lin: linCol, bents, clear, crosses, rail, roofs: W.buildings.filter((b) => b.id === 'w501389325' || b.id === 'w270497377'), due, rest: ctx.rest });

@@ -110,8 +110,14 @@ const POI_ADD = [
 
 async function fetchBytes(url, onBytes, tries = 3) {
   for (let t = 1; ; t++) {
+    // A line that hangs never reports an error: 15 s without a byte count as one. (In two parts: after a long task of
+    // this page the bytes that came meanwhile are read before the second runs out.)
+    const stop = new AbortController();
+    let idle;
+    const wait = () => { clearTimeout(idle); idle = setTimeout(() => { idle = setTimeout(() => stop.abort(), 2000); }, 13000); };
+    wait();
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: stop.signal });
       if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
       const reader = res.body.getReader();
       const parts = [];
@@ -119,6 +125,7 @@ async function fetchBytes(url, onBytes, tries = 3) {
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
+        wait();
         parts.push(value); n += value.length; onBytes(value.length);
       }
       const out = new Uint8Array(n);
@@ -128,7 +135,7 @@ async function fetchBytes(url, onBytes, tries = 3) {
     } catch (e) {
       if (t >= tries) throw new Error(`Could not download ${url}: ${e.message}`);
       await new Promise((r) => setTimeout(r, 600 * t));
-    }
+    } finally { clearTimeout(idle); }
   }
 }
 

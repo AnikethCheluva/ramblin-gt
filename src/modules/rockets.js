@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { ROCKETS, rocketForces, soundSpeed } from '../core/motion.js';
 import { leave } from '../core/reap.js';
+import { CHUTE_MAX } from '../ui/controls.js';
 
 const HALF_PI = Math.PI / 2, G = 9.81;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -23,7 +24,6 @@ const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 const PLUME = { kerolox: ['#FFF4C2', '#FFB43A', '#FF6A1A'], n2o_ipa: ['#FFFFFF', '#D4E4FF', '#8DB2FF'] };
 const SMOKE = { kerolox: '#B9B5AD', n2o_ipa: '#DCDAD4' };
 const HIGH = 450;                      // above every building: no walls or roofs (and not the rooms 2 km up, interiors.js)
-const CHUTE_MAX = 600;                 // m above the ground: higher up the parachute stays in (it would hang for half an hour)
 const FAST = 250;                      // m/s: from here the turn rate falls with speed (about 25 g of turn at most)
 const REFUEL = 8;                      // s on the ground to fill up again after a flight
 const CHUTE_VY = -7;                   // m/s under the parachute

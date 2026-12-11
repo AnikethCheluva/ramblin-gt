@@ -10,7 +10,7 @@
 // lends two hooks for it: c.over changes a pose, c.after reads the joints. Poses are blended in and out by weight, so an
 // action may start and stop at any moment (a correction from the host does that).
 // Field frame: x along the field, y to its right, heading 0 = +x; the world is place.yaw away from it (see football_sim.js).
-import { PHASE, ACT, BALL, WHY, HZ, N, GOAL, END, SIDE, OFFENCE, dir, kickAngle, punting } from './football_sim.js';
+import { PHASE, ACT, BALL, WHY, HZ, N, GOAL, END, SIDE, OFFENCE, dir, gained, kickAngle, punting } from './football_sim.js';
 import { noiseLoop, murmurLoop } from './ambience.js';
 
 const R = Math.PI / 180, TAU = Math.PI * 2;
@@ -107,12 +107,13 @@ const POSE = {
     body(-12, -46, 0, 26); arm(false, 78, -14, 8); arm(true, 40, 0, 60);
     return legs(92, -98, -2, -88);
   },
+  leap() { arm(false, 172, 6, 4); arm(true, 172, 6, 4); T[HED] = 16 * R; return null; },   // a rusher reaches for the kick
   // the referee
   good() { arm(false, 176, 3, 0); arm(true, 176, 3, 0); T[HED] = 8 * R; return null; },
   first() { arm(false, 88, 6, 2); return null; },
   no(a) { const s = Math.sin(a.c.t * 6.5) * 48; arm(false, 40, s, 6); arm(true, 40, s, 6); return null; },
 };
-const NAMES = Object.keys(POSE), IN = { down: 22, dive: 22, throw: 26, kick: 24, catch: 9, set: 8 }, OUT = { down: 3.2, dive: 3.2, set: 9, throw: 7 };
+const NAMES = Object.keys(POSE), IN = { down: 22, dive: 22, throw: 26, kick: 24, catch: 9, set: 8, leap: 14 }, OUT = { down: 3.2, dive: 3.2, set: 9, throw: 7 };
 
 // ---------------------------------------------------------------- gear
 function gearGeometry(THREE, merge) {
@@ -428,8 +429,8 @@ export async function createStage(ctx, place, teams) {
     }
     if (ph !== PHASE.BREAK && ph !== PHASE.END) for (let i = 0; i < N; i++) {
       if (!s.who[i] || people[i].w.down > 0.5) continue;
-      if (i === m) mark(RING, s.px[i] + s.ox[i], s.py[i] + s.oy[i], 1.75, 1.75, s.hd[i], HEX.gold, 0.95, clamp(s.en[i] / 100, 0, 1));
-      else mark(RING, s.px[i] + s.ox[i], s.py[i] + s.oy[i], 1.5, 1.5, 0, HEX.white, 0.5);
+      if (i === m) mark(RING, people[i].x, people[i].y, 1.75, 1.75, s.hd[i], HEX.gold, 0.95, clamp(s.en[i] / 100, 0, 1));
+      else mark(RING, people[i].x, people[i].y, 1.5, 1.5, 0, HEX.white, 0.5);
     }
     if (live && b.st === BALL.PASS) { const u = clamp(b.t / Math.max(1, b.T), 0, 1), w = mix(4.4, 2, u); mark(RING, b.x1, b.y1, w, w, 0, HEX.ball, 0.9); }
     if (ph === PHASE.KICK && !punting(s) && s.tick > 50) { const h = Math.atan2(-b.y, d * END - b.x) + kickAngle(s); mark(ARROW, b.x + 4.6 * Math.cos(h), b.y + 4.6 * Math.sin(h), 1.1, 7, h, HEX.gold, 0.95); }
@@ -508,21 +509,22 @@ export async function createStage(ctx, place, teams) {
 
   // ---------------------------------------------------------------- camera: always looks the way your team attacks, and stays over the field
   const fov0 = camera.fov, cam = { pos: new THREE.Vector3(), look: new THREE.Vector3() }, eye = { x: 0, y: 0, h: 8, lx: 0, ly: 0, lh: 1, fov: 58, on: false };
+  const TALL = 86;   // degrees, upright screens
   function moveCamera(s, v, dt) {
     const D = dir(v.team), b = s.ball, ph = s.phase, m = v.mine, tall = camera.aspect < 1, attack = s.off === v.team, los = s.los * D;
-    const tanV = Math.tan((tall ? 40 : 29) * R), tanH = tanV * camera.aspect;
+    const tanV = Math.tan((tall ? TALL / 2 : 29) * R), tanH = tanV * camera.aspect;
     const bi = b.st === BALL.HELD ? b.i : -1, bu = (bi >= 0 ? s.px[bi] + s.ox[bi] : b.x) * D, by = bi >= 0 ? s.py[bi] + s.oy[bi] : b.y;
     const kick = (ph === PHASE.KICK || ph === PHASE.FLY || (ph === PHASE.DEAD && eye.kick)) && !(ph === PHASE.DEAD && s.tick > 100), punt = kick && punting(s);
     eye.kick = kick;
     // u: along, the way we attack. Where the camera stands (u, y, h) and what it looks at (lu, ly, lh)
     let u, y, h, lu, ly, lh = 1;
-    const last = -53.4 - 6 * ease(-49, -52, bu);   // in front of our own posts, behind them only for a ball deep in our end zone
+    const deep = bi >= 0 || (ph === PHASE.DEAD && s.res.why === WHY.TOUCHDOWN), last = deep ? -53.4 - 6 * ease(-49, -52, bu) : -54;   // in front of our own posts, behind them only for somebody who has the ball deep in our end zone
     const ours = bi >= 0 && !attack && (bi < 7 ? 0 : 1) === v.team;   // we took the ball away and run back with it
-    const wide = tall ? 23 : 17.3, high = tall ? 14.5 : 8.2;   // the whole line-up is in the picture
+    const reach = tall ? clamp(18.2 / tanH, 23, 42) : 0, wide = tall ? reach * 0.77 : 18.4, high = tall ? reach * 0.65 : 8.7;   // the whole line-up is in the picture, 35 m from left to right
     if (kick && !punt) {
       const bx = b.x0 || b.x, u0 = (ph === PHASE.KICK ? b.x : bx) * D, y0 = ph === PHASE.KICK ? b.y : b.y0, px = attack ? END : -END, l = Math.hypot(px - u0, y0) || 1;
       if (attack) { const back = tall ? 13 : 9.5; u = u0 - (back * (px - u0)) / l; y = y0 + (back * y0) / l; h = tall ? 4.6 : 3.4; lu = px; ly = 0; lh = 4.6; if (ph !== PHASE.KICK) { const go = b.T ? b.t / b.T : 1; u = Math.min(u + (px - u0) * 0.5 * go, 45); h += 2.2 * go; lh = mix(Math.max(3, b.z), 4.6, 0.4); } }   // after the ball, up to the goal line
-      else { u = -59; y = 0; h = 5.4; lu = bu; ly = by * 0.6; lh = mix(1.6, b.z, 0.6); }   // theirs: from behind our own posts, the ball comes at us
+      else { u = -59; y = 0; h = 5.4; lu = Math.max(bu, -40); ly = by * 0.6; lh = mix(1.6, b.z, 0.6); }   // theirs: from behind our own posts, the ball comes at us. We go on looking up the field when it is past us
     } else if (punt) {
       const land = ph === PHASE.FLY ? b.x1 * D : los - 28;   // it comes down 38 yards this side of the line
       if (attack) { u = bu - wide * 0.8; h = high; lu = bu + 12; } else { u = Math.min(bu, land) - wide; h = high; lu = u + 26; lh = mix(1, b.z, 0.7); }
@@ -536,7 +538,11 @@ export async function createStage(ctx, place, teams) {
       const room = Math.max(4, bu - u) * tanH * 0.6; ly = clamp((by + my) / 2, by - room, by + room); y = ly * 0.94;   // too far apart for the picture: then the ball
     } else {   // line-up, drop back, the end of a play
       const c = ph === PHASE.DEAD && !attack ? bu : ph === PHASE.DEAD ? bu : ph === PHASE.LIVE ? Math.min(los, Math.max(bu + 5, los - 3)) : los;
-      u = Math.max(c - wide, last); h = high * clamp((c - u) / wide, 0.6, 1); y = ph === PHASE.DEAD ? by * 0.7 : s.by * 0.95; lu = c + (tall ? 0 : 7); ly = ph === PHASE.DEAD ? by * 0.8 : s.by * 0.95;
+      u = Math.max(c - (tall && ph === PHASE.DEAD ? 23 : wide), last); h = high * clamp((c - u) / wide, 0.6, 1); y = ph === PHASE.DEAD ? by * 0.7 : s.by * 0.95; lu = c + (tall ? 0 : 7); ly = ph === PHASE.DEAD ? by * 0.8 : s.by * 0.95;
+      if (tall && ph !== PHASE.DEAD) {   // no room behind: higher. The quarterback stands at two thirds of the height, over the thumbs
+        const back = c - u; h = clamp(Math.sqrt(Math.max(0, reach * reach - back * back)), high, 30);
+        lu = u + (h - 1) / Math.tan(Math.atan2(h - 1, Math.max(4, back - 4.6)) - Math.atan(0.32 * tanV));
+      }
     }
     if (!(kick && !punt)) u = clamp(u, last, 53.4);
     u = clamp(u, -59.5, 59.5); y = clamp(y, -20, 20);
@@ -554,7 +560,7 @@ export async function createStage(ctx, place, teams) {
     cam.pos.y = Math.max(cam.pos.y, col.groundAt(cam.pos.x, cam.pos.z, cam.pos.y, 0) + 1.5);
     // the look point never falls behind or beside the camera while both glide
     const la = Math.max(4, (eye.lx - eye.x) * D); toWorld(eye.x + la * D, clamp(eye.ly, eye.y - la * 0.47, eye.y + la * 0.47), eye.lh, cam.look);
-    const fov = tall ? 80 : 58;
+    const fov = tall ? TALL : 58;
     if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
     camera.position.copy(cam.pos); camera.lookAt(cam.look); camera.updateMatrixWorld();   // main.js does it again; `at` needs it now
     ctx.camOverride = cam;
@@ -625,8 +631,7 @@ export async function createStage(ctx, place, teams) {
         else if (r.why === WHY.INCOMPLETE) react(d, 0.35);
         else if (r.yd >= 10) react(s.off, 0.6);
         else if (r.yd < 0) react(d, 0.45);
-        const first = s.off === by && (s.los + r.yd * 0.9144 * dir(s.off) - s.ltg) * dir(s.off) >= -0.05;
-        ref.sign = r.why === WHY.TOUCHDOWN || r.why === WHY.GOOD ? 'good' : r.why === WHY.INCOMPLETE || r.why === WHY.MISSED ? 'no' : first && (r.why === WHY.TACKLE || r.why === WHY.OUT) ? 'first' : '';
+        ref.sign = r.why === WHY.TOUCHDOWN || r.why === WHY.GOOD ? 'good' : r.why === WHY.INCOMPLETE || r.why === WHY.MISSED ? 'no' : gained(s) && (r.why === WHY.TACKLE || r.why === WHY.OUT) ? 'first' : '';
         ref.signT = ref.sign === 'good' ? 2.6 : 1.8;
       }
       if (on && ph === PHASE.END && was.phase !== ph) SND.whistle(true);
@@ -653,6 +658,7 @@ export async function createStage(ctx, place, teams) {
       // the kicker runs the last step up to the ball (the simulation leaves him 1.5 m behind it)
       a.run = clamp(a.run + (placed && act === ACT.KICK ? dt / 0.16 : -dt / 0.7), 0, 1);
       if (a.run > 0) { const to = s.los - d * 6.75; if (Math.abs(to - x) < 3) { x += (to - x) * a.run; y += (s.by - d * 0.14 - y) * a.run; } }
+      a.x = x; a.y = y;
       const holds = i === runs + 1 && placed && sp < 1.5 && !act;
       const passer = i === holder && live && i === runs && (s.los - s.px[i]) * d > 0.3;
       if (act !== a.act) { if (act === ACT.DOWN) { a.back = a.act !== ACT.DIVE && (s.count + i) % 3 === 0 ? 1 : -1; a.lean = i % 2 ? 1 : -1; a.fell = a.act === ACT.DIVE ? 0.5 : 0; } a.act = act; }
@@ -665,7 +671,7 @@ export async function createStage(ctx, place, teams) {
         else if (holds) face = Math.atan2(s.by - y, s.los - d * 6.4 - x);
         else if (ph === PHASE.SET || act === ACT.STANCE || ph === PHASE.KICK) face = home;
         else if (live && !a.off && sp < 3.5) face = Math.atan2(by - y, bx - x);
-        else if (sp < 0.6) face = live || ph === PHASE.DEAD ? (i === holder ? s.hd[i] : Math.atan2(by - y, bx - x)) : home;
+        else if (sp < 0.6) face = live || ph === PHASE.DEAD || (ph === PHASE.FLY && s.tick > 26 + (i * 5) % 14) ? (i === holder ? s.hd[i] : Math.atan2(by - y, bx - x)) : home;
       }
       if (!a.seen) { a.h = face; a.seen = true; }
       a.h = wrap(a.h + wrap(face - a.h) * (lying ? 1 - Math.exp(-5 * dt) : 1 - Math.exp(-11 * dt)));
@@ -693,8 +699,13 @@ export async function createStage(ctx, place, teams) {
       a.also = i === holder && !passer && act !== ACT.THROW && act !== ACT.DOWN ? 'tuck' : i === holder && act === ACT.DODGE ? 'stiff' : '';
       if (!now && ph === PHASE.SET) now = 'set';
       if (holds) now = 'hold';
+      let up = 0;
+      if (placed && ph === PHASE.FLY && !a.off && i % 7 < 3) { const j = (s.tick - 4 - (i % 7) * 4) / 34; if (j > 0 && j < 1) { now = 'leap'; up = 2.2 * j * (1 - j); } }   // three of them jump at the ball
+      else if (placed && ph === PHASE.FLY && s.tick > 44 && now === 'block') now = '';
       blend(a, now, dt);
-      toWorld(x, y, 0, c.object.position); c.object.rotation.y = -(place.yaw + a.h);
+      toWorld(x, y, up, c.object.position); c.object.rotation.y = -(place.yaw + a.h);
+      const far = camera.aspect < 1 ? 1 + 0.35 * ease(20, 36, camera.position.distanceTo(c.object.position)) : 1;   // on an upright phone the whole line-up only fits from far away: drawn larger there
+      if (far !== a.far) { a.far = far; c.object.scale.set(a.size * WIDE[i % 7] * far, a.size * far, a.size * WIDE[i % 7] * far); }
     }
     // The referee: beside the line, on the side without the ball, and along with the play
     const side = ref.y > 0 ? 1 : -1, gx = clamp(live || ph === PHASE.DEAD ? mix(s.los, bx, 0.8) : kickPhase(ph) ? d * 50 : s.los, -52, 52), gy = side * (SIDE + (kickPhase(ph) ? -12 : 1.6)), rx = gx - ref.x, ry = gy - ref.y, rl = Math.hypot(rx, ry), rv = Math.min(6.5, Math.max(0, rl - 0.4) * 2.2);

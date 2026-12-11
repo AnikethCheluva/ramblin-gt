@@ -374,12 +374,16 @@ export async function init(ctx) {
     if (open && locked) { relock = true; ctx.input.exitLock(); }
     if (open || (!locked && panel.contains(document.activeElement))) e.stopImmediatePropagation();
   });
-  ctx.canvas.addEventListener('pointerdown', () => setChat(false));
-  // C or Enter (KEYMAP), in every mode. Enter on a button presses it.
+  ctx.canvas.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') setChat(false); });
+  // C or Enter (KEYMAP), in every mode and on your own too: the panel then says how to meet others. Enter on a button presses it.
+  // Held a little too long, its repeats go to the field that has the focus by then: they are no text.
+  let opener = '';
+  addEventListener('keyup', (e) => { if (e.code === opener) opener = ''; }, true);
+  addEventListener('keydown', (e) => { if (!e.repeat) opener = ''; else if (e.code === opener) e.preventDefault(); }, true);
   addEventListener('keydown', (e) => {
     if (ctx.input.KEYMAP[e.code] !== 'chat' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || ctx.state !== 'play') return;
-    if ((e.code === 'Enter' ? /^(INPUT|BUTTON|A)$/ : /^(INPUT|TEXTAREA|SELECT)$/).test(e.target.tagName)) return;
-    e.preventDefault();   // the key is not typed into the field that gets the focus
+    if ((/Enter$/.test(e.code) ? /^(INPUT|BUTTON|A)$/ : /^(INPUT|TEXTAREA|SELECT)$/).test(e.target.tagName)) return;
+    e.preventDefault(); opener = e.code;   // the key is not typed into the field that gets the focus
     if (!endpoint || toggle.hidden) ctx.ui.toast(session.state === 'old' ? 'The game was updated. Refresh the page to play with others.' : 'You are in Single player. Chat works in Multiplayer.');
     else if (chat.hidden) setChat(true);
     else if (room) input.focus();

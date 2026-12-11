@@ -48,9 +48,10 @@ test('a ledge of a two-sided material: its back goes into the wall', () => {
   assert.equal(apart(m), 2);   // its two triangles
   assert.deepEqual(z(m), [0, -0.035]);
 });
-test('a whole wall back to back with another stays: moving it would open its corner', () => {
+test('of two whole walls back to back one moves, but too little to open its corner', () => {
   const p = [0, 0, 0, 9, 0, 0, 9, 9, 0, 0, 0, 0, 9, 9, 0, 0, 9, 0, 5, 0, 0, 2, 0, 0, 2, 5, 0, 5, 0, 0, 2, 5, 0, 5, 5, 0], g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute([...Array(18).fill(0.2), ...Array(18).fill(0.9)], 3));
-  assert.equal(apart(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))), 0);
+  assert.equal(apart(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))), 2);   // the smaller one's two triangles
+  assert.deepEqual([0, 6].map((i) => +g.attributes.position.getZ(i).toFixed(3)), [0, -0.012]);
 });

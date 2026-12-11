@@ -8,7 +8,7 @@ export const KEYMAP = {
   KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump',
   KeyX: 'down', KeyQ: 'interact', KeyE: 'inventory', KeyF: 'fire', KeyM: 'map',
   Tab: 'scan', KeyT: 'scan', Escape: 'menu', KeyH: 'horn', KeyR: 'reset', KeyG: 'ability',
-  KeyC: 'chat', Enter: 'chat', KeyP: 'party',   // multiplayer.js and party.js open them: the text field needs the focus before the key is over
+  KeyC: 'chat', Enter: 'chat', NumpadEnter: 'chat', KeyP: 'party',   // multiplayer.js and party.js open them: the text field needs the focus before the key is over
   KeyJ: 'logbook', Digit1: 'slot1', Digit2: 'slot2', Digit3: 'slot3',
 };
 

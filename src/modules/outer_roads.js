@@ -518,18 +518,26 @@ export function start(ctx, { cells, updaters }) {
   collide.groundAt = (x, z, y = Infinity, up = 0.5) => Math.max(under(x, z, y, up), top(x, z, y + up));
   G.drawnAt = (x, z, base = G.visibleAt(x, z)) => Math.max(drawn.call(G, x, z, base), top(x, z, base + 1));
   // a deck reaches a few metres past its own way: the street that goes on from it starts up there, not on the ground below
-  const ends = new Map(), key = (p, i) => p[i] + ',' + p[i + 1], bridges = G.decks.filter((d) => d.kind === 'bridge' && !d.plank && mine(d.ring[0], d.ring[1])), on = new Map();
-  for (const r of W.roads) for (const d of bridges) if (d.id === r.id) for (let i = 0; i < r.pts.length; i += 2) on.set(key(r.pts, i), d);
-  for (const r of W.roads) if (!r.bridge) for (const i of [0, r.pts.length - 2]) { const d = on.get(key(r.pts, i)); if (d) (ends.get(r.id) || ends.set(r.id, []).get(r.id)).push(d); }
+  const ends = new Map();
+  for (const d of G.decks) if (d.kind === 'bridge' && !d.plank && mine(d.ring[0], d.ring[1])) {
+    const b = W.roads.find((r) => r.id === d.id)?.pts || [];
+    for (const r of W.roads) if (!r.bridge && !r.tunnel) for (const i of [0, r.pts.length - 2]) {
+      const x = r.pts[i], z = r.pts[i + 1];
+      if (Math.abs(x - d.ring[0]) + Math.abs(z - d.ring[1]) > 400 || (ends.get(r.id) || []).includes(d)) continue;
+      for (let k = 0; k < b.length; k += 2) if (Math.hypot(b[k] - x, b[k + 1] - z) < 4) { ends.set(r.id, [...(ends.get(r.id) || []), d]); break; }
+    }
+  }
   G.roadAt = (id, x, z) => {
     let y = road(id, x, z);
     const l = ends.get(id);
     if (l) for (const d of l) if (inRing(x, z, d.ring)) y = Math.max(y, d.heightAt(x, z));
-    return Math.max(y, top(x, z, y + 2.4));   // (a ramp up to a deck is that high over the ground)
+    return Math.max(y, top(x, z, y + 3));   // (a ramp up to a deck is that high over the ground)
   };
 
   let was = G.tiles[0].box;   // the tile of the last question
   const grid = (x, z) => { if (inside(was, x, z)) return 5; const t = G.tiles.find((t) => inside(t.box, x, z)); if (t) was = t.box; return t ? 5 : 20; };
+  // near the ground a street a kilometre off is thinner than a pixel, and the paint in the ground cover goes on below it
+  const reach = (p) => 900 + 15 * Math.max(0, p.y - ctx.heightAt(p.x, p.z));
   async function lay(opts) {
     const s0 = performance.now(), { batches, stats } = await layRoads({
       style: (r) => roadStyle(r, ctx.heightAt, () => false), ground: (x, z) => G.visibleAt(x, z), grid, decks: G.decks.filter((d) => d.kind === 'bridge' && !d.plank),
@@ -544,7 +552,7 @@ export function start(ctx, { cells, updaters }) {
       for (const [name, a, n] of [['position', b.pos, 3], ['color', b.col, 3], ['aRoad', b.road, 4], ['aMisc', b.misc, 2]]) { g.setAttribute(name, new THREE.Float32BufferAttribute(a, n)); if (due()) await rest(); }
       g.setIndex(b.idx); g.computeBoundingSphere();
       const m = new THREE.Mesh(g, G.blocks[0].m.material), tris = b.idx.length / 3;
-      m.name = `outer_roads:${k}`; m.userData.thin = m.userData.late = true; m.matrixAutoUpdate = false;
+      m.name = `outer_roads:${k}`; m.userData.thin = m.userData.late = true; m.userData.reach = reach(camera.position); m.matrixAutoUpdate = false;
       for (const a of ['pos', 'col', 'road', 'misc', 'idx']) b[a] = null;
       await rest();
       cells?.cut([m]);
@@ -585,7 +593,7 @@ export function start(ctx, { cells, updaters }) {
   updaters.push({ name: 'outer_roads', fn() {
     const p = camera.position;
     if (!going && (!lazy || Math.min(p.x - F[0], F[2] - p.x, p.z - F[1], F[3] - p.z) < REACH)) load();
-    for (const { east, m } of laid) m.visible = !(east && ctx.eastside?.shown);
+    for (const { east, m } of laid) { m.visible = !(east && ctx.eastside?.shown); m.userData.reach = reach(p); }
   } });
   async function settle() { hurry = true; await load(); hurry = false; }   // for tests and pictures: all of it, now
   return D;
