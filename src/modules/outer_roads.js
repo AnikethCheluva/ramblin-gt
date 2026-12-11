@@ -155,8 +155,12 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
     const d = a !== c && deckOf(a, t), [k] = seat(c, s);
     if (d) for (const dir of way ? [way] : [1, -1]) for (let i = way > 0 ? 0 : way < 0 ? c.n - 1 : dir > 0 ? k + 1 : k; i >= 0 && i < c.n && !c.D[i] && inRing(c.X[i], c.Z[i], d.ring); i += dir) c.D[i] = d;
   }
+  // where two bridges meet their decks lie in each other: the street rides the higher one
+  const box = (d) => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (let i = 0; i < d.ring.length; i += 2) { b[0] = Math.min(b[0], d.ring[i]); b[1] = Math.min(b[1], d.ring[i + 1]); b[2] = Math.max(b[2], d.ring[i]); b[3] = Math.max(b[3], d.ring[i + 1]); } return b; };
+  const boxes = decks.map(box), beside = new Map(decks.map((d, i) => [d, decks.filter((o, j) => j !== i && boxes[i][0] < boxes[j][2] && boxes[i][2] > boxes[j][0] && boxes[i][1] < boxes[j][3] && boxes[i][3] > boxes[j][1])]));
+  const upon = (d, x, z, y = d.heightAt(x, z)) => beside.get(d)?.find((o) => inRing(x, z, o.ring) && o.heightAt(x, z) > y && o.heightAt(x, z) < y + 1);
   const deckAt = (c, s, x, z) => { const d = deckOf(c, s), [i] = seat(c, s); return d && ((c.D[i] && c.D[i + 1]) || inRing(x, z, d.ring)) ? d : null; };   // (an edge a hand past its side, or in the crack between two, is on it too)
-  const G = (c, s, u) => { const [x, z] = pt(c, s, u), d = deckAt(c, s, x, z); return d ? Math.max(d.heightAt(x, z), ground(x, z)) : ground(x, z); };
+  const G = (c, s, u) => { const [x, z] = pt(c, s, u), d = deckAt(c, s, x, z); if (!d) return ground(x, z); const y = d.heightAt(x, z), o = upon(d, x, z, y); return Math.max(y, ground(x, z), o ? o.heightAt(x, z) : y); };
 
   // ---------------------------------------------------------------- who lies over whom
   const over = (a, b) => (b.on.has(a) !== a.on.has(b) ? b.on.has(a) : a.pr !== b.pr ? a.pr > b.pr : a.id < b.id);
@@ -299,7 +303,7 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
     if (!runs.length) continue;
 
     // ---- steps in the ground below it: metres along, height, at the left edge, the middle and the right edge
-    const label = (s, u) => { const [x, z] = pt(c, s, u); return deckAt(c, s, x, z) || grid(x, z); };
+    const label = (s, u) => { const [x, z] = pt(c, s, u), d = deckAt(c, s, x, z); return d ? upon(d, x, z) || d : grid(x, z); };
     const J = [-1, 0, 1].map((k) => {
       const l = [];
       for (let i = 0, p = null; i < c.n; i++) {
