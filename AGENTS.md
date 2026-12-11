@@ -73,7 +73,7 @@ How the frame stays inside them (main.js, `src/core/share.js`, `src/core/shadow.
 - **Draw order.** Opaque objects go front to back within a `renderOrder`, the ground layer last. Characters have
   `renderOrder` 4 and contact discs 3: an opaque thing that must draw over a disc needs a higher one.
 - **Small things.** A single mesh smaller than 0.25% of its distance (radius; about 8 pixels across at full size) leaves
-  layer 0 and comes back at 0.3%. Do not use `layers` for your own hiding; use `visible`.
+  layer 0 and comes back at 0.3%. Small things spread wide in one mesh: give `userData.size`, the radius of one of them. Do not use `layers` for your own hiding; use `visible`.
 - **Shadows of what stands still.** At the end of boot `shadow.bake` gathers every landmark, building and signal mesh
   over 20 m in radius that uses the default depth material into shadow-only meshes by square (190 to 760 m). From then
   on its own mesh casts nothing, so a mesh that moves, hides or changes must be under 20 m in radius, be added to the
@@ -318,6 +318,10 @@ Shared named things. The owner sets them; readers must cope with them missing.
   boards and signs in `stadium_look.js`). Field at room y 0 = world 26. Its four doors in `INTERIORS` must equal `GATES` of the
   plan; `test/stadium.test.js` checks that, walks every floor, and fails if a slit or an edge to fall from appears. `rb.room().extra.field`
   is the middle of the field, `extra.rows` the rows of seats. At night the room dims in its own shaders, not in `meta.light`, so players stay bright. Our own boards and generic signs only, no club, league or sponsor marks.
+- MARTA in the open: `src/marta/open.js` (loaded by `src/landmarks/marta.js` within 1.5 km) builds viaduct, cuts and portals along
+  `TRACK` and draws the trains of `outdoor()`, the same ones you can ride. Positions are s (metres along `TRACK.wb`) and b (metres to
+  its right). New track above ground: add its levels to `RAIL` and its span to `OPEN`; the cuts and
+  the strips that cover their bent-down edges follow from `CUTS` in `src/marta/cuts.js` (a boot module: `core/data.js` grades by it).
 - Chat and names pass `server/moderation.js`. Keep it mild: strong swearing becomes stars, slurs are refused.
 - Save keys in use: look, hour, graphics, graphicsFails, quality (the preset for the next run only, after the graphics were lost), settings, hotbar, pin, log, pos, guide, hints, games, dining, traditions, rockets,
   teamVehicles, welcome.

@@ -409,6 +409,7 @@ export async function build(ctx) {
   if (G.count()) {
     const gm = new THREE.Mesh(G.build(THREE), mat);
     gm.name = 'freshman_hill_letters';
+    gm.userData.size = 2;   // seven small signs along 200 m: not drawn from afar (main.js skipSmall)
     gm.matrixAutoUpdate = false;
     group.add(gm);
   }
