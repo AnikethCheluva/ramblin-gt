@@ -1413,6 +1413,16 @@ export async function init(ctx) {
     tele.bar.style.transform = `scaleX(${clamp(fly.t / (fly.tin + DWELL), 0, 1).toFixed(3)})`;
   }
 
+  // The player's name: a field in Customize and in Settings.
+  const NAME = '<div class="rb-k">Your name</div><input class="rb-text" data-name maxlength="20" autocomplete="off" aria-label="Your name"><div class="rb-note">Other players see it above your head and in the chat.</div>';
+  function bindName(body) {
+    const nm = body.querySelector('[data-name]');
+    if (!nm) return;
+    nm.value = ctx.multiplayer.name;
+    nm.onchange = () => { nm.value = ctx.multiplayer.setName(nm.value); };
+    nm.onkeydown = (e) => { if (/^(Escape|Enter|NumpadEnter)$/.test(e.code)) { e.stopPropagation(); nm.blur(); } };   // saves; the next Esc closes the panel
+  }
+
   // ---------------------------------------------------------------- character editor (cameraDrivers.editor)
   const ed = { t: 1, orbit: 0, s: new THREE.Vector3(), l: new THREE.Vector3(), drag: null, dx: 0 };
   ctx.cameraDrivers.editor = (dt) => {
@@ -1465,6 +1475,7 @@ export async function init(ctx) {
   function buildEditor() {
     const body = $('.rb-ed-body'), A = ctx.avatar;
     body.textContent = '';
+    if (ctx.multiplayer) { el('div', 'rb-ed-row', body).innerHTML = NAME; bindName(body); }
     edCats = normalizeLook(A.LOOK_OPTIONS);
     $('[data-act="random"]').style.display = edCats.length ? '' : 'none';
     if (!edCats.length || typeof A.applyLook !== 'function') {
@@ -1534,14 +1545,9 @@ export async function init(ctx) {
         <div class="rb-seg rb-keyonly" role="group" aria-label="HUD size" data-set="hud"><button data-v="auto">Auto</button><button data-v="1">100 %</button><button data-v="1.25">125 %</button><button data-v="1.5">150 %</button></div>
         <div class="rb-k" style="margin-top:14px">HUD detail</div>
         <div class="rb-seg" role="group" aria-label="HUD detail" data-set="compact"><button data-v="full">Full</button><button data-v="compact">Compact</button></div></section>
-      ${ctx.multiplayer ? '<section><div class="rb-k">Your name</div><input class="rb-text" data-name maxlength="20" autocomplete="off" aria-label="Your name"><div class="rb-note">Other players see it above your head and in the chat.</div></section>' : ''}
+      ${ctx.multiplayer ? `<section>${NAME}</section>` : ''}
       <section><button class="rb-btn" data-act="replay">Replay the field guide</button></section>`;
-    const nm = body.querySelector('[data-name]');
-    if (nm) {
-      nm.value = ctx.multiplayer.name;
-      nm.onchange = () => { nm.value = ctx.multiplayer.setName(nm.value); };
-      nm.onkeydown = (e) => { if (/^(Escape|Enter|NumpadEnter)$/.test(e.code)) { e.stopPropagation(); nm.blur(); } };   // saves; the next Esc closes the sheet
-    }
+    bindName(body);
     const set = (k) => body.querySelector(`[data-set="${k}"]`);
     set('hour').value = ctx.clock.hour; set('sens').value = S.sens; set('volume').value = S.volume; set('ambience').value = S.ambience; set('invertY').checked = !!S.invertY;
     body.querySelectorAll('.rb-range').forEach(fillRange);
