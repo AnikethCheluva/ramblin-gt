@@ -157,8 +157,8 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
     const meshes = [];
     await rest();
     group.traverse((o) => { if (o.isMesh) meshes.push(o); });
+    for (const g of groups) { freeCanvases(renderer, [g], ctx.isTouch); if (due()) await rest(); }
     for (const o of meshes) { upload(o); if (due()) await rest(); }
-    freeCanvases(renderer, groups);
     mark('uploaded');
 
     // ---------------------------------------------------------------- swap

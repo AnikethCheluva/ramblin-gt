@@ -141,9 +141,20 @@ export function packGeometry(root) {
 }
 
 // Landmark signs are painted once on a canvas. After the upload the canvas only costs memory (4 bytes a pixel).
-export function freeCanvases(renderer, roots) {
+// lean: a phone gets the big sheets in half the size, half of their pixels are finer than its screen can show.
+// tex.userData.fine: read from close by, so four times as big before that happens.
+export function freeCanvases(renderer, roots, lean) {
   const tex = new Set();
-  for (const root of roots) root.traverse((o) => { for (const u of Object.values(o.material?.uniforms || {})) if (u.value?.isCanvasTexture) tex.add(u.value); });
-  for (const t of tex) renderer.initTexture(t);
-  for (const t of tex) t.image.width = t.image.height = 1;
+  for (const root of roots) root.traverse((o) => { for (const { value: t } of Object.values(o.material?.uniforms || {})) if (t?.isCanvasTexture && t.image.width > 1) tex.add(t); });
+  const painted = [...tex].map((t) => t.image);
+  for (const t of tex) {
+    const c = t.image, w = Math.ceil(c.width / 2), h = Math.ceil(c.height / 2);
+    if (lean && Math.max(c.width, c.height) >= (t.userData.fine ? 4096 : 1024)) {
+      t.image = Object.assign(document.createElement('canvas'), { width: w, height: h });
+      t.image.getContext('2d').drawImage(c, 0, 0, w, h);
+    }
+    renderer.initTexture(t);
+    if (t.image !== c) t.image.width = t.image.height = 1;
+  }
+  for (const c of painted) c.width = c.height = 1;
 }

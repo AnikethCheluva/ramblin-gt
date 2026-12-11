@@ -363,6 +363,7 @@ async function main() {
       const far1 = [...ctx.landmarks.values()].filter((L) => L.meta?.far && L.group && farOf(L.meta) === 1).map((L) => L.group);   // the east side's, until it is in
       try { ctx.ground?.pave(groups.filter((g) => !far1.includes(g))); ctx.ground?.pave(far1, 1); } catch (e) { report('paving', e); }   // feet and wheels stand on their plazas
       for (const g of groups) { await breathe(); packGeometry(g); }
+      freeCanvases(renderer, groups, ctx.isTouch);
       landmarksWarm = warm(groups.flatMap(worn), camera).catch((e) => report('warm', e));   // while the next modules build
       continue;
     }
@@ -580,6 +581,7 @@ async function main() {
   await new Promise((r) => setTimeout(r, 50));   // let the line above show
   await landmarksWarm;
   const still = [...ctx.landmarks.values()].map((L) => L.group).concat(ctx.layers.get('signals')).filter(Boolean);
+  freeCanvases(renderer, still, ctx.isTouch);   // (the signals')
   still.forEach(packGeometry);
   scene.updateMatrixWorld();
   // what a region replaces casts from squares of its own
@@ -602,7 +604,6 @@ async function main() {
   await warm(worn(scene), camera, null, (k) => boot.set(0.97 + 0.02 * k)).catch((e) => report('warm', e));
   if (shadow.target) await warm(shadow.worn(), shadow.camera, shadow.target).catch((e) => report('warm shadows', e));
   cells = squares;
-  freeCanvases(renderer, still);
   applyQuality();   // now without what the player has switched off
   shadow.redraw();
   frame(1 / 60);
