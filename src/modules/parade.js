@@ -154,6 +154,7 @@ export async function init(ctx) {
   const uni = { uPM: { value: Array.from({ length: NM }, () => new THREE.Matrix4()) }, uRoll: { value: new Float32Array(NM) } };
   const HID = new THREE.Matrix4().makeScale(0, 0, 0);
   let mesh = null, spots = null;
+  const cars = [];   // by entry, kept for the next parade: their geometry is shared with the real cars, so it cannot be disposed
   const F = [], crowd = [];   // followers in order { e, s, v, roll, obj, push: [characters] }; spectators { c, spot, x, y, z, yaw, t, vy, h }
   const q = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ'), p3 = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
   const pr = { on: false, size: SIZES[0], t: 0, s: 0, spirit: 100, cheers: 0, done: [], halt: 0, broke: 0, who: -1, gap: GAP, after: 0, at: START };
@@ -170,7 +171,7 @@ export async function init(ctx) {
     mesh.visible = true;
     uni.uPM.value.forEach((m) => m.copy(HID));
     for (let i = 0; i < n; i++) {
-      const e = ENTRIES[i], f = { e, i, s: LEAD - GAP * (i + 1), v: 0, roll: 0, obj: e.veh ? ctx.teamVehicles?.makeVisual(e.veh) : null, push: [] };
+      const e = ENTRIES[i], f = { e, i, s: LEAD - GAP * (i + 1), v: 0, roll: 0, obj: e.veh ? (cars[i] ||= ctx.teamVehicles?.makeVisual(e.veh)) : null, push: [] };
       if (f.obj) { f.obj.rotation.order = 'YXZ'; f.obj.frustumCulled = false; ctx.scene.add(f.obj); ctx.castShadow(f.obj); f.spin = f.obj.material.uniforms.uA.value[ctx.teamVehicles.list.findIndex((d) => d.key === e.veh)]; }
       for (let k = 0; k < (e.push || 0) && ctx.characters; k++) { const c = ctx.characters.make(); ctx.scene.add(c.object); f.push.push(c); }
       F.push(f);
@@ -186,7 +187,7 @@ export async function init(ctx) {
     });
   }
   function clearEntries() {
-    for (const f of F) { for (const c of f.push) c.dispose(); if (f.obj) { ctx.uncastShadow(f.obj); f.obj.removeFromParent(); f.obj.material.dispose(); } }
+    for (const f of F) { for (const c of f.push) c.dispose(); if (f.obj) { ctx.uncastShadow(f.obj); f.obj.removeFromParent(); } }
     for (const m of crowd) m.c.dispose();
     F.length = crowd.length = 0;
     if (mesh) mesh.visible = false;

@@ -114,7 +114,7 @@ export class CampusRoom extends Room {
     this.onMessage('party', (client, message) => { if (this.players.has(client.sessionId)) this.parties.op(client.sessionId, message); });
     this.onMessage('pm', (client, message) => this.parties.relay(client.sessionId, message));
     this.clock.setInterval(() => this.parties.publish(), 100);
-    this.clock.setInterval(() => this.parties.publish(true), 2000);
+    this.clock.setInterval(() => this.parties.publish(true), 5000);
     this.clock.setInterval(() => this.parties.tick(), 1000);
     this.clock.setInterval(() => this.broadcast('time', this.time()), 30000);
     this.clock.setInterval(() => {

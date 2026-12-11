@@ -188,14 +188,14 @@ export async function build(ctx) {
         G.poly([P3(S[k], pb, ya), P3(S[k + 1], pb, ya), P3(S[k + 1], pb + 0.2, ya), P3(S[k], pb + 0.2, ya)], UP, col.whiteW, PLAIN);
       }
       const ym = Y[p.k1 - 1], yo = Math.min(yf + 2.3, ym - 0.25);
-      G.poly([P3(s1, pa, yo), P3(s1, pb, yo), P3(s1, pb, ym + 0.25), P3(s1, pa, ym + 0.25)], nf, col.whiteW, PLAIN);
+      G.poly([P3(s1, pa, yo), P3(s1, pb, yo), P3(s1, pb, ym), P3(s1, pa, ym)], nf, col.whiteW, PLAIN);
       G.poly([P3(s1, pa, yf), P3(s1, pb, yf), P3(s1, pb, yo), P3(s1, pa, yo)], nf, col.dark, PLAIN);
     }
     // white vomitory boxes on an upper deck: the stair comes up from the concourse below
     for (const bx of o.boxes || []) {
       const s0 = S[bx.k0], s1 = S[bx.k1], top = Y[bx.k1 - 1] + 1.1, yb = Y[bx.k0] - 0.35;
       const a = bx.u - bx.w / 2, b = bx.u + bx.w / 2, yo = Math.min(Y[bx.k0] + 2.15, top - 0.3);
-      G.poly([P3(s0, a, yb), P3(s0, b, yb), P3(s0, b, top), P3(s0, a, top)], nf, col.whiteW, PLAIN);
+      G.poly([P3(s0, a, Y[bx.k0]), P3(s0, b, Y[bx.k0]), P3(s0, b, top), P3(s0, a, top)], nf, col.whiteW, PLAIN);   // from the tread up: the row's own riser is below it
       G.poly([P3(s0 - 0.03, a + 0.3, Y[bx.k0]), P3(s0 - 0.03, b - 0.3, Y[bx.k0]), P3(s0 - 0.03, b - 0.3, yo), P3(s0 - 0.03, a + 0.3, yo)], nf, col.dark, PLAIN);
       G.poly([P3(s1, a, yb), P3(s1, b, yb), P3(s1, b, top), P3(s1, a, top)], nb, col.whiteW, PLAIN);
       G.poly([P3(s0, a, yb), P3(s1, a, yb), P3(s1, a, top), P3(s0, a, top)], nuN, col.white, PLAIN);
@@ -1002,8 +1002,8 @@ export async function build(ctx) {
   // gold gooseneck goalposts on the end lines
   for (const sg of [-1, 1]) {
     const ze = FZ + sg * 54.864, zb = ze + sg * 1.8, yc = FY + 3.05;
-    G.cyl(FX, zb, 0.16, FY - 0.2, yc - 0.3, 8, col.post, PLAIN);
-    G.beam([FX, yc - 0.35, zb], [FX, yc, ze], 0.2, 0.2, col.post, PLAIN);
+    G.cyl(FX, zb, 0.16, FY - 0.2, yc - 0.24, 8, col.post, PLAIN, true);   // closed on top, and the neck begins inside it
+    G.beam([FX, yc - 0.37, zb + sg * 0.1], [FX, yc, ze], 0.2, 0.2, col.post, PLAIN);
     G.beam([FX - 2.82, yc, ze], [FX + 2.82, yc, ze], 0.14, 0.14, col.post, PLAIN);
     for (const x of [FX - 2.82, FX + 2.82]) G.cyl(x, ze, 0.065, yc, yc + 9.14, 6, col.post, PLAIN, true);
     G.cyl(FX, zb, 0.32, FY - 0.2, FY + 1.9, 8, col.signNavy, PLAIN, true);

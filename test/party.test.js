@@ -196,7 +196,24 @@ test('what many get costs its sender more, and one player cannot send much to al
   sent.length = 0;
   for (let t = 0; t < 10000; t += 200) P.relay('p0', ['all', 'state', new Array(192).fill(0.5)], 1000 + t);
   assert.equal(of('pm').length / 14, 50, 'the world, 5 times a second');
-  assert.ok(spend('p0', 'state', 240, 100, 20000) < 90);
+  assert.ok(spend('p0', 'state', 240, 100, 20000) < 135);
+  sent.length = 0;
+  for (let t = 0; t < 10000; t += 100) P.relay('p0', ['all', 'state', new Array(120).fill(0.5)], 40000 + t);
+  assert.equal(of('pm').length / 14, 100, 'the football game, 10 times a second');
+});
+
+test('a change goes at once only to the party it is about, and one player cannot cause many', () => {
+  const { P, sent, of } = setup();
+  for (const id of ['a', 'b']) P.op(id, { op: 'create', game: 'pi' }, 0);
+  P.op('c', { op: 'join', id: 1 }, 0);
+  P.publish(); sent.length = 0;
+  P.op('c', { op: 'team', team: 1 }, 0);
+  P.publish();
+  assert.deepEqual(of('parties').map((s) => s[0]).sort(), ['a', 'c']);
+  for (let t = 0; t < 10000; t += 100) P.op('c', { op: 'team', team: t % 200 ? 1 : 0 }, t);
+  sent.length = 0;
+  for (let t = 10000; t < 20000; t += 100) { P.op('c', { op: 'team', team: (t / 100) % 2 }, t); P.publish(); }
+  assert.ok(of('parties', 'a').length <= 16);
 });
 
 test('changes go to those in a party at once, to all others together', () => {

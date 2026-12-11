@@ -14,6 +14,9 @@
 //   setGates([[x, z, yaw, radius, Color, flat?], ...]) (up to 8 arches or half rings; [] hides them), confetti(x, y, z, n) }
 // Events: 'traditions:whistle' {hour}, 'traditions:done' {name, time, best}, 'traditions:burdell' {found, total}.
 // Listens: 'teleport' (trike speed), 'buzz:drop' (changing back at midfield plants the T).
+import { leave } from '../core/reap.js';
+import { apart } from '../landmarks/_apart.js';
+
 export async function init(ctx) {
   const { THREE, look, input, ui, audio, games: G } = ctx, { fmt, path, at, teleport } = G, A = ctx.avatar, col = ctx.collide, hAt = ctx.heightAt;
   const { lin, linV, GT } = look;
@@ -238,6 +241,7 @@ export async function init(ctx) {
     uniforms: { uAtlas: { value: atlas }, uGot, uBurdell: { value: linV('#BBE6F2') } },
   });
   const statMesh = new THREE.Mesh(sg, statMat);
+  apart(statMesh);   // no two faces in one plane
   statMesh.name = 'traditions:static';
   statMesh.matrixAutoUpdate = false;
   root.add(statMesh);
@@ -385,6 +389,7 @@ export async function init(ctx) {
   root.add(trike.group);
   ctx.castShadow(trikeMesh, look.depthMaterial(tkVertex));
   parkTrike(PARK.x, PARK.z, GRID.yaw);
+  leave({ pos: trike.group.position, home: PARK, out: () => A.mode !== 'trike' && Math.hypot(trike.group.position.x - PARK.x, trike.group.position.z - PARK.z) > 2, back: () => parkTrike(PARK.x, PARK.z, GRID.yaw) });
   function parkTrike(x, z, yaw, y = hAt(x, z) + 1) {
     trike.yaw = yaw;
     trike.group.position.set(x, col.groundAt(x, z, y), z);

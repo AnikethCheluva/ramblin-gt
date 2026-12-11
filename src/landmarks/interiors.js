@@ -100,7 +100,7 @@ export async function build(ctx) {
     room.exits.forEach((x, i) => {
       ctx.interact.add({
         id: `interiors:${E.key}:exit${i}`, pos: kit.toWorld(x.x, x.y ?? 0, x.z), r: x.r, label: x.label || `Leave ${E.name}`,
-        when: () => S.cur === room && !S.busy && ctx.state === 'play' && A.mode === 'walk',
+        when: () => S.cur === room && ctx.activity === act && !S.busy && ctx.state === 'play' && A.mode === 'walk',
         use: () => leave({ door: x.door }),
       });
     });
@@ -155,7 +155,7 @@ export async function build(ctx) {
     S.cur = room;
     ctx.inside = { key, name: E.name };
     act.name = `exploring ${E.name}`;
-    ctx.activity = act;
+    ctx.activity ||= act;   // a game played in the room has begun already (football)
     const sp = room.spawns[S.door] || room.spawns[0], w = room.kit.toWorld(sp.x, sp.y, sp.z);
     teleport(w.x, w.y, w.z, sp.yaw - room.rot);
     ctx.emit('interiors:enter', { key, name: E.name });
@@ -273,6 +273,10 @@ export async function build(ctx) {
     if (r.update) r.update(dt, ctx);
     if (A.pos.y < r.origin.y + r.y0 - 8) leave({ instant: true });   // fell through a gap: back outside
   }
+
+  // For games in a room: visit is the activity of being inside (games.js gives it back when the game ends), room what build()
+  // of the room returned, door(key) its first door.
+  ctx.interiors = { enter, leave, get busy() { return S.busy; }, get visit() { return S.cur && act; }, get room() { return S.cur; }, door: (key) => byKey(key)?.doors[0] };
 
   // ------------------------------------------------ debug
   Object.assign(window.rb || (window.rb = {}), {

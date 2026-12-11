@@ -14,6 +14,14 @@ test('interpolates position and takes the shortest path across north', () => {
   assert.equal(buffer.add({ seq: 1 }, 201), false);
 });
 
+test('the last pose is shown also when its clock jumped back', () => {
+  const buffer = new PoseBuffer(100), out = {}, pose = { y: 0, z: 0, yaw: 0, teleport: false };
+  buffer.add({ ...pose, seq: 1, x: 0, mode: 'ride:a:1' }, 1000);
+  buffer.add({ ...pose, seq: 2, x: 2, mode: 'walk' }, 700);
+  buffer.sample(5000, out);
+  assert.deepEqual([out.x, out.mode], [2, 'walk']);
+});
+
 test('teleports discard older samples', () => {
   const buffer = new PoseBuffer();
   buffer.add({ seq: 1, x: 0, y: 0, z: 0, yaw: 0, mode: 'walk', teleport: false }, 100);
@@ -47,6 +55,16 @@ test('someone who joins far away: their very first pose is a seldom one', () => 
   const buffer = new PoseBuffer(LATE[3]), out = {};
   assert.equal(buffer.add({ seq: 1, x: 900, y: 0, z: 0, yaw: 0, mode: 'walk', teleport: false, late: LATE[3] }, 60000), true);
   assert.equal(buffer.sample(60001, out) && out.x, 900);
+});
+
+test('who gets out of a car steps beside it: the car does not slide there', () => {
+  const buffer = new PoseBuffer(0), out = {}, pose = { y: 0, z: 0, yaw: 0, teleport: false };
+  buffer.add({ ...pose, seq: 1, x: 0, mode: 'wreck' }, 100);
+  buffer.add({ ...pose, seq: 2, x: 2, mode: 'walk' }, 200);
+  buffer.sample(190, out);
+  assert.deepEqual([out.x, out.mode], [0, 'wreck']);
+  buffer.sample(200, out);
+  assert.deepEqual([out.x, out.mode], [2, 'walk']);
 });
 
 // You come to someone from afar while they stand; then they set off. The page switches the delay at once (multiplayer.js).

@@ -1332,7 +1332,7 @@ export async function build(ctx) {
         if (tri.every((p) => inC(M, p[0], p[1]) || inC(T, p[0], p[1]))) continue;
         const pts = clipTo(tri, lotR);
         if (pts.length < 3) continue;
-        q(WF, pts.map((p) => [p[0], hAt(p[0], p[1]) + 0.05, p[1]]), [0, 1, 0], cLawn, KP(0.12));
+        q(WF, pts.map((p) => [p[0], hAt(p[0], p[1]) + 0.02, p[1]]), [0, 1, 0], cLawn, KP(0.12));
         for (const pv of paveR) {
           const pp = clipTo(pts, pv);
           if (pp.length >= 3) q(WF, pp.map((p) => [p[0], hAt(p[0], p[1]) + 0.09, p[1]]), [0, 1, 0], cPave, KP(0.04));

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createDecoder, LOOK_KEYS } from '../../server/wire.js';
 import { createTags } from './name-tags.js';
 import { lateAt, PoseBuffer } from './pose-buffer.js';
+import { ALONE, NEAR } from '../core/reap.js';
 import { checkWorld, createSession } from './session.js';
 
 const VERSION = 3;
@@ -204,6 +205,7 @@ export async function init(ctx) {
   const online = panel.querySelector('[data-online]');
   const send = panel.querySelector('form button');
   const toggle = panel.querySelector('[data-toggle]');
+  toggle.title = 'Chat (C)';
   const modeButton = panel.querySelector('[data-mode]'), notice = panel.querySelector('.rb-mp-room');
   const LINE = { title: '', solo: 'Single player', joining: 'Connecting…', online: 'Online', lost: 'Reconnecting…', alone: 'Single player', old: 'Game updated · Refresh' };
   const session = createSession();
@@ -372,11 +374,19 @@ export async function init(ctx) {
     if (open && locked) { relock = true; ctx.input.exitLock(); }
     if (open || (!locked && panel.contains(document.activeElement))) e.stopImmediatePropagation();
   });
-  ctx.canvas.addEventListener('pointerdown', () => setChat(false));
+  ctx.canvas.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') setChat(false); });
+  // C or Enter (KEYMAP), in every mode and on your own too: the panel then says how to meet others. Enter on a button presses it.
+  // Held a little too long, its repeats go to the field that has the focus by then: they are no text.
+  let opener = '';
+  addEventListener('keyup', (e) => { if (e.code === opener) opener = ''; }, true);
+  addEventListener('keydown', (e) => { if (!e.repeat) opener = ''; else if (e.code === opener) e.preventDefault(); }, true);
   addEventListener('keydown', (e) => {
-    if (e.code !== 'Enter' || e.repeat || !room || ctx.state !== 'play' || panel.hidden || !chat.hidden || /^(INPUT|BUTTON|A)$/.test(e.target.tagName)) return;
-    e.preventDefault();
-    setChat(true);
+    if (ctx.input.KEYMAP[e.code] !== 'chat' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || ctx.state !== 'play') return;
+    if ((/Enter$/.test(e.code) ? /^(INPUT|BUTTON|A)$/ : /^(INPUT|TEXTAREA|SELECT)$/).test(e.target.tagName)) return;
+    e.preventDefault(); opener = e.code;   // the key is not typed into the field that gets the focus
+    if (!endpoint || toggle.hidden) ctx.ui.toast(session.state === 'old' ? 'The game was updated. Refresh the page to play with others.' : 'You are in Single player. Chat works in Multiplayer.');
+    else if (chat.hidden) setChat(true);
+    else if (room) input.focus();
   });
   // Text and the keys that work the panel stay here; with the focus on its buttons, the game keeps the rest.
   panel.addEventListener('keydown', (event) => {
@@ -401,6 +411,7 @@ export async function init(ctx) {
     peer.tag.dispose();
     peer.character.dispose();
     if (peer.form) releaseForm(peer.mode, peer.form);
+    peer.gone = true;   // what they left standing goes too
   }
 
   // ---------------------------------------------------------------- passengers: mode 'ride:<driver>:<seat>'
@@ -501,14 +512,48 @@ export async function init(ctx) {
   ctx.interact.add({ id: 'mp:leave', pos: A.pos, r: 4, out: true, get label() { return Math.abs(peers.get(ride.driver)?.motion.v || 0) < 1 ? 'Get out' : ''; }, when: () => A.mode === 'ride', use: () => getOut() });
   ctx.on('teleport', () => { if (A.mode === 'ride') { ride.place = false; A.setMode('walk'); } });
 
+  // The car or trike a player gets out of stands there for the others too: until they go away, take something else, or leave.
+  // Then it shrinks away, as a rocket or the rocket bike does at once. Back in the same one: the same form drives on.
+  const STANDS = /^(wreck|trike|veh:(?!marta_|stinger|yjsp_))/, standing = [];   // { peer, mode, form, at (its place), t (s), k (size) }
+  function park(peer, next) {
+    const { form, mode, root } = peer, stands = STANDS.test(mode) && !peer.motion.air;
+    if (!(stands || (next === 'walk' && /^(rocket-bike|veh:yjsp_)/.test(mode))) || root.position.distanceToSquared(ctx.camera.position) > 200 * 200) { releaseForm(mode, form); return; }
+    const at = new THREE.Group(), r = peer.tilt.rotation;
+    at.name = 'left-behind';
+    at.position.copy(root.position);
+    at.rotation.set(r.x, root.rotation.y, r.z, 'YXZ');
+    form.userData.animate?.(0, newMotion(0), peer.character);   // lamps off
+    at.add(form);
+    ctx.scene.add(at);
+    standing.push({ peer, mode, form, at, t: stands ? 0 : Infinity, k: 1 });
+    if (standing.length > 8) standing[standing.length - 9].t = Infinity;
+  }
+  function unpark(i) {
+    const [s] = standing.splice(i, 1);
+    s.at.removeFromParent();
+    return s;
+  }
+  function standTick(dt) {
+    for (let i = standing.length; i--;) {
+      const s = standing[i], p = s.at.position;
+      if ((s.t += dt) > ALONE || s.peer.gone || s.peer.mode !== 'walk' || s.peer.root.position.distanceToSquared(p) > NEAR * NEAR) { s.t = Infinity; s.k -= dt / 0.4; }
+      if (s.k > 0) {
+        s.form.scale.setScalar(s.k);
+        const size = s.form.userData.size;
+        if (size) ctx.contact?.add(p.x, p.y, p.z, -s.at.rotation.y, size[0] * s.k, size[1] * s.k, s.at.rotation.x);
+      } else { unpark(i); s.form.scale.setScalar(1); releaseForm(s.mode, s.form); }
+    }
+  }
+
   const BUS = 'veh:stinger';   // riding a Stinger or the streetcar: every player sees the same bus in the same place, so only the name is drawn
   function setForm(peer, mode) {
-    if (peer.form) releaseForm(peer.mode, peer.form);
+    if (peer.form) park(peer, mode);
+    const back = standing.findIndex((s) => s.peer === peer && s.mode === mode && s.k === 1 && s.at.position.distanceToSquared(peer.root.position) < 64);
     peer.mode = mode;
     const seated = RIDE.exec(mode);
     peer.ride = seated && { driver: seated[1], seat: +seated[2] };
     peer.tag.anchor = 0.5;
-    peer.form = mode === BUS || seated ? null : makeForm(mode);
+    peer.form = mode === BUS || seated ? null : back >= 0 ? unpark(back).form : makeForm(mode);
     if (seated && seated[1] === room?.sessionId) ctx.ui.toast(`${nameOf(peer.root.userData.playerId)} got in`, 2600);
     if (peer.form) peer.tilt.add(peer.form);
     const seat = peer.form?.userData.seat;
@@ -680,7 +725,8 @@ export async function init(ctx) {
         if (session.state === 'alone' && session.why !== 'gone') { session.heard(w.open); show(); return; }   // it took too long: ask first
         if (w.open) {
           try {
-            const { Client } = await lib, joined = await new Client(endpoint).joinById(w.id, { version: VERSION, browser, lite: 1 });
+            // the server answers, but the library's file is gone from the site: a newer version is out
+            const { Client } = await lib.catch(() => { throw new Error('no library: another version'); }), joined = await new Client(endpoint).joinById(w.id, { version: VERSION, browser, lite: 1 });
             if (generation !== attempt) { await joined.leave(); return; }
             arrive(joined);
             return;
@@ -864,10 +910,10 @@ export async function init(ctx) {
         // How they moved themselves, between two poses: a train carries its riders without their legs moving.
         const dx = sample.x - peer.raw.x, dy = sample.y - peer.raw.y, dz = sample.z - peer.raw.z;
         const distance = Math.hypot(dx, dy, dz);
+        if (sample.mode !== peer.mode) setForm(peer, sample.mode);   // before they move: a car stays where it stood
         object.position.copy(peer.raw.set(sample.x, sample.y, sample.z));
         object.rotation.y = -sample.yaw;
         ctx.marta?.place(object, sample);
-        if (sample.mode !== peer.mode) setForm(peer, sample.mode);
         if (peer.ride) continue;
         if (peer.form?.userData.rocket) {   // poses carry no pitch: point the nose along fast motion, upright when slow or under the chute
           const tilt = !peer.form.userData.chute && distance / Math.max(dt, 0.001) > 12 ? Math.atan2(dy, Math.hypot(dx, dz)) : Math.PI / 2;
@@ -886,6 +932,7 @@ export async function init(ctx) {
       }
       for (const peer of peers.values()) if (peer.ride) { seatPeer(peer); if (peer.character.object.visible) peer.character.update(dt, 0, false); }
       snap = false;
+      standTick(dt);
       followCar();
       tags.update();
       if ((carT -= dt) <= 0) { carT = 0.2; findCar(); }

@@ -28,7 +28,7 @@ const S = {
 
 export async function build(ctx) {
   const h = halls(ctx, meta.key);
-  const FL = 4.5, A1 = FL + 4.3, TOP = A1 + 3 * 3.9, ROOF_Y = TOP + 0.2, LOW = -1;      // arcade floor, its head, the fascia
+  const FL = 4.55, A1 = FL + 4.3, TOP = A1 + 3 * 3.9, ROOF_Y = TOP + 0.2, LOW = -1;      // arcade floor (5 cm over the mapped ground at 4.5), its head, the fascia
   // outer wall line (OSM, squared up), clockwise seen from above from the north-west corner
   const c = [[-108.5, -140.8], [-60.7, -140.4], [-61.2, -75.1], [-109.1, -75.6]], ring = c.flat();
   const core = inset(ring, 2.5);

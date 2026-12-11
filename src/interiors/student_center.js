@@ -53,7 +53,7 @@ export function build(ctx, kit) {
   // Ceiling: slab underside at y with E-W pan joists (0.91 m centres, JD deep) and a camera ceiling at their bottom.
   const ceiling = (x0, z0, x1, z1, y) => {
     face([x0, y - 0.015, z0], [x1, y - 0.015, z0], [x1, y - 0.015, z1], [x0, y - 0.015, z1], [0, -1, 0], C.ceil);
-    for (let k = Math.ceil(x0 / 0.91 + 0.2); k * 0.91 < x1 - 0.15; k++) box(k * 0.91, y - JD, (z0 + z1) / 2, 0.2, JD, z1 - z0, C.ceil, { top: false, ao: [0.86, 1] });
+    for (let k = Math.ceil(x0 / 0.91 + 0.2); k * 0.91 < x1 - 0.15; k++) box(k * 0.91, y - JD, (z0 + z1) / 2, 0.2, JD, z1 - z0 - 0.02, C.ceil, { top: false, ao: [0.86, 1] });
     kit.ceiling(x0, z0, x1, z1, y - JD);
   };
   // A bar from a to b ([x, y, z]), w wide and h tall (any slope in the y-z or y-x plane).
@@ -128,10 +128,15 @@ export function build(ctx, kit) {
 
   // ================================================ LEVEL 1: east doors, vestibule, lobby, grand stair
   slab(S, W1, N1, E, { y: 0, t: 0.3, color: C.terrazzo, kind: 'stone' });
+  // A window in a wall's opening: 4 mm behind the wall's face and 1 cm larger all round, so nothing shows between the two.
+  const pane = (ax, az, bx, bz, o) => {
+    const x = ax < bx ? 0.01 : 0, z = az < bz ? 0.01 : 0;
+    kit.window(ax - x, az - z, bx + x, bz + z, { ...o, y: o.y - 0.01, h: o.h + 0.02 });
+  };
   // east: the recessed glass wall of the porch (x -8..8), brick piers beyond; two door pairs at x -1.9..1.9
   wall(S, E + 0.15, N1, E + 0.15, { h: L2, t: 0.3, color: C.wall, open: [{ at: 10, w: 16, h: C1 }] });
   kit.collider.box(0, E + 0.15, 16, 0.3, { y: -1, h: L2 + 1, walk: false });
-  kit.window(-8, E - 0.02, 8, E - 0.02, { y: 0, h: C1, pane: 1.6, rows: 2, face: [0, -1] });
+  pane(-8, E + 0.004, 8, E + 0.004, { y: 0, h: C1, pane: 1.6, rows: 2, face: [0, -1] });
   for (const x of [-1.9, -0.95, 0, 0.95, 1.9]) box(x, 0, E - 0.06, 0.09, 2.45, 0.06, C.black, { ao: [1, 1], bottom: false });
   box(0, 2.45, E - 0.06, 3.9, 0.09, 0.06, C.black, { ao: [1, 1] });
   for (const x of [-1.45, -0.5, 0.5, 1.45]) box(x, 1.0, E - 0.1, 0.04, 0.04, 0.5, C.chrome, { ao: [1, 1] });   // pulls
@@ -146,7 +151,7 @@ export function build(ctx, kit) {
   box(0, 0, -2.0, 4.7, 0.012, 3.0, '#2A2C30', { kind: 'carpet', ao: [1, 1] });
   kit.sign('EXIT', 0, 2.7, -3.69, { yaw: 0, w: 0.56, h: 0.2, bg: '#1E6B3A', glow: true });
   // north wall: restrooms, elevator, the Tech Rec doors
-  wall(N1 + 0.15, W1, N1 + 0.15, E, { h: L2, t: 0.3, color: C.wall });
+  wall(N1 + 0.15, W1, N1 + 0.15, E, { h: L2 - 0.01, t: 0.3, color: C.wall });
   box(N1 - 0.03, 0, -6.6, 0.06, 2.3, 1.0, C.oak, { kind: 'wood', ao: [0.9, 1], bottom: false });
   box(N1 - 0.03, 0, -8.0, 0.06, 2.3, 1.0, C.oak, { kind: 'wood', ao: [0.9, 1], bottom: false });
   box(N1 - 0.04, 0, -10.8, 0.08, 2.4, 1.3, C.steel, { ao: [0.95, 1.05], bottom: false });
@@ -169,7 +174,7 @@ export function build(ctx, kit) {
     box(S + 0.88, 0.5, z, 0.02, 1.25, 0.8, '#8FB4D8', { kind: 'light', ao: [1, 1] });
   }
   // west wall: oak panels, Piedmont Room
-  wall(S, W1 - 0.15, N1, W1 - 0.15, { h: L2, t: 0.3, color: C.wall });
+  wall(S, W1 - 0.15, N1, W1 - 0.15, { h: L2 - 0.01, t: 0.3, color: C.wall });
   oakWall(S, W1, -5.2, W1, 0, C1, [0, 0, 1]);
   box(-7.6, 0, W1 + 0.03, 1.9, 2.4, 0.06, '#7E5A3A', { kind: 'wood', ao: [0.9, 1], bottom: false });
   kit.sign('Piedmont Room', -7.6, 2.85, W1 + 0.07, { yaw: Math.PI, w: 1.75, h: 0.5, bg: C.navy, fg: '#FFFFFF' });
@@ -226,19 +231,19 @@ export function build(ctx, kit) {
   const H2 = L3 - SLAB - L2;
   wall(S, E + 0.15, N, E + 0.15, { y: L2, h: H2, t: 0.3, color: C.wall, open: [{ at: 13, w: 26, h: C2 - L2 - 0.1, y: 0.1 }, { at: 30, w: 7, h: 2.8, y: 0.9 }, { at: 42, w: 7, h: 2.8, y: 0.9 }, { at: 54.5, w: 13, h: C2 - L2 - 0.1, y: 0.1 }] });
   kit.collider.box(20.5, E + 0.15, 61, 0.3, { y: L2 - 1, h: H2 + 1, walk: false });
-  kit.window(S, E - 0.02, 16, E - 0.02, { y: L2 + 0.1, h: C2 - L2 - 0.1, pane: 1.5, rows: 2, face: [0, -1] });
-  kit.window(16.5, E - 0.02, 23.5, E - 0.02, { y: L2 + 0.9, h: 2.8, pane: 1.2, face: [0, -1] });
-  kit.window(28.5, E - 0.02, 35.5, E - 0.02, { y: L2 + 0.9, h: 2.8, pane: 1.2, face: [0, -1] });
-  kit.window(38, E - 0.02, N, E - 0.02, { y: L2 + 0.1, h: C2 - L2 - 0.1, pane: 1.5, rows: 2, face: [0, -1] });
+  pane(S, E + 0.004, 16, E + 0.004, { y: L2 + 0.1, h: C2 - L2 - 0.1, pane: 1.5, rows: 2, face: [0, -1] });
+  pane(16.5, E + 0.004, 23.5, E + 0.004, { y: L2 + 0.9, h: 2.8, pane: 1.2, face: [0, -1] });
+  pane(28.5, E + 0.004, 35.5, E + 0.004, { y: L2 + 0.9, h: 2.8, pane: 1.2, face: [0, -1] });
+  pane(38, E + 0.004, N, E + 0.004, { y: L2 + 0.1, h: C2 - L2 - 0.1, pane: 1.5, rows: 2, face: [0, -1] });
   wall(N + 0.15, W, N + 0.15, E, { y: L2, h: H2, t: 0.3, color: C.wall, open: [{ at: 4.5, w: 5, h: 2.8, y: 0.9 }, { at: 12.5, w: 4, h: 3.0, y: 0 }, { at: 26.5, w: 8, h: 2.8, y: 0.9 }] });
   kit.collider.box(N + 0.15, (W + E) / 2, 0.3, E - W, { y: L2 - 1, h: H2 + 1, walk: false });
-  kit.window(N - 0.02, W + 2, N - 0.02, W + 7, { y: L2 + 0.9, h: 2.8, pane: 1.25, face: [-1, 0] });
-  kit.window(N - 0.02, W + 10.5, N - 0.02, W + 14.5, { y: L2, h: 3.0, pane: 1.0, face: [-1, 0] });   // north doors
-  kit.window(N - 0.02, W + 22.5, N - 0.02, W + 30.5, { y: L2 + 0.9, h: 2.8, pane: 1.25, face: [-1, 0] });
+  pane(N + 0.004, W + 2, N + 0.004, W + 7, { y: L2 + 0.9, h: 2.8, pane: 1.25, face: [-1, 0] });
+  pane(N + 0.004, W + 10.5, N + 0.004, W + 14.5, { y: L2, h: 3.0, pane: 1.0, face: [-1, 0] });   // north doors
+  pane(N + 0.004, W + 22.5, N + 0.004, W + 30.5, { y: L2 + 0.9, h: 2.8, pane: 1.25, face: [-1, 0] });
   for (const z of [W + 11.5, W + 12.5, W + 13.5]) box(N - 0.06, L2, z, 0.06, 2.45, 0.08, C.black, { ao: [1, 1], bottom: false });
   wall(S, W - 0.15, N, W - 0.15, { y: L2, h: H2, t: 0.3, color: C.wall, open: [{ at: 12, w: 6, h: 3.2, y: 0 }] });
   kit.collider.box(2, W - 0.15, 6, 0.3, { y: L2 - 1, h: H2 + 1, walk: false });
-  kit.window(-1, W + 0.02, 5, W + 0.02, { y: L2, h: 3.2, pane: 1.0, face: [0, 1] });                // Dixon entrance doors
+  pane(-1, W - 0.004, 5, W - 0.004, { y: L2, h: 3.2, pane: 1.0, face: [0, 1] });                // Dixon entrance doors
   for (const x of [0, 1, 2, 3, 4]) box(x, L2, W + 0.06, 0.08, 2.5, 0.06, C.black, { ao: [1, 1], bottom: false });
   box(2, L2 + 2.5, W + 0.06, 6, 0.1, 0.06, C.black, { ao: [1, 1] });
   kit.sign('Dixon Entrance Hall', 2, L2 + 3.75, W + 0.04, { yaw: Math.PI, w: 2.6, h: 0.5, bg: C.navy, fg: '#FFFFFF' });
@@ -302,7 +307,7 @@ export function build(ctx, kit) {
   kit.wall(S, -26.75, -6.0, -26.75, { y: L2, h: C2 - L2, t: 0.1, color: C.navy });
   kit.sign('DePoe Eye Center', -5.85, L2 + 3.5, -32.7, { yaw: Math.PI / 2, w: 2.1, h: 0.6, bg: C.navy, fg: '#FFFFFF' });
   kit.ceiling(S, W, -6.0, -26.8, L2 + 3.0);
-  box((S - 6.0) / 2, L2 + 3.0, (-26.8 + W) / 2, 4.0, 0.08, -26.8 - W, C.ceil, { top: false, ao: [1, 1] });
+  box((S - 6.0) / 2, L2 + 3.01, (-26.8 + W) / 2, 4.0, 0.08, -26.8 - W, C.ceil, { top: false, ao: [1, 1] });
   for (const z of [-29, -33, -37]) kit.light(-8.0, z, { y: L2 + 2.99, w: 1.4, d: 0.4 });
   box(0.5, L2, -31.0, 5.0, 0.012, 5.0, C.navy2, { kind: 'carpet', ao: [1, 1] });
   sofa(0.5, -29.0, 0, -1, 2.4, L2, '#3B4A66'); sofa(0.5, -33.0, 0, 1, 2.4, L2);

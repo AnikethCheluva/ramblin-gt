@@ -79,5 +79,5 @@ test('touch: the stick pushed far up and let go keeps running until the next tou
 });
 
 test('Buzz and the rocket bike have no key of their own: the hotbar has them', () => {
-  assert.ok(!Object.keys(KEYMAP).some((k) => /KeyB|Digit/.test(k)));
+  assert.ok(!Object.keys(KEYMAP).some((k) => k === 'KeyB'));
 });

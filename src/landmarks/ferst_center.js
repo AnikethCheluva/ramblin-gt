@@ -205,13 +205,13 @@ export async function build(ctx) {
   g.drape(entry, 0.08); treeless(entry);
   g.S(K.BPAVE, '#9C5B45');
   const plz = rect(-183.8, 4.8, -167.2, 15.4);
-  g.drape(plz, 0.06); treeless(plz);
-  g.drape(rect(-167.2, 5.4, -158.5, 9.4), 0.06); treeless(rect(-167.2, 5.4, -158.5, 9.4));   // red paver walk east
+  g.drape(plz, 0.085); treeless(plz);
+  g.drape(rect(-167.2, 5.4, -158.5, 9.4), 0.085); treeless(rect(-167.2, 5.4, -158.5, 9.4));   // red paver walk east
   g.S(K.PAVE, '#DCD8D0');
-  g.drape(rect(-183.0, 4.8, -168.0, 14.6), 0.1);
+  g.drape(rect(-183.0, 4.8, -168.0, 14.6), 0.115);
   g.S(K.STRAW, '#B29174');
-  g.drape(rect(-193.0, PZ - 0.3, -176.6, -1.6), 0.05);
-  g.drape(rect(-170.4, PZ - 0.2, -154.6, -1.6), 0.05);
+  g.drape(rect(-193.0, PZ - 0.3, -176.6, -1.6), 0.02);
+  g.drape(rect(-170.4, PZ - 0.2, -154.6, -1.6), 0.02);
   // boxwood hedges in both beds (~1.1 m), three clumps each
   g.S(K.PLAIN, '#4E6B3C');
   for (const [x0, x1] of [[-190.5, -180.0], [-167.5, -158.5]]) {

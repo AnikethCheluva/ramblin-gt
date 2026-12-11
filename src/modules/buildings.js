@@ -530,7 +530,7 @@ export async function init(ctx) {
   // facing the same way, so the two facades lie in one plane and flicker through each other (Midtown, Sam Nunn). An
   // exact duplicate is drawn once (skip, above). Otherwise the lower building (the smaller on a tie) has just those walls moved 1 m
   // into its own footprint: inside the taller one they are hidden, past it they read as a shallow recess; its other
-  // walls stay put, so nothing it abuts opens a gap. The world's rings are left as they are.
+  // walls stay put, so nothing it abuts opens a gap. Of three on one line the lowest moves 2 m. The world's rings are left as they are.
   // ponytail: 1 m separates the planes out to about 2 km; split the shared wall intervals if it flickers further out.
   const shifted = new Map();
   {
@@ -552,7 +552,7 @@ export async function init(ctx) {
       }
     }
     const same = (a, b) => a.ring.length === b.ring.length && Math.abs(a.top - b.top) < 0.1 && a.ring.every((v, i) => Math.abs(v - b.ring[i]) < 0.05);
-    const moves = new Map();   // building -> Set of edge indices to move in
+    const pairs = [];   // [the lower edge, the one it makes way for]
     for (const c of grid.values()) for (let p = 0; p < c.length; p++) for (let q = p + 1; q < c.length; q++) {
       const A = E[c[p]], B = E[c[q]];
       if (A.b === B.b || skip.has(A.b) || skip.has(B.b) || A.nx * B.nx + A.nz * B.nz < 0.995) continue;
@@ -561,24 +561,29 @@ export async function init(ctx) {
       if (Math.min(Math.max(0, s1), Math.max(t0, t1)) - Math.max(Math.min(0, s1), Math.min(t0, t1)) < 1) continue;
       if (Math.min(A.hi, B.hi) - Math.max(A.lo, B.lo) < 0.5) continue;
       if (same(A.b, B.b)) { skip.add(B.b); continue; }
-      const lo = A.hi < B.hi - 0.05 || (Math.abs(A.hi - B.hi) <= 0.05 && A.b.area < B.b.area) ? A : B;
-      if (!moves.has(lo.b)) moves.set(lo.b, new Set());
-      moves.get(lo.b).add(lo.i);
+      pairs.push(A.hi < B.hi || (A.hi === B.hi && A.b.area < B.b.area) ? [A, B] : [B, A]);
+    }
+    const moves = new Map(), dist = (e) => moves.get(e.b)?.get(e.i) || 0;   // building -> edge index -> metres to move in
+    pairs.sort(([a], [b]) => b.hi - a.hi || b.b.area - a.b.area);   // from the top down: the one it makes way for is in its place
+    for (const [lo, hi] of pairs) {
+      if (skip.has(lo.b) || skip.has(hi.b)) continue;
+      if (!moves.has(lo.b)) moves.set(lo.b, new Map());
+      moves.get(lo.b).set(lo.i, Math.max(dist(lo), dist(hi) + 1));
     }
     for (const [b, set] of moves) {
       if (skip.has(b)) continue;
       const r = b.ring, n = r.length / 2;
       const nIn = (i) => { const j = (i + 1) % n, dx = r[j * 2] - r[i * 2], dz = r[j * 2 + 1] - r[i * 2 + 1], L = Math.hypot(dx, dz) || 1; return [-dz / L, dx / L]; };
-      for (const d of [1, 0.5, 0.25]) {
+      for (const d of [1, 0.4, 0.15]) {   // less where the walls are short; 2 x one is never another
         const out = new Float32Array(r);
         for (let i = 0; i < n; i++) {
-          const pe = (i + n - 1) % n, d0 = set.has(pe) ? d : 0, d1 = set.has(i) ? d : 0;
+          const pe = (i + n - 1) % n, d0 = d * (set.get(pe) || 0), d1 = d * (set.get(i) || 0);
           if (!d0 && !d1) continue;
           // the point d0 in from the previous edge's line and d1 in from the next one's (only one moves along the other)
           const [ax, az] = nIn(pe), [bx, bz] = nIn(i), det = ax * bz - az * bx;
           let px, pz;
           if (Math.abs(det) > 0.2) { px = (d0 * bz - d1 * az) / det; pz = (ax * d1 - bx * d0) / det; }
-          else { const [cx, cz] = d0 ? [ax, az] : [bx, bz]; px = cx * d; pz = cz * d; }
+          else { const [cx, cz] = d0 ? [ax, az] : [bx, bz]; px = cx * (d0 || d1); pz = cz * (d0 || d1); }
           out[i * 2] += px; out[i * 2 + 1] += pz;
         }
         if (ringOk(r, out)) { shifted.set(b, out); break; }
@@ -662,11 +667,12 @@ export async function init(ctx) {
 
 // ------------------------------------------------------------- the facade material
 function facadeMaterial(ctx) {
-  // RICH: brick courses, window reveals and sky reflections. Compiled out on Low, and on phones below High.
-  const rich = () => (ctx.quality.name === 'low' || (ctx.isTouch && ctx.quality.name !== 'high') ? '0.0' : '1.0');
+  // uRich: brick courses, window reveals and sky reflections. Skipped on Low, and on phones below High. (A uniform: to
+  // compile the other shader when the preset changes would stop the game.)
+  const rich = () => (ctx.quality.name === 'low' || (ctx.isTouch && ctx.quality.name !== 'high') ? 0 : 1), uRich = { value: rich() };
   const mat = ctx.look.litMaterial({
     vertexColors: true,
-    defines: { RICH: rich() },
+    uniforms: { uRich },
     vertexPars: /* glsl */ `
 attribute vec3 aTrim; attribute vec3 aGlass; attribute vec4 aWin; attribute vec4 aFac; attribute vec4 aUV;
 varying vec3 vTrim; varying vec3 vGlass; varying vec4 vWin; varying vec4 vFac; varying vec4 vUV;`,
@@ -678,6 +684,7 @@ vWin = vec4(aWin.x * 10.0, aWin.yzw);
 vFac = vec4(aFac.x * 10.0, aFac.y, floor(aFac.zw * 255.0 + 0.5));
 vUV = aUV;`,
     fragmentPars: /* glsl */ `
+uniform float uRich;
 varying vec3 vTrim; varying vec3 vGlass; varying vec4 vWin; varying vec4 vFac; varying vec4 vUV;
 // per archetype: share of windows lit at night, base course height (m)
 const float LIT[15] = float[15](0.32, 0.38, 0.3, 0.55, 0.0, 0.36, 0.42, 0.42, 0.55, 0.5, 0.06, 0.36, 0.3, 0.0, 0.0);
@@ -706,7 +713,7 @@ if (sf < 0.5) {
   // fades before it is finer than a few pixels on either axis (oblique walls squeeze u first). Reds have r/b 3.8 and up,
   // buff and cream 2.5 and down: those stay plain, mortar would not show on them.
   float qu = L > 0.0 ? u : dot(vWorld, Tn), aq = max(fwidth(qu), 1e-4);   // gable ends carry no u
-  if (RICH > 0.5 && max(av / 0.2032, aq / 0.61) < 0.8 && wallC.r > 3.2 * wallC.b && luma(wallC) < 0.4) {
+  if (uRich > 0.5 && max(av / 0.2032, aq / 0.61) < 0.8 && wallC.r > 3.2 * wallC.b && luma(wallC) < 0.4) {
     float kB = 1.0 - smoothstep(0.12, 0.32, max(av / 0.0677, aq / 0.2032));
     float kT = 1.0 - smoothstep(0.3, 0.8, max(av / 0.2032, aq / 0.61));
     vec2 tb = vec2(qu / 0.61, v / 0.2032), bb = vec2(qu / 0.2032, v / 0.0677);
@@ -733,7 +740,7 @@ if (sf < 0.5) {
   bool curtain = cwF || (si == 1 && L > 18.0 && hash2(vec2(floor(L * 4.7), seed * 255.0)) < 0.06);
   float winM = 0.0;              // glass mask for night lights
   // Window cells smaller than a few pixels fade to their average colour and glow: no shimmer on far facades.
-  float rk = RICH * (1.0 - smoothstep(60.0, 110.0, dist));   // window reveals fade out as they get thinner than a pixel
+  float rk = uRich * (1.0 - smoothstep(60.0, 110.0, dist));   // window reveals fade out as they get thinner than a pixel
   float fine = smoothstep(1.6, 4.5, min(bw / au, fh / av));
   vec3 avgC = wallA;
   float avgW = 0.0;
@@ -855,7 +862,7 @@ if (sf < 0.5) {
   }
   albedo = mix(avgC, albedo, fine);
   // the sky in the glass, every pane tilted a hair differently, over a dark tree line; gone in the far haze
-  float gm = RICH * mix(mix(avgW, winM, fine), mix(0.6, lglow, fine), lz) * exp(-0.003 * dist) * smoothstep(700.0, 450.0, dist) * (1.0 - 0.85 * uNight);
+  float gm = uRich * mix(mix(avgW, winM, fine), mix(0.6, lglow, fine), lz) * exp(-0.003 * dist) * smoothstep(700.0, 450.0, dist) * (1.0 - 0.85 * uNight);
   if (gm > 0.01) {
     float th = hash2(pane);
     vec3 R = reflect(Vd, normalize(n + (Tn * (th - 0.5) + vec3(0.0, fract(th * 15.94) - 0.5, 0.0)) * 0.05 * rk));
@@ -908,7 +915,7 @@ if (sf < 0.5) {
 }
 `,
   });
-  ctx.on('quality', () => { if (mat.defines.RICH !== rich()) { mat.defines.RICH = rich(); mat.needsUpdate = true; } });
+  ctx.on('quality', () => { uRich.value = rich(); });
   return mat;
 }
 

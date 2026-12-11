@@ -9,6 +9,7 @@ import { createShadow, SHADOW_LAYER } from './core/shadow.js';
 import { createCells } from './core/cells.js';
 import { createWarm } from './core/warm.js';
 import { breathe } from './core/breathe.js';
+import { presets, resolve, ladder, pixelRatio, startPreset, createAuto, saved } from './core/quality.js';
 import { createCollide } from './core/collide.js';
 import { createInput } from './core/input.js';
 import { createAudio } from './core/audio.js';
@@ -49,14 +50,10 @@ const MODULES = [
   ['pi_mile', () => import('./modules/pi_mile.js')],
   ['parade', () => import('./modules/parade.js')],
   ['ambience', () => import('./modules/ambience.js')],
+  ['football', () => import('./modules/football.js')],
 ];
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
-const QUALITY = {
-  low: { name: 'low', dpr: IS_TOUCH ? 1.5 : 1, maxPixels: 1.0e6, shadowSize: 1024, shadowHalf: 120, shadowEvery: 3, detail: 0.45 },
-  medium: { name: 'medium', dpr: 2, maxPixels: IS_TOUCH ? 1.6e6 : 2.3e6, shadowSize: 2048, shadowHalf: 170, shadowEvery: 2, detail: 0.7 },
-  high: { name: 'high', dpr: 2, maxPixels: IS_TOUCH ? 2.0e6 : 3.7e6, shadowSize: IS_TOUCH ? 2048 : 4096, shadowHalf: 230, shadowEvery: IS_TOUCH ? 2 : 1, detail: 1.0 },
-};
 
 // Default spawn: Tech Green, looking east. yaw is a compass heading in radians (0 = north, +pi/2 = east).
 const SPAWN = { x: 0, z: 0, yaw: Math.PI / 2 };
@@ -64,7 +61,9 @@ const SPAWN = { x: 0, z: 0, yaw: Math.PI / 2 };
 const boot = {
   // loading status lines in the hive voice (the loading screen shows them uppercase); keep each <= 26 characters
   say: { ui: 'Building the hive UI', player: 'Hatching the player', ground: 'Pouring the ground', buildings: 'Raising the halls', trees: 'Planting the quad', landmarks: 'Raising the landmarks', dining_wars: 'Stocking Nav and Willage', buzz: 'Waking Buzz', wreck: 'Polishing the Wreck', traditions: 'Winding the steam whistle' },
+  at: performance.now(), failed: false, net: true,   // net: files are still on their way
   set(p, msg) {
+    this.at = performance.now();
     const bar = $('boot-bar');
     if (bar) bar.style.width = `${(p * 100).toFixed(1)}%`;
     if (window.rbBoot) window.rbBoot.set(p, msg);   // the comb, band, percentage and stage log (index.html)
@@ -73,10 +72,15 @@ const boot = {
   fail(e) {
     console.error(e);
     window.rb.fatal = String(e && e.message ? e.message : e);
+    this.failed = true;
     const box = $('boot-err');
-    if (box) { box.hidden = false; box.textContent = `Could not start: ${window.rb.fatal}`; }
+    if (!box) return;
+    box.hidden = false;
+    box.textContent = /download|fetch|import|load/i.test(window.rb.fatal) ? 'Part of the game did not arrive. Check the connection, then tap here to try again.' : `Could not start: ${window.rb.fatal} Tap here to try again.`;
+    box.style.cursor = 'pointer'; box.onclick = again;
   },
   done() {
+    if (this.failed) return;
     const b = $('boot'), sl = $('boot-slow');
     if (sl) sl.hidden = true;   // the slow notice must not outlive 'Hive ready'
     if (!b) return;
@@ -87,29 +91,71 @@ const boot = {
 };
 
 window.rb = { ready: false, fatal: null };
+const again = () => location.reload();
 const slow = setTimeout(() => { const s = $('boot-slow'); if (s) s.hidden = false; }, 12000);
+// Nothing moved for 20 s: a connection that hangs never reports an error.
+clearTimeout(window.rbBootTimer);   // index.html: the game did not start
+const hangs = setInterval(() => {
+  const s = $('boot-slow'), still = boot.net && performance.now() - boot.at > 20000;
+  if (!s || window.rb.ready || boot.failed) { clearInterval(hangs); return; }
+  if (still === !!s.onclick) return;
+  if (still) { s.hidden = false; s.dataset.text = s.textContent; }
+  s.textContent = still ? 'Nothing arrives. Check the connection, or tap here to start again.' : s.dataset.text;
+  s.style.cssText = still ? 'pointer-events:auto;cursor:pointer;text-decoration:underline' : '';
+  s.onclick = still ? again : null;
+}, 2000);
 
+// What a run leaves for the next one in this tab. Every read and write may fail where storage is blocked.
+const tab = {
+  get(k) { try { return JSON.parse(sessionStorage.getItem('ramblin:' + k)); } catch { return null; } },
+  set(k, v) { try { if (v == null) sessionStorage.removeItem('ramblin:' + k); else sessionStorage.setItem('ramblin:' + k, JSON.stringify(v)); } catch {} },
+};
+// A phone that runs out of memory throws the page away without a word and loads it again. `run` is only there while the page
+// is being looked at, so a run that begins with it follows one that died: this one takes the smallest preset.
+const died = IS_TOUCH && !!tab.get('run');
+const running = () => tab.set('run', document.hidden ? null : 1);
+addEventListener('visibilitychange', running);
+addEventListener('pagehide', () => tab.set('run', null));
+running();
+
+let lost = false;   // the graphics card took everything back: nothing is drawn any more
 main().catch((e) => boot.fail(e));
 
 async function main() {
   const canvas = $('c');
   const gl = canvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('snap'), alpha: false, stencil: false });
   if (!gl) throw new Error('this needs WebGL 2. Try a recent Chrome, Edge, Firefox or Safari.');
-  const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: true });
+  // Depth from 1 (near) to 0 (far): where the depth buffer holds floats (every Apple device) it then tells faces a hand
+  // apart from each other at 2 km; before, at 200 m. Elsewhere it is as good as the other way round.
+  const reversedDepthBuffer = !!gl.getExtension('EXT_clip_control') && !params.has('olddepth');
+  const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: true, reversedDepthBuffer });
   renderer.setClearColor(0x0b1a2e, 1);
   renderer.autoClear = true;
   // Reading the shader logs blocks at the first use of every program: only where somebody reads the console.
   renderer.debug.checkShaderErrors = params.has('snap') || params.has('dbg');
   // Opaque objects front to back, the ground last: what a building hides is never shaded.
   const late = (o) => (o.userData.late ? 1 : 0);
-  renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || late(a.object) - late(b.object) || a.z - b.z || a.id - b.id);
+  renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || late(a.object) - late(b.object) || (a.z < b.z ? -1 : a.z > b.z ? 1 : a.id - b.id));
+  // The graphics card took everything back (a driver restart, too little memory, long in the background). The arrays it was
+  // filled from are gone, so the page loads again, to the same place: by itself, or asked for when it is the second time soon.
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
+    if (lost) return;
+    lost = true;
+    const before = tab.get('lost') || 0, soon = Date.now() - before < 300000, ctx = window.rb.ctx;
+    if (soon || IS_TOUCH) try { localStorage.setItem('ramblin:quality', '"low"'); } catch {}   // main() reads it on the way back
+    tab.set('lost', Date.now());
+    if (window.rb.ready && ctx.state !== 'title') { const { x, y, z } = (ctx.inside && ctx.interiors.door(ctx.inside.key)) || ctx.avatar.pos; tab.set('back', { t: Date.now(), x, y, z, yaw: ctx.avatar.yaw }); }
     const box = document.createElement('div');
-    box.style.cssText = 'position:fixed;inset:0;display:grid;place-items:center;background:#003057;color:#fff;font:16px ui-monospace,Menlo,monospace;z-index:99';
-    box.innerHTML = '<button style="padding:14px 22px;border:1px solid #B3A369;background:transparent;color:#fff;font:inherit">Graphics reset. Tap to reload on Low.</button>';
-    box.onclick = () => { localStorage.setItem('ramblin:quality', '"low"'); location.reload(); };
+    box.id = 'rb-lost';
+    box.style.cssText = 'position:fixed;inset:0;display:grid;place-items:center;background:#003057;color:#fff;font:16px/1.5 ui-monospace,Menlo,monospace;z-index:99;padding:16px;text-align:center';
+    box.innerHTML = `<button style="padding:14px 22px;border:1px solid #B3A369;background:transparent;color:#fff;font:inherit">The graphics stopped. ${soon ? 'Tap to go on with simpler graphics.' : 'Coming back…'}</button>`;
+    box.onclick = again;
     document.body.appendChild(box);
+    if (soon) return;
+    const go = () => { if (!document.hidden) setTimeout(again, 1000); };
+    addEventListener('visibilitychange', go);
+    go();
   });
 
   // Filters (?only=, ?lm=) and every import start before the data download so they overlap it.
@@ -121,18 +167,23 @@ async function main() {
   const lmPre = enabled('landmarks') ? LANDMARKS.filter((L) => !lmOnly || lmOnly.has(L.key)).map((L) => [L, L.load()]) : [];
   for (const [, p] of lmPre) p.catch(() => {});
   // A file that did not arrive (a release went out in between, or the connection broke): load the page afresh, once.
-  Promise.all([...pre.values(), ...lmPre.map(([, p]) => p)]).then(() => sessionStorage.removeItem('ramblin:retry'),
-    () => { if (!sessionStorage.getItem('ramblin:retry')) window.rbBootRetry?.(); });
+  Promise.all([...pre.values(), ...lmPre.map(([, p]) => p)]).then(() => tab.set('retry', null),
+    (e) => {
+      if (!tab.get('retry')) { window.rbBootRetry?.(); return; }
+      // The second time: say so. Without a few buildings the game runs all the same.
+      if (!params.has('snap')) Promise.all(pre.values()).then(() => { try { window.rbGone?.(e); } catch {} }, () => boot.fail(e));
+    });
 
   boot.set(0.02, 'Downloading campus');
-  const world = await loadData('./data/', (p) => boot.set(0.02 + p * 0.68));
+  const world = await loadData('./data/', (p) => { boot.net = p < 1; boot.set(0.02 + p * 0.68); });
+  boot.net = false;
   boot.set(0.72, 'Laying the comb');
 
   const scene = new THREE.Scene();
   scene.matrixWorldAutoUpdate = false;   // frame() updates world matrices once, before the shadow and main passes
   const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 15000);
   camera.layers.enable(0);
-  const shadow = createShadow(renderer, scene);
+  const shadow = createShadow(renderer, scene, world.terrain.heightAt);
   const input = createInput(canvas);
   const audio = createAudio();
   const ui = createUI($('ui'));
@@ -145,14 +196,24 @@ async function main() {
     get(k, d) { try { const v = localStorage.getItem('ramblin:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
     set(k, v) { try { localStorage.setItem('ramblin:' + k, JSON.stringify(v)); } catch {} },
   };
-  const qName = params.get('q') || save.get('quality', IS_TOUCH ? 'medium' : 'high');
+  if (died) save.set('quality', 'low');
+  // Graphics (core/quality.js): the rows set by hand, the preset Auto starts with, and the steps it has taken down.
+  const P = presets(IS_TOUCH), { hand, begin } = saved(save), forced = params.get('q');   // ?q= is for this page only
+  if (forced) hand.quality = forced;
+  // Graphics lost under a preset chosen by hand: Low for this visit, or until another is chosen. The choice stays saved.
+  let less = hand.quality && hand.quality !== 'auto' && !forced ? begin : null;
+  const rows = () => (less ? { ...hand, quality: less } : hand);
+  const first = startPreset({ touch: IS_TOUCH, memory: navigator.deviceMemory, texture: gl.getParameter(gl.MAX_TEXTURE_SIZE), screen: [screen.width, screen.height] });
+  const auto = createAuto(ladder(P, rows(), first), { fails: save.get('graphicsFails', 0), begin, tell: (n) => save.set('graphicsFails', n) });
   const ctx = {
     THREE, params, renderer, scene, camera, canvas, U,
     look: { litMaterial, unlitMaterial, depthMaterial, lin, linV, GT, sunPosition, GLSL_LOOK, GLSL_COMMON },
     utils: { mergeGeometries },
     world, terrain: t, heightAt: t.heightAt, proj, unproj,
     collide, input, audio, ui, save, isTouch: IS_TOUCH || input.state.touch,
-    quality: { ...(QUALITY[qName] || QUALITY.high), auto: save.get('autoQuality', true) },
+    // (people, traffic and shadows are there until everything has been drawn once: switched on later they cost no wait)
+    quality: resolve(P, { ...rows(), people: 'on', traffic: 'on', shadows: hand.shadows === 'off' ? 'simple' : hand.shadows }, first, Math.min(auto.step, 6)),
+    graphics: hand,
     clock: { hour: Number(params.get('hour')) || save.get('hour', 16.5), speed: 1 / 180, paused: false, prevHour: 0 },
     state: 'loading',
     frame: 0, time: 0, dt: 0,
@@ -174,23 +235,29 @@ async function main() {
     uncastShadow: (obj) => shadow.remove(obj),
     addLayer(name, obj) { obj.name = obj.name || name; ctx.layers.set(name, obj); scene.add(obj); return obj; },
     setState(s) { const from = ctx.state; if (from === s) return; ctx.state = s; ctx.emit('state', { from, to: s }); },
-    setQuality(name, auto = ctx.quality.auto) {
-      Object.assign(ctx.quality, QUALITY[name] || QUALITY.high, { auto });
-      save.set('quality', ctx.quality.name); save.set('autoQuality', auto);
-      autoScale = 1; shadow.configure(ctx.quality); resize(); ctx.emit('quality', ctx.quality);
+    // A row of Settings > Graphics, see ROWS in core/quality.js: setQuality('trees', 'simple'), 'auto' follows the preset.
+    setQuality(row, value) {
+      hand[row] = value;
+      if (row === 'quality') less = null;
+      if (!forced) save.set('graphics', hand);
+      auto.rungs = ladder(P, rows(), first); auto.rest();
+      applyQuality();
     },
   };
   ctx.interact = createInteract(ctx);
   function report(where, e) {
     const msg = `[${where}] ${e && e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e}`;
+    if (ctx.errors.includes(msg) || ctx.errors.length >= 200) return;   // one that comes every frame is told once
     ctx.errors.push(msg);
     console.error(msg);
   }
   ctx.report = report;
 
   // --------------------------------------------------------------- avatar (player.js owns walking and the rig)
+  const was = tab.get('back'), back = was && Date.now() - was.t < 600000 ? was : null;   // after a lost graphics card
+  tab.set('back', null);
   const sp = (params.get('spawn') || '').split(',').map(Number);
-  const spawn = sp.length >= 2 && sp.every(Number.isFinite) ? { x: sp[0], z: sp[1], yaw: sp.length > 2 ? (sp[2] * Math.PI) / 180 : SPAWN.yaw } : SPAWN;
+  const spawn = sp.length >= 2 && sp.every(Number.isFinite) ? { x: sp[0], z: sp[1], yaw: sp.length > 2 ? (sp[2] * Math.PI) / 180 : SPAWN.yaw } : back || SPAWN;
   ctx.avatar = {
     pos: new THREE.Vector3(spawn.x, 0, spawn.z),
     vel: new THREE.Vector3(),
@@ -247,9 +314,11 @@ async function main() {
   if (enabled('landmarks')) {
     // Import in parallel (keeps registry order and per-landmark error isolation); progress fills 0.72..0.76.
     let n = 0;
+    boot.net = true; boot.at = performance.now();
     const got = await Promise.all(lmPre.map(([L, p]) => p.then(
       (mod) => { boot.set(0.72 + 0.04 * (++n / lmPre.length)); return { L, mod }; },
       (e) => { report(`landmark ${L.key} import`, e); return null; })));
+    boot.net = false;
     for (const g of got) if (g) {
       lms.push({ key: g.L.key, mod: g.mod });
       for (const id of g.mod.meta?.osmIds || []) { ctx.suppress.add(id); if (g.mod.meta.keepNames) ctx.named.add(id); if (g.mod.meta.minor) ctx.minorIds.add(id); }
@@ -324,11 +393,23 @@ async function main() {
   }
 
   // --------------------------------------------------------------- resize and quality
-  let autoScale = 1, emaMs = 16, slowFor = 0, fastFor = 0, lastW = 0, lastH = 0;
+  const world0 = ({ sharp, dpr, maxPixels, top, seen, ...rest }) => JSON.stringify(rest);   // all but the resolution
+  function applyQuality() {
+    const before = world0(ctx.quality);
+    Object.assign(ctx.quality, resolve(P, rows(), first, auto.step));
+    resize();
+    if (world0(ctx.quality) === before) return;
+    shadow.configure(ctx.quality);
+    ctx.emit('quality', ctx.quality);
+  }
+  addEventListener('visibilitychange', () => auto.rest());
+  ctx.on('state', () => auto.rest());
+  ctx.on('teleport', () => auto.rest(2000));
+  let lastW = 0, lastH = 0;
   function resize() {
     const w = innerWidth, h = innerHeight;
-    const pr = Math.min(Math.min(devicePixelRatio || 1, ctx.quality.dpr), Math.sqrt(ctx.quality.maxPixels / (w * h))) * autoScale;
-    const npr = Math.max(0.5, pr);
+    const npr = pixelRatio(ctx.quality, w, h, devicePixelRatio || 1);
+    ctx.quality.seen = npr / pixelRatio(resolve(P, { sharp: '1' }, 'high'), w, h, devicePixelRatio || 1);   // share of the full sharpness
     // one canvas resize, only when something changed (CSS size untouched, like setSize(w, h, false))
     if (npr !== renderer.getPixelRatio() || w !== lastW || h !== lastH) { renderer.setDrawingBufferSize(w, h, npr); lastW = w; lastH = h; }
     camera.aspect = w / h;
@@ -356,7 +437,13 @@ async function main() {
 
   // --------------------------------------------------------------- frame
   const focus = new THREE.Vector3(), fwd = new THREE.Vector3();
-  const dead = new Set();
+  // What throws in a second's worth of frames is switched off, the rest goes on. Once is forgiven.
+  const dead = new Set(), strikes = new Map();
+  function fault(name, e) {
+    report(name, e);
+    strikes.set(name, (strikes.get(name) || 0) + 1);
+    if (strikes.get(name) >= 60) dead.add(name);
+  }
   let lookHour = -99;
   function frame(dt) {
     ctx.dt = dt; ctx.time += dt; ctx.frame++;
@@ -367,20 +454,25 @@ async function main() {
     if (ctx.state === 'play') {
       if (input.pressed('menu') && ctx.ui.hasMenus) ctx.setState('pause');
       const m = ctx.avatar.modes.get(ctx.avatar.mode);
-      if (m && !dead.has('mode')) { try { m.update(dt, ctx); } catch (e) { report(`mode ${ctx.avatar.mode}`, e); dead.add('mode'); } }
+      if (m) { try { m.update(dt, ctx); } catch (e) { fault(`mode ${ctx.avatar.mode}`, e); if (dead.has(`mode ${ctx.avatar.mode}`)) ctx.avatar.setMode('walk'); } }
     }
     for (const u of updaters) {
       if (dead.has(u.name)) continue;
-      try { u.fn(dt, ctx); } catch (e) { report(`update ${u.name}`, e); dead.add(u.name); }
+      try { u.fn(dt, ctx); } catch (e) { fault(u.name, e); }
     }
-    ctx.interact.update();
+    if (!dead.has('interact')) { try { ctx.interact.update(); } catch (e) { fault('interact', e); } }
     if (ctx.camOverride) {
       camera.position.copy(ctx.camOverride.pos);
       camera.lookAt(ctx.camOverride.look);
     } else {
       const drv = ctx.cameraDrivers[ctx.state] || ctx.cameraDrivers.play;
-      try { drv(dt, ctx); } catch (e) { if (!dead.has('cam')) { report('camera', e); dead.add('cam'); } }
+      try { drv(dt, ctx); } catch (e) { report('camera', e); }
     }
+    // High above everything the near plane moves out: a 24 bit depth buffer then tells faces apart four times as well.
+    // Two steps, not a slide: every change of it rounds all depths anew. (Further up rockets.js takes over.)
+    // Not where the depth is reversed (no need), nor with the player right before the camera (a wall behind Buzz pushes it in): it would cut him open.
+    const p = camera.position, near = !reversedDepthBuffer && !ctx.inside && p.distanceTo(ctx.avatar.pos) > 4 && p.y - collide.groundAt(p.x, p.z, p.y) > (camera.near > 0.3 ? 25 : 40) ? 1.2 : 0.3;
+    if (camera.near !== near && camera.near <= 1.2) { camera.near = near; camera.updateProjectionMatrix(); }
     camera.updateMatrixWorld();
     sky.position.copy(camera.position);
     scene.updateMatrixWorld();
@@ -390,35 +482,25 @@ async function main() {
     else { U.uCamPos.value.copy(camera.position); U.uTime.value = ctx.time; }
     if (ctx.state === 'play' || ctx.state === 'pause') focus.copy(ctx.avatar.pos);
     else { camera.getWorldDirection(fwd); focus.copy(camera.position).addScaledVector(fwd, 120); focus.y = t.heightAt(focus.x, focus.z); }
-    shadow.update(focus, camera);
+    if (!dead.has('shadow')) { try { shadow.update(focus, camera); } catch (e) { fault('shadow', e); } }
     skipSmall();
-    cells?.look(camera);
+    cells?.look(camera, ctx.quality.trees === 'simple' ? 350 : Infinity);
     renderer.render(scene, camera);
     input.endFrame();
   }
 
-  let last = performance.now();
+  let last = performance.now(), busy = 0;
   function loop(now) {
+    if (lost) return;
     requestAnimationFrame(loop);
     const ms = now - last;
     last = now;
-    frame(Math.min(0.1, Math.max(0, ms / 1000)));   // the first rAF stamp can precede last
-    // Auto quality: steer resolution from real frame times.
-    emaMs = emaMs * 0.95 + Math.min(ms, 100) * 0.05;
-    if (ctx.quality.auto && ctx.state === 'play') {
-      if (emaMs > 21) { slowFor += ms; fastFor = 0; } else if (emaMs < 14) { fastFor += ms; slowFor = 0; } else { slowFor = fastFor = 0; }
-      if (slowFor > 2000 && autoScale * 0.88 < 0.75 && ctx.quality.name !== 'low') {
-        // next preset down instead of a blurry picture: this session only (not saved), never with more pixels than before
-        slowFor = 0;
-        const pr0 = renderer.getPixelRatio();
-        Object.assign(ctx.quality, QUALITY[ctx.quality.name === 'high' ? 'medium' : 'low']);   // keeps ctx.quality.auto
-        shadow.configure(ctx.quality);
-        autoScale = 1; resize();
-        autoScale = Math.min(1, (pr0 * 0.88) / renderer.getPixelRatio()); resize();
-        ctx.emit('quality', ctx.quality);
-      } else if (slowFor > 2000 && autoScale > 0.55) { autoScale *= 0.88; slowFor = 0; resize(); }
-      if (fastFor > 5000 && autoScale < 1) { autoScale = Math.min(1, autoScale * 1.08); fastFor = 0; resize(); }
+    // Auto (core/quality.js). Before the frame: a canvas that changes its size is blank until something is drawn into it.
+    if (ctx.quality.auto && ctx.state === 'play' && !params.has('snap')) {
+      if (ctx.downtown?.state === 'loading' && (busy += ms) < 10000) auto.rest(2000);   // for its first seconds only: a slow computer loads for minutes
+      if (auto.frame(ms)) applyQuality();
     }
+    try { frame(Math.min(0.1, Math.max(0, ms / 1000))); } catch (e) { report('frame', e); }   // the first rAF stamp can precede last
   }
 
   // --------------------------------------------------------------- debug handles
@@ -445,7 +527,7 @@ async function main() {
     hour(h) { ctx.clock.hour = h; },
     play() { ctx.setState('play'); },
     mode(m) { ctx.avatar.setMode(m); },
-    frames(n = 1) { for (let i = 0; i < n; i++) frame(1 / 60); return n; },
+    frames(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) frame(dt); return n; },   // dt 0: nothing moves, the lists still fill
     bench(n = 120) {
       const px = new Uint8Array(4), glc = renderer.getContext();
       frame(1 / 60); glc.readPixels(0, 0, 1, 1, glc.RGBA, glc.UNSIGNED_BYTE, px);
@@ -472,9 +554,10 @@ async function main() {
   });
 
   // --------------------------------------------------------------- go
-  const startPlay = params.has('play') || params.has('cam') || !ctx.cameraDrivers.title;
-  ctx.avatar.pos.y = collide.groundAt(ctx.avatar.pos.x, ctx.avatar.pos.z);
+  const startPlay = back || params.has('play') || params.has('cam') || !ctx.cameraDrivers.title;
+  ctx.avatar.pos.y = collide.groundAt(ctx.avatar.pos.x, ctx.avatar.pos.z, spawn.y);   // (the door of a room lies under its building's roof)
   if (params.has('cam')) { const v = params.get('cam').split(',').map(Number); window.rb.cam(...v); }
+  if (begin && (died || tab.get('lost'))) { const off = ctx.on('state', ({ to }) => { if (to === 'play') { off(); ctx.ui.toast(`${died ? 'The game ran out of memory, so the graphics' : 'The graphics stopped, so they'} are on Low for this visit. You can change that in Settings.`, 7000); } }); }
   ctx.setState(startPlay ? 'play' : 'title');
   if (params.get('mode')) ctx.avatar.setMode(params.get('mode'));
   boot.set(0.97, 'Slow on first visit only');
@@ -487,7 +570,10 @@ async function main() {
   shadow.bake([...(ctx.ground?.far || []), ...(ctx.buildings?.far || []), ...[...ctx.landmarks.values()].filter((L) => L.meta?.far && L.group).map((L) => L.group)], farSet);
   shadow.bake([...still, ctx.layers.get('buildings'), ctx.layers.get('ground')].filter(Boolean));
   await breathe();
-  const squares = createCells(gl), wide = squares.cut([ctx.layers.get('signals'), ctx.layers.get('buildings'), ...(ctx.layers.get('ground')?.children || []).filter((o) => !/:tile:/.test(o.name))].filter(Boolean));   // (a tile changes its geometry with the distance)
+  // Far streets are then the paint on the ground (trees `Simple`), but for those on bridges, where there is none.
+  for (const o of [...(ctx.ground?.blocks || []).map((b) => b.m), ...(ctx.layers.get('signals')?.children || [])]) o.userData.thin = true;
+  const bridges = ctx.ground?.decks.map((d) => [d.ring.filter((_, i) => i % 2 === 0), d.ring.filter((_, i) => i % 2)].flatMap((v) => [Math.min(...v), Math.max(...v)])) || [];
+  const squares = createCells(gl), wide = squares.cut([ctx.layers.get('signals'), ctx.layers.get('buildings'), ...(ctx.layers.get('ground')?.children || []).filter((o) => !/:tile:/.test(o.name))].filter(Boolean), (b, o) => o.parent !== ctx.layers.get('signals') && bridges.some((d) => d[0] < b[3] && d[1] > b[0] && d[2] < b[5] && d[3] > b[2]));   // (a tile changes its geometry with the distance)
   small = small.filter((o) => !wide.has(o));
   // One frame of the game that draws nothing, so that everything stands where it belongs; then all there is, whatever
   // the view, goes to the graphics card a little at a time (warm.js) before the player looks round.
@@ -499,6 +585,7 @@ async function main() {
   if (shadow.target) await warm(shadow.worn(), shadow.camera, shadow.target).catch((e) => report('warm shadows', e));
   cells = squares;
   freeCanvases(renderer, still);
+  applyQuality();   // now without what the player has switched off
   shadow.redraw();
   frame(1 / 60);
   boot.set(1, 'Hive ready');
@@ -509,6 +596,8 @@ async function main() {
   requestAnimationFrame(loop);
   // Downtown in detail, loaded while you play. ?nodt: without it.
   if (!only && !params.has('nodt')) import('./regions/downtown.js').then((m) => { ctx.downtown = m.start(ctx, { shadow, farSet, updaters, small }); }).catch((e) => report('downtown', e));
+  // The streets of the far map, laid while you play. ?noor: without them.
+  if (!only && !params.has('noor')) import('./modules/outer_roads.js').then((m) => m.start(ctx, { cells: squares, updaters })).catch((e) => report('outer_roads', e));
   if (params.has('dbg')) {   // ?dbg: on-screen input and error readout for phones, where there is no console
     const d = document.body.appendChild(document.createElement('pre'));
     d.style.cssText = 'position:fixed;left:0;bottom:0;z-index:99;margin:0;padding:4px;max-width:100vw;white-space:pre-wrap;font:10px monospace;color:#0f0;background:rgba(0,0,0,.6);pointer-events:none';

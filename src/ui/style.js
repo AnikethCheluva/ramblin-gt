@@ -117,8 +117,8 @@ a.rb-mi { text-decoration: none; }
 /* ------------------------------------------------------------------ HUD (static: no animation runs in play) */
 .rb-hud { position: absolute; inset: 0; pointer-events: none; }
 /* HUD size (Settings): --ui is 1 to 1.5. Lengths in vw / vh inside these boxes are divided by it. */
-.rb-root { --ui: 1; }
-:is(.rb-readout, .rb-compass, .rb-scanbar, .rb-panels, .rb-mini, .rb-prompt, .rb-strip, .rb-hotbar, .rb-hint, .rb-banner, .rb-toasts, .rb-menuwrap, .rb-tele, .rb-pause-col, .rb-sheet, .rb-ed, .rb-inv-box, .rb-res-box, .rb-modal-box, .rb-map-head, .rb-map-legend, .rb-map-tip, .rb-map-card, .rb-mp, .rb-wp .l) { zoom: var(--ui); }
+.rb-root { --ui: 1; --low: 112px; }   /* --low: the lowest a prompt stands */
+:is(.rb-readout, .rb-compass, .rb-scanbar, .rb-panels, .rb-mini, .rb-prompt, .rb-ctl, .rb-hotbar, .rb-hint, .rb-banner, .rb-toasts, .rb-menuwrap, .rb-tele, .rb-pause-col, .rb-sheet, .rb-ed, .rb-inv-box, .rb-res-box, .rb-modal-box, .rb-map-head, .rb-map-legend, .rb-map-tip, .rb-map-card, .rb-mp, .rb-wp .l) { zoom: var(--ui); }
 .rb-compact :is(.rb-ro-coords, .rb-ro-tele, .rb-cmp-strip span:not(.c)) { display: none; }
 .rb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .rb-readout { position: absolute; top: calc(var(--rb-pad) + var(--sat)); left: calc(var(--rb-pad) + var(--sal)); width: 260px; padding: 12px 14px 11px; }
@@ -167,7 +167,7 @@ a.rb-mi { text-decoration: none; }
 .rb-mini-cap b { color: #fff; font-weight: 600; }
 
 /* prompt: the key is a honey cell */
-.rb-prompt { position: absolute; left: 50%; bottom: calc(max(17%, 112px) + var(--sab)); transform: translateX(-50%); display: none; align-items: center; gap: 12px; padding: 7px 18px 7px 9px; width: max-content; max-width: calc((100vw - 24px) / var(--ui)); text-align: center; font-size: 14px; font-weight: 600; letter-spacing: .04em; }
+.rb-prompt { position: absolute; left: 50%; bottom: calc(max(17%, var(--low)) + var(--sab)); transform: translateX(-50%); display: none; align-items: center; gap: 12px; padding: 7px 18px 7px 9px; width: max-content; max-width: calc((100vw - 24px) / var(--ui)); text-align: center; font-size: 14px; font-weight: 600; letter-spacing: .04em; }
 .rb-prompt::before { display: none; }
 .rb-prompt.show { display: flex; }
 /* a key being held: its cell fills from the bottom in 0.8 s */
@@ -208,9 +208,21 @@ a.rb-mi { text-decoration: none; }
 .rb-hb-name.on { opacity: 1; }
 .rb-touchui .rb-slot i { display: none; }
 
-.rb-strip { position: absolute; left: 50%; bottom: calc(98px + var(--sab)); transform: translateX(-50%); padding: 3px 12px; font-size: 12px; white-space: nowrap; color: #fff; background: var(--rb-plate); border-top: 1px solid var(--rb-rule); opacity: 0; transition: opacity .25s; }
-.rb-strip.on { opacity: 1; }
-.rb-touchui :is(.rb-strip, .rb-keyonly) { display: none; }
+/* the keys of this moment, under the hotbar: no box, only the caps have a ground of their own. What does not fit beside the
+   minimap (190) and the map credit (218, not zoomed) wraps out of sight, so the rows have the most needed first. */
+.rb-ctl { position: absolute; left: 50%; bottom: calc(5px + var(--sab)); transform: translateX(-50%); display: none; flex-wrap: wrap; justify-content: center; gap: 4px clamp(8px, (100vw / var(--ui) - 800px) / 20, 14px); height: 18px; overflow: hidden; padding: 0 4px;
+  width: max-content; max-width: calc(100vw / var(--ui) - 2 * max(190px, 218px / var(--ui)) - var(--sal) - var(--sar)); font-size: 12px; line-height: 18px; white-space: nowrap; color: rgba(255,255,255,.86);
+  text-shadow: 0 0 2px #001a33, 0 0 2px #001a33, 0 0 4px #001a33, 0 1px 5px #001a33; }
+.rb-ctl .new { color: #fff; }
+.rb-ctl b { display: inline-block; margin-right: 5px; padding: 0 4px; line-height: 15px; font-weight: 600; text-shadow: none; background: rgba(0,26,51,.66); border: 1px solid rgba(179,163,105,.45); transition: color 1.2s, border-color 1.2s; }
+.rb-ctl .new b { border-color: var(--rb-buzz); color: var(--rb-buzz); }
+@media (min-width: 600px) {   /* narrower, there is no room for it */
+.rb-ctl-on:not(.rb-touchui) .rb-ctl { display: flex; }
+.rb-ctl-on:not(.rb-touchui) { --low: 128px; }   /* the hotbar and what stands over it move up by a line */
+.rb-ctl-on:not(.rb-touchui) .rb-hotbar { bottom: calc(25px + var(--sab)); }
+.rb-ctl-on:not(.rb-touchui) .rb-fg { bottom: calc(102px + var(--sab)); }   /* field_goal.js */
+}
+.rb-touchui .rb-keyonly { display: none; }
 .rb-guide { width: 260px; max-width: 100%; }
 .rb-guide .a { margin-top: 7px; font-size: 14px; font-weight: 600; line-height: 1.5; }
 .rb-guide .w { margin-top: 3px; line-height: 1.6; color: var(--rb-t2); }
@@ -279,7 +291,7 @@ a.rb-mi { text-decoration: none; }
 .rb-bn-s { display: inline-block; padding: 3px 22px 5px; font-size: 12px; color: var(--rb-t2); letter-spacing: .06em; background: var(--rb-plate); clip-path: polygon(0 0, 100% 0, 95% 100%, 5% 100%); }
 .rb-bn-s:empty { display: none; }
 
-.rb-toasts { position: absolute; left: calc(12px + var(--sal)); right: calc(12px + var(--sar)); bottom: calc(max(17%, 112px) + 64px + var(--sab)); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+.rb-toasts { position: absolute; left: calc(12px + var(--sal)); right: calc(12px + var(--sar)); bottom: calc(max(17%, var(--low)) + 64px + var(--sab)); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
 .rb-toast { padding: 7px 14px 7px 30px; font-size: 12.5px; max-width: min(520px, 100%); }
 .rb-toast::before { left: 11px; top: 50%; width: 10px; height: 11.5px; margin-top: -5.75px; clip-path: var(--rb-hexclip); background: var(--rb-honey); }
 
@@ -394,6 +406,10 @@ a.rb-mi { text-decoration: none; }
 .rb-sheet section { padding: 14px 0; border-bottom: 1px solid rgba(179,163,105,.14); }
 .rb-sheet section:last-child { border-bottom: 0; }
 .rb-sheet .rb-k b { float: right; color: #fff; font-weight: 600; letter-spacing: .08em; }
+.rb-gfx { margin-top: 14px; }
+.rb-gfx .rb-k { letter-spacing: .1em; color: var(--rb-t2); }
+.rb-gfx .rb-note { margin-top: 5px; }
+.rb-gfx-h { margin: 0 0 6px; }
 .rb-note { font-size: 12px; color: var(--rb-t3); margin-top: 7px; }
 .rb-keys { width: 100%; border-collapse: collapse; font-size: 12px; }
 .rb-keys td { padding: 6px 0; border-bottom: 1px solid rgba(179,163,105,.12); vertical-align: top; }

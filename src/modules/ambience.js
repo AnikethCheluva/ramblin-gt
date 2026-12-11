@@ -129,7 +129,7 @@ export async function init(ctx) {
     set(N.out.gain, ctx.inside ? 0 : ctx.state === 'pause' ? 0.4 : 1, 0.25);
     const gust = 0.5 + 0.3 * Math.sin(t * 0.31) + 0.2 * Math.sin(t * 0.83 + 2);
     set(N.wind.g, LEVEL.wind * (0.4 + 0.6 * gust) * (1 + smooth(5, 60, up)), 1); set(N.gust.frequency, 280 + 240 * gust, 1);
-    const m = motorway(), busy = 0.75 + 0.25 * Math.cos(((h - 14) / 24) * TAU);
+    const m = motorway(), busy = ctx.quality.traffic ? 0.75 + 0.25 * Math.cos(((h - 14) / 24) * TAU) : 0;
     set(N.roar.g, LEVEL.roar * busy * Math.max(0, 1 - Math.max(0, m.d - 25) / 225) ** 2 * low); set(N.roar.p, panOf(m.dx, m.dz, m.d) * smooth(20, 80, m.d));
     if (night > 0.4) N.crickets ||= N.addCrickets();
     if (N.crickets) set(N.crickets.g, LEVEL.crickets * smooth(0.4, 1, night) * (0.3 + 0.7 * green) * low, 1);

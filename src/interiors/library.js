@@ -169,8 +169,8 @@ export async function build(ctx, kit) {
   const LX = -16.0, LZ0 = -21.0, LZ1 = -18.0;
   floorQ(LX, LZ0, E, LZ1, 0, C.conc, 'stone');
   ceilQ(LX, LZ0, E - 0.2, LZ1, 3.0, C.white, 'tile');
-  kit.wall(E - 0.2, LZ1 - 0.1, LX, LZ1 - 0.1 + 0, { h: 3.0, t: 0.2, color: '#E6E7E6' });
-  kit.wall(E - 0.2, LZ0 + 0.1, LX, LZ0 + 0.1, { h: 3.0, t: 0.2, color: '#E6E7E6' });
+  kit.wall(E - 0.2, LZ1 - 0.1, LX - 0.005, LZ1 - 0.1, { h: 3.0, t: 0.2, color: '#E6E7E6' });
+  kit.wall(E - 0.2, LZ0 + 0.1, LX - 0.005, LZ0 + 0.1, { h: 3.0, t: 0.2, color: '#E6E7E6' });
   for (const x of [-7, -10.5, -14]) kit.light(x, -19.5, { y: 2.98, w: 1.6, d: 0.25 });
   kit.sign('CROSLAND TOWER', E + 0.02, 3.1, -19.5, { yaw: PI / 2, w: 2.2, h: 0.4, bg: '#2B2D30', fg: '#FFFFFF' });
   kit.sign('PRICE GILBERT', LX - 0.02, 3.2, -19.5, { yaw: -PI / 2, w: 2.0, h: 0.38, bg: '#2B2D30', fg: '#FFFFFF' });
@@ -222,7 +222,7 @@ export async function build(ctx, kit) {
   railing(HX0, HZ1, HX1, HZ1, L1); railing(HX0, HZ0, HX1, HZ0, L1); railing(HX0, HZ1, HX0, HZ0, L1);
   for (const x of COLS) for (const z of [-2.0, -12.5]) kit.column(x, z, { y: L1, h: TOP - L1, r: 0.35, color: C.col });
   for (let x = E + 1.5; x < W - 0.5; x += 2.4) kit.light(x, -4.6, { y: TOP - 0.02, w: 0.09, d: 11.6 });
-  for (let x = E + 2.0; x < W - 1; x += 3.6) for (const z of [-13.6, -16.0]) kit.light(x, z, { y: L2 - 0.46, w: 1.2, d: 0.3 });
+  for (let x = E + 2.0; x < W - 1; x += 3.6) for (const z of [-13.6, -16.0]) kit.light(x, z, { y: L2 - 0.475, w: 1.2, d: 0.3 });
   // Long walnut tables parallel to the glass, black chairs; lounge seats in the cantilever strip.
   for (const x of [2.0, 9.0, 16.4, 23.0, 36.6, 43.4]) { studyTable(x, -4.7, 5.2, L1); if (x !== 23.0) studyTable(x, -7.6, 5.2, L1); }
   for (const x of [29.2]) studyTable(x, -4.7, 5.2, L1);
@@ -238,7 +238,7 @@ export async function build(ctx, kit) {
   const top = kit.stairs(E + 0.8, -4.9, { y: L1, w: 1.4, n: 22, rise: (L2 - L1) / 22, run: 0.3, yaw: 0, color: C.lightWood, kind: 'wood' });
   handrailZ(E + 1.52, -4.9, top.z, L1, L2);
   kit.slab(E, SR, W, MZ, { y: L2, t: 0.45, color: C.carpet, kind: 'carpet', under: C.white });
-  kit.box((E + W) / 2, L2 - 0.45, MZ + 0.03, W - E, 0.45, 0.06, C.fascia, { kind: 'wood', ao: [1, 1], bottom: true });   // wood fascia
+  kit.box((E + W) / 2, L2 - 0.45, MZ + 0.03, W - E, 0.445, 0.06, C.fascia, { kind: 'wood', ao: [1, 1], bottom: true });   // wood fascia
   railing(E + 1.55, MZ, W, MZ, L2);
   for (let x = E + 3.0; x < W - 1; x += 1.9) kit.shelf(x, SR + 0.25, { y: L2, w: 1.8, h: 2.2, yaw: PI, color: '#8A5A36' });
   for (const x of [6, 18, 30, 42]) studyTable(x, -14.6, 4.0, L2, '#7E3B4A', '#D8B98A');

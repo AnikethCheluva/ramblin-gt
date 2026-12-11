@@ -228,7 +228,7 @@ export function build(ctx, kit) {
   // the white sign band hung under the north gallery, brushed-metal letters
   kit.box(7.5, 3.25, -25.3, 17, 1.1, 0.3, C.white, { ao: [1, 1], bottom: true });
   kit.sign('CHRISTOPHER W. KLAUS', 9.2, 4.02, -25.14, { yaw: Math.PI, w: 5.6, h: 0.5, bg: C.white, fg: '#8D9399', font: '600 46px Georgia, "Times New Roman", serif' });
-  kit.sign('ADVANCED COMPUTING BUILDING', 9.2, 3.55, -25.14, { yaw: Math.PI, w: 6.4, h: 0.55, bg: C.white, fg: '#8D9399', font: '600 50px Georgia, "Times New Roman", serif' });
+  kit.sign('ADVANCED COMPUTING BUILDING', 9.2, 3.55, -25.137, { yaw: Math.PI, w: 6.4, h: 0.55, bg: C.white, fg: '#8D9399', font: '600 50px Georgia, "Times New Roman", serif' });
   // east wall: doors to the labs, with the sign over them
   door2(X1 - 0.06, -14.5, -Math.PI / 2);
   kit.sign('TO RESTROOMS, LABS AND OFFICES', X1 - 0.08, 2.85, -14.5, { yaw: -Math.PI / 2, w: 2.8, h: 0.26, bg: '#3A3F44', fg: '#F2F2EE' });

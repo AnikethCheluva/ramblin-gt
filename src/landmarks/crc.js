@@ -593,12 +593,12 @@ export function geoBuilder() {
         face(q[0], q[1], q[2], nm); face(q[0], q[2], q[3], nm);
       }
     },
-    // Upright cone / pyramid (sides only).
+    // Cone / pyramid (sides only); y1 under y0: it hangs point down.
     cone(x, z, y0, y1, r, sides, c, k) {
       for (let i = 0; i < sides; i++) {
         const a0 = (i / sides) * Math.PI * 2, a1 = ((i + 1) / sides) * Math.PI * 2, am = (a0 + a1) / 2;
         const p0 = [x + Math.cos(a0) * r, y0, z + Math.sin(a0) * r], p1 = [x + Math.cos(a1) * r, y0, z + Math.sin(a1) * r];
-        const n = norm([Math.cos(am), r / Math.max(0.01, y1 - y0), Math.sin(am)]);
+        const n = norm([Math.cos(am), r / (y1 - y0 || 0.01), Math.sin(am)]);
         face(vert(p0, n, c, k, 0, y0, 0), vert(p1, n, c, k, 0, y0, 0), vert([x, y1, z], n, c, k, 0, y1, 0), n);
       }
     },

@@ -1059,7 +1059,7 @@ export async function build(ctx) {
   // Leader clustering on each part's box centre: one mesh per cluster, parts kept in build order.
   const clusters = [];
   const clusterAt = (x, z) => {
-    let c = clusters.find((q) => Math.hypot(q.x - x, q.z - z) < 90);
+    let c = clusters.find((q) => Math.hypot(q.x - x, q.z - z) < 260);
     if (!c) clusters.push(c = { x, z, parts: [], pools: [] });
     return c;
   };

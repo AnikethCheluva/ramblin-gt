@@ -17,6 +17,7 @@
 //   avatar.buffs: Map name -> { speedMul, until (ctx.time seconds) }. Walking speed is multiplied by all of them.
 import * as THREE from 'three';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { tick } from '../core/reap.js';
 
 const D = Math.PI / 180;
 const clamp = THREE.MathUtils.clamp;
@@ -275,7 +276,7 @@ export async function init(ctx) {
   // ---------------------------------------------- the shared character mesh
   // Three textures share one array and take turns, so a frame never rewrites a texture the GPU may still be reading.
   let cap = 8, data, texs, turn = 0;
-  const uChars = { value: null };
+  const uChars = { value: null }, uFlood = { value: 0 };
   function makeTextures(rows) {
     const d = new Float32Array(TW * rows * 4);
     if (data) d.set(data);
@@ -317,12 +318,12 @@ bool chOn(float code, vec4 s0, float s4) {
   vDisc = disc ? vec3(position.xz, r1.y) : vec3(0.0, 0.0, 1.0);
   vCol = disc ? vec3(0.0) : texelFetch(uChars, ivec2(${COL0} + int(aPart.y + 0.5), row), 0).rgb;`;
   const opts = {
-    vertexPars, vertexMain, uniforms: { uChars }, blending: THREE.CustomBlending,
+    vertexPars, vertexMain, uniforms: { uChars, uFlood }, blending: THREE.CustomBlending,
     // Paths and streets can be drawn up to 10 cm over the ground a student or a bus stands on: bring the disc nearer along
     // the line of sight, as if it lay that much higher, so it clears them and stays where it is on the screen.
     vertexWorld: 'if (disc) wp.xyz += (uCamPos - wp.xyz) * min(0.1 / max(uCamPos.y - wp.y, 0.01), 0.2);',
-    fragmentPars: 'varying vec3 vCol; varying vec3 vDisc;',
-    fragmentMain: 'albedo = vCol; alpha = abs(vDisc.z) * (1.0 - smoothstep(0.2, 1.0, length(vDisc.z < 0.0 ? vDisc.xy * vDisc.xy : vDisc.xy)));',
+    fragmentPars: 'varying vec3 vCol; varying vec3 vDisc; uniform float uFlood;',
+    fragmentMain: 'albedo = vCol; emissive = vCol * uFlood * uNight; alpha = abs(vDisc.z) * (1.0 - smoothstep(0.2, 1.0, length(vDisc.z < 0.0 ? vDisc.xy * vDisc.xy : vDisc.xy)));',
   };
   // Two materials, one GL program: three keys programs on "opaque", so the students blend too, as (1, 0) = a plain write.
   const mat = ctx.look.litMaterial(opts), contactMat = ctx.look.litMaterial({ ...opts, depthWrite: false, polygonOffset: [-2, -8] });
@@ -388,7 +389,7 @@ bool chOn(float code, vec4 s0, float s4) {
     const c = {
       slot, object: new THREE.Group(), look: null, paint: new Float32Array((DISC * 3 - COL0) * 4),
       phase: Math.random(), t: Math.random() * 60, speed: 0, moveW: 0, runW: 0, airW: 0, airT: 0, air: false, vy: 0,
-      landT: 9, landK: 0, lean: 0, roll: 0, yaw: 0, step: false, hidden: true, pelvisY: 0.93, rot: new Float32Array(NJ * 3),
+      landT: 9, landK: 0, lean: 0, roll: 0, yaw: 0, step: false, over: null, after: null, hidden: true, pelvisY: 0.93, rot: new Float32Array(NJ * 3),
       update(dt, speed = 0, airborne = false, vy) { animate(c, dt, speed, airborne, vy); },
       setLook(l) { c.look = normLook(l); writeLook(c.paint, c.look); return c.look; },
       dispose() { if (!chars.delete(c)) return; free.push(slot); c.object.removeFromParent(); },
@@ -497,6 +498,7 @@ bool chOn(float code, vec4 s0, float s4) {
       c.roll += (roll - c.roll) * (1 - Math.exp(-6 * dt));
       c.yaw = yaw; c.hidden = false;
       pose(c);
+      c.over?.(c);   // football_stage.js: another pose, and (after) what the joints carry
       const r = c.rot, row = top++, base = row * TW * 4;
       d.set(c.paint, base + COL0 * 4);
       for (let j = 0; j < NJ; j++) {
@@ -508,6 +510,7 @@ bool chOn(float code, vec4 s0, float s4) {
         d[o + 4] = m[1]; d[o + 5] = m[5]; d[o + 6] = m[9]; d[o + 7] = m[13];
         d[o + 8] = m[2]; d[o + 9] = m[6]; d[o + 10] = m[10]; d[o + 11] = m[14];
       }
+      c.after?.(mJ);
       // the contact shadow: none on a seat (riders hold landT at 0), smaller and fainter up to a 1.5 m jump, gone by 80 m
       const x = w[12], y = w[13], z = w[14], far = Math.hypot(x - camera.position.x, z - camera.position.z), lift = c.air ? Math.max(0, y - col.groundAt(x, z, y)) / 1.5 : 0;
       const a = c.landT === 0 ? 0 : 0.45 * Math.max(0, 1 - lift) * (1 - smooth(50, 80, far));
@@ -532,7 +535,7 @@ bool chOn(float code, vec4 s0, float s4) {
     ctx.renderer.initTexture(t);                                          // upload now, outside any render pass
   }
 
-  ctx.characters = { make, randomLook, LOOK_OPTIONS, near: 0, get count() { return chars.size; }, get texture() { return uChars.value; } };
+  ctx.characters = { make, flood: uFlood, randomLook, LOOK_OPTIONS, sync, near: 0, get count() { return chars.size; }, get texture() { return uChars.value; } };
 
   // ---------------------------------------------- the player
   const player = make(A.look || DEFAULT_LOOK);
@@ -811,6 +814,7 @@ bool chOn(float code, vec4 s0, float s4) {
       player.update(dt, hs, walking && !A.grounded, walking ? A.vel.y : 0);
       if (player.step && walking) footstep(0.5 + hs / 8);
       if (ctx.state !== 'play' && ctx.state !== 'pause') sync();          // title / editor cameras are not ours: NPCs lag a frame
+      tick(ctx, dt);
     },
   };
 }

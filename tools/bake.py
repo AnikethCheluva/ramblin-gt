@@ -9,11 +9,14 @@ python3 tools/bake.py            everything
 python3 tools/bake.py terrain    terrain only: rewrites terrain.bin.gz and world.json's "terrain"/"h0", keeps the rest
 python3 tools/bake.py world      world.json only: keeps terrain.bin.gz as it is
 python3 tools/bake.py pack       only repacks world.json and terrain.bin.gz
+python3 tools/bake.py motorway   only the motorways: cuts their bridges out of the ways and levels the ground under the rest (motorways())
+python3 tools/bake.py streets    only the streets round downtown that the campus pull does not have (outer_streets())
 python3 tools/bake.py downtown   the second detailed region (fetch.DOWNTOWN) alone: data/downtown.<hash>.bin.gz and its name
                                  in src/regions/downtown.data.js. world.json and the terrain stay as they are.
 """
 import gzip, json, math, os, re, sys, zlib
 from array import array
+from itertools import accumulate
 
 from PIL import Image
 from shapely.geometry import LineString, Point, Polygon, MultiPolygon
@@ -166,6 +169,43 @@ def write(world):
     pack()
 
 
+# The streets the Atlanta Streetcar runs in between the two packs (x 1581 to 2124; its LOOP in src/downtown/streetcar.js keeps
+# 2.8 m right of their middle), and the asphalt under its turn out of Edgewood Ave: id, kind, name, width and line (dm).
+TRACK_STREETS = [
+    ("hand1", "tertiary", "Auburn Avenue Northeast", 110, [14400, 21133, 15808, 21148, 16569, 21151, 17126, 21158, 17919, 21164, 19186, 21182, 20117, 21189, 20738, 21196, 21236, 21196]),
+    ("hand2", "residential", "Jackson Street Northeast", 110, [21236, 21196, 21251, 21462, 21249, 21814, 21246, 22046, 21230, 22447]),
+    ("hand3", "service", "", 46, [21043, 22460, 21100, 22447, 21172, 22408, 21226, 22352, 21252, 22299, 21265, 22248, 21271, 22172]),
+]
+
+
+def outer_streets(world):
+    """The campus pull has the arterials alone in some squares round downtown: the side streets there come from the packs of the
+    detailed regions, which reach past their own rectangle. A region's pack (its json in data/) need not be there: what an
+    earlier run took from it stays. (It can run again.)"""
+    has, n, g = {re.split("[_~]", r["id"])[0] for r in world["roads"]}, 0, world["terrain"]
+    inside = lambda b, x, z: b[0] * 10 < x < b[2] * 10 and b[1] * 10 < z < b[3] * 10
+    land = (g["x0"], g["z0"], g["x0"] + g["dx"] * (g["nx"] - 1), g["z0"] + g["dx"] * (g["nz"] - 1))
+    boxes = {"downtown": DOWNTOWN, "eastside": (2400, -900, 3680, 2640)}
+    for name in boxes:
+        f, new = os.path.join(ROOT, "data", name + ".json"), set()
+        for r in json.load(open(f))["roads"] if os.path.exists(f) else []:
+            key = re.split("[_~]", r["id"])[0]     # ("_1": the region's bake cut the way)
+            p = list(zip(r["p"][::2], r["p"][1::2]))
+            if key in has or r["k"] not in VEHICLE or not any(inside(land, x, z) and not any(inside(b, x, z) for b in boxes.values()) for x, z in p):
+                continue
+            q = {k: v for k, v in r.items() if k != "lo"}
+            if r["id"] == "w1118731507_1":      # Auburn Ave: from here on TRACK_STREETS has it, as wide as the track needs
+                q["p"] = r["p"][:4] + TRACK_STREETS[0][4][:2]
+            world["roads"].append(q)
+            new.add(key)
+            n += 1
+        has |= new
+    for i, k, name, w, p in TRACK_STREETS:
+        if i not in has:
+            world["roads"].append({"id": i, "k": k, "p": p, **({"n": name, "ln": 2} if name else {}), "s": "asphalt", "w": w})
+    print("streets round downtown:", n)
+
+
 if sys.argv[1:] == ["pack"]:
     pack()
     sys.exit()
@@ -173,6 +213,7 @@ if sys.argv[1:] == ["terrain"]:
     bake_terrain()
     w = json.load(open(os.path.join(OUT, "world.json")))
     w["terrain"], w["h0"] = GRID, H0
+    level(w)
     write(w)
     sys.exit()
 
@@ -192,6 +233,200 @@ def num(v):
     if m.group(2) in ("ft", "feet", "'"):
         x *= 0.3048
     return x
+
+
+VEHICLE = {"motorway", "trunk", "primary", "secondary", "tertiary", "residential", "unclassified", "service", "living_street",
+           "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link", "busway", "road"}
+
+
+# The motorways' own heights: OSM way -> [1 for each point on a bridge, heights (dm) every 10 m along the way and at its end],
+# tracked through the 3DEP lidar (GA_Statewide_B2_2018: ground and bridge deck points near the centre line, the jumps and the
+# gaps under other decks left out). None for the trench (src/core/trench.js has its profile).
+MOTORWAY_Y = json.load(open(os.path.join(RAW, "motorway_y.json")))
+TRENCH = (440, -1440, 900, 570)     # trench.js shapes the ground in here (from z 590 it blends into this)
+BY_HAND = (600, 480, 960, 1080)     # ground.js has the bridges round Spring St and Williams St from photographs
+LEDGE = {"w38976050"}               # a ramp on a ledge over the lanes that the 5 m grid cannot hold: a deck solid to the ground
+PAD = 5                             # metres past the pavement that lie level with it: no 5 m triangle that rises reaches it
+
+
+def motorways(world, H):
+    """Splits each motorway way where it goes on or off a bridge ("br", and "y": the deck's height at both ends, dm, and 1 if it is solid; a deck is
+    one straight plank, so a curved or humped one is several), and levels the ground across the pavement of the rest. The bare
+    earth has neither: it falls away at the abutments, humps under other decks and tilts with the bank. (It can run again on
+    what it made: the pieces are joined first.)"""
+    g = world["terrain"]
+    X0, Z0, DX, NX, NZ = g["x0"], g["z0"], g["dx"], g["nx"], g["nz"]
+    inbox = lambda b, x, z: b[0] < x < b[2] and b[1] < z < b[3]
+    roads, beds = [], []
+    for r in world["roads"]:            # join what an earlier run cut
+        if "~" in r["id"]:
+            roads[-1]["p"] += r["p"][2:]
+        else:
+            roads.append(r)
+    out = []
+    for r in roads:
+        if r["id"] not in MOTORWAY_Y:
+            out.append(r)
+            continue
+        on, y = MOTORWAY_Y[r["id"]]
+        v = [(r["p"][i] / 10, r["p"][i + 1] / 10) for i in range(0, len(r["p"]), 2)]
+        s = [0.0]
+        for a, b in zip(v, v[1:]):
+            s.append(s[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+        S = [min(10.0 * i, s[-1]) for i in range(len(y) - 1)] + [s[-1]]
+
+        def at(d):
+            i = next(i for i in range(len(v) - 1) if d <= s[i + 1] + 1e-6)
+            t = (d - s[i]) / ((s[i + 1] - s[i]) or 1)
+            return v[i][0] + (v[i + 1][0] - v[i][0]) * t, v[i][1] + (v[i + 1][1] - v[i][1]) * t
+
+        def yat(d):
+            i = next(i for i in range(len(S) - 1) if d <= S[i + 1] + 1e-6)
+            return y[i] + (y[i + 1] - y[i]) * (d - S[i]) / ((S[i + 1] - S[i]) or 1)
+        hand, dt = any(inbox(BY_HAND, *q) for q in v), any(inbox(DOWNTOWN, *q) for q in v)
+        up = []
+        for d, h in zip(S, y):
+            x, z = at(d)
+            i, j = round((x - X0) / DX), round((z - Z0) / DX)
+            near = [H[q][p] for q in range(j - 2, j + 3) for p in range(i - 2, i + 3)] if 2 <= i < NX - 2 and 2 <= j < NZ - 2 else [h]
+            up.append((h - near[len(near) // 2], h - min(near)))
+        # (a bridge over a hollow the grid fills is none here, unless the road below is right beside it)
+        deck = [c == "1" and (u > 4 or v > 60) or u > 10 for c, (u, v) in zip(on, up)]
+        if hand or dt:                      # (downtown's pack has its ways whole)
+            deck = [r["id"] in LEDGE] * len(S)
+        for i in range(1, len(S) - 1):      # no plug of earth between two decks, no plank on the ground
+            if not deck[i] and any(deck[max(0, i - 2):i]) and any(deck[i + 1:i + 3]):
+                deck[i] = True
+        runs = []
+        for i, f in enumerate(deck):
+            if f:
+                a, b = max(0, i - 1), min(len(S) - 1, i + 1)
+                if runs and a <= runs[-1][1]:
+                    runs[-1][1] = b
+                else:
+                    runs.append([a, b])
+
+        def planks(a, b):
+            """[a, b] in pieces whose straight line, seen along the straight line between their ends, is within 25 cm of y."""
+            (ax, az), (bx, bz) = at(a), at(b)
+            L = math.hypot(bx - ax, bz - az)
+            worst = (0, 0)
+            n = int((b - a) // 5)
+            for q in range(1, n):
+                d = a + (b - a) * q / n
+                x, z = at(d)
+                t = ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / (L * L or 1)
+                worst = max(worst, (abs(yat(a) + (yat(b) - yat(a)) * t - yat(d)), d))
+            if worst[0] <= 2.5 and L > 0.97 * (b - a) or b - a < 24:
+                return [(a, b)]
+            m = (a + b) / 2
+            return planks(a, m) + planks(m, b)
+        cuts, d = [], 0.0
+        for a, b in runs:
+            if S[a] > d:
+                cuts.append((d, S[a], 0))
+            cuts += [(q, w, 1) for q, w in planks(S[a], S[b])]
+            d = S[b]
+        if d < s[-1] - 0.01:
+            cuts.append((d, s[-1], 0))
+        for n, (a, b, f) in enumerate(cuts):
+            pts = [at(a)] + [q for q, d in zip(v, s) if a + 0.5 < d < b - 0.5] + [at(b)]
+            q = {**r, "id": r["id"] + ("~%d" % n if n else ""), "p": [dm(c) for xy in pts for c in xy]}
+            q.pop("y", None)
+            q.pop("tn", None)               # (a "tunnel" is the open road under a wide deck: Piedmont Ave at Ralph McGill Blvd)
+            if not hand and not dt:
+                q.pop("br", None)
+            if f:
+                q.update(br=1, y=[round(yat(a)), round(yat(b))] + [1] * (r["id"] in LEDGE), ly=q.get("ly") or 1)
+            out.append(q)
+            if not f and not q.get("br") and not q.get("tn"):
+                ds = [a] + [d for d in S if a < d < b] + [b]
+                beds.append((q, [(*at(d), yat(d)) for d in ds]))
+    world["roads"] = out
+    # What keeps its ground beside the pavement: streets, and the ground where their bridges start.
+    keep = {}                           # vertex -> how far off a motorway's pavement it must lie for that
+    for r in sorted(out, key=lambda r: "br" in r):     # bridges last: a street's bridge can reach out to its bank
+        if r["k"].startswith("motorway") or r.get("tn") or r["k"] not in VEHICLE:
+            continue
+        p, hw = [c / 10 for c in r["p"]], r["w"] / 20 + 0.5
+        n = len(p)
+        segs = [p[i:i + 4] for i in range(0, n - 2, 2)]
+        if r.get("br"):
+            segs = []
+            for a, b in ((0, 2), (n - 2, n - 4)):
+                L = math.hypot(p[b] - p[a], p[b + 1] - p[a + 1]) or 1
+                segs.append([p[a], p[a + 1], p[a] - (p[b] - p[a]) / L * 20, p[a + 1] - (p[b + 1] - p[a + 1]) / L * 20])
+        for ax, az, bx, bz in segs:
+            for i, j, d, t in reach(ax, az, bx, bz, hw, g):
+                keep[i, j] = 3.6 if r.get("br") and (t < 0.5 or (i, j) not in keep) else 0.5
+    ends = {}
+    for r in out:
+        if r["k"].startswith("motorway"):
+            for e in (tuple(r["p"][:2]), tuple(r["p"][-2:])):
+                ends[e] = ends.get(e, 0) + 1
+    bed = {}
+    for r, q in beds:
+        e = r["w"] / 20 + (1.8 if r["k"] == "motorway" else 0.6)
+        L = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(q, q[1:]))
+        e0, e1 = ends[tuple(r["p"][:2])] < 2, ends[tuple(r["p"][-2:])] < 2     # a ramp eases into the street it ends on
+        d = 0
+        for (ax, az, ya), (bx, bz, yb) in zip(q, q[1:]):
+            l = math.hypot(bx - ax, bz - az)
+            for i, j, o, t in reach(ax, az, bx, bz, e + PAD, g):
+                c = d + l * t
+                w = min(1, (c / 12 if e0 else 1), ((L - c) / 12 if e1 else 1))
+                bed.setdefault((i, j), []).append((o - e, ya + (yb - ya) * t, w))
+            d += l
+    n = 0
+    for (i, j), b in bed.items():
+        x, z = X0 + i * DX, Z0 + j * DX
+        o, y, w = min(b)
+        low = min(b, key=lambda q: q[1] + (q[0] > (3.6 if (x, z) in ((780, 860), (785, 860)) else 1.5)) * 1e4)
+        if low[1] < y - 30:             # a ramp that starts on the bank right over another: the one below wins
+            o, y, w = low
+        on = [(-q[0], q[1]) for q in b if q[0] < 0 and q[1] < y + 30]
+        if on:                          # several carriageways: their mean, weighted by how far inside each it lies
+            y = sum(a * h for a, h in on) / sum(a for a, h in on)
+        if inbox(TRENCH, x, z) or o > keep.get((i, j), 9e9):
+            continue
+        h = H[j][i] + w * (y - H[j][i])
+        n += round(h) != H[j][i]
+        H[j][i] = round(h)
+    print("motorways", len(out) - len(roads), "cuts", sum("y" in r for r in out), "planks", n, "heights")
+
+
+def reach(ax, az, bx, bz, e, g):
+    """The grid's vertices within e metres of a piece of line: column, row, distance, place along it (0 to 1)."""
+    dx, dz, G = bx - ax, bz - az, g["dx"]
+    L2 = dx * dx + dz * dz or 1
+    for j in range(max(0, math.ceil((min(az, bz) - e - g["z0"]) / G)), min(g["nz"] - 1, math.floor((max(az, bz) + e - g["z0"]) / G)) + 1):
+        for i in range(max(0, math.ceil((min(ax, bx) - e - g["x0"]) / G)), min(g["nx"] - 1, math.floor((max(ax, bx) + e - g["x0"]) / G)) + 1):
+            x, z = g["x0"] + i * G, g["z0"] + j * G
+            t = min(1, max(0, ((x - ax) * dx + (z - az) * dz) / L2))
+            d = math.hypot(ax + dx * t - x, az + dz * t - z)
+            if d < e:
+                yield i, j, d, t
+
+
+def level(world):
+    """motorways() on data/terrain.bin.gz."""
+    g, n = world["terrain"], world["terrain"]["nx"]
+    d = array("h", gzip.open(os.path.join(OUT, "terrain.bin.gz")).read())
+    if sys.byteorder != "little":
+        d.byteswap()
+    H = [list(accumulate(d[j * n:j * n + n])) for j in range(g["nz"])]
+    motorways(world, H)
+    d = array("h", [b - a for r in H for a, b in zip([0] + r, r)])
+    if sys.byteorder != "little":
+        d.byteswap()
+    put("terrain.bin.gz", gzip.compress(d.tobytes(), 9, mtime=0))
+
+
+if sys.argv[1:] in (["motorway"], ["streets"]):
+    w = json.load(open(os.path.join(OUT, "world.json")))
+    level(w) if sys.argv[1] == "motorway" else outer_streets(w)
+    write(w)
+    sys.exit()
 
 
 # ------------------------------------------------------------------ OSM
@@ -539,8 +774,6 @@ WIDTH_ID = {9245986: 7, 303454533: 7, 1072133831: 7, 41679635: 7, 41604183: 7, 3
             9278026: 10.3, 75359070: 10.3, 1064344685: 10.3, 1442134058: 10.3,
             959690884: 10.2,      # Peachtree St, 10th St to Ponce (Esri: 10.5 m at 3rd)
             1534659926: 2, 1534659927: 2}   # Juniper St's bike lane
-VEHICLE = {"motorway", "trunk", "primary", "secondary", "tertiary", "residential", "unclassified", "service", "living_street",
-           "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link", "busway", "road"}
 WIDE = {"motorway", "motorway_link", "trunk", "trunk_link"}
 LANE_W = 3.1     # urban travel lane (10-11 ft)
 BIKE_W, PARK_W = 1.5, 2.2   # added per side: bike lane (its line sits this far in from the kerb), parallel parking lane
@@ -1168,4 +1401,6 @@ if sys.argv[1:] == ["world"]:
         print("kept terrain grid", old["terrain"], "- fetch.GRID is", GRID, "- run python3 tools/bake.py to rebake it")
 else:
     bake_terrain()
+level(world)
+outer_streets(world)
 write(world)

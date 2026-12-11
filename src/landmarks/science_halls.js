@@ -61,7 +61,7 @@ function howey(ctx, h) {
   for (const r of h.ribs(a, b, 5, LOW, BEAM, 0.8, 0.8, S.red, -0.5)) h.collide(r, BEAM, LOW, { walkable: false });
 
   // ---- lecture wing: blank blocks at both ends, the recessed entrance between them
-  const W0 = -81.8, T2 = 17.3, MID = 15.2, N = -322.4, SO = -287.9, floor = 8.4, B2 = 11.7;
+  const W0 = -81.8, T2 = 17.3, MID = 15.2, N = -322.4, SO = -287.9, floor = 8.45, B2 = 11.7;
   h.block(ccw([W0, -338.3, -58.4, -338.4, -58.5, N, W0, N]), LOW, T2, S.red, CAP);
   const south = ccw([W0, SO, -59, SO, -59.8, -272, -82.3, -272.6]);
   h.block(south, LOW, T2, S.red, CAP);

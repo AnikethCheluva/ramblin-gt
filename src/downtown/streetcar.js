@@ -150,7 +150,7 @@ export async function build(ctx) {
   const side = (i, o, y) => { i = at(i); return [X[i] - DZ[i] * o, y, Z[i] + DX[i] * o]; };   // o metres right of the middle
   const yAt = (i, o) => { i = at(i); return Y[i] + (o < 0 ? (YL[i] - Y[i]) * (-o / SLAB) : (YR[i] - Y[i]) * (o / SLAB)); };
   // pieces as long as the street stays flat and straight to 2.5 cm (12 samples at most)
-  const bars = [[-SLAB, SLAB, 0.012, C.slab], [-0.79, -0.645, 0.03, C.rail], [0.645, 0.79, 0.03, C.rail]];
+  const bars = [[-SLAB, SLAB, 0.03, C.slab], [-0.79, -0.645, 0.045, C.rail], [0.645, 0.79, 0.045, C.rail]];   // (3 cm: the asphalt may bulge that much between two samples)
   const fits = (a, b) => {
     for (let k = a + 1; k < b; k++) {
       const f = (k - a) / (b - a), x = X[at(a)] + (X[at(b)] - X[at(a)]) * f, z = Z[at(a)] + (Z[at(b)] - Z[at(a)]) * f, i = at(k);
@@ -308,6 +308,8 @@ export async function build(ctx) {
   if (abs(aS.y) > 0.01 && (aS.x < 1.5)) { float o = aCar.x * step(0.0, aCar.y * sign(position.x)); transformed.z += aS.y * sign(position.x) * o; }   // the door leaves
   if (aS.x > 2.5 && aS.x < 4.5) vS.y = abs(aS.x - 3.0) < 0.5 ? aCar.z : 1.0 - aCar.z;   // head lamps in front, tail lamps behind
 #endif`,
+    // the track as the streets' layers (ground.js): nearer than the asphalt it lies on, however far off
+    vertexWorld: '#ifndef USE_INSTANCING\nwp.xyz = mix(wp.xyz, uCamPos, 0.0015);\n#endif',
     fragmentPars: 'varying vec3 vS; uniform sampler2D uWords;',
     fragmentMain: `
   int k = int(vS.x + 0.5);

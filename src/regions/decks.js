@@ -127,6 +127,8 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T) {
     return g;
   }
 
+  let lane = () => false;   // (ax, az, bx, bz, y0, y1): a motorway lane passes that line (modules/highway.js)
+
   // What carries them: undersides, edges, parapets, columns, abutments. vert(x, y, z, u, v, hw, code, colour) adds a corner
   // to ground.js's deck mesh and returns its number, tri(a, b, c) a triangle. bents: [x, z, ux, uz, half width] across streets;
   // clear(x, z): no street or track there. crosses(x, z, ux, uz, d): a street or its sidewalk runs on
@@ -149,6 +151,7 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T) {
       for (let k = 0; k < 3; k++) { const n = (k + 1) % 3; if (r[k] > 0 !== r[n] > 0) { const f = r[k] / (r[k] - r[n]); p.push(t[k * 2] + (t[n * 2] - t[k * 2]) * f, t[k * 2 + 1] + (t[n * 2 + 1] - t[k * 2 + 1]) * f); } }
       if (p.length < 4 || Math.hypot(p[2] - p[0], p[3] - p[1]) < 0.05) continue;
       const [ax, az, bx, bz] = p, ya = over(ax, az) - SLAB, yb = over(bx, bz) - SLAB;
+      if (lane(ax, az, bx, bz, Math.min(low(ax, az), low(bx, bz)) - 2, Math.max(ya, yb))) continue;   // the Connector runs on under the region's edge
       face(ax, az, bx, bz, low(ax, az) - 0.3, low(bx, bz) - 0.3, ya, yb, C.side);
       collide.addPolygon(thin(ax, az, bx, bz, 0.3), { top: Math.min(ya, yb), bottom: Math.min(low(ax, az), low(bx, bz)) - 0.5, id: 'ground:abutment', walkable: false });
     }
@@ -202,7 +205,7 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T) {
     const put = new Set(), near = (x, z, r) => { for (let i = Math.floor((x - r) / 8); i <= Math.floor((x + r) / 8); i++) for (let j = Math.floor((z - r) / 8); j <= Math.floor((z + r) / 8); j++) if (put.has(i * 1e4 + j)) return true; return false; };
     const column = (x, z) => {
       const yb = over(x, z) - SLAB, yg = low(x, z) - 0.4;
-      if (!on(x, z) || yb - yg < 2.6 || !clear(x, z)) return;
+      if (!on(x, z) || yb - yg < 2.6 || !clear(x, z) || lane(x, z, x, z, yg - 2, yb)) return;
       const ring = [0, 1, 2, 3, 4, 5].map((k) => [x + 0.5 * Math.cos((k * Math.PI) / 3), z + 0.5 * Math.sin((k * Math.PI) / 3)]);
       ring.forEach(([a, b], k) => { const [c, d] = ring[(k + 1) % 6]; face(a, b, c, d, yg, yg, yb, yb, C.side); });
       collide.addCircle?.(x, z, 0.5, { top: yb, bottom: yg, id: 'ground:pier', walkable: false });
@@ -222,5 +225,5 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T) {
     }
     for (let z = z0 + 9; z < z0 + nz * CS; z += 18) for (let x = x0 + 9; x < x0 + nx * CS; x += 18) { if (due()) await rest(); if (on(x, z) && !near(x, z, 12)) column(x, z); }
   }
-  return { upper, low, on, over, topGeometry, build, rings };
+  return { upper, low, on, over, topGeometry, build, rings, lane: (f) => { lane = f; } };
 }

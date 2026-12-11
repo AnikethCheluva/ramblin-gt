@@ -39,6 +39,7 @@ The Mac was so busy that the bots of the larger runs sent fewer poses than they 
 - In a crowd each player gets the 12 nearest who move at the full rate (10 times a second), the next 18 five times, and everybody else within 60 m 3 times. Farther away it is every 2 seconds.
 - One visit costs the newcomer 13 kB and all others together 17 kB when 100 are in.
 - A live party game (Nav vs Willage) costs each member about 5 MB an hour.
+- 96 players in 12 parties that keep changing teams and rounds get 65 kB/s of party lists in all: a change goes at once only to the party it is about, to the others every 5 s.
 - A page from before the compact stream costs about 55 MB an hour. They are gone after a reload.
 - The server killed with 60 players: all are back 33 s after it.
 - Twenty connections that send rubbish are cut off; those who play beside them notice nothing.

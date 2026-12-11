@@ -253,7 +253,7 @@ export async function build(ctx) {
   // A dark bronze metal box spanning the 6.5 m gap on the north side, glazed at both ends, open below. No south
   // face: it would be coplanar with Van Leer's north wall.
   const gS = ctx.heightAt(8, -177.4), SB0 = Math.max(Y0 + 2 * FF, gS + 3.0), SB1 = SB0 + 4.0;
-  G.box(-5.3, 21.7, SB0, SB1, -180.7, ZN, col.sky, K(PLAIN), 'newtb');
+  G.box(-5.3, 21.67, SB0, SB1, -180.7, ZN, col.sky, K(PLAIN), 'newtb');
   G.wall(-5.33, ZN - 0.3, -5.33, -180.4, SB0 + 1.1, SB1 - 0.55, col.glass, K(GLASS, 2.0, 0.8, 2));
   G.wall(21.73, -180.4, 21.73, ZN - 0.3, SB0 + 1.1, SB1 - 0.55, col.glass, K(GLASS, 2.0, 0.8, 2));
 
@@ -263,7 +263,7 @@ export async function build(ctx) {
   const groundQuads = (x0, x1, z0, z1, c) => {
     for (let x = x0; x < x1; x += 2) for (let z = z0; z < z1; z += 2) {
       const xb = Math.min(x + 2, x1), zb = Math.min(z + 2, z1);
-      G.poly([[x, z], [xb, z], [xb, zb], [x, zb]].map(([a, b]) => [a, ctx.heightAt(a, b) + 0.05, b]), [0, 1, 0], c, K(PLAIN));
+      G.poly([[x, z], [xb, z], [xb, zb], [x, zb]].map(([a, b]) => [a, ctx.heightAt(a, b) + 0.08, b]), [0, 1, 0], c, K(PLAIN));
     }
   };
   groundQuads(13, 57, -111, -101, col.gravel);

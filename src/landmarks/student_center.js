@@ -366,6 +366,7 @@ export async function build(ctx) {
   // east L1: recessed glazing behind the stair (u 0-25), brick with tall windows, the main-door porch (u 43.9-59.9)
   seg(EE, 25, 43.9, yb, W2, B, null, win(26.5, 1.3, FW + 0.4, W2 - 0.7, 4, 4.6, 1));
   seg(EE, 59.9, 62.5, yb, W2, B);
+  seg([-117.7, 82.6, -117.8, 101.6], 0, null, yb, SS, B);   // the passage between Wenn and Stamps
   // band A: the light-grey cantilever band at the 2nd floor, projecting 0.3 m, wrapping the NE corner
   seg(EE, -0.3, 62.5, W2, W2b, K.BAND, BAND, {}, 0.3);
   seg(EN, 27.5, 41.8, W2, W2b, K.BAND, BAND, {}, 0.3);
@@ -598,15 +599,16 @@ export async function build(ctx) {
     rail([[lx + 0.05, zN + 0.05], [sx1, zN + 0.05]], tl);
     col.addPolygon(F(rect(lx, zN, sx1, zN + 0.1)), { top: tl + 1.05, bottom: tl, id: ID + 'rail', walkable: false });
     // planting strip in the recess between the stair and the glazing, south of the landing when it reaches the glass
-    k.S(K.GRAVEL, '#795C4A'); k.drape(rect(-119.15, lx === sx0 ? 22.15 : zT, sx0 - 0.02, 45.0), 0.09);
+    k.S(K.GRAVEL, '#795C4A'); k.drape(rect(-119.15, lx === sx0 ? 22.15 : zT, sx0 - 0.02, 45.0), 0.115);
     treeless(rect(-119.2, 13.5, -114.2, 45.0));
     // mulch bed along the whole wall (gtnews; OSM tags part of it wood, but it was planted in 2022). Lift 0.09 keeps it
     // over the campanile's mulch on w1453498876, which it overlaps; its saplings come from campanile.js.
-    k.S(K.GRAVEL, '#795C4A'); const bed = rect(-114.4, 8.0, -108.5, 37.5); k.drape(bed, 0.09); treeless(bed);
+    k.S(K.GRAVEL, '#795C4A'); const bed = rect(-114.4, 8.0, -108.5, 37.5); k.drape(bed, 0.115); treeless(bed);
   }
 
   // ------------------------------------------------ plaza: paving with brick bands, gravel patios, seat walls
-  const pave = (r, bands = [9.0, 68.2, 12.0, -116.0], lift = 0.07) => { k.S(K.PAVE, '#C2BEB8', { b: bands }); k.drape(r, lift); treeless(r); };
+  // (the walks and drives of the map lie 4 to 7 cm over the ground)
+  const pave = (r, bands = [9.0, 68.2, 12.0, -116.0], lift = 0.095) => { k.S(K.PAVE, '#C2BEB8', { b: bands }); k.drape(r, lift); treeless(r); };
   pave([[-117.6, 66.3], [-65.6, 66.3], [-65.6, 85.3], [-117.6, 85.3]]);
   pave(rect(-120.3, 63.8, -117.6, 80.2), [0, 0, 0, 0]);                       // Wenn porch
   pave(rect(-65.6, 66.5, -47.0, 77.0));
@@ -689,7 +691,7 @@ export async function build(ctx) {
   // photo of this side exists, so the colour and the tank and canopy heights are inferred.
   {
     k.S(K.CONC, '#B5B1AA');
-    for (const r of [rect(-158, 101.5, -122.3, 111.5), rect(-158, 111.5, -100, 130)]) { k.drape(r, 0.07); treeless(r); }
+    for (const r of [rect(-158, 101.5, -122.3, 111.5), rect(-158, 111.5, -100, 130)]) { k.drape(r, 0.1); treeless(r); }
     const tx = -108, tz = 118.6, tg = Math.min(...circle(tx, tz, 3.25, 8).map((p) => H(p[0], p[1])));
     k.S(K.METAL, '#9A9EA2'); k.prism(circle(tx, tz, 3.25, 16), tg - 0.3, tg + 5);
     col.addCircle(tx, tz, 3.25, { top: tg + 5, bottom: tg - 0.3, id: ID + 'tank' }, 16);

@@ -13,6 +13,7 @@
 //   save key 'teamVehicles': { got: [keys] }
 import * as THREE from 'three';
 import { drag, pull } from '../core/motion.js';
+import { leave } from '../core/reap.js';
 
 const NV = 7, G = 14;
 // Fallback bays [x, z, yaw] when the sccBays anchor (matched by key) is missing: "Team Row" in the SCC's west front lot (research/scc.md),
@@ -997,6 +998,7 @@ export async function init(ctx) {
     });
     addPrompt(S);
     park(S, S.bay[0], S.bay[1], S.bay[2]);
+    leave({ pos: S.pos, home: { x: S.bay[0], z: S.bay[1] }, out: () => !S.occupied && !S.settle && !(S.autoOn > 0) && Math.hypot(S.x - S.bay[0], S.z - S.bay[1]) > 2, back: () => park(S, S.bay[0], S.bay[1], S.bay[2]) });
   }
   // While driving, these are always the nearest prompts (Q never reaches one outside): 'Get out' once stopped, a hidden one
   // that pulls over at speed.

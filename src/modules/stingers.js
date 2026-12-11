@@ -23,6 +23,7 @@
 // ponytail: weekday service only (the weekend routes are left out); add a day switch if weekend play matters.
 import * as THREE from 'three';
 import { CY_W } from '../core/data.js';
+import { apart } from '../landmarks/_apart.js';
 
 const STEP = 2, DWELL = [12, 22], LATE = 9, LAYOVER = 40, DRAW_FAR = 1500;   // s a bus stands at a stop: shortest, longest
 const MPH = 0.447, LIMIT = { trunk: 35, primary: 35, secondary: 30, service: 15, living_street: 15 };   // where the map has no speed limit; 25 elsewhere
@@ -507,7 +508,8 @@ export async function init(ctx) {
       ...wheels(ty, 0.47, t),
     ];
   }
-  const busGeo = ctx.utils.mergeGeometries([...hybrid(), ...diesel()]);
+  const solid = (parts) => { const g = ctx.utils.mergeGeometries(parts); apart(new THREE.Mesh(g)); return g; };   // no two faces in one plane
+  const busGeo = ctx.utils.mergeGeometries([solid(hybrid()), solid(diesel())]);
   const NB = slots.length;
   const aBus = new THREE.InstancedBufferAttribute(new Float32Array(NB * 4), 4);
   aBus.setUsage(THREE.DynamicDrawUsage);
@@ -649,7 +651,7 @@ export async function init(ctx) {
     }
     if (best) shelters.push(best); else console.info(`stingers: no room for the shelter at ${q.x}, ${q.z}`);
   }
-  const WHT = '#EDEEEC', shGeo = ctx.utils.mergeGeometries([
+  const WHT = '#EDEEEC', shGeo = solid([
     box(-2, 2, 2.45, 2.6, -0.75, 0.75, WHT, PLAIN, 0),                                                  // canopy
     ...[-1.9, 0, 1.9].map((x) => box(x - 0.05, x + 0.05, -0.4, 2.45, 0.6, 0.7, WHT, PLAIN, 0)),           // posts, behind
     box(-1.85, 1.85, 0.35, 2.2, 0.64, 0.66, '#7F99A3', PLAIN, 0),                                        // glass back

@@ -14,6 +14,8 @@
 //   save key 'rockets': { got: [ids] }
 import * as THREE from 'three';
 import { ROCKETS, rocketForces, soundSpeed } from '../core/motion.js';
+import { leave } from '../core/reap.js';
+import { CHUTE_MAX } from '../ui/controls.js';
 
 const HALF_PI = Math.PI / 2, G = 9.81;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -22,7 +24,6 @@ const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 const PLUME = { kerolox: ['#FFF4C2', '#FFB43A', '#FF6A1A'], n2o_ipa: ['#FFFFFF', '#D4E4FF', '#8DB2FF'] };
 const SMOKE = { kerolox: '#B9B5AD', n2o_ipa: '#DCDAD4' };
 const HIGH = 450;                      // above every building: no walls or roofs (and not the rooms 2 km up, interiors.js)
-const CHUTE_MAX = 600;                 // m above the ground: higher up the parachute stays in (it would hang for half an hour)
 const FAST = 250;                      // m/s: from here the turn rate falls with speed (about 25 g of turn at most)
 const REFUEL = 8;                      // s on the ground to fill up again after a flight
 const CHUTE_VY = -7;                   // m/s under the parachute
@@ -524,8 +525,9 @@ export async function init(ctx) {
       update(dt) { flight(R, dt); },
     });
   }
-  // On the pad this is always the nearest prompt. In the air Q / C (touch CHUTE) opens the parachute, with no prompt.
+  // On the pad this is always the nearest prompt. In the air Q / X (touch CHUTE) opens the parachute, with no prompt.
   const aboard = () => !!D && A.mode === D.mode;
+  for (const R of list) leave({ pos: R.C, home: R.a, out: () => D === R && !aboard(), back: () => home(R) });
   ctx.interact.add({ id: 'rk:out', pos: A.pos, r: 50, out: true, label: 'Get out', when: () => aboard() && D.phase === 'pad', use: getOut });
   ctx.on('teleport', () => {
     if (!aboard()) return;
@@ -656,7 +658,7 @@ export async function init(ctx) {
           panelT = 0.1;
           const f = R.fuel / R.st.burn, sp = R.V.length();
           const status = R.phase === 'pad' ? (R.refuel ? `Refuelling ${Math.round(f * 100)}%` : 'Ready') : R.phase === 'chute' ? 'Parachute' : R.burning ? 'Burn' : R.fuel <= 0 ? 'Engine out' : 'Coast';
-          const tip = tipT > 0 ? `<div style="opacity:.75;margin-top:6px;line-height:1.45">Space or Shift burn · W/S pitch · A/D turn · Q parachute</div>` : '';
+          const tip = touch() && tipT > 0 ? `<div style="opacity:.75;margin-top:6px;line-height:1.45">THRUST burns · stick steers · CHUTE</div>` : '';
           const alt = Math.max(0, R.phase === 'pad' ? 0 : R.agl);
           ctx.ui.panel('rocket', `<div class="rb-k">YJSP · ${R.name}</div><b style="font-size:20px">${Math.round(sp * 2.237)}</b> mph · ${sp > 240 ? `Mach ${(sp / soundSpeed(R.C.y)).toFixed(2)} · ` : ''}${alt < 2000 ? `${Math.round(alt)} m` : `${(alt / 1000).toFixed(1)} km`} up`
             + `<div style="margin-top:7px;height:7px;width:180px;max-width:100%;background:rgba(255,255,255,.14)"><div style="height:100%;width:${(f * 100).toFixed(1)}%;background:${f < 0.25 ? '#E0573A' : '#EAAA00'}"></div></div>`

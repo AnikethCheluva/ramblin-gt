@@ -4,6 +4,7 @@
 // callback queued after the core's, so overlays line up with the frame just rendered. See AGENTS.md "ctx.ui".
 import { createMapArt, drawMinimap, hexPath, lineMap, loopMap, playerArrow, MAP_COL } from '../ui/map.js';
 import { createPlaces, greekLetters } from '../ui/places.js';
+import { capOf, CONTROLS, controlsNow, keysOf } from '../ui/controls.js';
 import { RECT } from '../regions/downtown.data.js';
 import CSS from '../ui/style.js';
 import { STOPS, MAP_LINES, COLORS as LINE_COLORS } from '../marta/doors.js';
@@ -42,13 +43,6 @@ const ROOMS = [['tech_tower', 'Tech Tower'], ['culc', 'Clough Commons'], ['stude
 // also has its own shape).
 const PIN = { collect: '#56B4E9', game: '#CC79A7', station: '#009E73', streetcar: '#A6DCFF' };
 const PIN_KIND = { collect: 'Collectible', game: 'Minigame', station: 'MARTA station', streetcar: 'Streetcar' };
-const ACTIONS = [
-  [['forward', 'left', 'back', 'right'], 'Move'], [['sprint'], 'Sprint'], [['jump'], 'Jump'], [['down'], 'Descend (Buzz)'],
-  [['interact'], 'Interact'], [['inventory'], 'Inventory'], [['logbook'], 'Logbook'], [['fire'], 'Throw food / Sting'], [['ability'], 'Swarm (Buzz)'],
-  [['horn'], 'Horn'], [['reset'], 'Hold: back to start (tap in vehicles)'], [['map'], 'Campus map'],
-  [['scan'], 'Tech Scan'], [['menu'], 'Pause'],
-];
-const KEYNAME = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: 'Left', ArrowRight: 'Right', ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl', Escape: 'Esc' };
 const BASE_BUTTONS = [{ action: 'jump', label: 'JUMP' }, { action: 'interact', label: 'USE' }, { action: 'scan', label: 'SCAN' }, { action: 'menu', label: 'II', name: 'Pause' }, { action: 'exit', label: 'EXIT' }];
 const THUMB = ['forward', 'back', 'jump', 'down', 'fire', 'sprint', 'ability', 'horn', 'reset'];   // the first one shown is the big button under the thumb, the others go round it
 
@@ -95,7 +89,7 @@ const MARKUP = `
   <div class="rb-mini rb-panel" role="button" aria-label="Campus map" title="Campus map (M)"><canvas></canvas><div class="rb-mini-cap"><span><span class="rb-k">M</span> <b>MAP</b></span><span class="rb-mini-r"></span></div></div>
   <div class="rb-prompt rb-panel" role="status"><span class="rb-key">Q</span><span class="rb-prompt-t"></span></div>
   <div class="rb-hotbar" role="toolbar" aria-label="Transport"><div class="rb-hb-name" aria-hidden="true"></div><div class="rb-hb-row"></div></div>
-  <div class="rb-strip"></div>
+  <div class="rb-ctl" aria-hidden="true"></div>
   <div class="rb-hint">CLICK TO LOOK AROUND</div>
 </div>
 <div class="rb-banner"><div class="rb-bn-k"></div><div class="rb-bn-row"><i></i><div class="rb-bn-t"></div><i></i></div><div class="rb-bn-s"></div></div>
@@ -296,7 +290,7 @@ export async function init(ctx) {
   });
 
   // ---------------------------------------------------------------- settings (persisted)
-  const S = Object.assign({ speed: 'normal', sens: 1, invertY: false, volume: 0.8, ambience: 1, hud: 'auto', compact: false, arrows: 'look', motion: 'system', btn: 'normal', hand: 'right' }, ctx.save.get('settings', null) || {});
+  const S = Object.assign({ speed: 'normal', sens: 1, invertY: false, volume: 0.8, ambience: 1, hud: 'auto', compact: false, keys: true, arrows: 'look', motion: 'system', btn: 'normal', hand: 'right' }, ctx.save.get('settings', null) || {});
   function applySettings() {
     input.state.sensitivity = +S.sens || 1;
     input.state.invertY = !!S.invertY;
@@ -305,6 +299,7 @@ export async function init(ctx) {
     ctx.clock.paused = S.speed === 'paused';
     ctx.clock.speed = SPEEDS[S.speed] || SPEEDS.normal;
     root.classList.toggle('rb-rm', reduced());
+    root.classList.toggle('rb-ctl-on', !!S.keys);
     input.state.haptics = !reduced();
     input.state.lefty = S.hand === 'left';
     document.documentElement.classList.toggle('rb-lefty', S.hand === 'left');   // the buttons live outside the root
@@ -698,7 +693,7 @@ export async function init(ctx) {
   // Digits pick slots in play.
   addEventListener('keydown', (e) => {
     const m = /^Digit(\d)$/.exec(e.code);
-    if (!m || modal || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!m || modal || ctx.activity?.digits || e.ctrlKey || e.metaKey || e.altKey) return;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
     const slot = (+m[1] + 9) % 10;
     if (overlay === 'inv') { e.stopPropagation(); if (!e.repeat) invDigit(slot); return; }   // inventory: put the hovered item there
@@ -1144,13 +1139,14 @@ export async function init(ctx) {
   const guide = { step: 0, done: false, ...ctx.save.get('guide', null) };
   const guideOn = () => !guide.done && (!ctx.params.has('snap') || ctx.params.get('guide') === '1');
   const cap = (...k) => k.map((c) => `<span class="rb-cap">${c}</span>`).join('');
+  const key = (k, does) => (S.keys ? does[0].toUpperCase() + does.slice(1) : `${cap(k)} ${does}`);   // the line at the bottom names these keys
   const slotCap = (id) => { const i = bar.indexOf(id); return i < 0 ? `${cap('E')} then` : cap((i + 1) % 10); };   // its number in the hotbar
-  const GUIDE = [   // [keyboard, why, touch, why]
-    [`${cap('W', 'A', 'S', 'D')} move, mouse to look`, `Hold ${cap('Shift')} to run`, 'Left thumb moves', 'Right thumb looks'],
+  const GUIDE = () => [   // [keyboard, why, touch, why]
+    [S.keys ? 'Take a walk' : `${cap('W', 'A', 'S', 'D')} move, mouse to look`, S.keys ? 'The bottom line always shows your keys. The mouse looks around.' : `Hold ${cap('Shift')} to run`, 'Left thumb moves', 'Right thumb looks'],
     [`${cap('T')} Tech Scan`, 'Names the buildings in view', 'Tap SCAN', 'Names the buildings'],
-    [`${cap('M')} campus map`, 'Click any place to set a waypoint', 'Tap the small map', 'Set a waypoint there'],
-    () => [`${slotCap('buzz')} become Buzz`, `${cap('Space')} climbs, ${slotCap('walk')} lands`, 'Pick Buzz below', 'EXIT lands him'],
-    [`${cap('Q')} use doors, cars and signs`, 'Try Clough Commons: follow the waypoint', 'Gold button: go in', 'Try Clough Commons'],
+    [key('M', 'open the campus map'), 'Click any place to set a waypoint', 'Tap the small map', 'Set a waypoint there'],
+    [`${slotCap('buzz')} become Buzz`, `${cap('Space')} climbs, ${slotCap('walk')} lands`, 'Pick Buzz below', 'EXIT lands him'],
+    [key('Q', 'use doors, cars and signs'), 'Try Clough Commons: follow the waypoint', 'Gold button: go in', 'Try Clough Commons'],
   ];
   let walked = 0, walkX = NaN, walkZ = NaN, guideT = 0;
   function guideDo(step) {   // the player did it: the cell fills, then the next one
@@ -1158,7 +1154,7 @@ export async function init(ctx) {
     guideT = setTimeout(() => {
       guideT = 0;
       if (guide.done) return;
-      if (++guide.step >= GUIDE.length) { guideEnd(); ctx.ui.toast(touch() ? 'Guide complete. Your logbook is in the pause menu.' : 'Guide complete. Press J for your logbook.', 4000); return; }
+      if (++guide.step >= GUIDE().length) { guideEnd(); ctx.ui.toast(touch() ? 'Guide complete. Your logbook is in the pause menu.' : 'Guide complete. Press J for your logbook.', 4000); return; }
       ctx.save.set('guide', guide);
       if (guide.step === 4) setPin({ x: 71.2, z: 52, label: 'Clough Commons' });
       guideTick();
@@ -1175,23 +1171,25 @@ export async function init(ctx) {
     if (walked > 12) guideDo(0);
     if (ctx.avatar.mode === 'buzz') guideDo(3);
     if (!guideOn() || ctx.activity) return ctx.ui.panel('guide', null);
-    const g = GUIDE[guide.step].call?.() || GUIDE[guide.step], t = touch();
-    ctx.ui.panel('guide', `<div class="rb-k"><i class="rb-hexi"></i>Field guide ${guide.step + 1}/${GUIDE.length}</div><div class="a">${g[t ? 2 : 0]}</div><div class="w">${g[t ? 3 : 1]}</div>${t ? '' : '<div class="s">Esc, then Skip the field guide</div>'}<button type="button" class="rb-x" data-act="noguide" aria-label="Close the field guide">✕</button>`, `rb-guide${guideT ? ' ok' : ''}`);
+    const all = GUIDE(), g = all[guide.step], t = touch();
+    ctx.ui.panel('guide', `<div class="rb-k"><i class="rb-hexi"></i>Field guide ${guide.step + 1}/${all.length}</div><div class="a">${g[t ? 2 : 0]}</div><div class="w">${g[t ? 3 : 1]}</div>${t ? '' : '<div class="s">Esc, then Skip the field guide</div>'}<button type="button" class="rb-x" data-act="noguide" aria-label="Close the field guide">✕</button>`, `rb-guide${guideT ? ' ok' : ''}`);
   }
-  // The key strip over the hotbar: a mode's keys, 8 s, the first three times you enter it (save 'hints'). Keyboard only.
-  const strip = $('.rb-strip'), hints = ctx.save.get('hints', null) || {};
-  let stripT = 0;
-  const STRIP = { buzz: () => `Space up · C down · Shift fast · F sting · G swarm · ${(bar.indexOf('walk') + 1) % 10} walk`, wreck: () => 'W/S drive · Space drift · H horn · Q get out', 'rocket-bike': () => `Shift boost · ${(bar.indexOf('walk') + 1) % 10} get off` };
-  ctx.on('modeChange', ({ to }) => {
-    const k = to.startsWith('veh:') && to !== 'veh:skyview' ? 'wreck' : to;   // (no car keys on the SkyView wheel)
-    clearTimeout(stripT);
-    strip.classList.remove('on');
-    if (!STRIP[k] || touch() || ctx.state !== 'play' || (hints[k] || 0) >= 3) return;
-    hints[k] = (hints[k] || 0) + 1; ctx.save.set('hints', hints);
-    setText(strip, STRIP[k]());
-    strip.classList.add('on');
-    stripT = setTimeout(() => strip.classList.remove('on'), 8000);
-  });
+  // The line under the hotbar: what the keys do now (src/ui/controls.js). It is built when that changes and at no other time.
+  // A key that means something new is bright for a few seconds.
+  const ctl = $('.rb-ctl'), walkSlot = () => String((bar.indexOf('walk') + 1) % 10);
+  let ctlIs = '', ctlHas = {}, ctlT = 0;
+  function ctlTick() {   // 4 Hz in play
+    const k = S.keys && !touch() ? controlsNow(ctx) : '', is = k && `${k} ${walkSlot()}`;
+    if (is === ctlIs) return;
+    const was = ctlHas;
+    ctlIs = is; ctlHas = {};
+    ctl.innerHTML = k && CONTROLS[k][1].filter(([what]) => what[0] !== 'chat' || ctx.multiplayer).map((r) => {
+      const c = capOf(r, walkSlot()), w = ctlHas[c] = r[1];
+      return `<span${was[c] === w ? '' : ' class="new"'}><b>${c}</b>${w}</span>`;
+    }).join('');
+    clearTimeout(ctlT);
+    ctlT = setTimeout(() => ctl.querySelectorAll('.new').forEach((s) => s.classList.remove('new')), 6000);
+  }
 
   // ---------------------------------------------------------------- results card (end of a game). The world keeps running
   // under it: Play again / Done, Esc, 20 s without the mouse on it, walking away or starting another game closes it.
@@ -1481,11 +1479,23 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- sheets: settings, controls, credits
   let hourDrag = false;
+  // Graphics rows (core/quality.js has what they do): [row, name, [value, label]..., hint].
+  const GFX = [
+    ['quality', 'Quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], 'Auto is best for most. If the game stutters, choose Low. The rows below follow this one while they are on Auto.'],
+    ['sharp', 'Sharpness', [['1', '100 %'], ['0.75', '75 %'], ['0.5', '50 %']], 'Lower is blurrier but runs smoother, most of all on a big screen.'],
+    ['shadows', 'Shadows', [['full', 'Full'], ['simple', 'Simple'], ['off', 'Off']], 'Simple: softer, and only near you. Off runs smoothest.'],
+    ['trees', 'Trees and scenery', [['full', 'Full'], ['simple', 'Simple']], 'Simple: plainer trees and grass, and fewer details far away. Runs smoother.'],
+    ['traffic', 'Traffic', [['on', 'On'], ['off', 'Off']], 'Cars on the streets and the highways. Off runs smoother. The buses, trains and streetcar you can ride stay.'],
+    ['people', 'People', [['on', 'On'], ['off', 'Off']], 'Students on the paths. Off runs smoother. Other players, and the students in a game, stay.'],
+  ];
+  const gfxRow = ([row, name, values, hint]) => `<div class="rb-gfx"><div class="rb-k">${name}</div>
+    <div class="rb-seg" role="group" aria-label="${name}" aria-describedby="rb-gfx-${row}" data-gfx data-set="${row}">${[['auto', 'Auto'], ...values].map(([v, l]) => `<button data-v="${v}">${l}</button>`).join('')}</div>
+    <div class="rb-note" id="rb-gfx-${row}">${hint}</div></div>`;
   function buildSettings(body) {
     body.innerHTML = `
-      <section><div class="rb-k">Graphics quality</div>
-        <div class="rb-seg" role="group" aria-label="Graphics quality" data-set="quality"><button data-v="low">Low</button><button data-v="medium">Medium</button><button data-v="high">High</button><button data-v="auto">Auto</button></div>
-        <div class="rb-note rb-q-note"></div></section>
+      <section><h3 class="rb-k rb-gfx-h">Graphics</h3>
+        <div class="rb-note rb-q-note"></div>
+        ${GFX.map(gfxRow).join('')}</section>
       <section><div class="rb-k">Time of day <b class="rb-hour-v"></b></div>
         <input class="rb-range" type="range" aria-label="Time of day" data-set="hour" min="0" max="24" step="0.05">
         <div class="rb-seg" role="group" aria-label="Speed of time" data-set="speed"><button data-v="paused">Paused</button><button data-v="slow">Slow</button><button data-v="normal">Normal</button><button data-v="fast">Fast</button></div>
@@ -1509,12 +1519,13 @@ export async function init(ctx) {
       <section><div class="rb-k rb-keyonly">HUD size</div>
         <div class="rb-seg rb-keyonly" role="group" aria-label="HUD size" data-set="hud"><button data-v="auto">Auto</button><button data-v="1">100 %</button><button data-v="1.25">125 %</button><button data-v="1.5">150 %</button></div>
         <div class="rb-k" style="margin-top:14px">HUD detail</div>
-        <div class="rb-seg" role="group" aria-label="HUD detail" data-set="compact"><button data-v="full">Full</button><button data-v="compact">Compact</button></div></section>
+        <div class="rb-seg" role="group" aria-label="HUD detail" data-set="compact"><button data-v="full">Full</button><button data-v="compact">Compact</button></div>
+        <label class="rb-check rb-keyonly"><input type="checkbox" data-set="keys"> Show the keys at the bottom</label></section>
       ${ctx.multiplayer ? `<section>${NAME}</section>` : ''}
       <section><button class="rb-btn" data-act="replay">Replay the field guide</button></section>`;
     bindName(body);
     const set = (k) => body.querySelector(`[data-set="${k}"]`);
-    set('hour').value = ctx.clock.hour; set('sens').value = S.sens; set('volume').value = S.volume; set('ambience').value = S.ambience; set('invertY').checked = !!S.invertY;
+    set('hour').value = ctx.clock.hour; set('sens').value = S.sens; set('volume').value = S.volume; set('ambience').value = S.ambience; set('invertY').checked = !!S.invertY; set('keys').checked = !!S.keys;
     body.querySelectorAll('.rb-range').forEach(fillRange);
     set('hour').addEventListener('pointerdown', () => { hourDrag = true; });
     set('hour').addEventListener('pointerup', () => { hourDrag = false; });
@@ -1526,7 +1537,7 @@ export async function init(ctx) {
     const b = e.target.closest('[data-v]');
     if (!b || sheetName !== 'settings') return;
     const k = b.parentElement.dataset.set, v = b.dataset.v;
-    if (k === 'quality') { if (v === 'auto') ctx.setQuality(ctx.isTouch ? 'medium' : 'high', true); else ctx.setQuality(v, false); }
+    if ('gfx' in b.parentElement.dataset) ctx.setQuality(k, v);
     if (k === 'speed') { S.speed = v; applySettings(); saveSettings(); }
     if (/^(arrows|motion|btn|hand)$/.test(k)) { S[k] = v; applySettings(); saveSettings(); }
     if (k === 'hud') { S.hud = v; applyHud(); saveSettings(); }
@@ -1541,7 +1552,7 @@ export async function init(ctx) {
     if (k === 'sens') S.sens = +i.value;
     if (k === 'volume') S.volume = +i.value;
     if (k === 'ambience') S.ambience = +i.value;
-    if (k === 'invertY') S.invertY = i.checked;
+    if (k === 'invertY' || k === 'keys') S[k] = i.checked;
     if (k !== 'hour') { applySettings(); saveSettings(); }
     if (i.type === 'range') fillRange(i);
     settingsTick();
@@ -1554,10 +1565,11 @@ export async function init(ctx) {
   function settingsTick() {
     const body = $('.rb-sheet-body');
     if (sheetName !== 'settings') return;
-    const q = ctx.quality, cur = q.auto ? 'auto' : q.name;
-    const now = { quality: cur, speed: S.speed, hud: String(S.hud), compact: S.compact ? 'compact' : 'full', arrows: S.arrows, motion: S.motion, btn: S.btn, hand: S.hand };
-    for (const b of body.querySelectorAll('.rb-seg button')) { const on = now[b.parentElement.dataset.set] === b.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
-    setText(body.querySelector('.rb-q-note'), `${q.auto ? `Auto steers resolution from frame times (${q.name}). ` : ''}Frame ${emaMs.toFixed(1)} ms · ${ctx.renderer.getPixelRatio().toFixed(2)}x pixels`);
+    const q = ctx.quality, now = { speed: S.speed, hud: String(S.hud), compact: S.compact ? 'compact' : 'full', arrows: S.arrows, motion: S.motion, btn: S.btn, hand: S.hand };
+    for (const b of body.querySelectorAll('.rb-seg button')) { const { set, gfx } = b.parentElement.dataset, on = (gfx == null ? now[set] : ctx.graphics[set] || 'auto') === b.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+    const less = [q.seen < 0.99 && `${Math.round(q.seen * 100)} % sharpness`, !q.shadowSize && 'no shadows', q.trees === 'simple' && 'simple scenery', !q.traffic && 'no traffic', !q.people && 'no people'];
+    const own = ctx.graphics.quality, lost = own && own !== 'auto' && own !== q.name;   // (main.js: Low for one visit)
+    setText(body.querySelector('.rb-q-note'), `Now: ${[q.name[0].toUpperCase() + q.name.slice(1) + (lost ? ' for this visit, because the graphics stopped' : ''), ...less.filter(Boolean)].join(', ')}. ${Math.round(1000 / emaMs)} frames a second.`);
     const hr = body.querySelector('[data-set="hour"]'), shared = document.documentElement.classList.contains('rb-mp-time');
     for (const e of [hr, ...body.querySelectorAll('[data-set="speed"] button')]) e.disabled = shared;
     setText(body.querySelector('.rb-time-note'), shared ? 'Time is shared while you are online. Everyone sees the same sky.' : 'Normal: one game hour every three minutes. 10 October, Eastern Daylight Time.');
@@ -1568,38 +1580,25 @@ export async function init(ctx) {
     setText(body.querySelector('.rb-amb-v'), `${Math.round(S.ambience * 100)}%`);
   }
   function buildControls(body) {
-    const codes = (acts) => acts.flatMap((a) => Object.entries(input.KEYMAP || {}).filter(([, x]) => x === a).map(([c]) => c));
-    const keys = (acts) => {
-      const cs = codes(acts);
-      const names = [...new Set(cs.filter((c) => !c.startsWith('Arrow') || acts[0] !== 'forward').map((c) => KEYNAME[c] || (c.startsWith('Key') ? c.slice(3) : c.startsWith('Digit') ? c.slice(5) : c)))];
-      if (acts[0] === 'forward' && S.arrows === 'move') names.push('Arrows');
-      if (acts[0] === 'fire') names.push('Click');
-      if (acts[0] === 'ability') names.push('Right click');
-      return names.map((n) => `<span class="rb-cap">${n}</span>`).join('');
-    };
-    const rows = ACTIONS.filter(([a]) => codes(a).length).map(([a, label]) => `<tr><td>${label}</td><td>${keys(a)}</td></tr>`).join('');
-    const kb = `
-      <section><div class="rb-k">Keyboard and mouse</div><table class="rb-keys"><tr><td>Look</td><td><span class="rb-cap">Mouse</span>${S.arrows === 'move' ? '' : '<span class="rb-cap">Arrows</span>'}</td></tr>${rows}<tr><td>Hotbar: walk, rocket bike, Buzz, cars</td><td><span class="rb-cap">1</span> to <span class="rb-cap">0</span></td></tr></table>
-        <div class="rb-note">Click the view to capture the mouse. Esc releases it and pauses. In the inventory, drag items onto the hotbar, or hover one and press a number.</div></section>`;
-    const mp = `
-      <section><div class="rb-k">Other players</div><table class="rb-keys">
-        <tr><td>Chat</td><td>${touch() ? 'Chat, bottom edge' : '<span class="rb-cap">Enter</span>'}</td></tr><tr><td>Party: play a game together</td><td>${touch() ? 'Party, beside it' : '<span class="rb-cap">P</span>'}</td></tr>
-        <tr><td>Ride along</td><td>${touch() ? 'Gold button' : '<span class="rb-cap">Q</span>'} at a player's Wreck, LYRIQ, solar car or Conquest</td></tr></table></section>`;
+    const also = { fire: ['Click'], ability: ['Right click'], forward: S.arrows === 'move' ? ['Arrows'] : [], Mouse: S.arrows === 'move' ? [] : ['Arrows'] }, seen = new Set();
+    const keys = (r) => [...keysOf(r, walkSlot()), ...(also[Array.isArray(r[0]) ? r[0][0] : r[0]] || [])].map((n) => `<span class="rb-cap">${n}</span>`).join('');
+    let kb = '';
+    for (const [title, rows] of Object.values(CONTROLS)) {
+      if (title) kb += `${kb && '</table></section>'}<section><div class="rb-k">${title}</div><table class="rb-keys">`;
+      for (const r of rows) if (!seen.has(r)) { seen.add(r); kb += `<tr><td>${r[2]}</td><td>${keys(r)}</td></tr>`; }
+    }
+    kb += `</table></section>
+      <section><div class="rb-note">Click the view to capture the mouse. Esc releases it and pauses. In the garage, drag items onto the hotbar, or hover one and press a number.</div>
+        <div class="rb-note">A rocket burns fuel only with the engine on. Empty, it coasts and falls. It refuels after landing.</div></section>`;
     const tc = `
       <section><div class="rb-k">Touch</div><table class="rb-keys">
         <tr><td>Move, steer</td><td>Left thumb, anywhere on the left</td></tr><tr><td>Sprint</td><td>Push past the ring. Far up: RUN stays on</td></tr>
         <tr><td>Look</td><td>Drag on the right, also from a button</td></tr><tr><td>Zoom</td><td>Pinch</td></tr>
         <tr><td>Actions</td><td>Hex buttons, bottom right</td></tr><tr><td>Doors, cars, signs</td><td>Gold button above them</td></tr><tr><td>Walk, rocket bike, Buzz, cars</td><td>Hotbar, at the bottom</td></tr><tr><td>Get off, land</td><td>EXIT, or Walk in the hotbar</td></tr><tr><td>Inventory</td><td>GARAGE, by the hotbar</td></tr><tr><td>Map, scan, pause</td><td>Top right, the map is the small one</td></tr>
-        <tr><td>YJSP rocket</td><td>THRUST burns, the stick steers, CHUTE</td></tr></table></section>`;
-    const rk = `
-      <section><div class="rb-k">YJSP rockets</div><table class="rb-keys">
-        <tr><td>Collect</td><td><span class="rb-cap">Q</span> at a plaque outside Montgomery Knight</td></tr>
-        <tr><td>Burn the engine</td><td><span class="rb-cap">Space</span><span class="rb-cap">Shift</span></td></tr>
-        <tr><td>Nose over / pull up</td><td><span class="rb-cap">W</span><span class="rb-cap">S</span></td></tr>
-        <tr><td>Turn</td><td><span class="rb-cap">A</span><span class="rb-cap">D</span></td></tr>
-        <tr><td>Parachute</td><td><span class="rb-cap">Q</span><span class="rb-cap">C</span></td></tr><tr><td>Get out (on the ground)</td><td><span class="rb-cap">Q</span></td></tr></table>
-        <div class="rb-note">Fuel only burns with the engine on. Empty, it coasts and falls; the parachute opens near the ground. It refuels after landing.</div></section>`;
-    body.innerHTML = touch() ? tc + mp + kb + rk : kb + mp + rk + tc;
+        <tr><td>YJSP rocket</td><td>THRUST burns, the stick steers, CHUTE</td></tr>
+        <tr><td>Chat</td><td>Chat, bottom edge</td></tr><tr><td>Party: play a game together</td><td>Party, beside it</td></tr>
+        <tr><td>Ride along</td><td>Gold button at a player's Wreck, LYRIQ, solar car or Conquest</td></tr></table></section>`;
+    body.innerHTML = touch() ? tc + kb : kb + tc;
   }
   ctx.ui.controls = buildControls;   // welcome.js reads the keys of this table
   function buildCredits(body) {
@@ -2060,7 +2059,7 @@ export async function init(ctx) {
   // HUD boxes the cards keep clear of, measured when the scan opens (one layout read).
   function scanHud() {
     scan.hud.length = 0;
-    for (const e of document.querySelectorAll('.rb-readout, .rb-compass, .rb-mini, .rb-scanbar, .rb-hp, .rb-prompt.show, .rb-hotbar, .rb-mp, .rb-tbtn, .rb-hint, #credit')) {
+    for (const e of document.querySelectorAll('.rb-readout, .rb-compass, .rb-mini, .rb-scanbar, .rb-hp, .rb-prompt.show, .rb-hotbar, .rb-ctl, .rb-mp, .rb-tbtn, .rb-hint, #credit')) {
       const b = e.getBoundingClientRect();
       if (b.width && b.height) scan.hud.push(b.left - 6, b.top - 6, b.right + 6, b.bottom + 6);
     }
@@ -2123,7 +2122,7 @@ export async function init(ctx) {
       if (t.here) { t.d = d; t.score = d - 1e4; picks.push(t); continue; }   // around you: a card under the bar, no brackets
       if (d > R || dx * _dir.x + dz * _dir.z < -20) continue;
       _v.set(mx, (t.y0 + t.y1) / 2, mz).project(camera);
-      if (_v.z > 1 || Math.abs(_v.x) > 1.05 || Math.abs(_v.y) > 1.1) continue;
+      if (_v.z > 1 || _v.z < 0 || Math.abs(_v.x) > 1.05 || Math.abs(_v.y) > 1.1) continue;
       t.d = d; t.score = d - (t.lm ? 160 : 0) - (t.p.kind === 'greek' ? 30 : 0);
       picks.push(t);
     }
@@ -2269,7 +2268,7 @@ export async function init(ctx) {
     if (now - wpAvoidAt > 500) {
       wpAvoidAt = now;
       measureSafe();   // some browsers turn the insets a moment after the window
-      wpAvoid = [...document.querySelectorAll('.rb-mini, .rb-tbtn, .rb-readout, .rb-hotbar, .rb-hb-gar, .rb-mp-bar, .rb-mp [data-chat], .rb-hp, .rb-gquit, .rb-prompt.show, .rb-res-box')].map((e) => e.getBoundingClientRect()).filter((b) => b.width && b.height);
+      wpAvoid = [...document.querySelectorAll('.rb-mini, .rb-tbtn, .rb-readout, .rb-hotbar, .rb-ctl, .rb-hb-gar, .rb-mp-bar, .rb-mp [data-chat], .rb-hp, .rb-gquit, .rb-prompt.show, .rb-res-box')].map((e) => e.getBoundingClientRect()).filter((b) => b.width && b.height);
     }
     for (const s of wp.slots) {
       const m = s.m;
@@ -2352,7 +2351,7 @@ export async function init(ctx) {
       const el4 = tick;
       tick = 0;
       const st = ctx.state;
-      if (st === 'play') { noteSpot(); placeTick(); readoutTick(); wpSelect(); guideTick(); if (scan.on) scanSelect(); if (res) resultsTick(el4); } else if (st === 'title') teleTick(); else if (st === 'pause' && ctx.mapPos) pauseTick();   // you ride on
+      if (st === 'play') { noteSpot(); placeTick(); readoutTick(); ctlTick(); wpSelect(); guideTick(); if (scan.on) scanSelect(); if (res) resultsTick(el4); } else if (st === 'title') teleTick(); else if (st === 'pause' && ctx.mapPos) pauseTick();   // you ride on
       if (sheetName === 'settings') settingsTick();
     }
   }

@@ -74,8 +74,8 @@ export function build(ctx, kit) {
   const trim = (ax, az, bx, bz, nx, nz, top, gaps = []) => {
     const len = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / len, dz = (bz - az) / len, yaw = Math.atan2(dz, dx);
     const piece = (u0, u1, y, h, t, col) => {
-      const m = (u0 + u1) / 2;
-      kit.box(X(ax + dx * m + nx * t / 2), y, Z(az + dz * m + nz * t / 2), u1 - u0, h, t, col, { yaw, ao: [0.82, 1], bottom: y > 0 });
+      const m = (u0 + u1) / 2, o = t * 0.6 + 0.004;   // 4 mm clear of the wall and its ends: the room next door has its wall in the same plane
+      kit.box(X(ax + dx * m + nx * o), y, Z(az + dz * m + nz * o), u1 - u0 - 0.008, h, t, col, { yaw, ao: [0.82, 1], bottom: y > 0 });
     };
     let u = 0;
     for (const [c, w] of [...gaps].sort((p, q) => p[0] - q[0]).concat([[len + 1, 0]])) {
@@ -187,7 +187,7 @@ export function build(ctx, kit) {
   trim(LX0, LZ1, LX1, LZ1, 0, -1, LB, [[AX - LX0, 2.4]]);
   // tray coffers: a soffit band round the walls and beams on two column lines, acoustic tile above
   const BX = [241.27, 246.03], BZ = 245.95;
-  const beam = (x0, z0, x1, z1) => kit.box(X((x0 + x1) / 2), LB, Z((z0 + z1) / 2), x1 - x0, LH - LB, z1 - z0, C.trim, { ao: [0.95, 1], bottom: true, top: false });
+  const beam = (x0, z0, x1, z1) => kit.box(X((x0 + x1) / 2), LB, Z((z0 + z1) / 2), x1 - x0 - 0.008, LH - LB, z1 - z0 - 0.008, C.trim, { ao: [0.95, 1], bottom: true, top: false });   // 4 mm clear of the next room's wall
   beam(LX0, LZ0, LX1, LZ0 + 0.45); beam(LX0, LZ1 - 0.45, LX1, LZ1); beam(LX0, LZ0, LX0 + 0.45, LZ1); beam(LX1 - 0.45, LZ0, LX1, LZ1);
   for (const x of BX) beam(x - 0.25, LZ0, x + 0.25, LZ1);
   beam(LX0, BZ - 0.25, LX1, BZ + 0.25);
@@ -307,8 +307,8 @@ export function build(ctx, kit) {
   kit.box(X(248.15), 4.59, Z((240.6 + LZ0 - 0.04) / 2), 1.7, 0.012, LZ0 - 0.04 - 240.6, C.tread, { ao: [1, 1], bottom: true });
   for (let i = 0; i < N; i++) {
     const y1 = RISE * (i + 1), y2 = 2.3 + y1, z1 = 240.6 - RUN * i, z2 = ZL + RUN * i;
-    kit.box(X(250.05), y1 - 0.008, Z(z1 - 0.03), 1.5, 0.012, 0.06, C.nose, { ao: [1, 1], bottom: true });
-    kit.box(X(248.15), y2 - 0.008, Z(z2 + 0.03), 1.7, 0.012, 0.06, C.nose, { ao: [1, 1], bottom: true });
+    kit.box(X(250.05), y1 - 0.008, Z(z1 - 0.025), 1.5, 0.012, 0.06, C.nose, { ao: [1, 1], bottom: true });
+    kit.box(X(248.15), y2 - 0.008, Z(z2 + 0.025), 1.7, 0.012, 0.06, C.nose, { ao: [1, 1], bottom: true });
     kit.box(X(249.32), y1, Z(z1 - RUN / 2), 0.025, 0.9, 0.025, C.khaki, { ao: [1, 1], bottom: true });
     kit.box(X(249.08), y2, Z(z2 + RUN / 2), 0.025, 0.9, 0.025, C.khaki, { ao: [1, 1], bottom: true });
   }

@@ -63,7 +63,7 @@ const WPB = {
   ell: ccw([-2042.0, -1059.1, -2010.9, -1064.4, -2007.2, -1042.8, -2022.4, -1040.3, -2014.5, -994.7, -1979.6, -1000.6, -1980, -1003, -1965.3, -1005.5, -1962.7, -990.5, -2028.3, -979.3]),
 };
 const COURT = wpr([[39, -149], [92, -149], [92, -104], [39, -104]]);
-const LAWN = [[84, -150], [101, -150], [101, -103], [84, -103]];
+const LAWN = [[84, -145], [101, -127], [101, -103], [84, -103]];   // its north edge runs along West Marietta St's walk
 // NS Atlanta South District main tracks 1-3 (OSM w484036316, w471970102, w886365915), x -2100 .. -1600.
 const TRACKS = [
   [-2064.2, -1186, -2043.3, -1177.9, -2003.8, -1160.2, -1981.6, -1148.4, -1965.5, -1138.1, -1961, -1135.2, -1937, -1116.8, -1912.2, -1093.1, -1879.6, -1057.3, -1756.7, -919.6, -1712.3, -869.6, -1688.3, -842.6, -1658.8, -805.2, -1602, -740.5],
@@ -479,12 +479,13 @@ export async function build(ctx) {
       const [u0, u1, v0, v1] = [LAWN[0][0], LAWN[1][0], LAWN[0][1], LAWN[2][1]];
       const lift = (u) => 0.08 + 1.5 * (1 - (u - u0) / (u1 - u0));
       style(GREEN, '#5F7F38');
-      const lawn = slab(wp, u0, u1, v0, v1, 4, 6, lift);
+      const at = (u, v) => wp(u, v1 - ((v1 - v) * (v1 - v0 - ((u - u0) / (u1 - u0)) * (LAWN[1][1] - v0))) / (v1 - v0));   // (narrower to the east)
+      const lawn = slab(at, u0, u1, v0, v1, 4, 6, lift);
       // collision in cells at their mean height (the berm is a walkable ramp)
       for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) {
         const ua = u0 + (u1 - u0) * i / 4, ub = u0 + (u1 - u0) * (i + 1) / 4, va = v0 + (v1 - v0) * j / 3, vb = v0 + (v1 - v0) * (j + 1) / 3;
         const ys = [lawn(ua, va), lawn(ub, va), lawn(ub, vb), lawn(ua, vb)];
-        poly(wpr([[ua, va], [ub, va], [ub, vb], [ua, vb]]), ys.reduce((a, b) => a + b) / 4, Math.min(...ys) - 2, `wp-lawn${i}_${j}`);
+        poly(ccw([[ua, va], [ub, va], [ub, vb], [ua, vb]].flatMap(([u, v]) => at(u, v))), ys.reduce((a, b) => a + b) / 4, Math.min(...ys) - 2, `wp-lawn${i}_${j}`);
       }
       // bleachers: three wooden steps down to the pavers along the berm's west face, in three level runs
       style(WOOD, '#7A5638');
@@ -499,7 +500,7 @@ export async function build(ctx) {
         }
       }
       treeless(wpr([[u0 - 4, v0 - 2], [u1 + 2, v0 - 2], [u1 + 2, v1 + 2], [u0 - 4, v1 + 2]]));
-      for (const v of [-130, -122.5, -113.5, -105]) tree(...wp(100, v));   // along the low edge: the trees stand on the terrain, under the berm
+      for (const v of [-122.5, -113.5, -105]) tree(...wp(100, v));   // along the low edge: the trees stand on the terrain, under the berm
     }
     for (const [u, v] of [[44, -112], [52, -120], [44, -128], [60, -112], [70, -122], [48, -136]]) tree(...wp(u, v));
     for (const [u, v] of [[86, -107], [41, -147]]) lamp(...wp(u, v), 4.0);

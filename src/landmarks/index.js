@@ -1,3 +1,5 @@
+import { apart } from './_apart.js';
+
 // Every landmark builder. Each file is owned by one agent; this list is owned by the lead.
 export const LANDMARKS = [
   { key: 'tech_tower', load: () => import('./tech_tower.js') },
@@ -74,3 +76,14 @@ export const LANDMARKS = [
   { key: 'marta', load: () => import('./marta.js') },
   { key: 'interiors', load: () => import('./interiors.js') },
 ];
+
+// Landmarks whose walls, plazas or trim share planes (found by test: the others have nothing to part and skip the search)
+const SHARED = new Set(['tech_tower', 'brittain', 'boa_plaza', 'culc', 'coda', 'crosland_pg', 'campanile', 'wreck_home', 'crc', 'klaus', 'bobby_dodd', 'tech_square', 'tsrb_centergy', 'frat_row', 'west_village',
+  'sq5', 'student_apts', 'campus_apts', 'exhibition_hall', 'ferst_center', 'mccamish', 'freshman_hill', 'peters_deck', 'peterson_hall', 'divine_nine', 'academy_of_medicine',
+  'biltmore', 'russ_chandler', 'skiles', 'dm_smith', 'publix_block', 'olympic_cauldron', 'energy_plant', 'wm_star_metals', 'wm_interlock', 'wm_king_plow', 'atlantic_station',
+  'scc', 'kendeda', 'sculptures', 'bunger_henry', 'mason', 'computing_quad', 'science_halls', 'rich_hinman', 'architecture', 'hill_halls', 'biotech_quad', 'engineering_west']);
+for (const L of LANDMARKS) {
+  if (!SHARED.has(L.key)) continue;
+  const { load } = L;
+  L.load = async () => { const m = await load(); return { ...m, build: async (ctx) => { const g = await m.build(ctx); apart(g); return g; } }; };
+}

@@ -30,9 +30,9 @@ function makeNoise() {
 }
 const noiseTex = makeNoise();
 // A depth texture the GPU compares and filters itself (sampler2DShadow): one read is already a soft 2x2 sample.
-export function shadowTexture(size) {
+export function shadowTexture(size, reversed) {
   const t = new THREE.DepthTexture(size, size);
-  t.compareFunction = THREE.LessEqualCompare;
+  t.compareFunction = reversed ? THREE.GreaterEqualCompare : THREE.LessEqualCompare;
   t.magFilter = t.minFilter = THREE.LinearFilter;
   return t;
 }
@@ -180,7 +180,7 @@ float sunShadow(vec3 wp, vec3 n) {
   float ndl = dot(n, uSunDir);
   vec3 p = wp + n * (0.06 + 0.22 * (1.0 - abs(ndl)));
   vec3 c = (uShadowMat * vec4(p, 1.0)).xyz;
-  if (c.x <= 0.0 || c.x >= 1.0 || c.y <= 0.0 || c.y >= 1.0 || c.z >= 1.0) return 1.0;
+  if (c.x <= 0.0 || c.x >= 1.0 || c.y <= 0.0 || c.y >= 1.0 || c.z <= 0.0 || c.z >= 1.0) return 1.0;
   float d = c.z - uShadowParams.y;
   float t = uShadowParams.x;
   float s;
@@ -198,7 +198,8 @@ float sunShadow(vec3 wp, vec3 n) {
 //   vertexPars, vertexMain, vertexWorld,   // GLSL: declarations; edits to `transformed`/`objectNormal`/`vColor`
 //                                          // before the model matrix; edits to `wp` (world vec4) after it
 //   fragmentPars, fragmentMain,            // GLSL: set `albedo` (linear), `emissive`, `alpha`, `n`, `shadeK`
-//   uniforms, defines, vertexColors, side, transparent, depthWrite, polygonOffset
+//   uniforms, defines, vertexColors, side, transparent, depthWrite, polygonOffset   // [factor, units]: a unit of -1
+//                                          // brings the face closer by 0.01% of its distance (1 cm at 100 m)
 // })
 // Available in fragmentMain: vWorld (world position), n (world normal, flipped for back faces when DoubleSide),
 // vColor (vertex / instance colour, linear) when USE_COLOR, and everything in GLSL_LOOK.
@@ -236,6 +237,7 @@ void main() {
   vWorld = wp.xyz;
   vNormalW = wn;
   gl_Position = projectionMatrix * viewMatrix * wp;
+  ${o.polygonOffset ? `gl_Position.z += projectionMatrix[3][2] * ${(-o.polygonOffset[1] * 1e-4).toFixed(5)};` : ''}
 }`;
 }
 
@@ -282,7 +284,7 @@ function make(o, lit) {
     depthWrite: o.depthWrite ?? true,
     depthTest: o.depthTest ?? true,
   });
-  if (o.polygonOffset) { m.polygonOffset = true; m.polygonOffsetFactor = o.polygonOffset[0]; m.polygonOffsetUnits = o.polygonOffset[1]; }
+  if (o.polygonOffset) { m.polygonOffset = true; m.polygonOffsetFactor = o.polygonOffset[0]; }   // (its units: in vertexShader)
   if (o.blending !== undefined) m.blending = o.blending;
   SOURCE.set(m, { o, lit });
   return m;

@@ -126,7 +126,7 @@ export async function build(ctx) {
   const D = [];
   for (let i = 0; i <= NA; i++) D.push(P(RB, ang(i)));
   k.S(K.WATER, '#939CA6');
-  k.drape(D, 0.05);
+  k.drape(D, 0.065);
   // curb (light granite) round the curved side
   const band = (r0, r1, t0, t1, n, top, bot, kind, hex, collide) => {
     k.S(kind, hex);
@@ -226,7 +226,7 @@ export async function build(ctx) {
     rings.push(r);
     if (a.kind !== 'wood') continue;   // w1453668244 stays lawn
     k.S(K.MULCH, '#795C4A');
-    for (const [i, j, m] of THREE.ShapeUtils.triangulateShape(r.map((p) => new THREE.Vector2(p[0], p[1])), [])) k.drape([r[i], r[j], r[m]], 0.04);
+    for (const [i, j, m] of THREE.ShapeUtils.triangulateShape(r.map((p) => new THREE.Vector2(p[0], p[1])), [])) k.drape([r[i], r[j], r[m]], 0.02);   // under the walks, which lie at 4 cm
   }
   // saplings on a jittered 5.5 m grid, at least 1 m inside a bed, off the amphitheatre, paving, patio and terrace stair
   const hs = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };

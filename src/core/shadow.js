@@ -1,4 +1,6 @@
-// One orthographic sun shadow map laid over where the camera looks, snapped to texels so it never shimmers.
+// One orthographic sun shadow map laid over where the camera looks. Its texels lie still on the ground, so shadow edges
+// do not boil: the map moves by whole texels, and while the sun travels its axes stay as they are and the map is sheared
+// along the light instead (until that is too much and it is laid afresh, every half minute or so).
 // Casters are registered with ctx.castShadow(obj[, depthMaterial]); they render on layer 1 into a depth texture
 // that every litMaterial reads through sunShadow().
 import * as THREE from 'three';
@@ -8,9 +10,10 @@ import { createView } from './view.js';
 export const SHADOW_LAYER = 1;
 function free() { this.array = null; }   // (out here: made inside bake it would keep all of bake's work arrays)
 
-export function createShadow(renderer, scene) {
+export function createShadow(renderer, scene, heightAt) {
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 3001);
   cam.layers.set(SHADOW_LAYER);
+  cam.matrixAutoUpdate = cam.matrixWorldAutoUpdate = false;   // update() writes its matrices
   // One default depth material per mesh kind (plain, instanced, instanced with instanceColor): three.js keeps one
   // program state per material, so a material shared across kinds re-resolves its program whenever the kind
   // alternates in the draw order. Same shader, so the same GL program.
@@ -23,8 +26,13 @@ export function createShadow(renderer, scene) {
   // Only what the camera sees, or whose shadow it sees, is cast. Where the map is kept for a few frames the view gets some
   // slack (3 m, 8 degrees), and a faster turn draws the map at once.
   const exact = createView(), loose = createView(3, 0.14), ball = new THREE.Sphere();
-  const right = new THREE.Vector3(), up = new THREE.Vector3(), back = new THREE.Vector3(), c = new THREE.Vector3();
-  const bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+  // The map's axes, square to the light when it was laid, and the height of the ground there. Then those axes slanted so
+  // that they still take in the light end on: a point p lies at (right.p + atR, up.p + atU) from the middle of the map.
+  const right0 = new THREE.Vector3(), up0 = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3();
+  const L = new THREE.Vector3();   // the light this map was drawn with
+  let laid = false, level = 0, atR = 0, atU = 0;
+  const reversed = renderer.capabilities.reversedDepthBuffer;   // depth falls from 1 to 0 with the distance (main.js)
+  const bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, reversed ? 1 : 0.5, reversed ? 0 : 0.5, 0, 0, 0, 1);
 
   function configure(q) {
     enabled = q.shadowSize > 0;
@@ -33,12 +41,12 @@ export function createShadow(renderer, scene) {
     if (rt && size === q.shadowSize) return;
     if (rt) { rt.depthTexture.dispose(); rt.dispose(); rt = null; }
     size = q.shadowSize;
-    if (!enabled) { U.uShadowParams.value.z = 0; return; }
+    if (!enabled) { U.uShadowParams.value.z = calls = tris = 0; return; }
     rt = new THREE.WebGLRenderTarget(size, size, {
       format: THREE.RedFormat, type: THREE.UnsignedByteType, depthBuffer: true, stencilBuffer: false,
       minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false,
     });
-    rt.depthTexture = shadowTexture(size);
+    rt.depthTexture = shadowTexture(size, reversed);
     U.uShadowMap.value = rt.depthTexture;
     // Depth alone: without its colour picture the pass writes 16 MB less per frame at High.
     const before = renderer.getRenderTarget(), gl = renderer.getContext();
@@ -165,8 +173,8 @@ export function createShadow(renderer, scene) {
     }
   }
 
-  // Does the box (centre m, half size e) reach across `axis` into the map's square round c? Tighter than a sphere test.
-  const reaches = (m, e, axis) => Math.abs(m.dot(axis) - c.dot(axis)) < half + e.x * Math.abs(axis.x) + e.y * Math.abs(axis.y) + e.z * Math.abs(axis.z);
+  // Does the box (centre m, half size e) reach across `axis` into the map's square? Tighter than a sphere test.
+  const reaches = (m, e, axis, at) => Math.abs(m.dot(axis) + at) < half + e.x * Math.abs(axis.x) + e.y * Math.abs(axis.y) + e.z * Math.abs(axis.z);
 
   function seen(o, view, sun) {
     const g = o.isInstancedMesh ? o : o.geometry;
@@ -179,29 +187,28 @@ export function createShadow(renderer, scene) {
     const view = every > 1 ? loose : exact;
     if (++frame % every !== 0 && !view.stale(camera)) return;
     view.set(camera);
-    const L = U.uSunDir.value;
-    cam.position.copy(L).multiplyScalar(1500);
-    cam.up.set(0, 1, 0);
-    if (Math.abs(L.y) > 0.995) cam.up.set(0, 0, -1);
-    cam.lookAt(0, 0, 0);
-    cam.updateMatrixWorld();
-    right.setFromMatrixColumn(cam.matrixWorld, 0);
-    up.setFromMatrixColumn(cam.matrixWorld, 1);
-    back.setFromMatrixColumn(cam.matrixWorld, 2);
-    const texel = (2 * half) / size;
-    c.set(0, 0, 0)
-      .addScaledVector(right, Math.round(focus.dot(right) / texel) * texel)
-      .addScaledVector(up, Math.round(focus.dot(up) / texel) * texel)
-      .addScaledVector(back, focus.dot(back));
-    cam.position.copy(c).addScaledVector(L, 1500);
-    cam.lookAt(c);
+    // Every step of the sun draws the leaves' shadows anew in other texels, so it takes larger ones here: 0.12 degrees, or
+    // half a texel in the shadow of something 10 m high, every second and a half.
+    if (L.dot(U.uSunDir.value) < 1 - 2.2e-6) L.copy(U.uSunDir.value);
+    if (!laid || Math.max(Math.abs(right0.dot(L)), Math.abs(up0.dot(L))) > 0.07 * L.y) {
+      right0.set(0, 1, 0); if (L.y > 0.995) right0.set(0, 0, -1);
+      right0.cross(L).normalize(); up0.crossVectors(L, right0);
+      level = heightAt(focus.x, focus.z); laid = true;
+    }
+    const texel = (2 * half) / size, r = right0.dot(L) / L.y, u = up0.dot(L) / L.y;
+    right.copy(right0).y -= r; up.copy(up0).y -= u;
+    atR = r * level; atU = u * level;
+    atR -= Math.round((right.dot(focus) + atR) / texel) * texel;
+    atU -= Math.round((up.dot(focus) + atU) / texel) * texel;
+    cam.matrixWorldInverse.set(right.x, right.y, right.z, atR, up.x, up.y, up.z, atU, L.x, L.y, L.z, -1500 - L.dot(focus), 0, 0, 0, 1);
+    cam.matrixWorld.copy(cam.matrixWorldInverse).invert();
     cam.left = -half; cam.right = half; cam.top = half; cam.bottom = -half;
+    cam._reversedDepth = reversed;   // (three.js sets it only at the first draw)
     cam.updateProjectionMatrix();
-    cam.updateMatrixWorld();
 
     for (let i = 0; i < casters.length; i++) {
       const e = casters[i], o = e.o;   // kind read every pass: instanceColor can appear after registration
-      if (e.mid) o.visible = e.set.on && reaches(e.mid, e.ext, right) && reaches(e.mid, e.ext, up) && view.seesBox(e.mid, e.ext, L);
+      if (e.mid) o.visible = e.set.on && reaches(e.mid, e.ext, right, atR) && reaches(e.mid, e.ext, up, atU) && view.seesBox(e.mid, e.ext, L);
       else if (o.visible) { if (!o.frustumCulled || seen(o, view, L)) o.layers.enable(SHADOW_LAYER); else o.layers.disable(SHADOW_LAYER); }
       e.prev = o.material; o.material = e.d || DEPTH[o.isInstancedMesh ? (o.instanceColor ? 2 : 1) : 0];
     }
@@ -214,7 +221,7 @@ export function createShadow(renderer, scene) {
     for (let i = 0; i < casters.length; i++) { const e = casters[i]; e.o.material = e.prev; e.prev = null; }
 
     U.uShadowMat.value.copy(bias).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
-    U.uShadowParams.value.set(1 / size, 0.1 / (cam.far - cam.near), size > 1024 ? 4 : 1, 0.06);   // Low: one read
+    U.uShadowParams.value.set(1 / size, (reversed ? -0.1 : 0.1) / (cam.far - cam.near), size > 1024 ? 4 : 1, 0.06);   // Low: one read
   }
 
   // Every caster with the material it wears in the shadow pass, and the map: warm.js draws each once before the game starts.
