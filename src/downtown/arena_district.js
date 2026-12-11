@@ -41,7 +41,7 @@ export const G = { ARENA: 20, CURTAIN: 21, OFFICE: 22, BALCONY: 23, OMNI: 24, SI
 
 // Lettering: [text, height of its row in px] on one 512 px canvas.
 const TEXTS = [['State Farm', 66], ['ATL', 62], ['COSM', 46], ['ARENA', 46], ['THE CTR', 42], ['SIGNIA', 42], ['PHOENIX', 38], ['OMNI HOTEL', 38], ['HALL OF FAME', 36], ['COLLEGE FOOTBALL', 36], ['GEORGIA WORLD', 38],
-  ['CONGRESS CENTER', 38], ['GATE 2', 24], ['GATE 3', 24], ['THE MITCHELL', 26], ['SHAKE SHACK', 26], ['THE IRISH EXIT', 26], ['VIRGIN HOTELS', 28], ['CENTENNIAL YARDS', 28], ['BUILDING A', 26], ['BUILDING B', 26], ['BUILDING C', 26]];
+  ['CONGRESS CENTER', 38], ['GATE 2', 24], ['GATE 6', 24], ['THE MITCHELL', 26], ['SHAKE SHACK', 26], ['THE IRISH EXIT', 26], ['VIRGIN HOTELS', 28], ['CENTENNIAL YARDS', 28], ['BUILDING A', 26], ['BUILDING B', 26], ['BUILDING C', 26]];
 let atlas = null, MAT = null;
 function lettering(THREE) {
   if (atlas) return atlas;
@@ -391,7 +391,7 @@ async function arena(B) {
   A(78, 84, 89.6);                                                           // A
   for (const s of [9, 44, 84.6]) { const y = g0(s) + 5; if (s > 80) member([[s - 2.6, y - 1.4], [s + 2.8, y - 1.4], [s + 2.2, y - 0.5], [s - 2, y - 0.5]], 0.9); }
   // gates behind the letters, under black fascias
-  for (const [s, w, name] of [[20.2, 7.6, ''], [54, 7.6, ''], [79.6, 9.5, 'GATE 2']]) {
+  for (const [s, w, name] of [[20.2, 7.6, 'GATE 2'], [54, 7.6, 'GATE 2'], [79.6, 9.5, 'GATE 2']]) {
     const p = at(s, back(s) - 0.35), q = at(s + w, back(s + w) - 0.35), y = street(s + w / 2), e = { x: p[0], z: p[1], x1: q[0], z1: q[1], L: w, nx: out[0], nz: out[1] };
     face(e, y, y + 2.4, [DOOR, '#1B1D1F'], t); face(e, y + 2.4, y + 3.4, [PLAIN, '#17181A'], t);
     if (name) sign(name, '#E8E8E4', (p[0] + q[0]) / 2 + out[0] * 0.1, y + 2.65, (p[1] + q[1]) / 2 + out[1] * 0.1, ...out, 0.5);
@@ -414,7 +414,7 @@ async function arena(B) {
       face(on(e, e.L * 0.3, e.L * 0.3 + 15.2, 0.2), 37, 39.4, [DOOR, '#2A2D2F'], t);
     }
     if (e.L > 28 && e.nz > 0.4 && e.nx < -0.5) face(on(e, 3, 7), 45, 55, [PLAIN, '#B3202C'], t);
-    if (e.nz < -0.95 && e.L > 30 && e.x > 90) { slab([e.x, e.z, e.x1, e.z1, e.x1, e.z1 - 5, e.x, e.z - 5], 42.4, 43, FASCIA); face(on(e, 8, 23.2), 37, 39.4, [DOOR, '#2A2D2F'], t); B.signOn('GATE 3', '#2A2D2F', e, 15.6, 40, 0.7, 0); }
+    if (e.nz < -0.95 && e.L > 30 && e.x > 90) { slab([e.x, e.z, e.x1, e.z1, e.x1, e.z1 - 5, e.x, e.z - 5], 42.4, 43, FASCIA); face(on(e, 8, 23.2), 37, 39.4, [DOOR, '#2A2D2F'], t); B.signOn('GATE 6', '#2A2D2F', e, 15.6, 40, 0.7, 0); }
   }
   // the walk in front: white rails between the gates, round concrete bollards at the kerb
   for (const [a, b] of [[30, 34], [63, 71], [2, 13]]) for (const h of [0.5, 1.05]) bar([...P(a, street(a) + h, -1.4)], [...P(b, street(b) + h, -1.4)], 0.07, [PLAIN, '#E4E4E0']);

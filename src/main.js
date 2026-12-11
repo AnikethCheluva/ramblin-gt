@@ -51,6 +51,7 @@ const MODULES = [
   ['parade', () => import('./modules/parade.js')],
   ['ambience', () => import('./modules/ambience.js')],
   ['football', () => import('./modules/football.js')],
+  ['basketball', () => import('./modules/basketball.js')],
 ];
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
