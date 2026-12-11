@@ -15,6 +15,8 @@ The defaults are for Render's free plan: 0.1 CPU, 512 MB of memory and 5 GB of o
 | `CPU_MS` | 4200 | Milliseconds of processor time in a minute before it counts as overloaded. 0.1 CPU is 6000; for 1 CPU set 42000 |
 | `LAG_MS` | 250 | Milliseconds by which the event loop runs late before it counts as overloaded. Only while the server uses 60 % of `CPU_MS` or more: a late but idle server has a busy neighbour, and turning players away would not help |
 | `JOINS_PER_SECOND`, `JOINS_BURST` | 3, 10 | How fast players are let in, and how many at once after a quiet moment |
+| `ADDRESS_PER_SECOND` | 100 | Requests from one address in a second; twenty times as many at once. A whole campus can share one address, so do not go lower |
+| `MAX_SOCKETS` | 4000 | Open connections of all kinds |
 
 The process forgets how much it has sent when it restarts or sleeps, and it counts what it hands to the network, without encryption and packet headers. With small messages those can be as much again. So look at the data used this month in Render's dashboard now and then, and lower `DATA_MB` when there is little left. `/stats` shows the count, and "data" among the refused joins means that the allowance is used up. Before a day with many players, read what is left of the month and set `DATA_MB` to that, less a reserve: with 100 players the default lasts about two hours.
 
@@ -44,6 +46,31 @@ The Mac was so busy that the bots of the larger runs sent fewer poses than they 
 `/stats` shows who plays, who was refused and why, the data and the processor since the last start, one line for multiplayer and one for single player. It keeps no names and no addresses. The server forgets its numbers when it restarts; `node tools/stats.mjs`, run weekly, keeps the `[stats]` lines of Render's log in a CSV and sums them up by day. The pages may use 100 kB a minute, so that nobody can use up the data with them; beyond that they answer 503.
 
 `wire.js` describes the stream of poses, `stream.js` decides who hears of whom and how often.
+
+## More players
+
+Numbers for the service's environment. The processor and memory columns are what Render's plan should have; the data column is for players who are half together and half apart, twice to three times as much when all stand in one place.
+
+| Players at once | `LOBBY_COUNT` x `LOBBY_SIZE` | `DATA_MB` | `CPU_MS` | `JOINS_PER_SECOND`, `JOINS_BURST` | `ADDRESS_PER_SECOND`, `MAX_SOCKETS` | Processor, memory | Data an hour |
+|---|---|---|---|---|---|---|---|
+| 100 | 1 x 100 | 1000 | 4200 | 3, 10 | 100, 4000 | 0.1 CPU (tight), 512 MB | 0.3 to 0.7 GB |
+| 300 | 3 x 100 | what you pay for | 21000 | 10, 50 | 300, 6000 | 0.5 CPU, 512 MB | 1.2 to 2.4 GB |
+| 1,000 | 10 x 100 | what you pay for | 42000 | 20, 100 | 1000, 15000 | 1 CPU, 2 GB | 4 to 8 GB |
+
+On the free plan the data ends first: 100 players for one hour are more than a tenth of the month. A room holds 250 at most, because the stream numbers its players with one byte. 100 players in one room used 42 to 62 ms of processor time a second on an M1 Pro, 240 used 73 to 112 ms, 1,000 in ten rooms 122 ms while that Mac was too busy to play them all properly: take the last line as an estimate and test it on the bigger plan before you rely on it.
+
+Beyond one process (several thousand players, or a machine that may fail) each room has to live in one of several processes, and something in front has to send a page to the right one. Colyseus can do that with Redis as the shared register (`@colyseus/redis-driver`, `@colyseus/redis-presence`) and a public address per process; the limits of `lobbies.js`, the mutes and the counts of `stats.js`, which are in memory now, would have to move to Redis too. Nothing of that is prepared here.
+
+## What a stranger can do
+
+- **Requests.** Only the paths that the page uses are answered, a body ends at 4 kB, a request has 15 s, an address has `ADDRESS_PER_SECOND`. Beyond that the answer is 429, which the page treats like a server that is away. Two headers that could end the process (`Host`, `X-Forwarded-Proto`) never reach the framework.
+- **Sockets.** One opens only for a seat that was given out. A message has 4 kB at most, a player 300 messages and on average 20 kB a second; who sends more, or something that cannot be read, is cut off. A page that does not answer pings is gone after 9 s, one that reads so slowly that 256 kB wait for it within 10 s. A seat without a first pose is free again after 60 s.
+- **Content.** Poses, looks, names, vehicles, seats and party messages are checked for type, length and range; what does not fit is dropped. A pose further away than anything flies is shown as a jump.
+- **Errors.** One in a room stays in it. A room with more than 100 errors in a minute closes, and a new one opens within 5 s. The log gets 30 lines a minute of them at most, without names.
+- **The end.** At SIGTERM and after an error nobody caught, the pages are told (close code 4001) and come back by themselves within 3 to 30 s; the process is gone after 5 s at the latest.
+- **Not stopped:** somebody on one address can take many seats, one after the other. A limit of seats per address would shut out a campus.
+
+`test/harden.test.js` tries these. 30 minutes with 3,092 joins, many of them vanishing without a word, deaf and slow readers, and eight that sent rubbish all the time: the heap stayed between 19.6 and 21.0 MB, the process under 100 MB, and afterwards every list was empty.
 
 ## The rest
 

@@ -27,15 +27,16 @@ export function overload(limits) {
 }
 
 export class Door {
-  // create(options) -> listing { roomId, clients, maxClients }, close(listing)
-  constructor({ create, close, limits = LIMITS, version }) {
-    Object.assign(this, { create, close, limits, version, room: null, opening: false, shut: null, sentMb: 0, data: limits.mb, grace: 0, spent: false, checked: 0, left: limits.burst, t: 0, answers: null, at: 0, judge: overload(limits) });
+  // create(options) -> listing { roomId, clients, maxClients }, close(listing), alive(listing): false once it has broken down
+  constructor({ create, close, alive = () => true, limits = LIMITS, version }) {
+    Object.assign(this, { create, close, alive, limits, version, room: null, opening: false, shut: null, sentMb: 0, data: limits.mb, grace: 0, spent: false, checked: 0, left: limits.burst, t: 0, answers: null, at: 0, judge: overload(limits) });
   }
 
   get free() { return !!this.room && this.room.clients < this.room.maxClients; }
 
   /** Opens the world: at the start, and when there is data again. */
   async open() {
+    if (this.room && !this.alive(this.room)) { this.room = null; this.answers = null; }
     if (this.room || this.spent || this.opening) return;
     this.opening = true;
     this.grace = this.data * 0.2;
