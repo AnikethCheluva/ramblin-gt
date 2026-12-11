@@ -23,7 +23,7 @@ const THREE = ['three', 'three/addons/utils/BufferGeometryUtils.js'];
 const three = path.basename(Object.keys((await build({ ...opts, stdin: { contents: THREE.map((m) => `export * from '${m}';`).join(''), resolveDir: root }, entryNames: 'three-[hash]' })).metafile.outputs)[0]);
 
 const main = 'src/main.js', LISTS = [main, 'src/landmarks/index.js'];   // the files whose import() calls all run at boot,
-const AFTER = ['src/regions/downtown.js', 'src/modules/outer_roads.js'];   // but for these: they come while you play
+const AFTER = ['src/regions/regions.js', 'src/modules/outer_roads.js'];   // but for these: they come while you play
 const app = { ...opts, entryPoints: [main], splitting: true, entryNames: '[name]-[hash]', chunkNames: 'c-[hash]' };
 const keepThree = { name: 'three', setup(b) { b.onResolve({ filter: /^three/ }, (a) => (THREE.includes(a.path) ? { path: './' + three, external: true } : null)); } };
 
@@ -101,8 +101,10 @@ html = html.replace('<meta charset="utf-8">', (tag) => `${tag}\n<meta http-equiv
 if (!html.includes('Content-Security-Policy')) throw new Error('index.html has no charset line to put the security policy after');
 fs.writeFileSync(path.join(dist, 'index.html'), html);
 
-const region = /data\/([\w.]+)/.exec(fs.readFileSync(path.join(root, 'src/regions/downtown.data.js'), 'utf8'))[1];   // fetched while you play: not preloaded
-fs.cpSync(path.join(root, 'data', region), path.join(dist, 'data', region));
+for (const r of ['downtown', 'eastside']) {   // fetched while you play: not preloaded
+  const region = /data\/([\w.]+)/.exec(fs.readFileSync(path.join(root, `src/regions/${r}.data.js`), 'utf8'))[1];
+  fs.cpSync(path.join(root, 'data', region), path.join(dist, 'data', region));
+}
 if (fs.existsSync(path.join(root, 'assets'))) fs.cpSync(path.join(root, 'assets'), path.join(dist, 'assets'), { recursive: true });
 
 // Cache headers live in the root vercel.json; copy them for deploys made straight from dist/.

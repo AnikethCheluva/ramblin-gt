@@ -6,10 +6,11 @@ import { U, updateLook, litMaterial, unlitMaterial, depthMaterial, lin, linV, GT
 import { createSky } from './core/sky.js';
 import { shareMaterials, packGeometry, freeCanvases } from './core/share.js';
 import { createShadow, SHADOW_LAYER } from './core/shadow.js';
-import { createCells } from './core/cells.js';
+import { createCells, lowLimit } from './core/cells.js';
 import { createWarm } from './core/warm.js';
 import { breathe } from './core/breathe.js';
 import { presets, resolve, ladder, pixelRatio, startPreset, createAuto, saved } from './core/quality.js';
+import { RECTS, regionOf } from './regions/rects.js';
 import { createCollide } from './core/collide.js';
 import { createInput } from './core/input.js';
 import { createAudio } from './core/audio.js';
@@ -333,6 +334,7 @@ async function main() {
     collide.addPolygon(b.ring, { holes: b.holes, top: b.top, bottom: roofOnly ? b.top - 0.8 : b.mh > 0.5 ? b.bottom : b.y0 - 3, id: b.id });
   }
 
+  const farOf = (meta) => Math.max(0, regionOf(...(meta.anchor || [0, 0])));   // the region whose far picture this landmark belongs to
   const updaters = [];
   const collideIds = () => { const ids = []; collide.forEach((p) => ids.push(p.id)); return ids; };
   let landmarksWarm;   // promise
@@ -344,7 +346,7 @@ async function main() {
     if (name === 'landmarks') {
       for (const { key, mod } of lms) {
         try {
-          const had = mod.meta?.far ? new Set(collideIds()) : null;   // a far version: downtown's own takes its place (src/regions/downtown.js)
+          const had = mod.meta?.far ? new Set(collideIds()) : null;   // a far version: a region's own takes its place (src/regions/)
           const g = await mod.build(ctx);
           if (g) { g.name = g.name || `landmark:${key}`; scene.add(g); }
           ctx.landmarks.set(key, { meta: mod.meta, group: g || null, update: mod.update || null, colliders: had && collideIds().filter((id) => !had.has(id)) });
@@ -356,7 +358,8 @@ async function main() {
       for (const g of groups) g.traverse((o) => { if (o.isMesh) mats.push(o.material); });
       if (!params.has('noshare')) shareMaterials(mats);
       await breathe();
-      try { ctx.ground?.pave(groups); } catch (e) { report('paving', e); }   // feet and wheels stand on their plazas
+      const far1 = [...ctx.landmarks.values()].filter((L) => L.meta?.far && L.group && farOf(L.meta) === 1).map((L) => L.group);   // the east side's, until it is in
+      try { ctx.ground?.pave(groups.filter((g) => !far1.includes(g))); ctx.ground?.pave(far1, 1); } catch (e) { report('paving', e); }   // feet and wheels stand on their plazas
       for (const g of groups) { await breathe(); packGeometry(g); }
       landmarksWarm = warm(groups.flatMap(worn), camera).catch((e) => report('warm', e));   // while the next modules build
       continue;
@@ -377,20 +380,28 @@ async function main() {
   // and come back at 0.3%, so nothing flickers at the limit. Only layer 0 changes: `visible` belongs to the modules and
   // shadows are cast on layer 1.
   let small = [], cells = null;   // cells: the wide meshes, cut into squares (after the first frame)
-  const ball = new THREE.Sphere();
+  const ball = new THREE.Sphere(), LAND = new THREE.Box3();
   scene.traverse((o) => {
     if (!o.isMesh || o.isInstancedMesh || !o.frustumCulled || !(o.layers.mask & 1)) return;
     if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
     small.push(o);
   });
+  ctx.least = 0.0025;   // (regions.js raises it on the east side)
   function skipSmall() {
-    const lo = ctx.downtown?.shown ? 0.004 : 0.0025;   // downtown's streets have the most to draw
+    let todo = 8;   // boxes a frame
     for (let i = 0; i < small.length; i++) {
       const o = small[i];
       if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();   // a module put another geometry in (trees, when downtown is there)
+      if (ctx.lowEye) {   // in a street of the east side (regions.js): what stays low behind the houses and trees
+        const m = o.matrixWorld.elements, at = o.userData.boxAt;
+        if (at && (at.x !== m[12] || at.y !== m[13] || at.z !== m[14])) o.userData.worldBox = LAND;   // it moves (the Wreck, Buzz): never hidden as low
+        let b = o.userData.worldBox;
+        if (!b && todo-- > 0) o.userData.boxAt = { x: m[12], y: m[13], z: m[14] }, b = o.userData.worldBox = o.name.startsWith('ground:') || !o.geometry.attributes.position.array ? LAND : new THREE.Box3().setFromObject(o);   // (blocks of city free their arrays)
+        if (b && b !== LAND && b.max.y - camera.position.y < lowLimit(b.distanceToPoint(camera.position))) { o.layers.disable(0); continue; }
+      }
       ball.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
       const k = ball.radius / ball.center.distanceTo(camera.position);
-      if (k < lo) o.layers.disable(0); else if (k > lo * 1.2) o.layers.enable(0);
+      if (k < ctx.least) o.layers.disable(0); else if (k > ctx.least * 1.2) o.layers.enable(0);
     }
   }
 
@@ -486,12 +497,12 @@ async function main() {
     else { camera.getWorldDirection(fwd); focus.copy(camera.position).addScaledVector(fwd, 120); focus.y = t.heightAt(focus.x, focus.z); }
     if (!dead.has('shadow')) { try { shadow.update(focus, camera); } catch (e) { fault('shadow', e); } }
     skipSmall();
-    cells?.look(camera, ctx.quality.trees === 'simple' ? 350 : Infinity);
+    cells?.look(camera, ctx.quality.trees === 'simple' ? 350 : Infinity, ctx.lowEye);
     renderer.render(scene, camera);
     input.endFrame();
   }
 
-  let last = performance.now(), busy = 0;
+  let last = performance.now();
   function loop(now) {
     if (lost) return;
     requestAnimationFrame(loop);
@@ -499,7 +510,8 @@ async function main() {
     last = now;
     // Auto (core/quality.js). Before the frame: a canvas that changes its size is blank until something is drawn into it.
     if (ctx.quality.auto && ctx.state === 'play' && !params.has('snap')) {
-      if (ctx.downtown?.state === 'loading' && (busy += ms) < 10000) auto.rest(2000);   // for its first seconds only: a slow computer loads for minutes
+      const D = [ctx.downtown, ctx.eastside].find((r) => r?.state === 'loading');
+      if (D && (D.busy = (D.busy || 0) + ms) < 10000) auto.rest(2000);   // for its first seconds only: a slow computer loads for minutes
       if (auto.frame(ms)) applyQuality();
     }
     try { frame(Math.min(0.1, Math.max(0, ms / 1000))); } catch (e) { report('frame', e); }   // the first rAF stamp can precede last
@@ -568,8 +580,10 @@ async function main() {
   const still = [...ctx.landmarks.values()].map((L) => L.group).concat(ctx.layers.get('signals')).filter(Boolean);
   still.forEach(packGeometry);
   scene.updateMatrixWorld();
-  const farSet = { on: true };   // what downtown replaces casts from squares of its own
-  shadow.bake([...(ctx.ground?.far || []), ...(ctx.buildings?.far || []), ...[...ctx.landmarks.values()].filter((L) => L.meta?.far && L.group).map((L) => L.group)], farSet);
+  // what a region replaces casts from squares of its own
+  const farSets = RECTS.map(() => ({ on: true })), farLm = RECTS.map(() => []);
+  for (const L of ctx.landmarks.values()) if (L.meta?.far && L.group) farLm[farOf(L.meta)].push(L.group);
+  farSets.forEach((set, n) => shadow.bake([...(ctx.ground?.far[n] || []), ...(ctx.buildings?.far[n] || []), ...farLm[n]], set));
   shadow.bake([...still, ctx.layers.get('buildings'), ctx.layers.get('ground')].filter(Boolean));
   await breathe();
   // Far streets are then the paint on the ground (trees `Simple`), but for those on bridges, where there is none.
@@ -596,8 +610,8 @@ async function main() {
   window.rb.ready = true;
   ctx.emit('ready', {});
   requestAnimationFrame(loop);
-  // Downtown in detail, loaded while you play. ?nodt: without it.
-  if (!only && !params.has('nodt')) import('./regions/downtown.js').then((m) => { ctx.downtown = m.start(ctx, { shadow, farSet, updaters, small }); }).catch((e) => report('downtown', e));
+  // Downtown and the east side in detail, loaded while you play. ?nodt: without them.
+  if (!only && !params.has('nodt')) import('./regions/regions.js').then((m) => m.start(ctx, { shadow, farSets, updaters, small })).catch((e) => report('regions', e));
   // The streets of the far map, laid while you play. ?noor: without them.
   if (!only && !params.has('noor')) import('./modules/outer_roads.js').then((m) => m.start(ctx, { cells: squares, updaters })).catch((e) => report('outer_roads', e));
   if (params.has('dbg')) {   // ?dbg: on-screen input and error readout for phones, where there is no console

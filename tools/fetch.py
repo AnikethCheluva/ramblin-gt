@@ -1,7 +1,7 @@
 """Bake-time fetch: OpenStreetMap (Overpass) and the USGS 3DEP elevation raster. Cached in data/raw/; the game never
 calls these.
 
-python3 tools/fetch.py [osm] [terrain] [downtown]
+python3 tools/fetch.py [osm] [terrain] [downtown] [eastside]
 """
 import json, math, os, sys, time, urllib.parse, urllib.request
 
@@ -20,6 +20,9 @@ _KX = 111320 * math.cos(math.radians(LAT0))
 # every street at the seam; the query box reaches DT_M further out for the same reason.
 DOWNTOWN = (-1000.0, 900.0, 1400.0, 2640.0)
 DT_M = 80.0
+# The east side, the second region (src/regions/eastside.js): the Eastside Trail from 10th Street to the south edge, Ponce de Leon Avenue
+# to the Plaza Theatre, Krog Street and Cabbagetown. It reaches 600 m past GRID; its ground there is a raster of its own.
+EASTSIDE = (2400.0, -900.0, 4280.0, 2640.0)
 # Outer OSM bbox = the terrain grid below (x -2400..3680, z -2720..2640), so the east and north have streets too.
 OUTER = (LAT0 - 2640 / 110574, LON0 - 2400 / _KX, LAT0 + 2720 / 110574, LON0 + 3680 / _KX)
 # Terrain grid (metres, +x east, +z south), same extent as OUTER: wider than ±2.4 km to the east and north so Piedmont Park, the BeltLine
@@ -28,6 +31,9 @@ OUTER = (LAT0 - 2640 / 110574, LON0 - 2400 / _KX, LAT0 + 2720 / 110574, LON0 + 3
 # nx - 1 and nz - 1 stay multiples of 4 (ground.js draws the outer mesh at a 4-vertex stride).
 GRID = dict(x0=-2400.0, z0=-2720.0, dx=5.0, nx=1217, nz=1073)
 
+# What the east side has of it beyond GRID, its first and last column included: the region's pack carries these heights.
+STRIP = dict(x0=3680.0, z0=GRID["z0"], dx=5.0, nx=121, nz=GRID["nz"])
+
 ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
@@ -35,7 +41,10 @@ ENDPOINTS = [
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 ]
 
-DT_BOX = (LAT0 - (DOWNTOWN[3] + DT_M) / 110574, LON0 + (DOWNTOWN[0] - DT_M) / _KX, LAT0 - (DOWNTOWN[1] - DT_M) / 110574, LON0 + (DOWNTOWN[2] + DT_M) / _KX)
+
+
+def ll(r, m=DT_M):
+    return (LAT0 - (r[3] + m) / 110574, LON0 + (r[0] - m) / _KX, LAT0 - (r[1] - m) / 110574, LON0 + (r[2] + m) / _KX)
 
 
 def bb(b):
@@ -174,31 +183,31 @@ def osm_map(box, out, nx=4, nz=4):
     print("ok", out, os.path.getsize(out) // 1024, "KB", len(els), "elements", flush=True)
 
 
-def dem_bbox(m=20.0):
+def dem_bbox(m=20.0, g=GRID):
     """GRID + m metres as (W, S, E, N) degrees: the DEM the bake needs (its 5 m tent filter reaches 2.5 m past GRID)."""
-    KZ, g = 110574.0, GRID
+    KZ = 110574.0
     return (LON0 + (g["x0"] - m) / _KX, LAT0 - (g["z0"] + (g["nz"] - 1) * g["dx"] + m) / KZ,
             LON0 + (g["x0"] + (g["nx"] - 1) * g["dx"] + m) / _KX, LAT0 - (g["z0"] - m) / KZ)
 
 
-def dem_covers(m=20.0):
+def dem_covers(m=20.0, g=GRID, name="dem3dep"):
     """True when data/raw/dem3dep.tif covers GRID + m. bake.py's elev() clamps and extrapolates past the raster edge
     without error, so check this before baking terrain on a GRID that may have moved since the last fetch."""
-    p = os.path.join(RAW, "dem3dep.json")
-    if not (os.path.exists(p) and os.path.exists(os.path.join(RAW, "dem3dep.tif"))):
+    p = os.path.join(RAW, name + ".json")
+    if not (os.path.exists(p) and os.path.exists(os.path.join(RAW, name + ".tif"))):
         return False
-    (W, S, E, N), e, tol = dem_bbox(m), json.load(open(p)), 1e-5
+    (W, S, E, N), e, tol = dem_bbox(m, g), json.load(open(p)), 1e-5
     return e["xmin"] <= W + tol and e["xmax"] >= E - tol and e["ymin"] <= S + tol and e["ymax"] >= N - tol
 
 
-def terrain():
+def terrain(g=GRID, name="dem3dep"):
     """USGS 3DEP bare-earth DEM (1 m lidar over Atlanta, flown 2019-03-03) over GRID + 20 m, about 2.5 m pixels,
     from the 3DEPElevation ImageServer (research/elevation_audit.md). The server keeps pixels square in degrees and
     widens the bbox to fit, so the extent it really used is saved beside the TIFF and the bake reads that."""
-    out, ext_p = os.path.join(RAW, "dem3dep.tif"), os.path.join(RAW, "dem3dep.json")
+    out, ext_p = os.path.join(RAW, name + ".tif"), os.path.join(RAW, name + ".json")
     KZ = 110574.0
-    W, S, E, N = dem_bbox()
-    if dem_covers():
+    W, S, E, N = dem_bbox(g=g)
+    if dem_covers(g=g, name=name):
         print("cached", out)
         return
     if os.path.exists(out):
@@ -232,4 +241,7 @@ if __name__ == "__main__":
         overpass(Q_STREET.format(b=bb(CORE)), os.path.join(RAW, "osm_street.json"))
         overpass(Q_PARTS.format(b=bb(OUTER)), os.path.join(RAW, "osm_parts.json"))
     if "osm" in what or "downtown" in what:
-        osm_map(DT_BOX, os.path.join(RAW, "osm_downtown.json"))
+        osm_map(ll(DOWNTOWN), os.path.join(RAW, "osm_downtown.json"))
+    if "eastside" in what:
+        osm_map(ll(EASTSIDE), os.path.join(RAW, "osm_eastside.json"), 5, 8)
+        terrain(STRIP, "dem3dep_east")

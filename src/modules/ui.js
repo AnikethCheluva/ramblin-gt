@@ -5,7 +5,7 @@
 import { createMapArt, drawMinimap, hexPath, lineMap, loopMap, playerArrow, MAP_COL } from '../ui/map.js';
 import { createPlaces, greekLetters } from '../ui/places.js';
 import { capOf, CONTROLS, controlsNow, keysOf } from '../ui/controls.js';
-import { RECT } from '../regions/downtown.data.js';
+import { RECTS, inside } from '../regions/rects.js';
 import CSS from '../ui/style.js';
 import { STOPS, MAP_LINES, COLORS as LINE_COLORS } from '../marta/doors.js';
 
@@ -340,18 +340,20 @@ export async function init(ctx) {
     if (ctx.state === 'title') titleMenu();
   });
   let lmReady = false, streets = [], streetLabels = [];
-  const inRect = (x, z) => x > RECT[0] && x < RECT[2] && z > RECT[1] && z < RECT[3];
+  const regions = [];   // the numbers of those that are in
+  const inRect = (x, z) => regions.some((n) => inside(RECTS[n], x, z));
   const breath = () => new Promise((r) => { setTimeout(r, 30); });
-  ctx.on('region', async ({ world }) => {   // downtown in detail has come in: its places and street names, no gold pins or banners
+  ctx.on('region', async ({ world, n }) => {   // a region in detail has come in: its places and street names, no gold pins or banners
     await breath();
     art = mkArt(world);
     await breath();
     const W2 = Object.assign(Object.create(ctx.world), world, { byId: new Map([...ctx.world.byId, ...world.buildings.map((b) => [b.id, b])]) });
     places = createPlaces(Object.assign(Object.create(ctx), { world: W2 }));
     await breath();
-    places.list.push({ type: 'box', name: 'Downtown', kind: 'district', important: true, sub: 'Atlanta, Georgia', facts: null, minx: -500, minz: 800, maxx: 1400, maxz: 2640, area: 1900 * 1840, cx: 620, cz: 2000 });
+    regions.push(n);
+    if (regions.includes(0)) places.list.push({ type: 'box', name: 'Downtown', kind: 'district', important: true, sub: 'Atlanta, Georgia', facts: null, minx: -500, minz: 800, maxx: 1400, maxz: 2640, area: 1900 * 1840, cx: 620, cz: 2000 });
     streets = world.roads.filter((r) => r.name && !r.low && !r.tunnel && /^(primary|secondary|tertiary|residential|unclassified|living_street|pedestrian|trunk)$/.test(r.kind) && inRect(r.pts[0], r.pts[1]))
-      .map((r) => ({ p: r.pts, hw: r.width / 2 + 5, t: shortStreet(r.name) }));
+      .map((r) => ({ id: r.id, p: r.pts, hw: r.width / 2 + 5, t: shortStreet(r.name) }));
     // One name on the map for every 600 m of a street, in the middle of its longest straight pieces.
     const at = [];
     for (const { p, t } of streets) for (let i = 0; i + 3 < p.length; i += 2) at.push([Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]), (p[i] + p[i + 2]) / 2, (p[i + 1] + p[i + 3]) / 2, t.replace(/ (NW|NE|SW|SE)$/, '')]);
@@ -361,11 +363,11 @@ export async function init(ctx) {
     if (ctx.state === 'play') ensureLandmarks();
   });
   const shortStreet = (n) => n.replace(/\b(Northwest|Northeast|Southwest|Southeast|Street|Avenue|Drive|Boulevard|Place|International|Junior)\b/g, (w) => ({ Northwest: 'NW', Northeast: 'NE', Southwest: 'SW', Southeast: 'SE', Street: 'St', Avenue: 'Ave', Drive: 'Dr', Boulevard: 'Blvd', Place: 'Pl', International: 'Intl', Junior: 'Jr' })[w]);
-  function streetAt(x, z) {   // the street under (x, z), by name; '' off the streets and north of downtown
+  function streetAt({ x, y, z }, on = false) {   // the street under (x, z), by name; '' off the streets and outside the regions. on: its lanes alone, not one above or below
     let best = 1e9, name = '';
-    if (inRect(x, z)) for (const { p, hw, t } of streets) for (let i = 0; i + 3 < p.length; i += 2) {
+    if (inRect(x, z)) for (const { id, p, hw, t } of streets) for (let i = 0; i + 3 < p.length; i += 2) {
       const ax = p[i], az = p[i + 1], dx = p[i + 2] - ax, dz = p[i + 3] - az, k = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1), d = Math.hypot(x - ax - dx * k, z - az - dz * k);
-      if (d < hw && d < best) { best = d; name = t; }
+      if (d < hw - (on ? 4.5 : 0) && d < best && !(on && Math.abs(ctx.ground.roadAt(id, x, z) - (y ?? NaN)) > 2)) { best = d; name = t; }
     }
     return name;
   }
@@ -1627,7 +1629,7 @@ export async function init(ctx) {
   function placeLines() {
     if (ctx.inside?.key === 'marta' && !ctx.mapPos) return [null, ctx.inside.name, 'MARTA'];   // its name, not that of what stands above
     const imp = places.imp >= 0 ? places.list[places.imp] : null, best = ctx.inside && imp?.lm === ctx.inside.key ? imp : places.best >= 0 ? places.list[places.best] : null;   // in a landmark's room: the landmark, not a part of it
-    const P = here(), st = (!best || best.kind === 'district') && streetAt(P.x, P.z);
+    const P = here(), st = (!best || best.kind === 'district') ? streetAt(P) : best.open && streetAt(P, true);
     if (st) return [null, st, best ? best.name : 'Atlanta, Georgia'];
     return [best, best ? best.name : 'Atlanta', imp && imp !== best ? imp.name : best ? best.sub || (imp ? '' : 'Atlanta, Georgia') : 'Georgia, USA'];
   }

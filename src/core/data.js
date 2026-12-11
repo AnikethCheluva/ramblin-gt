@@ -2,6 +2,7 @@
 // tools/bake.py packs the files (pack() says how) and their names carry the layout's version: raise it there,
 // here and in tools/build.mjs with any change of layout, so no page ever reads a pack it does not know.
 // The decoded shapes are the contract every module reads; see AGENTS.md "World data".
+import { EDGE } from '../regions/eastside.data.js';
 import { makeTerrain } from './terrain.js';
 import { carveTrench } from './trench.js';
 import { levelBeds } from './roadbeds.js';
@@ -76,6 +77,9 @@ const FIX = {
   // Civic Center MARTA station spans the Connector. fixTerrain grades the road bed under it (pads become 12.25 and
   // 14.56), so the two halves float from about 19 m (just under the West Peachtree St deck, 20.5) up to their mapped tops.
   w269550509: { h: 17.5, mh: 6.8 }, w270470108: { h: 15, mh: 4.5 },
+  w270468871: { h: 10.9 },   // east side: the concrete lid over Freedom Parkway, 190 m long: level (lidar), the road dips under it
+  w737362873: { mh: 5 },   // the bridge between two lofts over the BeltLine at DeKalb Ave
+  w429537633: { n: 'Ayla on Krog' }, w208170018: { n: 'Troy Peerless Lofts' },   // OSM has an old name and a slip
   // Outer towers whose height sits on a building part (heights: Wikipedia list of tallest buildings in Atlanta;
   // colours: Wikimedia Commons photos). The Mayfair's corner turrets end in dark pyramids above the shaft.
   w1450884820: { h: 101.2, cw: true, glass: '#2C3033', color: '#8A8D8E', crown: 'flat' },   // Georgia Power: near-black box, fine grey floor lines
@@ -160,6 +164,7 @@ function ints(b) {
 export function unpackWorld(b) {
   const head = 4 + new DataView(b.buffer, b.byteOffset).getUint32(0, true);
   const w = JSON.parse(new TextDecoder().decode(b.subarray(4, head))), p = ints(b.subarray(head));
+  if (w.pts != null) return unpackColumns(w, p);
   for (let i = 2; i < p.length; i++) p[i] += p[i - 2];
   let at = 0;
   const take = (n) => p.subarray(at, at += n);
@@ -173,12 +178,55 @@ export function unpackWorld(b) {
   return w;
 }
 
+// The east side's file: tools/bake.py pack_columns().
+function unpackColumns(w, p) {
+  for (let i = 2; i < w.pts; i++) p[i] += p[i - 2];
+  let at = 0, raw = w.pts;
+  // a building's outline: corner by corner square to the wall before
+  const walls = (n) => {
+    const r = new Float32Array(n), fl = Math.floor; r.set(p.subarray(at, at += 4));
+    for (let i = 4; i < n; i += 2) {
+      const ex = r[i - 2] - r[i - 4], ez = r[i - 1] - r[i - 3], L = Math.sqrt(ex * ex + ez * ez);
+      const a = p[raw++] + (n === 8 && i === 6 ? fl(Math.sqrt((r[2] - r[0]) ** 2 + (r[3] - r[1]) ** 2) + 0.5) : 0);
+      r[i] = r[i - 2] + p[raw++] + fl(-ez * a / L + 0.5); r[i + 1] = r[i - 1] + p[raw++] + fl(ex * a / L + 0.5);
+    }
+    return r.map((v) => v * w.q);
+  };
+  const take = (n, u = w.q) => { const a = p.subarray(at, at += n); for (let i = 0; i < n; i++) a[i] *= u; return a; };
+  const line = (o, f, t) => { o[f] = t(o[f]); if (o.hl) o.hl = o.hl.map((n) => take(n)); };
+  const place = (o) => { [o.x, o.z] = take(2); };
+  for (const [k, f] of [['buildings', 'r'], ['roads', 'p'], ['areas', 'r'], ['barriers', 'p'], ['pois'], ['props'], ['stops'], ['busstops']]) {
+    const { n, id, f: F } = w[k], L = w[k] = Array.from({ length: n }, () => ({}));
+    for (const [g, D] of Object.entries(F)) for (let i = 0; i < n; i++) { const v = p[raw++]; if (v) L[i][g] = D[v - 1]; }
+    id.reduce((v, d, i) => { const [a, z] = L[i].id.split('|'); L[i].id = a + (v + d) + z; return v + d; }, 0);
+    for (const o of L) if (f) line(o, f, k === 'buildings' ? walls : take); else place(o);
+  }
+  w.trees = take(w.trees, 10); w.bars = take(w.bars); w.marks.p = take(w.marks.p);
+  w.grown = p.slice(raw, raw += w.grown);
+  const { nx, h } = w.strip, H = w.strip.h = p.slice(raw, raw + h);
+  for (let k = 0, v = 0; k < h; k++) { v += H[k]; H[k] = v + (k < nx ? 0 : H[k - nx]); }
+  return w;
+}
+
 // Ground heights in metres, rows along +z. The file holds what is left of each height after left + up - up-left.
 export function unpackTerrain(b, nx) {
   const H = ints(b);
   for (let k = nx; k < H.length; k++) H[k] += H[k - nx];   // now each less its left neighbour
   for (let k = 0, v = 0; k < H.length; k++) { v = (k % nx ? v : 0) + H[k]; H[k] = v * 0.1; }
   return H;
+}
+
+// The terrain ends at x 3680, the east side in detail 600 m further. So that every module has its final grid from the start, it gets
+// those 600 m here: a plain slope up to the heights of the new edge. loadRegion() lays the real ground over it.
+function widen(t, H) {
+  const { nx, nz } = t, more = 120, n = nx + more, W = new Float32Array(n * nz);
+  for (let j = 0; j < nz; j++) {
+    const a = H[j * nx + nx - 1], q = j >> 2, b = (EDGE[q] + ((EDGE[q + 1] ?? EDGE[q]) - EDGE[q]) * (j & 3) / 4) * 0.1;
+    W.set(H.subarray(j * nx, (j + 1) * nx), j * n);
+    for (let i = 1; i <= more; i++) W[j * n + nx - 1 + i] = a + ((b - a) * i) / more;
+  }
+  t.nx = n;
+  return W;
 }
 
 // Where the 5 m DEM smooths a built grade away or fills a passage (the landmark builders measured these against
@@ -370,7 +418,7 @@ export async function loadData(base, onProgress) {
     gunzip(await fetchBytes(base + f.name, (n) => { got += n; onProgress(Math.min(1, got / total)); }))));
   const w = unpackWorld(wb);
   await breathe();
-  const H = unpackTerrain(tb, w.terrain.nx);
+  const H = widen(w.terrain, unpackTerrain(tb, w.terrain.nx));
   await breathe();
   fixTerrain(w.terrain, H);
   await breathe();
@@ -384,15 +432,24 @@ export async function loadData(base, onProgress) {
 
 // A second detailed region (tools/bake.py region()): a world of its own, `core` its rectangle, on the terrain of the
 // first. Its file name carries its content's hash (src/regions/<name>.data.js), so a new deploy never meets an old one.
+// strip: the ground beyond the first one's east edge (widen).
 // decksOf: src/regions/decks.js. The region's world stands on its decks (terrain: their tops, decks.low: what is under them).
 export async function loadRegion(url, terrain, decksOf, rest = async () => {}) {
   const b = await gunzip(await fetchBytes(url, () => {}));
   await rest();
   const w = unpackWorld(b);
   await rest();
-  const decks = decksOf({ ...w.decks, rings: w.decks.rings.map(m) }, terrain);
+  if (w.strip) {
+    const { x, z, nx, h } = w.strip, T = terrain, i0 = Math.round((x - T.x0) / T.dx), j0 = Math.round((z - T.z0) / T.dx);
+    // a height every 10 m, the ones between half way
+    for (let j = 0, n = 2 * h.length / nx - 1; j < n; j++) for (let i = 0; i < 2 * nx - 1; i++) {
+      const a = (j >> 1) * nx + (i >> 1), b = a + (i & 1), c = (j & 1) * nx;
+      T.H[(j0 + j) * T.nx + i0 + i] = (h[a] + h[b] + h[a + c] + h[b + c]) * 0.025;
+    }
+  }
+  const decks = w.decks && decksOf({ ...w.decks, rings: w.decks.rings.map(m) }, terrain);
   await rest();
-  return { ...decode(w, decks.upper), decks };
+  return { ...decode(w, decks ? decks.upper : terrain), decks };
 }
 
 // Facade types of downtown's ordinary buildings (tools/bake.py `ft`): the archetype of buildings.js, its window [bay m, width,
@@ -401,6 +458,7 @@ const FT = {
   P: ['office', [3.2, 0.41, 0.21, 0.71]], S: ['commercial', [2.4, 0.46, 0.24, 0.72]], A: ['office', [3.6, 0.5, 0.25, 0.81]], D: ['office', [4, 0.6, 0.06, 0.76]], M: ['office', [4, 0.38, 0.15, 0.65]],
   R: ['office', [1.5, 0.5, 0, 1]], B: ['office', [6, 1, 0.28, 0.8]], G: ['office', [8.5, 0.82, 0.06, 0.94]], L: ['office', [6, 0, 0, 0]],   // ribs, bands, a large grid, blank walls
   C: ['tower', null, true], K: ['deck'], H: ['church'], W: ['industrial'],
+  w: ['house'], v: ['house'], b: ['house'], r: ['house'], n: ['house'], m: ['house'], t: ['house'],   // the east side's houses: HOUSES in buildings.js
 };
 
 // The packed world in metres: the shapes AGENTS.md "World data" lists.
@@ -413,7 +471,7 @@ function decode(w, terrain) {
     const h = f.h ?? b.h * 0.1, mh = f.mh ?? (b.mh || (w.region && b.t === 'bridge' ? 50 : 0)) * 0.1;   // downtown's skywalks: 5 m clear (estimated) where OSM has no min_height
     return {
       id: b.id, ring, holes: b.hl ? b.hl.map(m) : null, h, mh, roofH: f.rh ?? (b.rh || 0) * 0.1, levels: f.lv ?? (b.lv || 0),
-      type: b.t, name: f.n ?? (b.n || ''), roof: f.roof ?? (b.rs || ''), roofColor: f.rc || b.rc || '', color: f.color || b.bc || '', arch: f.arch || '', win: f.win || null, material: b.bm || '',
+      type: b.t, name: f.n ?? (b.n || ''), roof: f.roof ?? (b.rs || ''), roofColor: f.rc || b.rc || '', color: f.color || b.bc || '', arch: f.arch || '', win: f.win || null, material: b.bm || '', style: b.ft > 'a' ? b.ft : '',
       glass: f.glass || b.bg || '', cw: f.cw ?? null, crown: f.crown || '',
       amenity: b.am || '', part: !!b.part, hasParts: !!b.hp, of: b.of || '', campus: !!b.cp, outer: !!b.o, cx, cz, area,
       y0: st.min, pad: st.median, top: st.median + h, bottom: st.median + mh,

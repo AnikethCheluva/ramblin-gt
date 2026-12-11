@@ -617,7 +617,7 @@ export async function clearGround(b, ground, grid, { due = () => false, rest } =
 
 // ------------------------------------------------------------------ in the game
 const BUDGET = 5;                                // ms of building per frame, less while downtown builds
-const EASTSIDE = [2400, -900, 3680, 2640];       // a region of its own takes over here once it is there (ctx.eastside)
+const EASTSIDE = [2400, -900, 4400, 2700];       // a region of its own takes over here once it is there (ctx.eastside); with what runs on past the map's edge
 const REACH = 700;                               // phones and Low: built once you are this near the first of them
 // host: { cells, updaters } of main.js. ctx.outerRoads: { state: 'idle' | 'building' | 'ready' | 'failed', settle() }.
 export function start(ctx, { cells, updaters }) {
