@@ -5,8 +5,8 @@
 // - outline(): the one line round all that is paved. The ribbons' edges less what lies on another ribbon, with every
 //   corner of a block rounded by an arc that touches both kerbs. ground.js lays the kerbs along it.
 // A way here: { r (the road), p (flat x, z), hw, rank, link, kerb, two (has a centre line), uc (where, m right of the
-// middle), nl, nr (lanes left and right of it), stiff (a bridge: it does not widen), y(x, z) (its height: two ways more
-// than 1.5 m apart do not meet) }.
+// middle), nl, nr (lanes left and right of it), stiff (a bridge: it does not widen), fixed (its centre line stays where its
+// lanes are, and so does that of a street it runs on into), y(x, z) (its height: two ways more than 1.5 m apart do not meet) }.
 // joinEnds adds L and, per end 0 and 1: t (unit tangent of the last row), m (its mitre), h (half width), T (over how many
 // metres it changes), c (shift of the centre line), off ([s, metres right] of the middle, or null). The two halves of a
 // divided street (opp: the other one runs beside it) leave GAP metres of median between them: sq is [s, metres] that each
@@ -40,7 +40,7 @@ export function across(w, s, u) {
   return u * k + offAt(w, s);
 }
 
-// crossings: the painted ones, [x, z, x, z] each.
+// crossings: the painted ones, [x, z, x, z] each; a fifth number is how far along the street a median stays open there (else 2.5 m).
 export function joinEnds(ways, key, crossings = []) {
   const nodes = new Map();
   for (const w of ways) {
@@ -98,7 +98,7 @@ export function joinEnds(ways, key, crossings = []) {
         if (!other || lo.w.stiff || lo.w.rank < 2) hi.w.end[hi.e].h = lo.w.hw;
         else if (!side(1) || !side(-1)) { const e = lo.w.end[lo.e]; e.h = hi.w.hw; e.T = Math.max(15, Math.min(35, 8 * dh)); }
       }
-      if (a.w.two && b.w.two) {   // the centre lines meet half way
+      if (a.w.two && b.w.two && !a.w.fixed && !b.w.fixed) {   // the centre lines meet half way
         const ka = a.w.end[a.e].h / a.w.hw, kb = b.w.end[b.e].h / b.w.hw, fa = a.e ? 1 : -1, fb = b.e ? -1 : 1, d = fb * b.w.uc * kb - fa * a.w.uc * ka;
         if (Math.abs(d) > 0.1) for (const [q, f, g] of [[a, fa, 0.5], [b, fb, -0.5]]) {
           const w = q.w, h = w.end[q.e].h, c = f * g * d, uc = (w.uc * h) / w.hw, room = c > 0 ? (h - uc) / w.nr : (h + uc) / w.nl, n = c > 0 ? w.nr : w.nl;
@@ -157,11 +157,11 @@ function openings(w, at, crossings) {
     for (const c of crossings) {
       if (Math.abs(c[0] - a[0]) > L + 40 || Math.abs(c[1] - a[1]) > L + 40) continue;
       const e = [c[2] - c[0], c[3] - c[1]], o = [c[0] - a[0], c[1] - a[1]], n = cross(d, e), t = cross(o, e) / n, u = cross(o, d) / n;
-      if (Math.abs(n) > 1e-9 && t >= 0 && t <= 1 && u >= -0.2 && u <= 1.2) X.push(s + t * L);
+      if (Math.abs(n) > 1e-9 && t >= 0 && t <= 1 && u >= -0.2 && u <= 1.2) X.push([s + t * L, c[4] || 2.5]);
     }
     s += L;
   }
-  return X.map((x) => { const j = J.filter((j) => Math.abs(j - x) < 30).sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0] ?? x; return [Math.min(x - 2.5, j), Math.max(x + 2.5, j)]; });
+  return X.map(([x, R]) => { const j = J.filter((j) => Math.abs(j - x) < 30).sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0] ?? x; return [Math.min(x - R, j), Math.max(x + R, j)]; });
 }
 function median(ways, openOf) {
   const by = new Map();
@@ -377,7 +377,8 @@ export function outline(ways, radius, { tMax = 14, hole = 18, nose = 0.6 } = {})
     A = A / 2;
     // (a block lies on the right of its own line: positive in x right, z down)
     const mid = per > 14 && L.some((a) => a.w.opp && L.some((b) => a.w.opp.has(b.w)));   // a median is no block
-    if (A > 0 && !mid && (A < hole || (2 * A < 0.9 * per && per < 24))) { holes.push(ring); for (const o of L) o.gone = true; } else if (A > 0 && 2 * A < 3.5 * per) isles.push(L);
+    const paint = 2 * A < 5 * per && L.reduce((t, a) => t + (a.w.flat && a.side < 0 ? a.len : 0), 0) > per / 4;   // one of paint only: paved, and the lines at the left of the streets round it stay
+    if (A > 0 && (paint || (!mid && (A < hole || (2 * A < 0.9 * per && per < 24))))) { if (paint) ring.paint = L.flatMap((o) => o.P.slice(1).map((_, i) => [o.w, o.side, o.S[i], o.S[i + 1]])); holes.push(ring); for (const o of L) o.gone = paint ? 'paint' : true; } else if (A > 0 && 2 * A < 3.5 * per) isles.push(L);
   }
   // Corners: an arc of the radius the two streets ask for, smaller where there is no room.
   const corners = [];
@@ -434,16 +435,16 @@ export function outline(ways, radius, { tMax = 14, hole = 18, nose = 0.6 } = {})
     const s0 = sAt(r, r.cut[0]), s1 = sAt(r, r.len - r.cut[1]);
     return { w: r.w, side: r.side, a: Math.min(s0, s1), b: Math.max(s0, s1), P: r.side ? null : r.P, at: r.side ? 0 : r.S[0] };
   });
-  const gone = live.filter((r) => r.gone && r.side).map((r) => ({ w: r.w, side: r.side, a: Math.min(sAt(r, 0), sAt(r, r.len)), b: Math.max(sAt(r, 0), sAt(r, r.len)) }));
+  const gone = live.filter((r) => r.gone && r.side).map((r) => ({ w: r.w, side: r.side, flush: r.gone === 'paint' && r.side < 0, a: Math.min(sAt(r, 0), sAt(r, r.len)), b: Math.max(sAt(r, 0), sAt(r, r.len)) }));
   const trim = (r) => back(first(back(first(r.P, r.len - r.cut[1])), Math.max(0.01, r.len - r.cut[0] - r.cut[1])));
   const arcOf = new Map(out.map((c) => [c.r, c.arc]));
   const rings = isles.map((L) => L.flatMap((r) => [...trim(r), ...(arcOf.get(r) || [])]));
   for (const { r, q, ...c } of out) { const v = [c.C, ...c.A.slice(1), ...c.arc.slice(1), ...c.B.slice(0, -1).reverse()]; put({ w: c.wa, v }); }
   for (const v of holes) put({ w: null, v });
-  // Whether (x, z) is on a street whose way passes `ok`.
-  const at = (x, z, ok = () => true) => (grid.get(Math.floor(x / CS) * 100003 + Math.floor(z / CS)) || []).some(({ w, v }) => {
+  // Whether (x, z) is on a street whose way passes `ok`, or (`paved`) on a paved hole.
+  const at = (x, z, ok = () => true, paved = true) => (grid.get(Math.floor(x / CS) * 100003 + Math.floor(z / CS)) || []).some(({ w, v }) => {
     let s = false;
-    if (w && !ok(w)) return false;
+    if (w ? !ok(w) : !paved) return false;
     for (let i = 0, j = v.length - 1; i < v.length; j = i++) if ((v[i][1] > z) !== (v[j][1] > z) && x < ((v[j][0] - v[i][0]) * (z - v[i][1])) / (v[j][1] - v[i][1]) + v[i][0]) s = !s;
     return s;
   });

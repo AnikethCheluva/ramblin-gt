@@ -58,6 +58,22 @@ test('the two halves of a divided street leave a median between them, and it is 
   assert.equal(s.holes.length, 0);
 });
 
+test('a median of paint is paved, with no kerb, and the lines along it stay', () => {
+  const halves = (flat) => shape([way('w', 6, [-120, 0, -40, 0]), way('e', 6, [40, 0, 120, 0]), ...[1, -1].map((k) => Object.assign(way(`h${k}`, 3, [-40, 0, -25, 5, 25, 5, 40, 0].map((v) => v * k), { oneway: 1 }), { flat }))]);
+  const left = (l) => l.filter((r) => r.w.r.oneway && r.side < 0);
+  const kerbed = halves(false), paint = halves(true);
+  assert.ok(!kerbed.at(0, 0) && kerbed.holes.length === 0 && left(kerbed.runs).length === 2);
+  assert.ok(paint.at(0, 0) && paint.holes.length === 1 && paint.holes[0].paint);
+  assert.ok(left(paint.runs).length === 0 && left(paint.gone).length === 2 && left(paint.gone).every((r) => r.flush));
+  assert.equal(paint.holes[0].paint.length, paint.holes[0].length);
+});
+
+test('centre lines meet half way, but not where the lanes have to stay beside a kerbed cycle track', () => {
+  const ends = (fixed) => { const a = way('a', 6.7, [-80, 0, 0, 0], { name: 'S' }), b = Object.assign(way('b', 6.7, [0, 0, 80, 0], { name: 'S' }), { uc: -3, nr: 2, fixed }); joinEnds([a, b], key); return [a.end[1].c, b.end[0].c]; };
+  assert.ok(ends(false).every((c) => Math.abs(c) > 1));
+  assert.deepEqual(ends(true), [0, 0]);
+});
+
 test('a narrow median ends before the crosswalk', () => {
   const one = { oneway: 1, name: 'Divided' }, out = way('out', 3.5, [-80, 3, 80, 3], one), into = way('in', 3.5, [80, -3, -80, -3], one);
   joinEnds([out, into], key, [[0, 8, 0, 0], [0, 0, 0, -8]]);

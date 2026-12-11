@@ -302,7 +302,7 @@ export async function build(ctx) {
   }
 
   // ------------------------------------------------ ground: lots, drive, yard, lawns, beds (draped on the terrain)
-  const ZS = -1286.2, ZL = -1287.9;                   // north edge of 14th Street; back of its sidewalk, which ground.js draws
+  const ZS = -1286.2, ZL = -1288.7;                   // north edge of 14th Street; back of its sidewalk, which ground.js draws
   const LOT = '#55565A', LAWN = '#6B9A45';            // the asphalt of ground.js, which draws the drives up to the lots
   const lay = (kind, hex, ring, lift = 0.09) => { G.S(kind, hex); G.drape(ring, lift); };
   drape(K.ASPH, LOT, -885, S, OX0, -1295.6);          // west front lot, Team Row, and the mouth of its drive
@@ -317,6 +317,8 @@ export async function build(ctx) {
   // west of the building, from its wall to the sidewalk of Hemphill Avenue (w1206976610)
   lay(K.GRASS, LAWN, [[-886.9, ZL - 0.7], [-885, ZL - 0.7], [-885, NOTCH], [-915.4, NOTCH], [-908.7, -1337.8]]);
   lay(K.GRASS, LAWN, [[-915.4, NOTCH], [WW, NOTCH], [WW, -1416], [-925, -1416], [-925, -1384.5], [-921.2, -1371.1]]);
+  // the strip of grass between the sidewalk and 14th Street's kerb, which holds the wooden poles
+  for (const q of [[[-878, -1286.64], [-850, -1286.5], [-850, -1285.6], [-860, -1285.9], [-878, -1286.45]], rect(-838.2, -1286.38, -789.5, -1285.42), rect(-778, -1286.38, -738, -1285.4)]) lay(K.GRASS, LAWN, q, 0.06);
   drape(K.ASPH, '#4A4B4D', E, -1416, -706, ZL);       // east drive and parking
   drape(K.ASPH, '#47484A', -909, -1416, E, N);        // north service yard
   drape(K.PLAIN, '#5A4232', OX0, OZ, OX1, -1298.2);    // mulch bed along the office
