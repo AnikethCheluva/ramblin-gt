@@ -33,7 +33,7 @@ const IMPORTANT = new Map([
 const ARRIVE = {
   tech_tower: [243.5, 263.5, 0], tech_green: [1.7, -45, 181], culc: [71.2, 55, 0, 5], crosland_pg: [166.9, 13.5, 180], student_center: [-114.5, 72, 270],
   campanile: [-79.3, 47.9, 3], wreck_home: [-43.8, 140.4, 293], crc: [-529.3, -88.4, 274, 19.6], klaus: [75.7, -253.5, 0], skiles: [98.7, 85.3, 178],
-  bobby_dodd: [502, 238.6, 270], mccamish: [474.8, -645.8, 292], russ_chandler: [333.8, -343.4, 0], ferst_center: [-173.9, -8.7, 8], kendeda: [-182.3, -451.2, 267],
+  bobby_dodd: [502, 238.6, 270], mccamish: [474.8, -645.8, 292], russ_chandler: [171.5, -340, 90], ferst_center: [-173.9, -8.7, 8], kendeda: [-182.3, -451.2, 267],
   scc: [-824.2, -1286.6, 358], coda: [851.1, -58, 24], scheller_tower: [878.9, -246.9, 331], brittain: [534.6, 244.5, 92], freshman_hill: [288, 77.5, 90],
   stamps_field: [-591.1, -195.8, 3], ece: [16.9, -111.2, 342], nav: [540.5, 385.2, 127], west_village: [-675.3, -547.2, 198], exhibition_hall: [-321.5, -35.1, 225], gtpd_hq: [-593, -737, 120],
 };

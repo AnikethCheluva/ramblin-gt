@@ -35,6 +35,7 @@ test('the rows follow what you do', () => {
   assert.equal(now('walk', { activity: { name: 'Dining Wars' } }), 'food');
   assert.equal(now('walk', { inside: { key: 'stadium' }, activity: { name: 'Football' } }), 'ball');
   assert.equal(now('walk', { inside: { key: 'arena' }, activity: { name: 'Basketball' } }), 'court');
+  assert.equal(now('walk', { activity: { name: 'Baseball' } }), 'bat');
   assert.equal(now('rocket-bike', { activity: { name: 'Dining Wars' } }), 'bike');
   assert.equal(now('buzz', { activity: { name: 'Steal the T' } }), 'buzz');
   assert.equal(now('wreck', { activity: { name: 'Wreck Parade' } }), 'parade');

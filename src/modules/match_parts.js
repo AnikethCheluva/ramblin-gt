@@ -100,7 +100,7 @@ export function groundMarks({ THREE, look }, instanced, keep, field, MARKS = 48)
         a *= clamp((w - abs(m.x)) / f.x, 0.0, 1.0);
       } else if (vP.x > 1.5) a *= smoothstep(0.0, f.y * 1.5, abs(fract(m.y / 1.5 + vP.y) - 0.5) * 1.5 - 0.3);
       else if (vP.x > 0.5) {
-        float r = length(m), t = fract(atan(m.x, -m.y) / 6.2832 + 1.0), w = 0.1 + 0.02 * h.x, e = fwidth(r);
+        float r = length(m), t = fract(atan(m.x, -m.y) / 6.2832 + 1.0), w = 0.1 + 0.02 * h.x + max(vP.y - 1.0, 0.0), e = fwidth(r);   // a share over 1: that much thicker, in metres
         a = clamp((h.x - r) / e, 0.0, 1.0) * clamp((r - h.x + w) / e, 0.0, 1.0) * (t < vP.y ? 1.0 : 0.22);
       }
       albedo = vC.rgb; alpha = a * vC.a;`,
@@ -108,9 +108,9 @@ export function groundMarks({ THREE, look }, instanced, keep, field, MARKS = 48)
   marks.renderOrder = 2; field.add(marks);
   const HEX = Object.fromEntries(Object.entries({ blue: '#2E7BFF', gold: '#FFC81E', white: '#FFFFFF', ball: '#FFE9A8' }).map(([k, h]) => [k, look.linV(h)]));
   let nm = 0;
-  function mark(kind, x, y, w, l, turn, c, alpha, share = 1) {   // at field x, y; `turn`: heading of its length
+  function mark(kind, x, y, w, l, turn, c, alpha, share = 1, up = 0) {   // at field x, y; `turn`: heading of its length; up: where the ground is not at 0
     if (nm >= MARKS) return;
-    marks.setMatrixAt(nm, _m.compose(_v.set(y, 0.03 + 0.0006 * nm, -x), _q.setFromAxisAngle(UP, -turn), _s.set(w, 1, l)));
+    marks.setMatrixAt(nm, _m.compose(_v.set(y, up + 0.03 + 0.0006 * nm, -x), _q.setFromAxisAngle(UP, -turn), _s.set(w, 1, l)));
     markCol.setXYZW(nm, c.x, c.y, c.z, alpha); markPar.setXYZW(nm++, kind, share, w, l);
   }
   return { HEX, mark, clear() { nm = 0; }, flush() { marks.count = nm; marks.instanceMatrix.needsUpdate = markCol.needsUpdate = markPar.needsUpdate = true; } };
