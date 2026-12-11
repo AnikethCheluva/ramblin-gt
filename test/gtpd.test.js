@@ -125,7 +125,9 @@ test('a car parked at the kerb before the place is driven round, and one in the 
 
 test('a stop that begins in the traffic ends at the kerb with the patrol car behind, wherever that car came from', async () => {
   const pen = { createRadialGradient: () => ({ addColorStop() {} }), fillRect() {} };
-  globalThis.document = { createElement: () => ({ getContext: () => pen }) };
+  const made = [], element = () => { const e = { getContext: () => pen, style: {}, setAttribute() {}, prepend() {}, appendChild: (c) => c }; made.push(e); return e; };
+  globalThis.document = { createElement: element, getElementById: element };
+  const glow = () => made.find((e) => e.style.cssText?.includes('transition')).style.opacity || 0;   // the blue light on the edges of the picture
   const { create } = await import('../src/modules/gtpd_patrol.js');
   const seg = ix.segs.filter((s) => s.r.name === 'Hemphill Avenue Northwest' && !s.r.bridge), dt = 1 / 30;
   const way = seg.flatMap((s) => [1, -1].map((dir) => wayAhead({ s, dir, t: 1, off: 0 }, 600))).sort((a, b) => b.L - a.L)[0];
@@ -155,7 +157,9 @@ test('a stop that begins in the traffic ends at the kerb with the patrol car beh
       if (a === null && st === 'roam') { car.v = Math.max(car.v, 29); car.vx = Math.sin(car.yaw) * car.v; car.vz = -Math.cos(car.yaw) * car.v; }
       if (cop.on && !cop.own) { cop.x += Math.sin(cop.yaw) * cop.v * dt; cop.z -= Math.cos(cop.yaw) * cop.v * dt; }
       m.update(dt);
+      assert.equal(glow(), { roam: 0, follow: 1, pull: 1, hold: 0.5, leave: 0.5 }[ctx.gtpd.state]);
     }
+    made.length = 0;
     const tell = `${name}: ${seen} ${JSON.stringify(far)} ${JSON.stringify(spoke)} ${t.toFixed(1)} s`;
     assert.deepEqual(seen, ['roam', 'follow', 'pull', 'hold', 'leave'], tell);
     assert.ok(spoke.t - far.hold < 3, tell);   // it is there when the player stands
