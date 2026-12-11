@@ -106,6 +106,7 @@ const POI_ADD = [
   { n: "Kaldi's Coffee @ Tech Square", k: 'amenity:cafe', x: 858, z: -256 },
   { n: 'Tech Square Tavern', k: 'amenity:restaurant', x: 772, z: -200 },  // Georgia Tech Hotel
   { n: 'Ladybird Grove & Mess Hall', k: 'amenity:restaurant', x: -1200, z: -945 },
+  { n: "McDonald's", k: 'amenity:fast_food', x: -881, z: -1137 },         // rebuilt in 2025 at 1105 Northside Dr
 ];
 
 async function fetchBytes(url, onBytes, tries = 3) {
