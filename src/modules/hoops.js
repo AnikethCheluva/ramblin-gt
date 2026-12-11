@@ -8,6 +8,7 @@
 // and the ring are built on first use and hidden after.   ctx.hoops = { start, state } for tests.
 // Party: everyone shoots at once, side by side, round the same drawn order of spots; the others' balls fly here too ('hoop').
 import { BALL_COLOR, BALL_R, ballGeometry, ballMaterial, ballSounds, meterRing } from './ball_parts.js';
+import { BEAM } from './beams.js';
 
 export async function init(ctx) {
   const { THREE, look, input, ui, audio, games: G } = ctx, A = ctx.avatar;
@@ -289,8 +290,8 @@ export async function init(ctx) {
     pins: [{ x: 397.1, z: 36.2, pin: 'Hoops: stairs from Brittain' }],
   });
   G.party({ id: 'hoops', title: 'Rooftop hoops', unit: 'pt', start: () => start() });
-  ctx.interact.add({ id: 'hoops:start', pos: new THREE.Vector3(365.1, FLOOR, 4.3), r: 2.5, label: 'Shoot around, 60 seconds', when: () => A.mode === 'walk' && !ctx.activity, use: start });
-  ctx.interact.add({ id: 'hoops:up', pos: new THREE.Vector3(397.1, ctx.heightAt(397.1, 36.2), 36.2), r: 3, label: 'Up to the court', when: () => A.mode === 'walk' && !ctx.activity, use: () => G.teleport(365.1, 4.3, A.yaw, FLOOR) });   // the pin at the stairs
+  ctx.interact.add({ id: 'hoops:start', pos: new THREE.Vector3(365.1, FLOOR, 4.3), r: 2.5, beam: BEAM.game, label: 'Shoot around, 60 seconds', when: () => A.mode === 'walk' && !ctx.activity, use: start });
+  ctx.interact.add({ id: 'hoops:up', pos: new THREE.Vector3(397.1, ctx.heightAt(397.1, 36.2), 36.2), r: 3, beam: BEAM.game, label: 'Up to the court', when: () => A.mode === 'walk' && !ctx.activity, use: () => G.teleport(365.1, 4.3, A.yaw, FLOOR) });   // the pin at the stairs
   ctx.hoops = { start, state: () => ({ ...S, at: spots[S.spot].at, spots, mates: [...mates.values()].map((b) => ({ live: b.live, p: b.p.toArray() })), win: win(), fill: FILL, step: B.step, ball: B.p.toArray() }) };
   return { update };
 }

@@ -1,6 +1,7 @@
 // Baseball, boot part: the pin, the start prompts and the party entry of Russ Chandler Stadium. The game (baseball_game.js, with its
 // simulation, stage and teams) is loaded at the first start, so nothing of it exists before that.
 //   ctx.baseball = { start({ level, seed, team }), state() } for tests.
+import { BEAM } from './beams.js';
 export async function init(ctx) {
   const { THREE, ui, input, games: G, avatar: A } = ctx;
   if (!G) return;
@@ -43,7 +44,7 @@ export async function init(ctx) {
   });
   // at the gate, by third base, at the open gate on Fowler Street, and all over the infield
   for (const [id, x, z, r] of [['gate', at.x, at.z, 4], ['deck', 212.6, -319.8, 5], ['field', 290, -282, 4], ['mound', 233, -314.3, 24]]) {
-    ctx.interact.add({ id: `${ID}:${id}`, pos: new THREE.Vector3(x, ctx.heightAt(x, z), z), r, label: `Play baseball: ${title}`, when: () => A.mode === 'walk' && !ctx.activity, use: () => play() });
+    ctx.interact.add({ id: `${ID}:${id}`, pos: new THREE.Vector3(x, ctx.heightAt(x, z), z), r, beam: BEAM.game, label: `Play baseball: ${title}`, when: () => A.mode === 'walk' && !ctx.activity, use: () => play() });
   }
 
   // The mouse is free during a match (it aims), and that is no pause: main.js listens after this one.

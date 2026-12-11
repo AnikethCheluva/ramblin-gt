@@ -9,6 +9,7 @@
 // ctx.characters. Hidden 15 s after the end. Every contraption is our own design.
 // Party: everyone leads a parade of their own, side by side in their Wrecks; each browser shows only its own entries.
 import * as THREE from 'three';
+import { BEAM } from './beams.js';
 
 const PI = Math.PI, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const ROUTE = [[347.5, -748], [346.3, -628.2], [345.5, -553.4], [345.4, -542.1], [343.7, -400], [343.6, -389], [342.7, -318.6], [342, -262]];
@@ -321,7 +322,7 @@ export async function init(ctx) {
 
   G.party({ id: 'parade', title: 'Wreck Parade', unit: 'pts', options: SIZES.map((s, i) => ({ label: s.label, value: i })), start: ({ opts }) => begin(SIZES[opts] ? opts : 0) });
   ctx.interact.add({
-    id: 'parade:start', pos: START, r: 6, get label() { return `Lead the parade · ${G.targets('parade')}`; },
+    id: 'parade:start', pos: START, r: 6, beam: BEAM.game, get label() { return `Lead the parade · ${G.targets('parade')}`; },
     when: () => !ctx.activity && (A.mode === 'walk' || A.mode === 'wreck'), use: () => start(),
   });
   ctx.parade = { begin, state: () => ({ ...pr, len: P.len, lead: LEAD, f: F.map((f) => +f.s.toFixed(1)), spots }) };   // tests

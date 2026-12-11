@@ -6,6 +6,7 @@
 // 3.14 km, right and left in turn, gives some back.
 // The discs (one instanced call, under 1,000 triangles) are built at the first run and hidden after each.
 // ctx.pi = { start, state, ... } is for tests.
+import { BEAM } from './beams.js';
 
 // The centreline of Ferst Drive, then Fowler Street south (data/world.json).
 const ROUTE = [[-483.9, -69], [-482.8, -85.4], [-478.5, -154.1], [-477.7, -168], [-470.5, -284.1], [-469.5, -295.8], [-464.9, -314.7], [-459.4, -329.2],
@@ -34,7 +35,7 @@ export async function init(ctx) {
   });
   G.party({ id: 'pi', title: 'Pi Mile', unit: 'm', start: () => start() });
   ctx.interact.add({
-    id: 'pi:start', pos: new THREE.Vector3(start0.x, ctx.heightAt(start0.x, start0.z), start0.z), r: 3, get label() { return `Run the Pi Mile 3:14 · ${G.targets('pi')}`; },
+    id: 'pi:start', pos: new THREE.Vector3(start0.x, ctx.heightAt(start0.x, start0.z), start0.z), r: 3, beam: BEAM.game, get label() { return `Run the Pi Mile 3:14 · ${G.targets('pi')}`; },
     when: () => A.mode === 'walk' && !ctx.activity, use: () => start(),
   });
 

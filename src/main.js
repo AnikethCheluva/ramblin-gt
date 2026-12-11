@@ -50,6 +50,7 @@ const MODULES = [
   ['pi_mile', () => import('./modules/pi_mile.js')],
   ['parade', () => import('./modules/parade.js')],
   ['ambience', () => import('./modules/ambience.js')],
+  ['beams', () => import('./modules/beams.js')],
   ['football', () => import('./modules/football.js')],
   ['basketball', () => import('./modules/basketball.js')],
   ['baseball', () => import('./modules/baseball.js')],

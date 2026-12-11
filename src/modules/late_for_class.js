@@ -5,6 +5,7 @@
 // The schedule is seeded by the calendar day (UTC), so everybody gets the same one and can compare counts. A party's
 // round has one of its own, the same for all in it.
 // Nothing runs and nothing is drawn while no game is on. ctx.late = { start, state } (tests).
+import { BEAM } from './beams.js';
 
 // The doors. Interiors use the same places (landmarks/interiors.js). codes: course-style names for the card.
 const B = {
@@ -69,7 +70,7 @@ export async function init(ctx) {
   });
   G.party({ id: 'late', title: 'Late for Class', unit: 'classes', start: () => start() });
   ctx.interact.add({
-    id: 'late:start', pos: new ctx.THREE.Vector3(START.x, ctx.heightAt(START.x, START.z), START.z), r: 2.5, label: 'Check your schedule: Late for Class',
+    id: 'late:start', pos: new ctx.THREE.Vector3(START.x, ctx.heightAt(START.x, START.z), START.z), r: 2.5, beam: BEAM.game, label: 'Check your schedule: Late for Class',
     when: () => A.mode === 'walk' && !ctx.activity, use: () => start(),
   });
 

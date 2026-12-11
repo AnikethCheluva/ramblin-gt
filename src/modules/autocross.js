@@ -10,6 +10,7 @@
 // Nothing exists until the first entry: the cones are one instanced mesh, hidden between games.
 // Party ('ax'): everyone drives the car the host picked, side by side off the line. Who has not collected it gets it for the round.
 import * as THREE from 'three';
+import { BEAM } from './beams.js';
 
 const PI = Math.PI, START = { x: -730, z: -1300, yaw: 0 }, MID = { x: -770, z: -1370 };
 const W = PI * 1.5, E = PI / 2;   // headings
@@ -227,7 +228,7 @@ export async function init(ctx) {
   const LINE = new THREE.Vector3(START.x, ctx.collide.groundAt(START.x, START.z, ctx.heightAt(START.x, START.z) + 1), START.z);
   const atLine = () => !ctx.activity && Math.hypot(A.pos.x - LINE.x, A.pos.z - LINE.z) < 5;
   ctx.interact.add({
-    id: 'ax:start', pos: LINE, r: 5, get label() { const k = carOf(); return k ? `Autocross · ${G.targets(`ax_${k}`)}` : 'Run the SCC autocross'; },
+    id: 'ax:start', pos: LINE, r: 5, beam: BEAM.game, get label() { const k = carOf(); return k ? `Autocross · ${G.targets(`ax_${k}`)}` : 'Run the SCC autocross'; },
     when: () => !ctx.activity && (A.mode === 'walk' || !!carOf()), use: () => start(),
   });
   ctx.autocross = { start, state: () => ({ ...ax, gates: COURSE, start: START, cones }) };   // tests
