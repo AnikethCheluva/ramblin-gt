@@ -337,9 +337,9 @@ async function place(ctx) {
     }
     return false;
   }
-  // A trunk or a post inside a carriageway (to its edge + 0.3 m) moves out to edge + 0.8 m along the normal; null when
+  // A trunk or a post inside a carriageway (to its edge + `near` m) moves out to edge + `to` m along the normal; null when
   // that lands in another carriageway or a building. Vehicles collide with both (wreck.pushOut).
-  function offRoad(x, z) {
+  function offRoad(x, z, near = 0.3, to = 0.8) {
     for (let pass = 0; pass < 3; pass++) {
       const l = segs.get(Math.floor(x / SG) * 65536 + Math.floor(z / SG));
       let moved = false;
@@ -347,10 +347,10 @@ async function place(ctx) {
         if (!car) continue;
         const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, t = clamp(((x - ax) * dx + (z - az) * dz) / (L * L), 0, 1);
         const cx = ax + dx * t, cz = az + dz * t, d = Math.hypot(x - cx, z - cz);
-        if (d >= hw + 0.3) continue;
+        if (d >= hw + near) continue;
         const sd = (x - ax) * dz - (z - az) * dx < 0 ? 1 : -1;   // which side of the centreline
         const nx = d > 0.05 ? (x - cx) / d : (-dz / L) * sd, nz = d > 0.05 ? (z - cz) / d : (dx / L) * sd;
-        x = cx + nx * (hw + 0.8); z = cz + nz * (hw + 0.8); moved = true;
+        x = cx + nx * (hw + to); z = cz + nz * (hw + to); moved = true;
       }
       if (!moved) return pass && (clsAt(x, z) & 15) === K_BLDG ? null : [x, z];
     }
@@ -412,18 +412,19 @@ async function place(ctx) {
   // Highland Ave) a tree stays on the ground, so plain bridge decks do not count.
   const tx = [], tz = [], tsp = [], tsc = [], ty = [], th = [];   // th: the stretch in height, where it was measured
   const lids = (ctx.ground?.decks || []).filter((d) => d.kind === 'lid');
+  const deckY = (x, z) => (region && region.decks.on(x, z) ? region.decks.over(x, z) : NaN);   // downtown's plazas and viaducts
   const lidY = (x, z) => { for (const d of lids) if (inRing(d.ring, x, z)) return d.heightAt(x, z); return NaN; };
   // A tree of the lidar, h metres tall with a crown of radius r: the species whose shape is nearest, stretched to fit.
   const SHAPE = [[7.5, 16.5], [4.6, 14], [3, 6.8], [4, 25]];   // crown radius and height at scale 1, as SPEC
   function grow(x, z, h, r) {
-    const o = offRoad(x, z);
+    const o = offRoad(x, z, 0.9, 1.1);   // narrow streets are driven to the kerb
     if (!o || treeless(o[0], o[1]) || (clsAt(o[0], o[1]) & 15) >= K_WATER || !roomFor(o[0], o[1], Math.min(1.5, r * 0.6))) return;
     [x, z] = o;
     const off = (k) => Math.abs(Math.log((h / r) / (SHAPE[k][1] / SHAPE[k][0]))) + (k === PINE ? (h > 14 ? 0.8 : 9) : k === MAG ? 0.25 : 0) + (k === CREPE ? h > 9 ? 2 : 0 : h < 5 ? 1 : 0) + 0.3 * hash(x, z, 11 + k);
     const sp = [0, 1, 2, 3].reduce((a, k) => (off(k) < off(a) ? k : a));
     const s = clamp(r / SHAPE[sp][0], 0.3, 1.5);
     occupy(x, z, 1.5);
-    tx.push(x); tz.push(z); tsp.push(sp); tsc.push(s); ty.push(NaN); th[tx.length - 1] = clamp(h / SHAPE[sp][1], 0.6 * s, 1.8 * s);
+    tx.push(x); tz.push(z); tsp.push(sp); tsc.push(s); ty.push(deckY(x, z)); th[tx.length - 1] = clamp(h / SHAPE[sp][1], 0.6 * s, 1.8 * s);
   }
   function plant(x, z, mix, mapped = false, grate = false) {   // grate: a street tree in a paved sidewalk
     if (world.grown && !mapped && z > 950) return false;   // nothing made up where every tree was measured
@@ -444,7 +445,7 @@ async function place(ctx) {
     const gap = SPEC[sp].gap * s * (mapped ? 0.5 : 1);
     if (!roomFor(x, z, gap) || (grate ? cover && cover(x, z) !== 'paved' : !soil(x, z)) || onHard(x, z, 0.9, grate)) return false;
     occupy(x, z, gap);
-    tx.push(x); tz.push(z); tsp.push(sp); tsc.push(s); ty.push(NaN);
+    tx.push(x); tz.push(z); tsp.push(sp); tsc.push(s); ty.push(deckY(x, z));
     return true;
   }
 
@@ -582,7 +583,7 @@ async function place(ctx) {
     const o = Number.isNaN(ly) ? offRoad(LT[q], LT[q + 1]) : [LT[q], LT[q + 1]];
     if (!o) continue;
     const [x, z] = o;
-    if (roomFor(x, z, 3)) { occupy(x, z, 3); tx.push(x); tz.push(z); tsp.push(LT[q + 2]); tsc.push(LT[q + 3]); ty.push(ly); }
+    if (roomFor(x, z, 3)) { occupy(x, z, 3); tx.push(x); tz.push(z); tsp.push(LT[q + 2]); tsc.push(LT[q + 3]); ty.push(Number.isNaN(ly) ? deckY(x, z) : ly); }
   }
   for (const r of world.roads) {
     if (due()) await ctx.rest();
@@ -1454,7 +1455,7 @@ export async function init(ctx) {
   }
   // Read-only positions for other modules. extend(rctx): downtown's trees and furniture take the place of the far ones
   // that stood there (the same meshes draw them: no more calls), in small steps; show() puts them in the picture.
-  ctx.trees = { count: n, x: TX, z: TZ, species: TS, props: PROPS, pushOut, async extend(rctx) {
+  ctx.trees = { count: n, x: TX, y: TY, z: TZ, species: TS, props: PROPS, pushOut, async extend(rctx) {
     const P = await place(rctx), keep = P.tx.map((x, i) => inRect(x, P.tz[i]));
     P.th.length = P.tx.length;
     for (const k of ['tx', 'tz', 'tsp', 'tsc', 'ty', 'th']) { const a = P[k].filter((_, i) => keep[i]); P[k].length = 0; for (const v of a) P[k].push(v); }
@@ -1476,7 +1477,7 @@ export async function init(ctx) {
       lastPick.set(1e9, 0, 0);
       if (rctx.due()) await rctx.rest();
       lampMap(); chunks.clear(); lastGrass.set(1e9, 0, 0);
-      Object.assign(ctx.trees, { count: n, x: TX, z: TZ, species: TS });
+      Object.assign(ctx.trees, { count: n, x: TX, y: TY, z: TZ, species: TS });
     };
   } };
 

@@ -5,10 +5,11 @@
 import { K, writer, lerp, at, rect, circle, curve, offset, orient } from './pemberton_kit.js';
 
 export const meta = {
-  key: 'dt_civil_rights_center', name: 'National Center for Civil and Human Rights', anchor: [400, 1172], keepNames: true, osmIds: ['w317976752', 'w907149338', 'w345699642'],
+  key: 'dt_civil_rights_center', names: [{ name: 'Center for Civil and Human Rights', sub: 'Its plazas and terrace', ring: [351.4, 1186, 352.4, 1194.6, 357, 1198.6, 371, 1193.2, 389, 1197.4, 410, 1199.4, 421, 1195.4, 433, 1187.6, 439, 1176, 440, 1162, 433, 1141, 425.4, 1129.6, 413, 1127.6, 377.6, 1128, 388, 1141, 391, 1147, 372, 1153, 361, 1172] }],
+  name: 'National Center for Civil and Human Rights', anchor: [400, 1172], keepNames: true, osmIds: ['w317976752', 'w907149338', 'w345699642'],
   facts: ['Opened in 2014, with two new wings since 8 November 2025', 'It keeps papers of Dr. Martin Luther King Jr.', 'The west wing is Arthur M. Blank Inspiration Hall, the east one the Shirley Clarke Franklin Pavilion'],
 };
-const C = { strip: '#dcc0a0', coping: '#b59a7c', bronze: '#43352a', copper: '#b4521c', copperE: '#bb7446', glass: '#5d7f82', conc: '#d6cdbb', pale: '#cfcac0', roof: '#eceae3', sedum: '#8a8f62', steel: '#8c9298', lawn: '#7c8f4c' };
+const C = { strip: '#dcc0a0', blade: '#dcb48c', rib: '#6b2f14', coping: '#b59a7c', bronze: '#43352a', copper: '#b4521c', copperE: '#bb7446', glass: '#5d7f82', conc: '#d6cdbb', pale: '#cfcac0', roof: '#eceae3', sedum: '#8a8f62', steel: '#8c9298', lawn: '#7c8f4c' };
 
 export async function build(ctx) {
   const W = writer(ctx, 'dt_civil_rights_center'), { H, foot } = W, rev = (L) => L.slice().reverse(), trees = [];
@@ -16,62 +17,72 @@ export async function build(ctx) {
 
   // ================================================================ the old building
   // each wall: its foot and its top edge with the heights; south to north for the west one, north to south for the east one
-  const WF = curve([[370, 1194], [370.6, 1185], [372.6, 1176], [377.6, 1167.6], [385, 1161], [394.6, 1156.2], [402, 1153.8], [408.5, 1152.2]], 2), WT = curve([[372.2, 1191.6], [372.7, 1185], [374.7, 1176.6], [379.4, 1168.9], [386.3, 1162.6], [395.5, 1158], [404.5, 1155.2], [414.6, 1151.6]], 2);
+  const WF = curve([[370, 1194], [370.6, 1185], [372.6, 1176], [377.6, 1167.6], [385, 1161], [394.6, 1156.2], [402, 1153.8], [408.5, 1152.2]], 2), WT = curve([[375.9, 1192.4], [374.8, 1185], [375.8, 1176.6], [379.6, 1168.9], [386.3, 1162.6], [395.5, 1158], [404.5, 1155.2], [414.6, 1151.6]], 2);
   const EF = curve([[425.5, 1168.5], [423, 1174.5], [418.5, 1180.5], [412, 1186], [404, 1190], [396, 1192.6], [389, 1194.4]], 2), ET = curve([[422.6, 1161.4], [418.8, 1169], [415.4, 1175], [410.3, 1180.6], [403.2, 1185.3], [395.6, 1188.8], [387.6, 1191.6]], 2);
-  const lean = (F, T, hi, side) => {   // side 1: outside is to the left of the walk
-    const n = Math.min(F.length, T.length), y = (i) => at(hi, i / (n - 1)), f = F.slice(0, n), t = T.slice(0, n), thick = 2.2, I = offset(t, side * -thick), low = (i) => W.H(f[i][0], f[i][1]) - .8; f[n - 1] = F[F.length - 1]; t[n - 1] = T[T.length - 1];
+  const lean = (F, T, hi, side, blade = 0) => {   // side 1: outside is to the left of the walk; blade: the first pieces stand free in front of the glass, darker
+    const n = Math.min(F.length, T.length), y = (i) => at(hi, i / (n - 1)), f = F.slice(0, n), t = T.slice(0, n), thick = 2.2, I = offset(t, side * -thick), J = offset(f, side * -1.3), low = (i) => W.H(f[i][0], f[i][1]) - .8; f[n - 1] = F[F.length - 1]; t[n - 1] = T[T.length - 1];
+    if (blade) for (const [A, B] of [[I, t], [J, f]]) A[0] = [lerp(B[0][0], A[0][0], .4), lerp(B[0][1], A[0][1], .4)];
     let s = 0;
     for (let i = 0; i < n - 1; i++) {
       const l = Math.hypot(f[i + 1][0] - f[i][0], f[i + 1][1] - f[i][1]), a = [f[i][0], low(i), f[i][1]], b = [f[i + 1][0], low(i + 1), f[i + 1][1]], c = [t[i + 1][0], y(i + 1), t[i + 1][1]], d = [t[i][0], y(i), t[i][1]], q = side > 0 ? [b, a, d, c] : [a, b, c, d], u = side > 0 ? [s + l, s, s, s + l] : [s, s + l, s + l, s], v = q.map((p, k) => [u[k], p[1] - 11]);
-      W.quad(...q, C.strip, K.STRIPS, { t: v });
+      W.quad(...q, i < blade ? C.blade : C.strip, K.STRIPS, { t: v, p: i < blade ? 2 : 0 }); if (i < blade) W.quad([J[i][0], low(i), J[i][1]], [J[i + 1][0], low(i + 1), J[i + 1][1]], [I[i + 1][0], y(i + 1) - .35, I[i + 1][1]], [I[i][0], y(i) - .35, I[i][1]], C.blade, K.STRIPS, { p: 2 });
       const e = [I[i][0], y(i) - .35, I[i][1]], g = [I[i + 1][0], y(i + 1) - .35, I[i + 1][1]]; W.quad(...(side > 0 ? [c, d, e, g] : [d, c, g, e]), C.coping, K.RIB, { t: [[s, 0], [s + l, 0], [s + l, 2], [s, 2]] }); W.quad(...(side > 0 ? [g, e, [e[0], 29, e[2]], [g[0], 29, g[2]]] : [e, g, [g[0], 29, g[2]], [e[0], 29, e[2]]]), C.coping);
       s += l;
     }
     // its two ends: 2.2 m thick at the top, half that at the foot
-    for (const [i, flip] of [[0, side > 0], [n - 1, side < 0]]) { const o = offset(f, side * -1.3)[i], a = [f[i][0], low(i), f[i][1]], b = [o[0], low(i), o[1]], c = [I[i][0], y(i) - .35, I[i][1]], d = [t[i][0], y(i), t[i][1]]; W.quad(...(flip ? [a, b, c, d] : [b, a, d, c]), '#c9b28f', K.PLAIN); }
-    for (let i = 0; i < n - 1; i++) { const J = offset(f, side * -1.6); W.solid([f[i], f[i + 1], J[i + 1], J[i]], y(i), 5); }
+    for (const [i, flip] of [[0, side > 0], [n - 1, side < 0]]) { const o = J[i], a = [f[i][0], low(i), f[i][1]], b = [o[0], low(i), o[1]], c = [I[i][0], y(i) - .35, I[i][1]], d = [t[i][0], y(i), t[i][1]]; W.quad(...(flip ? [a, b, c, d] : [b, a, d, c]), blade && !i ? '#c79a52' : '#c9b28f', K.PLAIN); }
+    for (let i = 0; i < n - 1; i++) { const Q = offset(f, side * -1.6); W.solid([f[i], f[i + 1], Q[i + 1], Q[i]], y(i), 5); }
   };
-  lean(WF, WT, [[0, 30.7], [.2, 31.4], [.5, 32.4], [.8, 33.2], [1, 33.7]], 1);
+  lean(WF, WT, [[0, 30.7], [.2, 31.4], [.5, 32.4], [.8, 33.2], [1, 33.7]], 1, 4);
   lean(EF, ET, [[0, 33.3], [.3, 32.6], [.7, 31.6], [1, 31]], 1);
   await W.breathe();
   // south front: fins of dark bronze before the glass, doors on the right; north front: bronze with a lit band on top and at the foot
-  W.wall([[373.4, 1190.2], [388.6, 1193.6]].reverse(), foot, 30.2, C.glass, K.FINS, { p: 4.2, v0: 17.5 }); W.bar([[373, 1189.8], [389, 1193.4]], .7, 29.9, 30.5, C.bronze);
+  const pane = (a, b, c, d, v0) => { const u = [b[0] - a[0], b[2] - a[2]], l = Math.hypot(...u); W.quad(a, b, c, d, C.glass, K.FINS, { p: 4.2, t: [a, b, c, d].map((p) => [((p[0] - a[0]) * u[0] + (p[2] - a[2]) * u[1]) / l, p[1] - v0]) }); };   // a slanting pane with level fins
+  pane([371.4, 16.6, 1189.75], [388.6, 16.6, 1193.6], [388.6, 30.2, 1193.6], [376.6, 30.2, 1190.9], 17.5); W.bar([[376.6, 1190.6], [389, 1193.4]], .7, 29.9, 30.5, C.bronze);
   for (const s of [.18, .35, .52]) { const a = lerp(373.4, 388.6, s), b = lerp(1190.2, 1193.6, s); W.lathe(a, b - 1.2, [[.2, 17], [.2, 30]], 6, '#6d675e'); }
   W.box([[383.6, 1193.2], [388.6, 1194.3], [388.1, 1196.4], [383.1, 1195.3]], 20.6, 20.9, C.bronze); W.wall([[388.2, 1193.75], [383.8, 1192.75]], 17, 20.6, '#22282a', K.GLASS, { p: 1.1, v0: 17.5 });
   const NW = [[409.2, 1154.4], [421, 1165.2]]; W.wall(NW, foot, 15.2, '#6f7a70', K.GLASS, { p: 1.4, v0: 11.4 }); W.wall(NW, 15.2, 23.6, C.bronze, K.STONE, { p: 3.4, out: .15 }); W.wall(NW, 23.6, 26.8, '#8c9a90', K.GLASS, { p: 1.2, v0: 22.6 }); W.wall(NW, 26.8, 30.5, C.bronze, K.STONE, { p: 3.4, out: .15 });
-  const inner = [...WT.slice(1, -2), [409.2, 1154.4], [421, 1165.2], ...ET.slice(3), [388.6, 1193.6], [373.4, 1190.2]];
+  const inner = [...WT.slice(1, -2), [409.2, 1154.4], [421, 1165.2], ...ET.slice(3), [388.6, 1193.6], [376.6, 1190.9]];
   W.cap(inner, 30.1, C.sedum, K.SEDUM); W.solid(inner, 30.1, 5);
   { const w = rect(399, 1174, 411, 1187), c = orient([[399.4, 1174.6], [409.6, 1172.4], [412, 1179.6], [402.8, 1186]]); W.bar([...c, c[0]], .4, 30, 31.5, C.coping, 0, { open: true }); W.cap(c, 30.2, '#6c6f70'); for (let i = 0; i < 6; i++) { const x = 402.4 + (i % 2) * 2.4, z = 1176.4 + (i >> 1) * 2.5; W.lathe(x, z, [[1, 30.2], [1, 31.2], [0, 31.15]], 10, '#3a3e40'); } W.box(rect(407, 1175, 409.6, 1178), 30.2, 31.4, '#b9bcb8', K.SHUTTER); w; }
   for (const [x, z] of [[394.4, 1166], [405.8, 1164.6], [399.6, 1171.6], [385.6, 1173.8], [381, 1182.8], [394.6, 1182.8]]) W.box(rect(x - .7, z - .6, x + .7, z + .6), 30, 30.6, '#c9c4b4'); W.lathe(390.8, 1174.4, [[1.8, 30], [1.8, 30.5], [1.3, 30.55], [0, 30.35]], 14, '#b3a98f');
   await W.breathe();
 
-  // ================================================================ the west wing of 2025: copper panels, leaning out to the south and west
+  // ================================================================ the west wing of 2025: a box of copper panels that leans back to the top, most of all (3.5 m) at its south-west corner
   {
-    const Y = 32, top = [[391, 1147], [372, 1153], [366, 1160], [361, 1172], [358, 1190], [364.6, 1191], [366.6, 1176.8], [371.6, 1169.6], [384.4, 1160.6], [393, 1156]], outer = curve(top.slice(0, 5), 2.2), ft = offset(outer, 1.6).map((p) => p), O = outer;   // the foot stands 1.6 m in (E)
-    const base = (x, z) => foot(x, z), wallRing = rev(O), footRing = rev(O).map((p, i, A) => { const a = A[Math.max(0, i - 1)], b = A[Math.min(A.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [p[0] - (b[1] - a[1]) / l * 1.5, p[1] + (b[0] - a[0]) / l * 1.5]; }); ft;
-    // outside lies on the west: walk north to south with the side (dz, -dx) to the west = walk from the south end to the north
+    const Y = 32, outer = curve([[391, 1147], [372, 1153], [366, 1160], [361, 1172], [358, 1190]], 2.2), base = (x, z) => foot(x, z);
+    // from the south end to the north, outside on the left hand; the mapped outline lies half way up (E)
+    const mid0 = rev(outer), shift = (d) => offset(mid0, d).map((p, i) => { const q = mid0[i], w = at([[1153, .35], [1172, 1], [1190, 1.75]], q[1]); return [lerp(q[0], p[0], w), lerp(q[1], p[1], w)]; }), footRing = shift(1), wallRing = shift(-1);
     const gl = (z) => z > 1179;   // the ground floor at the south-west corner is glass to y 21
     for (let i = 0; i + 1 < wallRing.length; i++) {
       const m = (footRing[i][1] + footRing[i + 1][1]) / 2, seg = [footRing[i], footRing[i + 1]], tp = [wallRing[i], wallRing[i + 1]], mid = tp.map((p, k) => [lerp(seg[k][0], p[0], .27), lerp(seg[k][1], p[1], .27)]), u0 = i * 2.2;
-      if (gl(m)) { W.wall(seg, base, 21, '#36474b', K.GLASS, { p: 1.5, v0: 17, u0 }); W.wall(mid, 21, Y, C.copper, K.COPPER, { p: 1.2, u0, top: tp }); W.quad([seg[0][0], 21, seg[0][1]], [mid[0][0], 21, mid[0][1]], [mid[1][0], 21, mid[1][1]], [seg[1][0], 21, seg[1][1]], '#7a3a16'); }
+      if (gl(m)) { W.wall(seg, base, 21, '#36474b', K.GLASS, { p: 1.5, v0: 17, u0, top: mid }); W.wall(mid, 21, Y, C.copper, K.COPPER, { p: 1.2, u0, top: tp }); }
       else W.wall(seg, base, Y, C.copper, K.COPPER, { p: 1.2, u0, top: tp });
+      // dark sheets that stand proud, in three staggered rows
+      const d = [seg[1][0] - seg[0][0], seg[1][1] - seg[0][1]], l = Math.hypot(...d), N = [d[1] / l * .3, -d[0] / l * .3], R = [d[0] / l * .17, d[1] / l * .17], Q = (s, h, o, r) => { const t = (h - 16.8) / (Y - 16.8), p = [0, 1].map((k) => lerp(lerp(seg[0][k], seg[1][k], s), lerp(tp[0][k], tp[1][k], s), t)); return [p[0] + N[0] * o + R[0] * r, h, p[1] + N[1] * o + R[1] * r]; };
+      for (let j = 0; j < 9; j++) {
+        const v = (i * 9 + j) * 37 % 23 / 23, s = (j % 3 + .2 + v * .5) / 3, h = [17, 21.2, 26.6][j / 3 | 0] + v * 1.2, e = Math.min(h + 3.6 + v * 1.8, Y - .1); if (gl(m) && h < 21) continue;
+        W.quad(Q(s, h, 1, 1), Q(s, h, 1, -1), Q(s, e, 1, -1), Q(s, e, 1, 1), C.rib, K.RIB); W.quad(Q(s, h, 1, -1), Q(s, h, 0, -1), Q(s, e, 0, -1), Q(s, e, 1, -1), C.rib); W.quad(Q(s, h, 0, 1), Q(s, h, 1, 1), Q(s, e, 1, 1), Q(s, e, 0, 1), C.rib);
+      }
       W.solid([seg[0], seg[1], [seg[1][0] + 3, seg[1][1] + 1], [seg[0][0] + 3, seg[0][1] + 1]], Y, 5);
     }
-    // south face, flat: glass and one copper pier at the foot; north face
-    const a = footRing[0], b = [364.9, 1190.6], A = wallRing[0], B = [364.6, 1191]; W.wall([[b[0] - 2.2, lerp(b[1], a[1], .4)], a], base, 21, '#36474b', K.GLASS, { p: 1.4, v0: 17 }); W.wall([b, [b[0] - 2.2, lerp(b[1], a[1], .4)]], base, 21, C.copper, K.COPPER, { p: 1.1 }); W.wall([B, A], 21, Y, C.copper, K.COPPER, { p: 1.1, u0: 4 }); W.wall([A, B], 20.99, 21, C.copper); W.cap([A, B, b, a], 21, '#7a3a16', 0, { up: false });
-    const s = [(a[0] - b[0]) / 5, (a[1] - b[1]) / 5]; s; W.sign('Arthur M. Blank', [363.7, 20.1, 1190.86], [.99, .1], .2, 0, '#a94c1a'); W.sign('Inspiration Hall', [363.7, 19.75, 1190.86], [.99, .1], .2, 0, '#a94c1a');
+    // south face: glass and one copper pier at the foot, over them one sheet of copper between two leaning edges
+    const a = footRing[0], b = [363.8, 1190.8], A = wallRing[0], B = [365.4, 1191.1], f = (p, q) => [lerp(p[0], q[0], .27), lerp(p[1], q[1], .27)], a1 = f(a, A), b1 = f(b, B), c = [b[0] - 2.2, lerp(b[1], a[1], .3)], c1 = [c[0] + .3, lerp(b1[1], a1[1], .3)];
+    W.wall([c, a], base, 21, '#36474b', K.GLASS, { p: 1.4, v0: 17, top: [c1, a1] }); W.wall([b, c], base, 21, C.copper, K.COPPER, { p: 1.1, top: [b1, c1] }); W.wall([b1, a1], 21, Y, C.copper, K.COPPER, { p: 1.1, u0: 4, top: [B, A] });
+    for (const [s, h, e] of [[.22, 26.2, 29.8], [.34, 25.6, 30.4], [.42, 27.8, 31.6], [.6, 21.4, 25.2], [.7, 22.2, 26.6]]) { const g = (r, o, y) => { const t = (y - 21) / (Y - 21), x = lerp(lerp(a1[0], A[0], t), lerp(b1[0], B[0], t), s) + r; return [x, y, lerp(lerp(a1[1], A[1], t), lerp(b1[1], B[1], t), s) + o]; }; W.quad(g(0, .3, h), g(.5, .3, h), g(.5, .3, e), g(0, .3, e), '#8f3f16', K.RIB); W.quad(g(0, 0, h), g(0, .3, h), g(0, .3, e), g(0, 0, e), C.rib); W.quad(g(.5, .3, h), g(.5, 0, h), g(.5, 0, e), g(.5, .3, e), C.rib); }
+    W.sign('Arthur M. Blank', [362.9, 20.1, 1190.96], [.99, .13], .2, 0, '#a94c1a'); W.sign('Inspiration Hall', [362.9, 19.75, 1190.96], [.99, .13], .2, 0, '#a94c1a');
     const N0 = wallRing[wallRing.length - 1], n0 = footRing[footRing.length - 1]; W.wall([n0, [393, 1156]], base, Y, C.copper, K.COPPER, { p: 1.2, top: [N0, [393, 1156]] });
-    const back = [[364.6, 1191], [366.6, 1176.8], [371.6, 1169.6], [384.4, 1160.6], [393, 1156]]; W.wall(rev(back), 22, Y, C.copper, K.COPPER, { p: 1.2 }); W.wall(back, 22, 23, C.copper);
-    const R = [...O, ...back]; W.cap(R, Y - .5, C.roof, K.ROOF); const E = orient(R); W.bar([...E, E[0]], .35, Y - .6, Y + .02, '#8e4116', 0, { open: true }); W.solid([...footRing, [393, 1156], ...rev(back)], Y - .5, 5);
+    const back = [B, [366.6, 1176.8], [371.6, 1169.6], [384.4, 1160.6], [393, 1156]]; W.wall(rev(back), 22, Y, C.copper, K.COPPER, { p: 1.2 }); W.wall(back, 22, 23, C.copper); W.wall([[365.4, 1184.4], b], foot, 22, C.copper, K.COPPER, { p: 1.2 });
+    const R = [...rev(wallRing), ...back]; W.cap(R, Y - .5, C.roof, K.ROOF); const E = orient(R); W.bar([...E, E[0]], .35, Y - .6, Y + .02, '#8e4116', 0, { open: true }); W.solid([...footRing, [393, 1156], ...rev(back)], Y - .5, 5);
     // glass link to the old wall
-    const lk = [[364.8, 1190.8], [371, 1192.4], [371.6, 1184], [374, 1176], [379, 1167.6], [386.4, 1161.2], [394, 1157], [384.4, 1160.6], [371.6, 1169.6], [366.6, 1176.8]]; W.cap(lk, 27.6, C.roof, K.ROOF); W.wall([[371.3, 1192], [364.8, 1190.6]], foot, 27.8, C.glass, K.FINS, { p: 4.2, v0: 17.3 }); W.wall([[394, 1157], [393, 1156]].reverse(), foot, 27.6, C.glass, K.GLASS, { p: 1.4 }); W.solid(lk, 27.6, 5);
+    const lk = [[365.2, 1187.6], [371.2, 1186.6], [371.6, 1184], [374, 1176], [379, 1167.6], [386.4, 1161.2], [394, 1157], [384.4, 1160.6], [371.6, 1169.6], [366.6, 1176.8]]; W.cap(lk, 27.6, C.roof, K.ROOF); pane([365, 16.4, 1187.7], [370.9, 16.4, 1186.7], [374.4, 27.8, 1186.1], [365.4, 27.8, 1187.6], 17.3); W.wall([[394, 1157], [393, 1156]].reverse(), foot, 27.6, C.glass, K.GLASS, { p: 1.4 }); W.solid(lk, 27.6, 5);
     // cafe terrace behind a low wall, the wall with the name
     lay([[356.4, 1192.4], [365, 1192.2], [371, 1192.6], [366, 1197], [357, 1198.2], [352.4, 1194.6], [351.4, 1186], [355.6, 1184]], C.pale, K.PAVE, .075, { p: 1.5 });
     const nm = [[354.6, 1197.4], [360, 1197.8], [366, 1196.2], [371.2, 1192.8]], Nw = nm; W.bar(Nw, .4, foot, (x, z) => at([[354.6, 18.1], [371.2, 18.75]], x), C.conc, K.STONE, { p: 3 }); W.solidBar(Nw, .4, 18.6, 15);
     { const q = [[356.4, 1197.65], [360.4, 1197.8], [366.2, 1196.1]], s0 = .04; W.bar([q[0], q[1], q[2]].map((p) => [p[0] + .0, p[1] + .03]), .44, 17.5, 18.3, C.conc, 0); const d = [q[2][0] - q[1][0], q[2][1] - q[1][1]], l = Math.hypot(...d), r = [d[0] / l, d[1] / l]; W.sign('CENTER FOR CIVIL AND HUMAN RIGHTS', [lerp(q[1][0], q[2][0], .5) - r[1] * .27, 17.62, lerp(q[1][1], q[2][1], .5) + r[0] * .27 + s0], r, .3, 1, C.conc); }
     for (const [x, z] of [[358.4, 1194.2], [361.8, 1194.6]]) { const y = H(x, z); W.lathe(x, z, [[.04, y], [.04, y + 2.2]], 5, C.steel); W.lathe(x, z, [[1.3, y + 2.1], [0, y + 2.6]], 8, '#cdb9a0'); W.lathe(x, z, [[0, y + 2.55], [1.3, y + 2.08]], 8, '#8d8070'); W.lathe(x, z, [[.4, y + .72], [0, y + .74]], 8, '#b9bcb8'); W.solid(circle(x, z, .35, 6), y + .74, y - 1, { walkable: false }); }
     W.hedge(curve([[350.6, 1190], [354, 1191.6], [355.4, 1189]], 1.4), 1.8, 1.1, '#4b6232'); for (let i = 0; i < 16; i++) W.shrub(353.4 + (i % 4) * 1.3 + (i * 7 % 3) * .3, 1176 + (i >> 2) * 2.5, .6, .7, i % 2 ? '#5f7a3c' : '#8a8d52');
-    trees.push(356.4, 1190.4, 0, .5, 362.4, 1195.2, 0, .5);
+    trees.push(352.8, 1193.2, 0, .32, 362.4, 1195.2, 0, .32);
   }
   await W.breathe();
 

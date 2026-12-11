@@ -16,7 +16,7 @@ const LOW = ['w192941643', 'w385744387', 'w262879649', 'w28911945', 'w871428782'
 export const meta = {
   key: 'dt_towers',
   name: 'Peachtree Street',
-  osmIds: [...BRIDGES, ...LOW, 'w1454492385', 'w1454492386', 'w1454492387', 'w1454492388'],   // and the four canopies round Truist Plaza
+  osmIds: [...BRIDGES, ...LOW, 'w1454492385', 'w1454492386', 'w1454492387', 'w1454492388', 'w871428773', 'w301958707'],   // and the four canopies round Truist Plaza, the escalator house of Peachtree Center
   keepNames: true,
 };
 
@@ -154,13 +154,19 @@ export async function build(ctx) {
     k.style(K.PLAIN, '#C3202C'); k.walls(C(634.6, 1521.4, 1.3, 14), 24, 78); stop(C(634.6, 1521.4, 1.3, 8), 78, 20);   // the red column
     const t = grow(plan('o96'), -2.6); door(t, 10, 0.5, 5, 3.4, { frame: '#E4E0D8', canopy: { out: 6, hex: '#F0EFEB', t: 0.3 }, sign: '230 PEACHTREE', sh: 0.3, sc: '#3A3E41' });
   }
+  {   // the university library's glass link over Decatur Street, 6.5 m clear
+    const r = ccw([974.8, 2437.9, 986.3, 2448.1, 972.3, 2463.7, 967.8, 2460.3, 954.6, 2460.8]), y = G(975, 2447) + 6.5; B.body(r, y, y + 18.5, F('#B9B2A6', { bw: 3, fh: 4.6, ww: 2.8, wh: 3.9, sill: 0.3, panes: 2, glass: '#4F6A74', fr: '#C9CCCB', mir: 0.35, lit: 0.4 }), '#A5A097'); B.lid(r, y, '#8F8B84', false); B.belt(r, 0.15, y, y + 0.5, '#C9C2B4');
+    for (const [x, z] of [[973.4, 2440.4], [983.4, 2449], [969.4, 2459.6], [959.6, 2459.4]]) { const g = G(x, z); B.post(x, z, 0.7, g - 1, y, '#B9B2A6'); stop(C(x, z, 0.45, 6), y, g - 1); }
+  }
   await pause();
   {   // Peachtree Center: red awnings between the white legs, the glass canopy over the sunken court
     for (const [o, list] of [['o103', [11, 5]], ['o102', [4, 10]]]) { const r = grow(plan(o), -2.6); for (const i of list) awnings(r, i, 7.5, 5.8, null, '#9E2430', { out: 1.5 }); }
     for (const [o, i] of [['o103', 11], ['o102', 4], ['o81', 12], ['o106', 12]]) door(grow(plan(o), -2.6), i, 0.35, 4, 3, { frame: '#CFC4B4', fr: '#3A3632' });
     const g = G(919, 1582.5), y = g + 4.6; for (const x of [917, 923]) for (const z of [1574.5, 1590.5]) { B.post(x, z, 0.3, g - 1, y, '#8FA0A8'); stop(C(x, z, 0.25, 6), y, g - 1); }
-    slab(rect(915.5, 924.5, 1573.6, 1591.4), y, y + 0.22, '#9DB4BC', K.GLASS); k.style(K.PLAIN, '#7F929A'); for (const x of [916, 924]) k.beam([x, y + 0.2, 1573.6], [x, y + 0.2, 1591.4], 0.3);
+    slab(rect(915.5, 924.5, 1573.6, 1591.4), y, y + 0.22, '#9DB4BC', K.GLASS); B.solid(rect(915.5, 924.5, 1573.6, 1591.4), y + 0.22, y); k.style(K.PLAIN, '#7F929A'); for (const x of [916, 924]) k.beam([x, y + 0.2, 1573.6], [x, y + 0.2, 1591.4], 0.3);
     slab(rect(917, 917.25, 1576, 1589), g, g + 1.15, '#1E2427'); stop(rect(917, 917.25, 1576, 1589), g + 1.15, g - 1); k.style(K.SIGN, '#F2EFE6', 1); k.text('PEACHTREE CENTER', 916.95, g + 0.6, 1582.5, [0, 1], 0.6, { n: [-1, 0, 0] });
+    const gh = rect(924, 935, 1582, 1586.2), h0 = G(929.5, 1584);   // the glass house over the escalators (height estimated)
+    B.body(gh, h0 - 1, h0 + 3.6, F('#E4E0D8', { bw: 1.4, fh: 4.6, glass: '#6E8790', fr: '#D9DEE0', mull: 0.08, mir: 0.25, lit: 1 }), null); slab(grow(gh, 0.5), h0 + 3.6, h0 + 4, '#E4E7E8'); B.solid(grow(gh, 0.5), h0 + 4, h0 + 3.6);
     for (const [o, i, s] of [['o82', 4, 'MARQUIS ONE'], ['o82', 10], ['o63', 4], ['o63', 10, 'MARQUIS TWO']]) door(grow(plan(o), -3), i, 0.5, 5, 3.2, { frame: '#C9BEAC', sign: s, sh: 0.6, sc: '#5A5148', glow: 0.4 });
   }
   {   // Marriott: white pergola on the terrace, the drive-in; Hilton's canopy
@@ -169,10 +175,9 @@ export async function build(ctx) {
     door(m, 4, 0.5, 9, 3.8, { frame: '#DDD8CD', canopy: { out: 7, hex: '#EFEDE8', t: 0.9, side: 5, legs: true }, sign: 'MARRIOTT MARQUIS', sh: 0.6, sc: '#9C1B2E' }); door(m, 0, 0.35, 5, 3.2, { frame: '#DDD8CD', canopy: { out: 3, hex: '#EFEDE8' } });
     door(plan('o85'), 5, 0.4, 8, 3.8, { frame: '#CFC6B6', canopy: { out: 7, hex: '#E6E0D4', t: 0.9, side: 4, legs: true }, sign: 'HILTON', sh: 0.7, sc: '#1F3F7A' });
   }
-  await close('north');
+  await pause();
 
   // ============================================================ footbridges
-  open('bridges');
   {
     const gold = { deck: '#D3C2AC', glass: '#6E5A35', fr: '#4A4036', h: 4.4 };
     bridge(755, 1632, 775, 1632, 4, 90.7, { deck: '#4A4640', glass: '#5B4C33', fr: '#3A3632', h: 8 }); bridge(756, 1592.5, 775, 1592.5, 3.5, 94.8, { deck: '#4A4640', glass: '#5B4C33', fr: '#3A3632' });
@@ -191,10 +196,37 @@ export async function build(ctx) {
     for (const z of [1891.2, 1894.8]) { for (const h of [0, 3]) k.beam([1028, y + h, z], [1052, y + h, z], 0.3); for (let i = 0; i < 8; i++) { const x = 1028 + i * 3; k.beam([x, y, z], [x + 3, y + 3, z], 0.16); k.beam([x, y, z], [x, y + 3, z], 0.16); } }
     slab(rect(1028, 1052, 1891, 1895), y - 0.15, y + 0.15, '#5A5F62'); B.solid(rect(1028, 1052, 1891, 1895), y + 3.1, y - 0.2, { walkable: false });
   }
-  await close('bridges');
+  await pause();
+
+  // ============================================================ north edge and the east side
+  {
+    door(plan('o13'), 1, 0.5, 5, 3.2, { frame: '#BFB39E', sign: 'PEACHTREE SUMMIT', sh: 0.5, sc: '#4A443B', glow: 0.5 }); door(plan('o11'), 10, 0.5, 4, 3.4, { frame: '#C9CCCE', canopy: { out: 2.6, hex: '#3A3E41' }, sign: 'TWELVE', sh: 0.6 }); door(plan('o11'), 2, 0.5, 5, 3.4, { frame: '#C9CCCE' });
+    door(plan('o8'), 29, 0.5, 6, 3.8, { frame: '#E4E2DC', canopy: { out: 4, hex: '#3A3E41' }, sign: 'JW MARRIOTT', sh: 0.5 }); door(plan('o7'), 12, 0.5, 6, 3.6, { frame: '#9DA1A4' }); door(plan('o7'), 6, 0.5, 6, 3.6, { frame: '#9DA1A4', canopy: { out: 2.4, hex: '#6A6F72' } }); door(plan('o32'), 9, 0.5, 6, 3.6, { frame: '#A9ADB0', canopy: { out: 2.6, hex: '#6A6F72' } });
+    for (const at of [0.25, 0.6]) door(plan('o446'), 43, at, 5, 3.2, { frame: '#C9B39B', canopy: { out: 4, hex: '#B3262E', t: 0.6, legs: true }, sign: at < 0.5 ? 'GRADY' : undefined, sh: 0.5 });
+    // Sacred Heart: brick, two octagonal towers with green copper caps, front to the west
+    const br = '#A5503C', W = { bw: 4.6, fh: 9, ww: 1.8, wh: 5.4, sill: 2, panes: 2, rows: -4, glass: '#4F4A44', fr: '#8A4636', lit: 0.5 }, nave = rect(1062, 1105, 1195.5, 1213.2);
+    B.body(nave, 22, 34.7, F(br, W), null, { v0: 25 }); roof([1061.5, 1194.9, 1105, 1194.9, 1105, 1213.8, 1061.5, 1213.8], 34.7, 41.3, '#5E4A44'); B.solid(rect(1062, 1105, 1199, 1210), 38, 34); k.style(K.PLAIN, br); for (const x of [1062, 1105]) k.quad([[x, 34.7, 1195.5], [x, 34.7, 1213.2], [x, 41.1, 1204.35], [x, 41.1, 1204.35]], [x < 1080 ? -1 : 1, 0, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    B.body([1063, 1182.4, 1106, 1187, 1106, 1195.5, 1063, 1195.5], 22, 32, F(br, { bw: 4, fh: 4.4, ww: 1.4, wh: 2.6, sill: 1, panes: 2, rows: -3, glass: '#4F4A44', fr: '#8A4636', lit: 0.4 }), '#6E5A50', { v0: 25 });
+    const oct = (x, z, r) => circle(x, z, r, 8);
+    for (const [z, top] of [[1198, 60.4], [1211.4, 57.6]]) { const t = oct(1064, z, 3.6), y = top - 11; B.body(t, 22, y, F(br, { bw: 2.75, fh: 6.2, ww: 1.1, wh: 3.8, sill: 1.4, rows: -3, glass: '#3A3632', fr: '#8A4636', lit: 0.3 }), null, { v0: 25 }); for (const h of [34.7, y - 6, y]) B.belt(t, 0.25, h - 0.3, h + 0.25, '#B5624C'); k.style(K.COPPER, '#A8C4B8', 900); k.pyramid(oct(1064, z, 4.2), y + 0.2, top - 1.4); k.style(K.PLAIN, '#D9D6CF'); k.beam([1064, top - 1.6, z], [1064, top, z], 0.12); k.beam([1064, top - 0.6, z - 0.4], [1064, top - 0.6, z + 0.4], 0.1); }
+    const f = rect(1061.2, 1062, 1201.4, 1208), i = k.side(f, -1, 0); B.wall(f, 22, 38, flat('#B5624C')); B.solid(f, 38, 22); for (const at of [0.2, 0.5, 0.8]) { const a = rect(1061.05, 1061.2, 1201.4 + at * 6.6 - 0.95, 1201.4 + at * 6.6 + 0.95), g = G(1059.5, 1204.7); B.wall(a, g, g + 3.6, F('#B5624C', { bw: 1.9, fh: 3.6, ww: 1.5, wh: 3.3, sill: 0, panes: 2, rows: -2, glass: '#5A3A2A', fr: '#3A2A20', lit: 0.2, mir: 0.02 })); }
+    k.style(K.LIT, '#C9B48A', 0.5); const R = (a, r) => [1061.0, 33 + Math.sin(a) * r, 1204.7 + Math.cos(a) * r]; for (let j = 0; j < 16; j++) { const a = j / 8 * Math.PI, b = (j + 1) / 8 * Math.PI; k.style(K.PLAIN, '#4F4A5A'); k.quad([R(0, 0), R(a, 2.5), R(b, 2.5), R(0, 0)], [-1, 0, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]); k.style(K.PLAIN, '#D9A890'); k.beam(R(a, 2.5), R(b, 2.5), 0.25); if (j % 2) k.beam(R(a, 0.6), R(a, 2.5), 0.12); } void i;
+  }
+  await pause();
+  {   // First Congregational Church, freight depot of 1869, College of Law
+    const yb = '#B98A45', tile = '#C0552F', g = 26.4, w = F(yb, { bw: 4.6, fh: 8.4, ww: 1.9, wh: 5.4, sill: 2, panes: 2, rows: -4, glass: '#4F4A44', fr: '#E4DCC8', lit: 0.5 });
+    B.body(rect(1222, 1244.4, 1904.2, 1914.3), 23, 34.8, w, '#A9A59B', { v0: g }); B.body(rect(1224.9, 1257, 1914.2, 1930), 23, 34.8, w, '#A9A59B', { v0: g }); B.belt(rect(1224.9, 1257, 1914.2, 1930), 0.3, 34.4, 34.9, '#E4DCC8');
+    roof([1229.5, 1903.6, 1241.5, 1903.6, 1241.5, 1930.6, 1229.5, 1930.6].map((v, i, a) => a[(i + 2) % 8]), 34.8, 40.7, tile, 3); roof([1224.4, 1915, 1257.4, 1915, 1257.4, 1925, 1224.4, 1925], 34.8, 39.6, tile, 4);
+    const t = rect(1222, 1229, 1923.6, 1930.2); B.body(t, 23, 38.4, F(yb, { bw: 3.3, fh: 5, ww: 1, wh: 2.6, sill: 1, rows: -2, glass: '#4F4A44', fr: '#E4DCC8', lit: 0.4 }), '#B5794A', { v0: g }); B.belt(t, 0.35, 38, 38.6, '#E4DCC8'); for (const x of [1222.5, 1225.5, 1228.5]) for (const z of [1924.1, 1929.7]) B.post(x, z, 0.8, 38.4, 42.6, yb); slab(grow(t, 0.2), 42.6, 43.2, '#E4DCC8'); k.style(K.ROOF, tile, 0.3); k.pyramid(grow(t, 0.8), 43.2, 45.9); B.solid(t, 44, 38); door(rect(1222, 1257, 1914.2, 1930), 2, 0.5, 2.2, 3.4, { frame: '#E4DCC8', fr: '#5A3A2A' });
+    const d = plan('o431'), q = ccw([d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]]); B.body(q, 28, 35.8, F('#7A4038', { bw: 5, fh: 5.2, ww: 1.9, wh: 3.4, sill: 0.6, panes: 2, rows: -4, glass: '#4A5056', fr: '#EDEAE2', mull: 0.1, lit: 0.8 }), null, { v0: 30.5 }); B.belt(q, 0.6, 35.3, 35.9, '#E4E0D6'); B.solid(grow(q, -4), 38.5, 35); const o = grow(q, 0.8); roof(Math.hypot(o[2] - o[0], o[3] - o[1]) > 60 ? o : [...o.slice(2), ...o.slice(0, 2)], 35.9, 40.2, '#8A8F96', 9); for (const s of [0.3, 0.7]) { const x = 836 + (s - 0.5) * 60, z = 2563 + (s - 0.5) * 39; B.post(x, z, 1.1, 38, 42.2, '#7A4038'); } door(q, 0, 0.5, 2.2, 3.4, { frame: '#E4E0D6', fr: '#3A2A24' });
+    const l = plan('o191'), cw = F('#5B86A5', { bw: 1.6, fh: 4.4, glass: '#4F7896', sp: '#5B86A5', fr: '#C9D3DA', mull: 0.06, mir: 0.45, lit: 0.7 }), lime = F('#D9D6CE', { bw: 4, fh: 4.4, ww: 3.4, wh: 1.7, sill: 1.2, panes: 3, glass: '#4A5A66', fr: '#AEB4B8', mir: 0.25, lit: 0.4 });
+    B.body(l, 33, 74.8, lime, '#A9ABA9', { v0: 39, own: { 4: cw, 5: cw, 6: cw, 7: cw } }); const roofR = grow(l, 0.2); slab(ccw([903.5, 2011.5, 914, 1966, 921, 1969, 918, 2011.5]), 74.8, 75.6, '#E9EBEC'); B.belt(roofR, 0.1, 73.9, 75.1, '#E4E2DC'); B.body(rect(931, 960, 1965, 1980), 74.8, 78.7, rib('#C9CCCC', 1), '#A9ABA9'); B.body(rect(935, 960, 1985, 2004), 74.8, 78.7, rib('#C9CCCC', 1), '#A9ABA9');
+    door(l, 5, 0.6, 5, 3.6, { frame: '#C9D3DA', canopy: { out: 3, hex: '#E9EBEC', t: 0.25 }, sign: 'COLLEGE OF LAW', sh: 0.55, sc: '#2A3A4A', glow: 0.5 });
+  }
+  await close('north');
 
   // ============================================================ from the Westin to Woodruff Park
-  open('mid');
+  open('south');
   {
     const w = plan('o95'), p = plan('o143'), gp = plan('o193'), r = plan('o142'), m = rect(832, 888.4, 1704.6, 1783.8), l = plan('o139');
     door(w, 0, 0.5, 8, 4, { frame: '#A79F92', canopy: { out: 5, hex: '#22282D', t: 0.7, side: 3 }, sign: 'WESTIN', sh: 0.6 }); door(w, 2, 0.4, 6, 3.4, { frame: '#A79F92' });
@@ -228,12 +260,11 @@ export async function build(ctx) {
     door(plan('o233'), 5, 0.5, 5, 3.2, { frame: '#CFCEC8' }); door(grow(plan('o233'), -2.8), 11, 0.5, 5, 3.2, { frame: '#CFCEC8' });
     const k25 = grow(plan('park'), -3.4); door(k25, 3, 0.5, 5, 3.2, { frame: '#D6D7D6', fr: '#8A9097', sign: 'GEORGIA STATE UNIVERSITY', sh: 0.5, sc: '#1F3F7A', glow: 0.5 }); door(k25, 1, 0.4, 4, 3.2, { frame: '#D6D7D6', fr: '#8A9097' });
   }
-  await close('mid');
+  await pause();
 
   // ============================================================ Five Points, Fairlie-Poplar, the library
-  open('west');
   {
-    const r = plan('o185'), hi = plan('p185b'), con = rib('#A59F98', 4.6), big = F('#A59F98', { bw: 7.5, fh: 7, ww: 4, wh: 3, sill: 2, panes: 2, glass: '#3C4248', fr: '#55595C', mir: 0.25, lit: 0.6 });
+    const r = plan('o185'), hi = plan('p185b'), con = F('#A59F98', { bw: 4.6, fh: 3.4, glass: '#A59F98', fr: '#7F7970', mull: 0.07, mir: 0, lit: 0 }), big = F('#A59F98', { bw: 7.5, fh: 7, ww: 4, wh: 3, sill: 2, panes: 2, glass: '#3C4248', fr: '#55595C', mir: 0.25, lit: 0.6 });
     const base = grow(r, -4), long = {}; for (const i of [3, 9]) long[i] = big;
     B.body(base, 32, 46, F('#8F8980', { bw: 6, fh: 4.6, ww: 4.6, wh: 3.4, sill: 0.4, panes: 3, glass: '#3C4248', lit: 0.8 }), null, { v0: 36 }); B.lid(r, 46, '#8F8980', false); B.body(r, 46, 68, con, '#8F8B84', { own: long });
     const t = grow(hi, 0.35); k.style(K.PLAIN, '#8F8980'); k.cap(t, 60.5, false); B.wall(t, 60.5, 75.8, con, { own: { 0: big } }); B.lid(t, 75.8, '#8F8B84'); B.solid(t, 75.8, 60.5);
@@ -277,34 +308,7 @@ export async function build(ctx) {
     for (let i = 0; i < 9; i++) { const h = g + 1 + i * 4, d = 2.2 - 1.1 * i / 9.2, f = 2.2 - 1.1 * (i + 1) / 9.2; for (const [p, o] of [[[-1, -1], [1, -1]], [[1, -1], [1, 1]], [[1, 1], [-1, 1]], [[-1, 1], [-1, -1]]]) { k.beam([lt[0] + p[0] * d, h, lt[1] + p[1] * d], [lt[0] + o[0] * d, h, lt[1] + o[1] * d], 0.14); k.beam([lt[0] + p[0] * d, h, lt[1] + p[1] * d], [lt[0] + o[0] * f, h + 4, lt[1] + o[1] * f], 0.1); } }
     k.style(K.LIT, '#FFD27A', 1.6); k.box(rect(lt[0] - 1.3, lt[0] + 1.3, lt[1] - 1.3, lt[1] + 1.3), g + 37, g + 38); k.pyramid(rect(lt[0] - 1, lt[0] + 1, lt[1] - 1, lt[1] + 1), g + 38, g + 42); stop(rect(lt[0] - 2.4, lt[0] + 2.4, lt[1] - 2.4, lt[1] + 2.4), g + 38, g - 1);
   }
-  await close('west');
+  await close('south');
 
-  // ============================================================ north edge and the east side
-  open('edge');
-  {
-    door(plan('o13'), 1, 0.5, 5, 3.2, { frame: '#BFB39E', sign: 'PEACHTREE SUMMIT', sh: 0.5, sc: '#4A443B', glow: 0.5 }); door(plan('o11'), 10, 0.5, 4, 3.4, { frame: '#C9CCCE', canopy: { out: 2.6, hex: '#3A3E41' }, sign: 'TWELVE', sh: 0.6 }); door(plan('o11'), 2, 0.5, 5, 3.4, { frame: '#C9CCCE' });
-    door(plan('o8'), 29, 0.5, 6, 3.8, { frame: '#E4E2DC', canopy: { out: 4, hex: '#3A3E41' }, sign: 'JW MARRIOTT', sh: 0.5 }); door(plan('o7'), 12, 0.5, 6, 3.6, { frame: '#9DA1A4' }); door(plan('o7'), 6, 0.5, 6, 3.6, { frame: '#9DA1A4', canopy: { out: 2.4, hex: '#6A6F72' } }); door(plan('o32'), 9, 0.5, 6, 3.6, { frame: '#A9ADB0', canopy: { out: 2.6, hex: '#6A6F72' } });
-    for (const at of [0.25, 0.6]) door(plan('o446'), 43, at, 5, 3.2, { frame: '#C9B39B', canopy: { out: 4, hex: '#B3262E', t: 0.6, legs: true }, sign: at < 0.5 ? 'GRADY' : undefined, sh: 0.5 });
-    // Sacred Heart: brick, two octagonal towers with green copper caps, front to the west
-    const br = '#A5503C', W = { bw: 4.6, fh: 9, ww: 1.8, wh: 5.4, sill: 2, panes: 2, rows: -4, glass: '#4F4A44', fr: '#8A4636', lit: 0.5 }, nave = rect(1062, 1105, 1195.5, 1213.2);
-    B.body(nave, 22, 34.7, F(br, W), null, { v0: 25 }); roof([1061.5, 1194.9, 1105, 1194.9, 1105, 1213.8, 1061.5, 1213.8], 34.7, 41.3, '#5E4A44'); B.solid(rect(1062, 1105, 1199, 1210), 38, 34); k.style(K.PLAIN, br); for (const x of [1062, 1105]) k.quad([[x, 34.7, 1195.5], [x, 34.7, 1213.2], [x, 41.1, 1204.35], [x, 41.1, 1204.35]], [x < 1080 ? -1 : 1, 0, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]);
-    B.body([1063, 1182.4, 1106, 1187, 1106, 1195.5, 1063, 1195.5], 22, 32, F(br, { bw: 4, fh: 4.4, ww: 1.4, wh: 2.6, sill: 1, panes: 2, rows: -3, glass: '#4F4A44', fr: '#8A4636', lit: 0.4 }), '#6E5A50', { v0: 25 });
-    const oct = (x, z, r) => circle(x, z, r, 8);
-    for (const [z, top] of [[1198, 60.4], [1211.4, 57.6]]) { const t = oct(1064, z, 3.6), y = top - 11; B.body(t, 22, y, F(br, { bw: 2.75, fh: 6.2, ww: 1.1, wh: 3.8, sill: 1.4, rows: -3, glass: '#3A3632', fr: '#8A4636', lit: 0.3 }), null, { v0: 25 }); for (const h of [34.7, y - 6, y]) B.belt(t, 0.25, h - 0.3, h + 0.25, '#B5624C'); k.style(K.COPPER, '#A8C4B8', 900); k.pyramid(oct(1064, z, 4.2), y + 0.2, top - 1.4); k.style(K.PLAIN, '#D9D6CF'); k.beam([1064, top - 1.6, z], [1064, top, z], 0.12); k.beam([1064, top - 0.6, z - 0.4], [1064, top - 0.6, z + 0.4], 0.1); }
-    const f = rect(1061.2, 1062, 1201.4, 1208), i = k.side(f, -1, 0); B.wall(f, 22, 38, flat('#B5624C')); B.solid(f, 38, 22); for (const at of [0.2, 0.5, 0.8]) { const a = rect(1061.05, 1061.2, 1201.4 + at * 6.6 - 0.95, 1201.4 + at * 6.6 + 0.95), g = G(1059.5, 1204.7); B.wall(a, g, g + 3.6, F('#B5624C', { bw: 1.9, fh: 3.6, ww: 1.5, wh: 3.3, sill: 0, panes: 2, rows: -2, glass: '#5A3A2A', fr: '#3A2A20', lit: 0.2, mir: 0.02 })); }
-    k.style(K.LIT, '#C9B48A', 0.5); const R = (a, r) => [1061.0, 33 + Math.sin(a) * r, 1204.7 + Math.cos(a) * r]; for (let j = 0; j < 16; j++) { const a = j / 8 * Math.PI, b = (j + 1) / 8 * Math.PI; k.style(K.PLAIN, '#4F4A5A'); k.quad([R(0, 0), R(a, 2.5), R(b, 2.5), R(0, 0)], [-1, 0, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]); k.style(K.PLAIN, '#D9A890'); k.beam(R(a, 2.5), R(b, 2.5), 0.25); if (j % 2) k.beam(R(a, 0.6), R(a, 2.5), 0.12); } void i;
-  }
-  await pause();
-  {   // First Congregational Church, freight depot of 1869, College of Law
-    const yb = '#B98A45', tile = '#C0552F', g = 26.4, w = F(yb, { bw: 4.6, fh: 8.4, ww: 1.9, wh: 5.4, sill: 2, panes: 2, rows: -4, glass: '#4F4A44', fr: '#E4DCC8', lit: 0.5 });
-    B.body(rect(1222, 1244.4, 1904.2, 1914.3), 23, 34.8, w, '#A9A59B', { v0: g }); B.body(rect(1224.9, 1257, 1914.2, 1930), 23, 34.8, w, '#A9A59B', { v0: g }); B.belt(rect(1224.9, 1257, 1914.2, 1930), 0.3, 34.4, 34.9, '#E4DCC8');
-    roof([1229.5, 1903.6, 1241.5, 1903.6, 1241.5, 1930.6, 1229.5, 1930.6].map((v, i, a) => a[(i + 2) % 8]), 34.8, 40.7, tile, 3); roof([1224.4, 1915, 1257.4, 1915, 1257.4, 1925, 1224.4, 1925], 34.8, 39.6, tile, 4);
-    const t = rect(1222, 1229, 1923.6, 1930.2); B.body(t, 23, 38.4, F(yb, { bw: 3.3, fh: 5, ww: 1, wh: 2.6, sill: 1, rows: -2, glass: '#4F4A44', fr: '#E4DCC8', lit: 0.4 }), '#B5794A', { v0: g }); B.belt(t, 0.35, 38, 38.6, '#E4DCC8'); for (const x of [1222.5, 1225.5, 1228.5]) for (const z of [1924.1, 1929.7]) B.post(x, z, 0.8, 38.4, 42.6, yb); slab(grow(t, 0.2), 42.6, 43.2, '#E4DCC8'); k.style(K.ROOF, tile, 0.3); k.pyramid(grow(t, 0.8), 43.2, 45.9); B.solid(t, 44, 38); door(rect(1222, 1257, 1914.2, 1930), 2, 0.5, 2.2, 3.4, { frame: '#E4DCC8', fr: '#5A3A2A' });
-    const d = plan('o431'), q = ccw([d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]]); B.body(q, 28, 35.8, F('#7A4038', { bw: 5, fh: 5.2, ww: 1.9, wh: 3.4, sill: 0.6, panes: 2, rows: -4, glass: '#4A5056', fr: '#EDEAE2', mull: 0.1, lit: 0.8 }), null, { v0: 30.5 }); B.belt(q, 0.6, 35.3, 35.9, '#E4E0D6'); B.solid(grow(q, -4), 38.5, 35); const o = grow(q, 0.8); roof(Math.hypot(o[2] - o[0], o[3] - o[1]) > 60 ? o : [...o.slice(2), ...o.slice(0, 2)], 35.9, 40.2, '#8A8F96', 9); for (const s of [0.3, 0.7]) { const x = 836 + (s - 0.5) * 60, z = 2563 + (s - 0.5) * 39; B.post(x, z, 1.1, 38, 42.2, '#7A4038'); } door(q, 0, 0.5, 2.2, 3.4, { frame: '#E4E0D6', fr: '#3A2A24' });
-    const l = plan('o191'), cw = F('#5B86A5', { bw: 1.6, fh: 4.4, glass: '#4F7896', sp: '#5B86A5', fr: '#C9D3DA', mull: 0.06, mir: 0.45, lit: 0.7 }), lime = F('#D9D6CE', { bw: 4, fh: 4.4, ww: 3.4, wh: 1.7, sill: 1.2, panes: 3, glass: '#4A5A66', fr: '#AEB4B8', mir: 0.25, lit: 0.4 });
-    B.body(l, 33, 74.8, lime, '#A9ABA9', { v0: 39, own: { 4: cw, 5: cw, 6: cw, 7: cw } }); const roofR = grow(l, 0.2); slab(ccw([903.5, 2011.5, 914, 1966, 921, 1969, 918, 2011.5]), 74.8, 75.6, '#E9EBEC'); B.belt(roofR, 0.1, 73.9, 75.1, '#E4E2DC'); B.body(rect(931, 960, 1965, 1980), 74.8, 78.7, rib('#C9CCCC', 1), '#A9ABA9'); B.body(rect(935, 960, 1985, 2004), 74.8, 78.7, rib('#C9CCCC', 1), '#A9ABA9');
-    door(l, 5, 0.6, 5, 3.6, { frame: '#C9D3DA', canopy: { out: 3, hex: '#E9EBEC', t: 0.25 }, sign: 'COLLEGE OF LAW', sh: 0.55, sc: '#2A3A4A', glow: 0.5 });
-  }
-  await close('edge');
   return group;
 }

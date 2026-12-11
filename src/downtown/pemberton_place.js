@@ -13,17 +13,17 @@ export const meta = {
 };
 
 const C = {
-  cream: '#e6d3ae', stone: '#e3d4b6', rib: '#b9c8cd', roof: '#efede6', edge: '#dfd9cd', soffit: '#8a7c6c', scrim: '#d6d4d0', brick: '#8a4638', red: '#c4121c', glass: '#5d7a80', frost: '#dfe8e4', dark: '#1c1e21',
+  cream: '#e6d3ae', stone: '#e3d4b6', rib: '#b9c8cd', roof: '#efede6', edge: '#dfd9cd', soffit: '#8a7c6c', scrim: '#d6d4d0', brick: '#86503f', red: '#c4121c', glass: '#5d7a80', frost: '#dfe8e4', dark: '#1c1e21',
   wall: '#e8cf9f', conc: '#c7c0b5', path: '#cbc6bd', sand: '#b9a58a', herring: '#b98476', mulch: '#5c4038', hedge: '#3f5a2c', box: '#8d9440', lorop: '#6a3443', green: '#57743a', steel: '#a9adb2', precast: '#c4beb3', iron: '#1c2a26',
 };
 
 export async function build(ctx) {
   const W = writer(ctx, 'dt_pemberton_place'), trees = [], HARD = [], sheet = W.sheet;
   W.sheet = (R, ...a) => { HARD.push(R); sheet(R, ...a); };   // no tufts of grass on what is paved or planted
-  museum(W); await W.breathe();
+  await museum(W); await W.breathe();
   starPlaza(W); await W.breathe();
-  paving(W); await W.breathe();
-  garden(W, trees); await W.breathe();
+  await paving(W); await W.breathe();
+  await garden(W, trees); await W.breathe();
   eastGarden(W, trees); await W.breathe();
   houses(W); await W.breathe();
   deck(W); await W.breathe();
@@ -37,7 +37,7 @@ export async function build(ctx) {
 }
 
 // ================================================================ World of Coca-Cola
-function museum(W) {
+async function museum(W) {
   const { foot } = W;
   // ---- the tower: 7 x 5.5 m, y 17.4 to 45.0
   const T = rect(373, 1296.5, 380, 1302);
@@ -80,11 +80,12 @@ function museum(W) {
   const DR = [[422.5, 1282], [414, 1287.5], [410, 1296], [408.5, 1306], [410.5, 1314], [415, 1321.5], [423, 1327], [430, 1328.5], [440, 1328], [446, 1326]], arc = curve(DR, 2), LID = [...offset(arc, -.9), [449.6, 1330.5], [421.6, 1277]];
   W.cap(orient(LID), 34.3, C.roof, K.ROOF); W.cap(orient(LID), 33.7, '#b9b2a6', K.SOFFIT, { up: false }); { const R = orient(LID); W.wall([...R, R[0]], 33.7, 34.3, C.edge); }
   W.wall(rev(arc), (x, z) => (z > 1324 ? foot(x, z) : 25.2), 33.7, C.glass, K.GLASS, { p: 1.5, v0: 25.3 }); W.wall(rev(arc), foot, (x, z) => (z > 1324 ? foot(x, z) : 25.2), C.stone, K.STONE, { p: .62 });
-  W.wall([[448.6, 1329.6], [442.4, 1335.4]].reverse(), foot, 32.4, C.glass, K.GLASS, { p: 1.5, v0: 18.6 });   // the glass front to the star plaza, between the blades
-  W.cap([[431, 1328.5], [446, 1326], [449, 1329.3], [442, 1336.2], [438.5, 1337]], 32.3, C.roof, K.ROOF); W.wall([[442.2, 1336], [431, 1328.5]], 31, 32.4, C.edge);
+  W.wall([[448.6, 1329.6], [442.4, 1335.4]].reverse(), foot, 31.95, C.glass, K.GLASS, { p: 1.5, v0: 18.6 });   // the glass front to the star plaza, between the blades
+  W.cap([[431, 1328.5], [446, 1326], [449, 1329.3], [442, 1336.2], [438.5, 1337]], 31.9, C.roof, K.ROOF);
   W.wall([[441.8, 1336.1], [445, 1333.1]].map((p) => [p[0] + .35, p[1] + .35]), 18.6, 21.3, '#2c3236', K.GLASS, { p: 1.07, v0: 18.6 });   // its doors
   W.solid([...DR, [449.6, 1330.5], [442.6, 1336.4], [421.6, 1277]], 34.3, 12);
 
+  await W.breathe();
   // ---- ribbed wings either side of that glass
   const SE = [[412.5, 1322], [406.5, 1330], [426.5, 1349], [438.5, 1337], [431, 1329.5]], R1 = orient(SE); W.wall([...R1, R1[0]], foot, 29.7, C.rib, K.RIB); W.cap(SE, 28.5, C.roof, K.ROOF); W.bar([...R1, R1[0]], .3, 28.4, 29.75, '#cdd2cf', 0, { open: true }); W.solid(SE, 29.7, 12);
   { const c = [429.1, 1346.4], d = [.707, -.707], n = [.707, .707], e = (s, h, f = .12) => [c[0] + d[0] * s + n[0] * f, h, c[1] + d[1] * s + n[1] * f]; for (let i = 0; i < 20; i++) { const a = i * .31416, b = a + .31416; W.tri(e(-1.9, 26.6), e(-1.9 + 1.1 * Math.cos(a), 26.6 + 1.1 * Math.sin(a)), e(-1.9 + 1.1 * Math.cos(b), 26.6 + 1.1 * Math.sin(b)), C.red, K.GLOW); } W.sign('World of Coca-Cola', e(4.6, 26.2), d, .85, 2, '#b4c3c8'); }
@@ -113,13 +114,14 @@ function museum(W) {
   const TB = [[396.4, 1254.6], [405.5, 1266.5], [387, 1287], [376.2, 1276.4], [381, 1268.8], [386.6, 1262.6]]; W.cap(TB, 23.2, C.roof, K.ROOF); { const R = orient(TB); W.wall([...R, R[0]], foot, 23.2, C.stone, K.STONE, { p: .62 }); } W.solid(TB, 23.2, 12);
   {
     const a = [396.4, 1254.6], b = [386.6, 1262.6], c = [381, 1268.8], d = [376.2, 1276.4], put = (p, q, s0, s1, y0, y1, col, k, n = .08, pp = 1.2) => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]), e = (s) => [lerp(p[0], q[0], s / l), lerp(p[1], q[1], s / l)]; W.wall([e(s1), e(s0)], y0, y1, col, k, { out: n, p: pp, v0: y0 }); return e((s0 + s1) / 2); }, g = 17.5, nrm = (p, q) => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]); return [(p[0] - q[0]) / l, (p[1] - q[1]) / l]; };
-    put(a, b, .8, 5.2, g - .4, 21.4, '#2a3237', K.GLASS); put(a, b, 6, 12.2, g - .4, 21.4, '#2a3237', K.GLASS); put(b, c, .6, 7.8, g - .4, 21.4, '#1d1f22', K.GLASS, .06, 1.8); put(c, d, .6, 3.4, g - .4, 21.4, '#2a3237', K.GLASS);
-    const s = (p, q, u, text, h, fg, bg, y0, plate) => { const r = nrm(q, p), n = [-r[1], r[0]], l = Math.hypot(q[0] - p[0], q[1] - p[1]), e = (t, yy, o) => [lerp(p[0], q[0], u / l) + r[0] * t + n[0] * o, yy, lerp(p[1], q[1], u / l) + r[1] * t + n[1] * o]; if (plate) W.quad(e(-plate[0], plate[1], .13), e(plate[0], plate[1], .13), e(plate[0], plate[2], .13), e(-plate[0], plate[2], .13), bg, K.GLOW); W.sign(text, e(0, y0, .16), r, h, fg, bg); };   // r: to the right for a reader outside
+    put(a, b, .8, 5.2, g - .4, 21.4, '#2a3237', K.GLASS); put(a, b, 6, 12.2, g - .4, 21.4, '#2a3237', K.GLASS); put(b, c, .6, 7.8, g - .4, 21.4, '#1d1f22', K.GLASS, .06, 1.8);
+    for (const [s0, s1, y0, y1] of [[2.3, 2.45, g, 20], [4.13, 4.27, g, 20], [5.95, 6.1, g, 20], [2.3, 6.1, 19.86, 20.02], [3.86, 3.93, 18.2, 19.3], [4.47, 4.54, 18.2, 19.3]]) put(b, c, s0, s1, y0, y1, '#c4c8ca', K.PLAIN, s1 - s0 < .1 ? .18 : .12);   // the double door with its two pulls put(c, d, .6, 3.4, g - .4, 21.4, '#2a3237', K.GLASS);
+    const s = (p, q, u, text, h, fg, bg, y0, plate) => { const r = nrm(q, p), n = [-r[1], r[0]], l = Math.hypot(q[0] - p[0], q[1] - p[1]), e = (t, yy, o) => [lerp(p[0], q[0], u / l) + r[0] * t + n[0] * o, yy, lerp(p[1], q[1], u / l) + r[1] * t + n[1] * o]; if (plate) W.quad(e(-plate[0], plate[1], .13), e(plate[0], plate[1], .13), e(plate[0], plate[2], .13), e(-plate[0], plate[2], .13), bg); W.sign(text, e(0, y0, .16), r, h, fg, bg); };   // r: to the right for a reader outside
     s(a, b, 3, 'TICKETS', .42, 0, '#23282b', 20.2); s(a, b, 9, 'TICKETS', .42, 0, '#23282b', 20.2); s(b, c, 4.2, 'ENTRANCE', .46, 0, C.red, 20.35, [3.5, 20, 21.4]); s(c, d, 2, 'TICKETS', .36, 0, '#23282b', 20.2);
     { const r = nrm(d, c), m = [lerp(c[0], d[0], .66), lerp(c[1], d[1], .66)], n = [-r[1], r[0]]; plainBottle(W, (x, yy) => [m[0] + r[0] * x + n[0] * .14, 18 + yy, m[1] + r[1] * x + n[1] * .14], 3.1, C.red); }
     for (const [x, z] of [[392.6, 1251.6], [388.2, 1253.8], [383.4, 1257.2], [379.2, 1261.4], [376, 1266.2], [373.8, 1271]]) { const h = W.H(x, z); W.lathe(x, z, [[.16, h - .2], [.16, 21.6]], 8, '#dedbd3'); W.solid(circle(x, z, .2, 6), 21.5, 16, { walkable: false }); }
-    // the winding rope posts of the queue
-    for (let i = 0; i < 3; i++) for (let j = 0; j < 5; j++) { const x = 388.6 - j * 2 - i * .9, z = 1256.4 + j * 2.1 - i * .9, h = W.H(x, z); W.post(x, z, .06, h, h + 1, '#2a2b2d'); if (j < 4) W.bar([[x, z], [x - 2, z + 2.1]], .03, h + .86, h + .91, C.red); }
+    // the winding rope posts of the queue, open before the door
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) { const x = 388.6 - j * 2 - i * .9, z = 1256.4 + j * 2.1 - i * .9, h = W.H(x, z); W.post(x, z, .06, h, h + 1, '#2a2b2d'); if (j < 3) W.bar([[x, z], [x - 2, z + 2.1]], .03, h + .86, h + .91, C.red); }
   }
 
   // ---- courtyard: curved seat steps toward the drum on flagstones, a bed and a tree under the blade, a bed outside it (aerial)
@@ -137,29 +139,27 @@ function plainBottle(W, e, h, colour) {
 
 // ================================================================ star plaza on Baker Street
 function starPlaza(W) {
-  const { H, foot } = W, star = (r, q, a0 = Math.PI / 2) => Array.from({ length: 16 }, (_, i) => { const a = a0 + i * Math.PI / 8, d = i % 2 ? q : r; return [449 + d * Math.cos(a), 1340 + d * Math.sin(a)]; }), south = (R) => R.filter((p) => p[1] > 1331.5);
+  const { H, foot } = W, star = (r, q, a0 = -Math.PI / 2) => Array.from({ length: 16 }, (_, i) => { const a = a0 + i * Math.PI / 8, d = i % 2 ? q : r; return [449 + d * Math.cos(a), 1340 + d * Math.sin(a)]; }), south = (R) => R.filter((p) => p[1] > 1331.5);
   const A = south(star(13.2, 8.4)), B = south(star(8.9, 6));   // points every 45 degrees, half of them under the building
-  const Y = 18.6, plate = [[443, 1337.2], [450.4, 1332.6], [453.6, 1332.6], [454.6, 1344.6], [449, 1346.6], [443.2, 1344.6]];
+  const Y = 18.6, plate = [[442.8, 1335.9], [448.8, 1329.9], [453.6, 1332.6], [454.6, 1344.6], [449, 1346.6], [443.2, 1344.6]];
   W.bar([...A], .35, foot, (x, z) => Math.max(H(x, z) + .55, 17.3), C.cream, K.STONE, { p: .5 }); W.solidBar(A, .35, (x, z) => Math.max(H(x, z) + .55, 17.3), 12);
-  W.cap(A, 17.35, C.mulch, K.MULCH); W.solid(A, 17.3, 12);
-  W.bar(B, .3, 17, 18.15, C.cream, K.STONE, { p: .5 }); W.cap(B, 18.05, C.lorop, K.LEAF); W.solid(B, 18.05, 12, { walkable: false });
-  W.box(plate, 15, Y, C.cream, K.STONE, { p: .5, lid: C.path, lidK: K.PAVE, lidP: 1.6 }); W.solid(plate, Y, 12);
-  const g = [plate[3], plate[4], plate[5], plate[0]].map((p) => [449 + (p[0] - 449) * .97, 1340 + (p[1] - 1340) * .97]);   // glass rail
-  for (const [h, t] of [[.2, .03], [.45, .03], [.7, .03], [1, .07]]) W.bar(g, t, Y + h, Y + h + t, C.steel); for (let i = 0; i < 3; i++) for (let k = 0; k < 4; k++) W.post(lerp(g[i][0], g[i + 1][0], k / 4), lerp(g[i][1], g[i + 1][1], k / 4), .05, Y, Y + 1, C.steel); W.solidBar(g, .1, Y + 1.06, Y - 1);
+  W.sheet(A, C.mulch, K.MULCH, .05, { y: 17.35 }); W.solid(A, 17.3, 12);
+  W.bar(B, .3, 17, (x, z) => Math.max(H(x, z) + .2, 18.15), C.cream, K.STONE, { p: .5 }); W.sheet(B, C.lorop, K.LEAF, .07, { y: 18.05 }); W.solid(B, 18.05, 12);
+  { const R = orient(plate); W.wall([...R, R[0]], 15, Y, C.cream, K.STONE, { p: .5 }); } W.sheet(plate, C.path, K.PAVE, .13, { p: 1.6, y: Y }); W.solid(plate, Y, 12);
+  const g = [[453.8, 1335], plate[3], plate[4], plate[5], plate[0]].map((p) => [449 + (p[0] - 449) * .97, 1340 + (p[1] - 1340) * .97]);   // rail; open in the north-east so that whoever lands here gets down over the beds
+  for (const [h, t] of [[.2, .03], [.45, .03], [.7, .03], [1, .07]]) W.bar(g, t, Y + h, Y + h + t, C.steel); for (let i = 0; i < 4; i++) for (let k = 0; k < 4; k++) W.post(lerp(g[i][0], g[i + 1][0], k / 4), lerp(g[i][1], g[i + 1][1], k / 4), .05, Y, Y + 1, C.steel); W.solidBar(g, .1, Y + 1.06, Y - 1);
   // hedge rows in the points of the star
-  for (const r of [10, 11.4]) { const S = south(star(r * 1.09, r * .72)); for (let i = 0; i + 1 < S.length; i++) W.bar([S[i], S[i + 1]], .55, 17.2, 17.95, i % 3 ? C.hedge : C.box, K.LEAF, { lidK: K.LEAF }); }
+  for (const r of [10, 11.4]) { const S = south(star(r * 1.09, r * .72)); for (let i = 0; i + 1 < S.length; i++) W.bar([S[i], S[i + 1]], .55, (x, z) => Math.max(H(x, z), 17.3) - .3, (x, z) => Math.max(H(x, z), 17.3) + .65, i % 3 ? C.hedge : C.box, K.LEAF, { lidK: K.LEAF }); }
   // the figure of green glass, about 4 m high (E): a plain bottle
   W.lathe(448, 1339.3, [[.75, Y], [.8, Y + .3], [.8, Y + 2.1], [.36, Y + 3.2], [.3, Y + 3.6], [.36, Y + 3.62], [.36, Y + 4], [0, Y + 4.02]], 12, '#1f5a48', K.LEAF); W.solid(circle(448, 1339.3, .85, 8), Y + 4, 15, { walkable: false });
-  // ramp from the pavement and the low red brick walls beside it
-  const ramp = [[436.6, 1352.6], [439.4, 1346.2], [441.6, 1341.4], [443.2, 1339.6]]; W.path(ramp, 2.2, C.path, K.PAVE, .06, { p: 1.6, y: (x, z) => at([[1339.6, Y + .01], [1346, 18.2], [1352.6, 17.3]], z) });
-  for (let i = 0; i < 3; i++) { const R = [ramp[i], ramp[i + 1]], a = offset(R, 1.1), b = offset(R, -1.1), y = at([[1339.6, Y], [1346, 18.2], [1352.6, 17.3]], (ramp[i][1] + ramp[i + 1][1]) / 2); W.solid([a[0], a[1], b[1], b[0]], y, 12); }
-  for (const L of [[[418, 1351.2], [428, 1351.3], [434.8, 1351.9]], [[438.8, 1352.6], [446, 1353.6], [455, 1354.9], [463.5, 1356.4], [471, 1358]]]) { const T = curve(L, 2.5); W.bar(T, .4, foot, (x, z) => H(x, z) + .75, C.brick, K.BRICK, { lid: '#a05a48' }); W.solidBar(T, .4, (x, z) => H(x, z) + .75, (x, z) => H(x, z) - 1); }
+  // low red brick wall beside the pavement (the aerial shows no way through it: the plaza is reached from the museum)
+  for (const L of [[[418, 1351.2], [428, 1351.3], [436.8, 1352.2], [446, 1353.6], [455, 1354.9], [463.5, 1356.4], [471, 1358]]]) { const T = curve(L, 2.5); W.bar(T, .4, foot, (x, z) => H(x, z) + .75, C.brick, K.BRICK, { lid: '#a05a48' }); W.solidBar(T, .4, (x, z) => H(x, z) + .75, (x, z) => H(x, z) - 1); }
   for (const [x, z] of [[456, 1346], [461, 1344], [430.5, 1346.6], [433.6, 1343.6], [441, 1351.4], [465, 1337.5], [470, 1337]]) W.shrub(x, z, 1.1, 1.5, C.green);
   W.bar([[459.5, 1333.2], [477.4, 1333.2]], .3, foot, (x, z) => H(x, z) + 2.2, C.precast, K.STONE, { p: 1.1 }); W.solidBar([[459.5, 1333.2], [477.4, 1333.2]], .3, 20, 10);
 }
 
 // ================================================================ the ground: paths, plazas, lawns left to the terrain
-function paving(W) {
+async function paving(W) {
   const lay = W.sheet;
   // walk past the aquarium and the cafe; garden plaza down to Baker Street; promenade before the museum; walk round the oval lawn
   const west = [...curve([[309.2, 1226], [309.2, 1262], [311.4, 1276], [311.6, 1287], [314, 1294], [319.4, 1301.6], [324, 1306.4], [330.8, 1309.6]], 4), ...curve([[337, 1307], [330.4, 1302.8], [325, 1297.4], [321.9, 1291.8], [322.9, 1285.4], [321, 1278], [317.2, 1272.4], [316, 1263], [316.4, 1254], [319.8, 1247], [322.4, 1240.6], [328.6, 1230.6], [330.6, 1226]], 2.5)];
@@ -173,6 +173,7 @@ function paving(W) {
   W.path(curve([[335, 1213.6], [344.6, 1205.8], [357, 1200.4], [370, 1198.6], [385, 1198.4], [397, 1201]], 4), 2.4, C.sand, K.PAVE, .075, {});   // its band of exposed stones
   W.path(curve([[327, 1226.6], [331.4, 1230.6], [337, 1234.6], [343.4, 1237.8], [350.6, 1239.8], [357.6, 1242], [363, 1245], [367, 1248.6], [371, 1253.4]], 2.5), 6, C.path, K.PAVE, .055, { p: 3 });
   for (const [x, z, r] of [[334.4, 1233.6, 1.4], [341.8, 1234.2, 1.1], [369.8, 1251.8, 1.4], [417.8, 1226.6, 2.6], [414.6, 1239, 1.5]]) W.sheet(circle(x, z, r, 14), C.sand, K.PAVE, .085);
+  await W.breathe();
   // red herringbone brick in an S, with a darker edge course
   const S = curve([[315.4, 1252.6], [320.6, 1258.9], [325.4, 1263.5], [330.4, 1266.5], [335.4, 1268.5], [341.2, 1269.5], [348.4, 1270.2], [355, 1271.8], [361, 1275], [367, 1279.6]], 2.5);
   W.path(S, 5.6, '#946a5e', K.HERRING, .07); W.path(S, 4.9, C.herring, K.HERRING, .085);
@@ -191,7 +192,7 @@ function paving(W) {
 function seat(W, L, h = .5, w = .45) { const T = curve(L, 1.1); W.bar(T, w, W.foot, (x, z) => W.H(x, z) + h, C.wall, 0, { lid: '#f0dcb4' }); W.solidBar(T, w, (x, z) => W.H(x, z) + h, (x, z) => W.H(x, z) - 1); }
 function seatRing(W, x, z, r, h = .5, w = .45, n = 22) { const R = circle(x, z, r, n); W.ringBar(R, w, W.foot, (a, b) => W.H(a, b) + h, C.wall, 0, { lid: '#f0dcb4' }); W.solidBar([...R, R[0]], w, (a, b) => W.H(a, b) + h, (a, b) => W.H(a, b) - 1); }
 
-function garden(W, trees) {
+async function garden(W, trees) {
   const { H } = W, bed = (R, up = .09) => W.sheet(R, C.mulch, K.MULCH, up);
   let sd = 5; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
   // plants strewn over a bed: spacing, height, colours
@@ -203,21 +204,23 @@ function garden(W, trees) {
   bed([[348, 1311.6], ...drop.slice(1, 11), [354.4, 1310.2]]); bed(eight, .095); bed([...loop, [336.6, 1316]], .1);
   for (const L of [[[327, 1299], [333, 1303.5], [340, 1307.8], [345, 1310.3], [348, 1311.8]], drop, [[360.3, 1312.8], [363, 1312.6]], [[363, 1312.6], [362.3, 1300], [363.5, 1288.5]], eight, loop, [[347.5, 1332], [345, 1333.2], [342, 1333.9], [338.5, 1333.8]], [[348, 1333], [345, 1334.6], [342, 1335.2], [338.5, 1335.3]]]) seat(W, L);
   bed([[338.5, 1333.8], [342, 1333.9], [345, 1333.2], [347.5, 1332], [348, 1333], [345, 1334.6], [342, 1335.2], [338.5, 1335.3]], .1);
-  strew(drop, 1.1, .5, [C.lorop, C.green]); strew(eight.slice(5), .95, .4, ['#8a2f2c', '#b9bdb0', C.green]); strew(loop, 1.5, .9, [C.hedge, C.green]); strew(eight.slice(0, 5).concat([[336, 1320]]), 1.4, .9, [C.green, C.box]);
+  strew(drop, 1.1, .5, [C.lorop, C.green]); strew(eight.slice(5), 1.1, .4, ['#8a2f2c', '#b9bdb0', C.green]); strew(loop, 1.6, .9, [C.hedge, C.green]); strew(eight.slice(0, 5).concat([[336, 1320]]), 1.4, .9, [C.green, C.box]);
   // yellow-green clipped shrubs along the foot of the lawn, dark hedge behind the drop
   const hb = [[330.6, 1300.2], [336, 1304.2], [342, 1307.2], [347.6, 1309.4]]; W.path(curve(hb, 2.5), 3.2, C.mulch, K.MULCH, .08); for (const o of [-.9, .1, 1]) for (const p of curve(offset(hb, o), 1.25)) W.shrub(p[0], p[1], .72, .8 + .2 * rnd(), rnd() < .8 ? C.box : '#a89a3c');
   W.hedge(curve([[350, 1308.6], [354.4, 1307.6], [358.4, 1309], [361.2, 1310.8]], 1.6), .9, .95, C.hedge);
-  const strip = [[360.5, 1289.2], [363, 1288.8], [362, 1300], [362.5, 1312], [360.4, 1311.6], [360.6, 1300]]; bed(strip); strew(strip, 1.35, .75, [C.hedge, C.green, C.lorop]);
+  const strip = [[360.5, 1289.2], [363, 1288.8], [362, 1300], [362.5, 1312], [360.4, 1311.6], [360.6, 1300]]; bed(strip); strew(strip, 1.5, .75, [C.hedge, C.green, C.lorop]);
   const p1 = [[357.6, 1277.6], [361.6, 1275.4], [364.6, 1279.6], [366.2, 1284.4], [363.4, 1288.4], [359, 1283]]; bed(p1); strew(p1, 1.5, .8, [C.lorop, C.green]); trees.push(360.6, 1278.8, 2, .75, 363.4, 1283.4, 2, .7);
+  await W.breathe();
   // ring planter with flowers on the axis of the gate, its dark stone band, the raised flagstone disc and the statue (E: where it stands now is not known)
-  seatRing(W, 350.1, 1329, 3.6, .62); bed(circle(350.1, 1329, 3.4, 18), .12); W.ringBar(circle(350.1, 1329, 2.9, 22), .5, H, (x, z) => H(x, z) + .5, '#3a3d3f', K.SWIRL); strew(circle(350.1, 1329, 2.5, 12), .85, .42, ['#a3201e', '#c9ccc2', C.green, '#a3201e']);
+  seatRing(W, 350.1, 1329, 3.6, .62); bed(circle(350.1, 1329, 3.4, 18), .12); W.ringBar(circle(350.1, 1329, 2.9, 22), .5, H, (x, z) => H(x, z) + .5, '#3a3d3f', K.SWIRL); strew(circle(350.1, 1329, 2.5, 12), .95, .42, ['#a3201e', '#c9ccc2', C.green, '#a3201e']);
   statue(W, 348.2, 1331.4);
   // big ring, figure-of-eight path rings, small planters; mulch between them, clipped shrubs and trees
   const G = [[311.2, 1327.6], [317, 1329.6], [320, 1333.4], [316.6, 1337], [315, 1343], [317.6, 1348.4], [323, 1350.4], [329, 1348.4], [331.6, 1343.4], [338, 1342.6], [343.4, 1341.6], [343, 1347], [341.6, 1350.8], [330, 1353], [313, 1353], [310.4, 1343]];
   bed(G); strew(G, 2.15, 1, [C.hedge, C.green, C.lorop, C.box], (x, z) => Math.hypot(x - 322.9, z - 1342) > 8.2);
   seatRing(W, 322.9, 1342, 7.4, .5, .5, 30); W.sheet(circle(322.9, 1342, 7.1, 20), C.path, K.PAVE, .1, { p: 1.6 }); bed(circle(322.4, 1342, 5, 16), .13); strew(circle(322.4, 1342, 4.6, 14), 1.5, 1, [C.hedge, C.green, C.hedge]);
   seatRing(W, 318.6, 1326.7, 3.1); bed(circle(318.6, 1326.7, 2.9, 14), .1); strew(circle(318.6, 1326.7, 2.6, 10), 1.2, .6, [C.lorop, C.green]);
-  for (const [x, z, r, t] of [[324, 1329.5, 2.6, 0], [329, 1335.5, 2.1, 2], [336, 1338.5, 2.7, 1], [341.8, 1338, 1.6, 2], [346.2, 1337, .95, 2], [353.7, 1319.8, 2.7, 0], [344.6, 1321.9, 1.75, 0], [358.4, 1326, 1.6, 2]]) { bed(circle(x, z, r, 14), .1); strew(circle(x, z, r - .3, 10), 1.1, .45, [C.green, C.hedge, C.lorop], (a, b) => Math.hypot(a - x, b - z) > .7); trees.push(x, z, t, t === 0 ? .55 : t === 1 ? .45 : .62); }
+  // all small crape myrtles (2.5 m): the photographs show the aquarium's whole front over them
+  for (const [x, z, r] of [[324, 1329.5, 2.6], [329, 1335.5, 2.1], [336, 1338.5, 2.7], [341.8, 1338, 1.6], [346.2, 1337, .95], [353.7, 1319.8, 2.7], [344.6, 1321.9, 1.75], [358.4, 1326, 1.6]]) { bed(circle(x, z, r, 14), .1); strew(circle(x, z, r - .3, 10), 1.1, .45, [C.green, C.hedge, C.lorop], (a, b) => Math.hypot(a - x, b - z) > .7); trees.push(x, z, 2, r < 1 ? .28 : .37); }
   seatRing(W, 336, 1338.5, 3); W.lathe(346.2, 1337, [[.8, H(346.2, 1337) - .2], [1.05, H(346.2, 1337) + .5], [1.35, H(346.2, 1337) + .55], [1.35, H(346.2, 1337) + .75], [.95, H(346.2, 1337) + .75]], 16, C.wall); W.solid(circle(346.2, 1337, 1.3, 10), H(346.2, 1337) + .75, 14, { walkable: false });
   // planted strips between the curved ways down from the aquarium
   for (const R of [[[311.6, 1301], [314, 1300.2], [318, 1305.4], [318.6, 1309], [316, 1311.4], [313.2, 1305.8]], [[315.8, 1293.4], [319, 1297], [323.4, 1303], [324.4, 1307.4], [322, 1309.2], [319.4, 1303]], [[310.8, 1306.4], [313.4, 1310], [317, 1316], [317.2, 1318.4], [315.8, 1319.4], [315.6, 1313]]]) { bed(R, .1); strew(R, 1.15, .75, [C.box, '#a89a3c', C.box, C.green]); }
@@ -225,13 +228,14 @@ function garden(W, trees) {
   W.sheet(circle(320.5, 1315.5, 3.1, 18), '#d3cec5', K.PAVE, .085, { p: 1.4 });
   { const x = 326.9, z = 1311.6, y = H(x, z); W.sheet(circle(x, z, 4.2, 22), '#c9c4ba', K.PAVE, .08, { p: 1.1 }); W.ringBar(circle(x, z, 4.1, 24), .4, W.foot, (a, b) => H(a, b) + .45, C.wall, 0, { lid: '#f0dcb4' }); for (let k = 0; k < 3; k++) { const r = 3.6 - k * .55, A = Array.from({ length: 9 }, (_, i) => [x + r * Math.cos(1.75 + i * .24), z + r * Math.sin(1.75 + i * .24)]); W.bar(A, .5, y - .5, y + .42 - k * .12, '#b9b4aa'); }
     W.lathe(x, z, [[1.7, y - .2], [1.7, y + .42], [1.5, y + .45], [1.35, y + .3]], 18, '#4a4642'); W.lathe(x, z, [[1.4, y + .32], [0, y + .33]], 14, '#39444a', K.WATER); W.lathe(x, z, [[.28, y + .3], [.5, y + .75], [.42, y + .78], [0, y + .7]], 12, '#3c3835'); W.solid(circle(x, z, 1.75, 10), y + .5, y - 1, { walkable: false }); W.solidBar(Array.from({ length: 13 }, (_, i) => [x + 4.1 * Math.cos(1.6 + i * .25), z + 4.1 * Math.sin(1.6 + i * .25)]), .4, y + .5, y - 1); }
+  await W.breathe();
   // east of the gate and beside the museum
   const E = [[359.6, 1321], [362.2, 1322], [364, 1328], [368, 1335.4], [374.4, 1341.6], [378.2, 1346.4], [376, 1350.6], [368, 1352], [359.6, 1350.4], [358.4, 1342], [356, 1338.6], [357.2, 1334], [361, 1331]]; bed(E); strew(E, 2.15, 1.05, [C.hedge, C.green, C.lorop, C.hedge]);
-  const M = [[376, 1329.8], [379, 1328.6], [383.4, 1336], [390, 1344], [396.4, 1348.6], [398.6, 1351.4], [394.6, 1350.4], [388, 1345.8], [382, 1339.4]]; bed(M); strew(M, 1.3, .6, [C.lorop, C.hedge]);
-  const N = [[405.8, 1213], [408.5, 1214], [411, 1220], [410.5, 1230], [405.5, 1238], [398.5, 1243.5], [394, 1242.5], [400, 1236], [404.5, 1228]]; bed(N); strew(N, 1.9, .9, [C.hedge, C.green, C.lorop]);
+  const M = [[376, 1329.8], [379, 1328.6], [383.4, 1336], [390, 1344], [396.4, 1348.6], [398.6, 1351.4], [394.6, 1350.4], [388, 1345.8], [382, 1339.4]]; bed(M); strew(M, 1.45, .6, [C.lorop, C.hedge]);
+  const N = [[405.8, 1213], [408.5, 1214], [411, 1220], [410.5, 1230], [405.5, 1238], [398.5, 1243.5], [394, 1242.5], [400, 1236], [404.5, 1228]]; bed(N); strew(N, 2.15, .9, [C.hedge, C.green, C.lorop]);
   const O = [[337.4, 1220.6], [339.8, 1221], [340.2, 1224], [338.4, 1228], [336.4, 1226], [336, 1222]]; bed(O); strew(O, 1.2, .9, [C.box, C.green]);
-  for (const [x, z, r, t, s] of [[317, 1236.6, 2, 0, .5], [312.8, 1243.4, 2.1, 0, .5], [323.6, 1244, 1.9, 2, .7], [324.6, 1256, 2, 0, .55], [318, 1270.4, 1.5, 2, .7], [328, 1296, 2.2, 0, .5], [328, 1233.4, 3, 0, .6]]) { bed(circle(x, z, r, 12), .1); trees.push(x, z, t, s); if (r > 1.95) strew(circle(x, z, r - .3, 8), 1.1, .5, [C.box, C.green], (a, b) => Math.hypot(a - x, b - z) > .7); }
-  trees.push(394.8, 1286, 2, .9, 404.6, 1256, 2, .8, 408.6, 1266.4, 2, .9, 318, 1254.6, 2, .85, 318, 1260.6, 2, .85, 320.4, 1349, 0, .5, 331, 1350.6, 2, .8, 326, 1337.6, 2, .7, 312.4, 1337, 2, .7, 362, 1347, 0, .75, 368.6, 1346.2, 0, .55, 372.8, 1346, 2, .8, 364.6, 1337, 1, .5, 358.6, 1324.4, 2, .6, 406.4, 1219.6, 2, .85, 407.4, 1226.4, 2, .85, 404, 1234.6, 2, .8, 395.8, 1240.6, 1, .65, 399.4, 1240.4, 1, .55, 340.4, 1216.6, 2, .7, 341.5, 1350.6, 2, .6);
+  for (const [x, z, r, t, s] of [[317, 1236.6, 2, 0, .5], [312.8, 1243.4, 2.1, 0, .5], [323.6, 1244, 1.9, 2, .7], [324.6, 1256, 2, 0, .55], [318, 1270.4, 1.5, 2, .7], [328, 1296, 2.2, 2, .4], [328, 1233.4, 3, 0, .6]]) { bed(circle(x, z, r, 12), .1); trees.push(x, z, t, s); if (r > 1.95) strew(circle(x, z, r - .3, 8), 1.1, .5, [C.box, C.green], (a, b) => Math.hypot(a - x, b - z) > .7); }
+  trees.push(394.8, 1286, 2, .9, 404.6, 1256, 2, .8, 408.6, 1266.4, 2, .9, 318, 1254.6, 2, .85, 318, 1260.6, 2, .85, 320.4, 1349, 0, .5, 331, 1350.6, 2, .8, 326, 1337.6, 2, .4, 312.4, 1337, 2, .4, 362, 1347, 0, .75, 368.6, 1346.2, 0, .55, 372.8, 1346, 2, .8, 364.6, 1337, 2, .45,  406.4, 1219.6, 2, .85, 407.4, 1226.4, 2, .85, 404, 1234.6, 2, .8, 395.8, 1240.6, 1, .65, 399.4, 1240.4, 1, .55, 340.4, 1216.6, 2, .7, 341.5, 1350.6, 2, .6);
   W.shrub(341.4, 1266.8, 1.15, 1.05, C.hedge); W.shrub(320.8, 1248.4, .8, .95, C.hedge);
   // piers and fence of Baker Street with the gate at (350, 1340) open
   const pier = (x, z, w = 1.05, h = 1.75) => { const y = H(x, z); W.post(x, z, w, y - .5, y + h, C.wall, K.STONE); W.post(x, z, w + .2, y + h, y + h + .16, '#f0dcb4'); W.solid(rect(x - w / 2, z - w / 2, x + w / 2, z + w / 2), y + h, y - 1, { walkable: false }); };

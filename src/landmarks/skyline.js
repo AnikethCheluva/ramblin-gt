@@ -93,7 +93,7 @@ export function place(r, cx, cz, h) {
 
 // Window systems for K.WIN, one row each: bay and floor in metres, the window in it (ww x wh, sill above the floor; as wide
 // as the bay = a band, as high as the floor = a strip), panes across and rows of panes, mullion width, colours of glass,
-// spandrel (above and below the window) and frame; rib: pitch of grooves in the wall; mir: share of mirrored sky;
+// spandrel (above and below the window) and frame; rib: pitch of grooves in the wall; mir: share of mirrored sky, 0 = no glass but panels;
 // rows negative: round headed window; lit: share of rooms lit at night, negative = cool light from inside. Returns the row.
 const ROWS = 160, WINDOWS = new Map(), winData = new Float32Array(ROWS * 5 * 4);
 let winTex = null;
@@ -441,9 +441,9 @@ if (k == 1) {
   vec3 R = reflect(V, normalize(n + (hash2(cell + floor(vec2(px, py)) * 0.37) - 0.5) * 0.025 * fineX));
   float az = atan(R.x, R.z), city = smoothstep(-0.16, 0.1, R.y - 0.13 * step(0.45, vnoise(vec2(floor(az * 24.0) * 7.1, 1.0))) * vnoise(vec2(floor(az * 24.0), 0.5)));
   vec3 air = mix(b.rgb * 0.45, mix(uHorizon, uSkyMid, clamp(R.y * 1.6, 0.0, 1.0)) * (0.8 + 0.35 * fbm3(R.xz / (abs(R.y) + 0.35) * 0.7)), city);
-  float fres = e.y + (1.0 - e.y) * 0.5 * pow(1.0 - min(abs(dot(V, n)), 1.0), 4.0);
-  vec3 g = b.rgb * mix(1.0, 0.75 + 0.5 * h1, fineX);
-  g = mix(g, vec3(0.42, 0.4, 0.36), fineX * step(e.y, 0.3) * 0.6 * step(hash2(cell + 17.0), 0.3) * smoothstep(0.0, 0.03, fy - b.w - a.w * (0.25 + 0.6 * h1)));
+  float clear = step(0.001, e.y), fres = e.y + clear * (1.0 - e.y) * 0.5 * pow(1.0 - min(abs(dot(V, n)), 1.0), 4.0);
+  vec3 g = b.rgb * mix(1.0, 1.0 + (h1 - 0.5) * mix(0.1, 0.5, clear), fineX);
+  g = mix(g, vec3(0.42, 0.4, 0.36), clear * fineX * step(e.y, 0.3) * 0.6 * step(hash2(cell + 17.0), 0.3) * smoothstep(0.0, 0.03, fy - b.w - a.w * (0.25 + 0.6 * h1)));
   g = mix(g, air, fres);
   g *= 1.0 - 0.45 * fineY * (a.w < a.y - 0.01 ? smoothstep(0.35, 0.05, b.w + a.w - fy) : 0.0);   // shade under the head
   float mu = max(thin(abs(fract(px + 0.5) - 0.5) * pw, e.x, au), thin(abs(fract(py + 0.5) - 0.5) * ph, e.x, av));
