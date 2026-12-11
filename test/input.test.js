@@ -81,3 +81,18 @@ test('touch: the stick pushed far up and let go keeps running until the next tou
 test('Buzz and the rocket bike have no key of their own: the hotbar has them', () => {
   assert.ok(!Object.keys(KEYMAP).some((k) => k === 'KeyB'));
 });
+
+test('a traffic stop drives for one frame at a time, then the player has the keys back', () => {
+  const canvas = el(), input = createInput(canvas), key = (type, code) => win.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { code }));
+  for (const k of ['KeyW', 'ShiftLeft', 'Space']) key('keydown', k);
+  input.state.auto = { x: 0.5, y: -0.8, hold: false };
+  input.update();
+  assert.ok(Math.abs(input.move.x - 0.5) < 1e-9 && input.move.y === -0.8);
+  assert.ok(!input.held('sprint') && !input.held('jump') && !input.pressed('jump') && input.held('forward'));
+  input.state.auto = { x: 0, y: 0, hold: true };
+  input.update();
+  assert.ok(input.move.y === 0 && input.held('jump') && !input.held('sprint'));
+  input.update();   // nobody asked again
+  assert.ok(input.move.y === 1 && input.held('sprint') && input.held('jump'));
+  for (const k of ['KeyW', 'ShiftLeft', 'Space']) key('keyup', k);
+});

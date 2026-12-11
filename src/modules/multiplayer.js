@@ -12,7 +12,7 @@ const FRESH = 10000;   // ms an answer about the shared world is good enough to 
 const BEACON = 120000;   // ms between two signs of life of a single player (a bare POST /solo: only counted, server/stats.js)
 // Passengers: free seats per vehicle mode (server/room.js has the same). at: [right, up, back] m, where they show on the car;
 // cars without it have dark glass, so only the name is drawn.
-const SEATS = { wreck: 3, 'veh:solar': 3, 'veh:ecocar': 4, 'veh:wreckracing': 1 };
+const SEATS = { wreck: 3, 'veh:solar': 3, 'veh:ecocar': 4, 'veh:wreckracing': 1, 'veh:gtpd': 4 };
 const SEAT_AT = { wreck: [[0.74, 0.37, 0.1], [-0.74, 0.37, 0.1], [0, 0.42, 1.2]] };   // both running boards, then the rumble seat
 const RIDE = /^ride:([\w-]+):([1-4])$/;
 // The SDK loads on the first connect (not at boot, and never under ?snap / offline builds).
@@ -223,6 +223,7 @@ export async function init(ctx) {
   // Settings shows the name field (ui.js); only where there is a server to play on.
   if (endpoint) ctx.multiplayer = {
     // Where the others are now, for the maps and games: [{ id, x, y, z, yaw, mode, name }]. Muted players are left out.
+    get passengers() { return room ? riders(room.sessionId).size : 0; },   // in this player's car
     get players() {
       const list = [];
       for (const [id, peer] of peers) {
@@ -415,7 +416,7 @@ export async function init(ctx) {
   }
 
   // ---------------------------------------------------------------- passengers: mode 'ride:<driver>:<seat>'
-  const A = ctx.avatar, ride = { driver: '', seat: 0, mode: '', place: true, at: new THREE.Vector3(), yaw: 0, retry: 0 }, car = { id: '', pos: new THREE.Vector3() };
+  const A = ctx.avatar, ride = { driver: '', seat: 0, mode: '', place: true, at: new THREE.Vector3(), yaw: 0, retry: 0, no: 0 }, car = { id: '', pos: new THREE.Vector3() };
   const riders = (driver) => {
     const s = new Set();
     for (const p of peers.values()) if (p.ride?.driver === driver) s.add(p.ride.seat);
@@ -441,15 +442,17 @@ export async function init(ctx) {
     ride.at.copy(p.root.position);
     return true;
   }
-  function getIn() { if (takeSeat(car.id)) A.setMode('ride'); }
+  function getIn() { if (takeSeat(car.id)) { ride.no = 0; A.setMode('ride'); } }
   // The server refused the seat. Why is known when the others' newest poses are here: someone was faster (take the next one),
   // or the driver is out (followCar says so).
   function unseat(mode) {
     if (mode !== ride.mode || ride.retry) return;
     ride.retry = setTimeout(() => {
       ride.retry = 0;
-      if (A.mode !== 'ride' || mode !== ride.mode || ![...peers.values()].some((p) => p.mode === mode)) return;
-      if (!takeSeat(ride.driver)) getOut('That seat is taken');
+      if (A.mode !== 'ride' || mode !== ride.mode) return;
+      const free = ![...peers.values()].some((p) => p.mode === mode);
+      if (free && ++ride.no < 4) return;   // no four times: a server that does not know this car's seats
+      if (free || !takeSeat(ride.driver)) getOut('That seat is taken');
     }, 350);   // the newest poses are up to 220 ms old (LATE in wire.js)
   }
   function getOut(text) { if (A.mode === 'ride') { A.setMode('walk'); if (text) ctx.ui.toast(text, 2600); } }

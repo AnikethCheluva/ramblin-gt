@@ -770,6 +770,8 @@ body:has(.rb-touchui[data-state="play"]) #credit { left: auto; right: var(--te);
 .rb-touch .rb-tbtns:has([data-slot="1"]) [data-action="interact"] { right: calc(var(--te) + 182px * var(--k)); bottom: calc(var(--ab) + 66px * var(--k)); }
 /* in a game or a room: no hotbar or EXIT that would only say no */
 .rb-touchui.rb-nobar .rb-hotbar, body:has(.rb-noexit) .rb-touch .rb-tbtn[data-action="exit"] { display: none; }
+/* a traffic stop drives the car (gtpd_patrol.js): the keys and buttons that do nothing now are gone */
+body:has(.rb-driven) .rb-touch .rb-tbtn:is([data-action="forward"], [data-action="back"], [data-action="jump"], [data-action="sprint"]), .rb-root:has(.rb-driven) .rb-ctl { visibility: hidden; }
 .rb-touchui[data-results] :is(.rb-readout, .rb-panels, .rb-hotbar, .rb-mini, .rb-mp) { visibility: hidden; }
 .rb-stick.lock::before { content: 'RUN'; position: absolute; left: 0; right: 0; top: -32px; text-align: center; font: 700 12px/1 'RB Mono', monospace; letter-spacing: .1em; color: var(--rb-buzz); text-shadow: 0 1px 2px #001; }
 .rb-mp-open :is(.rb-touch .rb-tbtns, .rb-touchui .rb-hotbar) { visibility: hidden; }
