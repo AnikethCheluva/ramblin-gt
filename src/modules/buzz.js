@@ -6,10 +6,12 @@
 //   lands and changes back.
 //   Flight: camera-relative, banks into turns, pitches with speed (8-16 m/s, sprint 30), Space up, X down.
 //   Low and slow over any walkable top (terrain, roofs, decks) he lands and walks; Space takes off again.
-//   F: stinger dive-dash (streak, 1.2 s cooldown). G: a swarm of 24 small jackets (boids, one instanced call).
+//   F: stinger dive-dash (streak, 1.2 s cooldown), or what ctx.activity.fire() does instead (Steal the T together: distract).
+//   G: a swarm of 24 small jackets (boids, one instanced call). ctx.activity.noSprint: Shift does nothing.
 // Main-pass draw calls: body, wings, contrail, swarm, and while changing the transform FX + flash (<= 6). Shadow: body.
 //   ctx.buzz = { active, carry(object3d) -> bool (false unless Buzz, or while carrying another), drop() -> object3d | null,
-//                carrying, state, swarm, object }
+//                carrying, state, swarm, object, wave(seconds): he waves his arms and wags his stinger }
+//   Other players' Buzz waves while their 'remote-player' object has userData.wave > ctx.time.
 //   events: 'buzz:transform' {to}, 'buzz:sting' {pos, dir}, 'buzz:land' {pos}, 'buzz:carry' {object}, 'buzz:drop' {object, auto}
 import * as THREE from 'three';
 
@@ -738,7 +740,7 @@ export async function init(ctx) {
 
   // ------------------------------------------------ state
   const F = { state: 'off', gy: 0, yawRate: 0, spd: 0, sE: 0, pitch: 0, roll: 0, flip: 0, bob: 0, flyW: 0, dashW: 0, walkPh: 0, walkSpd: 0,
-    dashT: 0, dashCd: 0, wallT: 0, dx: 0, dy: 0, dz: 0, landT: 9, landing: false, autoLand: false, cp0: 0, cpBack: false, flutT: 0, flutNext: 3, wingPh: 0, pulse: 0, bumpCd: 0,
+    dashT: 0, dashCd: 0, wave: 0, wallT: 0, dx: 0, dy: 0, dz: 0, landT: 9, landing: false, autoLand: false, cp0: 0, cpBack: false, flutT: 0, flutNext: 3, wingPh: 0, pulse: 0, bumpCd: 0,
     perchHint: false, landHints: 0, ms: 0 };
   const xf = { on: false, dir: 0, t: 0, swapped: false, cx: 0, cy: 0, cz: 0, gy: 0 };
   const SPAWN = { x: P.x, z: P.z, yaw: A.yaw };
@@ -887,7 +889,7 @@ export async function init(ctx) {
     if (carried) { const lift = F.gy + CB.hang + CB.len0 - (CY - 0.35) + 0.1 - P.y; if (lift > 0) V.y = Math.max(V.y, 4 * lift); }   // keep the load off the ground
   }
   function flyStep(dt) {
-    const m = input.move, sprint = input.held('sprint');
+    const m = input.move, sprint = input.held('sprint') && !ctx.activity?.noSprint;
     let mag = Math.min(1, Math.hypot(m.x, m.y)), up = (input.held('jump') ? 1 : 0) - (input.held('down') ? 1 : 0);
     if (F.autoLand) up = -1;                                 // the stick still steers toward a landing spot
     if (F.landing && (up > 0 || mag > 0.3)) F.landing = false;
@@ -931,7 +933,7 @@ export async function init(ctx) {
     if (input.pressed('jump')) { F.state = 'fly'; V.y = 6.5; P.y += 0.05; F.walkSpd = 0; sfx.takeoff(); return; }
     const m = input.move, mag = Math.min(1, Math.hypot(m.x, m.y));
     const sy = Math.sin(A.camYaw), cy = Math.cos(A.camYaw), wx = sy * m.y + cy * m.x, wz = -cy * m.y + sy * m.x;
-    const want = mag > 0.05 ? (input.held('sprint') ? SPD.run : touch() ? 3.6 * mag : SPD.walk) : 0;
+    const want = mag > 0.05 ? (input.held('sprint') && !ctx.activity?.noSprint ? SPD.run : touch() ? 3.6 * mag : SPD.walk) : 0;
     const tx = mag > 0.05 ? (wx / mag) * want : 0, tz = mag > 0.05 ? (wz / mag) * want : 0;
     const dvx = tx - V.x, dvz = tz - V.z, dl = Math.hypot(dvx, dvz), acc = (want > 0.1 ? 12 : 16) * dt;
     if (dl > acc) { V.x += (dvx / dl) * acc; V.z += (dvz / dl) * acc; } else { V.x = tx; V.z = tz; }
@@ -965,7 +967,7 @@ export async function init(ctx) {
       } else P.y += (xf.gy - P.y) * damp(14, dt);
       return;
     }
-    if (input.pressed('fire')) startDash();
+    if (input.pressed('fire')) { if (ctx.activity?.fire) ctx.activity.fire(); else startDash(); }
     if (carried && F.state === 'perch') { F.state = 'fly'; V.y = 5; }   // no perching with a load: it has to hang
     if (F.state === 'perch') perchStep(dt); else flyStep(dt);
     if (!Number.isFinite(P.x + P.y + P.z + V.x + V.y + V.z)) { V.set(0, 0, 0); toSpawn(); return; }
@@ -1008,6 +1010,11 @@ export async function init(ctx) {
     const th = WU.uWing.value.x, y = 0.42 * Math.sin(th);
     return out.set(side * (HX + 0.42 * Math.cos(th)), y * Math.cos(WTILT), y * Math.sin(WTILT)).applyMatrix4(wings.matrixWorld);
   }
+  // Distract (Steal the T together): both arms up over the head, waving side to side; k 0..1 blends it in
+  function waveArms(t, k, aL, ao, aR) {
+    const w = 0.45 * Math.sin(t * 11);
+    return [mix(aL, 2.9, k), mix(ao, 0.5 + w, k), mix(aR, 2.9, k), mix(ao, 0.5 - w, k)];
+  }
   function pose(dt) {
     const t = ctx.time, fly = F.state === 'fly' || (xf.on && xf.dir > 0) ? 1 : 0;
     F.flyW += (fly - F.flyW) * damp(7, dt);
@@ -1035,7 +1042,10 @@ export async function init(ctx) {
     let aR = grd * (0.12 + 0.5 * sw * wW + 0.05 * Math.sin(t * 2.1 + 1)) + hov * (0.55 + 0.14 * Math.sin(t * 3.1 + 0.6)) + fast * 2.85;
     let ao = grd * (0.16 + 0.04 * Math.sin(t * 1.7)) + hov * 0.62 + fast * 0.14;
     aL = mix(mix(aL, -0.55, dw), 1.5, tuck); aR = mix(mix(aR, -0.55, dw), 1.5, tuck); ao = mix(mix(ao, 0.14, dw), 0.06, tuck);
-    RU.uArm.value.set(aL, ao, aR, ao);
+    let aoL = ao, aoR = ao;
+    F.wave = Math.max(0, F.wave - dt);
+    if (F.wave > 0) { const k = smooth(0, 0.25, F.wave); [aL, aoL, aR, aoR] = waveArms(t, k, aL, ao, aR); }
+    RU.uArm.value.set(aL, aoL, aR, aoR);
     // legs: walk, tap a foot when idle (never stands still), dangle in a hover, trail at speed
     const tap = grd * (1 - wW) * 0.16 * Math.pow(Math.max(0, Math.sin(t * 5.3)), 6);
     let lL = grd * 0.5 * sw * wW + hov * (-0.18 + 0.14 * Math.sin(t * 2.4)) + fast * 0.04 * Math.sin(t * 9);
@@ -1047,7 +1057,8 @@ export async function init(ctx) {
     abP = mix(mix(abP, 1.55, dw), 1.15, tuck);
     const shake = 0.5 * Math.sin(F.landT * 30) * Math.max(0, 1 - F.landT / 0.7);
     F.pulse = Math.max(0, F.pulse - dt * 2.5);
-    RU.uAbd.value.set(abP, grd * 0.1 * Math.sin(t * 1.3) + fw * clamp(F.yawRate * 0.12, -0.3, 0.3) + shake, Math.max(dw, F.pulse), 0);
+    const wag = F.wave > 0 ? smooth(0, 0.25, F.wave) : 0;
+    RU.uAbd.value.set(mix(abP, 0.9, wag), grd * 0.1 * Math.sin(t * 1.3) + fw * clamp(F.yawRate * 0.12, -0.3, 0.3) + shake + wag * 0.6 * Math.sin(t * 13), Math.max(dw, F.pulse, wag), 0);
     // head: looks where Buzz goes, glances around when idle
     RU.uHead.value.set(fw * F.pitch * 0.62 + grd * 0.05 * Math.sin(t * 1.2) - tuck * 0.2,
       clamp(-F.yawRate * 0.14, -0.45, 0.45) + grd * 0.22 * Math.sin(t * 0.7) * Math.sin(t * 0.43), -F.roll * 0.25, 0);
@@ -1080,6 +1091,8 @@ export async function init(ctx) {
     get carrying() { return carried; },
     get state() { return xf.on ? 'transform' : F.state; },
     get swarm() { return SW.on; },
+    get waving() { return F.wave > 0; },
+    wave(secs) { F.wave = secs; },
     object: rig,
     // Other players' Buzz (multiplayer): own uniforms, the same geometry.
     makeVisual() {
@@ -1090,7 +1103,7 @@ export async function init(ctx) {
       w.position.set(0, HINGE[1] - CY, HINGE[2]); w.renderOrder = 1;
       r.position.y = CY; r.add(b, w); g.add(r);
       // pose() above without the transform, dash and sting, driven by the motion the network gives
-      const f = { fw: 1, pitch: 0, roll: 0, walk: 0, wing: 0 };
+      const f = { fw: 1, pitch: 0, roll: 0, walk: 0, wing: 0, wave: 0 };
       Object.assign(g.userData, { size: [0.4, 0.4], animate(dt, m) {
         const t = ctx.time;
         f.fw += ((m.air ? 1 : 0) - f.fw) * damp(7, dt);
@@ -1100,9 +1113,13 @@ export async function init(ctx) {
         f.walk = (f.walk + (grd * m.speed * dt) / 1.1) % 1;
         const wW = Math.min(1, m.speed / 1.4) * grd, sw = Math.sin(TAU * f.walk);
         const arm = hov * (0.55 + 0.14 * Math.sin(t * 3.1)) + fast * 2.85 + grd * 0.12, ao = grd * 0.16 + hov * 0.62 + fast * 0.14;
-        u.uArm.value.set(arm - 0.5 * sw * wW, ao, arm + 0.5 * sw * wW, ao);
+        let top = g.parent;
+        while (top && top.name !== 'remote-player') top = top.parent;
+        f.wave += ((top?.userData.wave > t ? 1 : 0) - f.wave) * damp(10, dt);
+        const W = f.wave > 0.01 ? waveArms(t, f.wave, arm - 0.5 * sw * wW, ao, arm + 0.5 * sw * wW) : [arm - 0.5 * sw * wW, ao, arm + 0.5 * sw * wW, ao];
+        u.uArm.value.set(W[0], W[1], W[2], W[3]);
         u.uLeg.value.set(0.5 * sw * wW + hov * (-0.18 + 0.14 * Math.sin(t * 2.4)), -0.5 * sw * wW + hov * (-0.28 + 0.14 * Math.sin(t * 2.4 + 1.5)), 0.04 * fw, 0.04 * fw);
-        u.uAbd.value.set(hov * (0.22 + 0.07 * Math.sin(t * 2.2)) + fast * 0.62, fw * clamp(m.turn * 0.12, -0.3, 0.3), 0, 0);
+        u.uAbd.value.set(mix(hov * (0.22 + 0.07 * Math.sin(t * 2.2)) + fast * 0.62, 0.9, f.wave), fw * clamp(m.turn * 0.12, -0.3, 0.3) + f.wave * 0.6 * Math.sin(t * 13), f.wave, 0);
         u.uHead.value.set(fw * f.pitch * 0.62, clamp(-m.turn * 0.14, -0.45, 0.45), -f.roll * 0.25, 0);
         const an = 0.08 * Math.sin(t * 2.6) + 0.5 * fast;
         u.uAnt.value.set(an, 0.06 * Math.sin(t * 3.3), an, -0.06 * Math.sin(t * 3.1));

@@ -38,6 +38,8 @@ export const CONTROLS = {
   court: ['', [MOVE, RUN, [['jump'], 'shoot', 'Basketball: hold, let go on green. Without the ball: jump and block'], CHAT, [['interact'], 'pass', 'Basketball: pass. Without the ball: switch player'],
     [['fire'], 'steal', 'Basketball: reach for the ball'], PAUSE, ['1 2', 'pass to', 'Basketball: pass to that player']]],
   bat: ['', [[WASD, 'aim', 'Baseball: aim. The mouse does it, too'], [['jump'], 'swing, throw, dive', 'Baseball: swing, throw, dive for the ball. Or click'], CHAT, ['1 to 4', 'pitch', 'Baseball: pick a pitch'], PAUSE]],
+  heist: ['', [[WASD, 'fly', 'Fly'], [['interact'], 'pass', 'Steal the T together: pass the T to the teammate nearest the middle of the view'],
+    [['fire'], 'distract', 'Steal the T together: wave, and the searchlights near you turn to you'], CHAT, [['jump'], 'up', 'Up'], [['down'], 'down', 'Down'], [['sprint'], 'fast', 'Fast, but not with the T']]],
   mini: ['', [PEDAL, [['sprint'], 'stand up', 'Mini 500: stand up, 1.5 s at most'], [['interact'], 'pit stop', 'Mini 500: hold in the pit box'], CHAT, [['reset'], 'last gate', 'Mini 500: back to the last gate'], PAUSE]],
   course: ['', [DRIVE, FAST, CHAT, BACK, DRIFT, PAUSE]],
   parade: ['', [DRIVE, [['horn'], 'klaxon', 'Wreck Parade: klaxon at the crowds'], BACK, CHAT, PAUSE]],
@@ -47,6 +49,7 @@ export const CONTROLS = {
 export const GAMES = {
   walk: { 'Late for Class': 'race', 'Pi Mile': 'race', 'Freshman Cake Race': 'race', 'Dining Wars': 'food', 'Eighteen Straight': 'kick', 'Rooftop hoops': 'shoot', Football: 'ball', Basketball: 'court', Baseball: 'bat' },
   trike: { 'Mini 500': 'mini' },
+  buzz: { 'Steal the T together': 'heist' },
   drive: { Autocross: 'course', 'Baja course': 'course', 'Wreck Parade': 'parade' },
 };
 const MODES = { walk: 'walk', buzz: 'buzz', 'rocket-bike': 'bike', trike: 'trike', wreck: 'drive', ride: 'ride', stinger: 'transit', streetcar: 'transit', 'veh:skyview': 'transit' };
