@@ -314,6 +314,7 @@ async function main() {
   function skipSmall() {
     for (let i = 0; i < small.length; i++) {
       const o = small[i];
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();   // a module put another geometry in (trees, when downtown is there)
       ball.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
       const k = ball.radius / ball.center.distanceTo(camera.position);
       if (k < 0.0025) o.layers.disable(0); else if (k > 0.003) o.layers.enable(0);
