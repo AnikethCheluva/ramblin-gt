@@ -3,8 +3,9 @@
 // (two open on the north service yard, three open on the south front as game licence so the team cars read as rolling
 // out), team name plaques in plain block letters, and the whole site the core data lacks: front lots, east drive and
 // parking, the north yard with trailers, sheds and a chain-link fence. research/scc.md, research/scc_vehicles.md.
-// Two meshes, one material: everything raised (casts shadows), and the ground decals plus fence fabric (no shadow).
+// Two meshes, one shader: everything raised (casts shadows), and the ground decals plus fence fabric (no shadow).
 import { kit } from './student_center.js';
+import { SIGNS, curb, shops } from './hemphill_14th.js';   // the shops round the corner use the same two meshes
 
 export const meta = {
   key: 'scc',
@@ -45,8 +46,9 @@ const PW = 3.6, PH = PW * 192 / 512;
 const FRAG = /* glsl */ `
 varying vec4 vA;
 varying vec4 vB;
-uniform vec3 uWarm, uLamp, uMull, uCap, uPanel, uNavy, uGold, uSafety;
+uniform vec3 uWarm, uLamp, uMull, uCap, uPanel, uNavy, uGold, uSafety, uRed;
 uniform vec4 uSign;
+uniform float uPull;
 uniform vec4 uL[20];
 uniform sampler2D uText;
 float thin(float d, float hw, float aa) { return (1.0 - smoothstep(hw - aa, hw + aa, d)) * min(1.0, hw / aa); }
@@ -61,7 +63,7 @@ float pool(vec2 p) {
 
 const FRAG_MAIN = /* glsl */ `
 int kind = int(vA.x + 0.5);
-vec2 wp = vWorld.xz;
+vec2 wp = (vWorld.xz - uCamPos.xz * uPull) / (1.0 - uPull);
 float y = vWorld.y, u = vA.y;
 float ay = max(fwidth(y), 1e-4), axz = max(max(fwidth(wp.x), fwidth(wp.y)), 1e-4), au = max(fwidth(u), 1e-4);
 if (kind == 0) {                                   // plain: p1 glow at night, p2 glow by day
@@ -78,7 +80,7 @@ if (kind == 0) {                                   // plain: p1 glow at night, p
   }
   albedo *= 1.0 - 0.45 * thin(abs(y - vA.z), 0.025, ay);
   albedo = mix(albedo, uCap, step(vB.x - 0.35, y));
-  if (n.z > 0.5) {                                 // office parapet sign, plain block capitals
+  if (n.z > 0.5 && wp.y < -1290.0) {               // office parapet sign, plain block capitals (not on the shops)
     vec2 q = vec2((wp.x - uSign.x) / (uSign.y - uSign.x), (y - uSign.z) / (uSign.w - uSign.z));
     float m = inside(q.x, 0.0, 1.0, 0.001) * inside(q.y, 0.0, 1.0, 0.001) * texture(uText, vec2(q.x, 1.0 - (960.0 + (1.0 - q.y) * 48.0) / 1024.0)).r;
     albedo = mix(albedo, uNavy, m);
@@ -92,9 +94,9 @@ if (kind == 0) {                                   // plain: p1 glow at night, p
   if (kind == 3) albedo *= 0.82 + 0.3 * fbm3(wp * 0.35) - 0.12 * smoothstep(0.55, 0.8, vnoise(wp * 0.09));
   else if (kind == 4) albedo *= (0.9 + 0.15 * fbm3(wp * 0.5)) * (1.0 - 0.2 * max(lines(wp.x, 1.5, 0.008, axz), lines(wp.y, 1.5, 0.008, axz)));
   else albedo *= 0.8 + 0.35 * fbm3(wp * 0.22);
-  emissive += albedo * uWarm * 0.8 * pool(wp) * uNight;
+  emissive += albedo * uWarm * (kind == 5 ? 0.12 : 0.8) * pool(wp) * uNight;   // (grass is far lighter than asphalt)
 } else if (kind == 6) {                            // dark window glass, aluminium mullions every p1
-  float mu = max(lines(wp.x, vA.z, 0.04, axz), thin(abs(y - vA.w), 0.04, ay));
+  float mu = max(lines(abs(n.z) > 0.5 ? wp.x : wp.y, vA.z, 0.04, axz), thin(abs(y - vA.w), 0.04, ay));
   vec3 V = normalize(vWorld - uCamPos), r = reflect(V, n);
   albedo = mix(vColor, uMull, mu);
   emissive += (1.0 - mu) * (mix(horizonColor(r), uSkyMid, smoothstep(0.05, 0.6, r.y)) * 0.14 * (1.0 - uNight) + uWarm * 0.6 * uNight);
@@ -124,6 +126,10 @@ if (kind == 0) {                                   // plain: p1 glow at night, p
 } else if (kind == 12) {                           // corrugated metal sheds
   if (abs(n.y) < 0.5) albedo *= 1.0 - 0.2 * lines(u, 0.25, 0.04, au);
   albedo *= 0.93 + 0.1 * vnoise(wp * 0.5 + vec2(y));
+} else if (kind == 14) {                           // shop name: from p1 to p2 high, vB its place on the sheet and the ink
+  float m = texture(uText, vec2(vB.x + u * vB.z, 1.0 - vB.y - (vA.w - y) / (vA.w - vA.z) / 16.0)).r;
+  albedo = mix(albedo, vB.w > 1.5 ? uRed : vB.w > 0.5 ? uMull * 0.06 : vec3(0.88), m);
+  emissive += albedo * uWarm * 0.55 * uNight;
 } else {                                           // clipped hedges and tree crowns
   albedo *= 0.72 + 0.5 * vnoise(wp * 1.3 + vec2(y * 1.7));
 }
@@ -147,6 +153,7 @@ function textAtlas(THREE) {
     else { fit(ls[0], cx, cy + 58, 68, 460); fit(ls[1], cx, cy + 136, 68, 460); }
   });
   fit('STUDENT COMPETITION CENTER', 512, 984, 40, 1010);
+  for (const [t, [s, y, w]] of Object.entries(SIGNS)) fit(t, (s + w / 2) * 1024, y * 1024 + 34, 58, w * 1024 - 24);
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.NoColorSpace;
   t.format = THREE.RedFormat;   // the shader reads one channel: a quarter of the memory
@@ -189,7 +196,7 @@ export async function build(ctx) {
   for (const d of southDoors) d.y = sillOf(d, S, 1);
   for (const d of northDoors) d.y = sillOf(d, N, -1);
   const REVEAL = Math.max(...southDoors.map((d) => d.y)) + 5.4;
-  const wallStyle = (top) => k.S(K.WALL, '#CDD0CF', { p1: REVEAL, p2: 6.6, b: [top, 0, 0, 0] });
+  const wallStyle = (top) => k.S(K.WALL, '#BFC3C3', { p1: REVEAL, p2: 6.6, b: [top, 0, 0, 0] });
 
   // a wall line along z = zw from xa to xb facing s (+1 south, -1 north), with the open doors cut out
   const doorWall = (xa, xb, zw, s, doors) => {
@@ -253,55 +260,67 @@ export async function build(ctx) {
     k.S(K.PLAIN, '#0B2038'); qx(k, S, S + 0.06, x0, PY, PY + PH, -1); qx(k, S, S + 0.06, x1, PY, PY + PH, 1); flat(k, x0, S, x1, S + 0.06, PY + PH);
   });
 
-  // rooftop units
+  // three low steps along the roof, rooftop units
+  k.S(K.ROOF, '#E6E6E0');
+  for (const [x, z] of [[-888, -1368.5], [-872, -1347.5], [-872, -1325.5]]) k.box(x, z - 1.5, -756, z + 1.5, TOP, TOP + 0.45);
   k.S(K.METAL, '#A7ABAA');
   for (const [x, z, w, d, h] of [[-860, -1345, 2.6, 1.8, 1.3], [-800, -1328, 3.2, 2.0, 1.5], [-780, -1360, 2.2, 1.6, 1.1], [-830, -1370, 2.4, 1.6, 1.2], [-762, -1322, 2.0, 1.4, 1.0], [-896, -1367, 2.2, 1.6, 1.1], [-842, -1322, 1.6, 1.2, 0.9]])
     k.box(x - w / 2, z - d / 2, x + w / 2, z + d / 2, TOP, TOP + h);
 
   // ------------------------------------------------ office block: painted grey brick, window band, glass entrance
-  const FY = H(-828, -1297.4) + 0.6;                 // entrance floor, about 0.6 m of steps above the lot
+  const DZ = -1305.4, FY = H(-843, DZ) + 0.6;         // the door faces the west lot; its floor, some 0.6 m of steps above it
   const OT = FY + 4.7;
-  k.S(K.WALL, '#C9CCCB', { p1: 99, p2: 6.6, b: [OT, 0, 0, 0] });
+  k.S(K.WALL, '#BBBFBF', { p1: 99, p2: 6.6, b: [OT, 0, 0, 0] });
   wS(OX0, OX1, OZ, BASE, OT); wE(S, OZ, OX1, BASE, OT); wW(S, OZ, OX0, BASE, OT);
   k.S(K.ROOF, '#DCDCD5'); flat(k, OX0, S, OX1, OZ, OT);
   k.S(K.GLASS, '#3E4F5C', { p1: 1.6, p2: FY + 2.55 });
-  qz(k, -824, -792, OZ + 0.04, FY + 0.9, FY + 3.3, 1);
+  qz(k, -838.4, -791.6, OZ + 0.04, FY + 0.9, FY + 3.3, 1);
   k.S(K.PLAIN, '#B8BCBE');                            // aluminium sill and head
-  k.box(-824.1, OZ, -791.9, OZ + 0.12, FY + 0.8, FY + 0.9); k.box(-824.1, OZ, -791.9, OZ + 0.1, FY + 3.3, FY + 3.4);
+  k.box(-838.5, OZ, -791.5, OZ + 0.12, FY + 0.8, FY + 0.9); k.box(-838.5, OZ, -791.5, OZ + 0.1, FY + 3.3, FY + 3.4);
   k.S(K.PLAIN, '#DADBD6');                            // light piers either side of the doors
-  k.box(-829.7, OZ, -829.0, OZ + 0.3, FY - 0.6, FY + 3.4); k.box(-827.0, OZ, -826.3, OZ + 0.3, FY - 0.6, FY + 3.4);
+  for (const z of [DZ - 1.35, DZ + 1.35]) k.box(OX0 - 0.3, z - 0.35, OX0, z + 0.35, FY - 0.6, FY + 3.4);
   k.S(K.GLASS, '#2E3A44', { p1: 1.0, p2: FY + 2.5 });
-  qz(k, -829.0, -827.0, OZ + 0.02, FY, FY + 3.2, 1);
+  qx(k, DZ - 1, DZ + 1, OX0 - 0.04, FY, FY + 3.2, -1);
   k.S(K.LAMP, '#F4F1E8');
-  for (const x of [-830.4, -825.6]) k.box(x - 0.12, OZ, x + 0.12, OZ + 0.12, FY + 3.0, FY + 3.2);
-  lamps.push([-828, -1297.5, 4, 1.0]);
+  for (const z of [DZ - 2.4, DZ + 2.4]) k.box(OX0 - 0.12, z - 0.12, OX0, z + 0.12, FY + 3.0, FY + 3.2);
+  lamps.push([OX0 - 2.5, DZ, 4, 1.0]);
   const SW = 1024 * 0.7 / 48;                         // sign: 0.7 m capitals, the atlas row is 1024 x 48 px
   const sign = new THREE.Vector4(-808 - SW / 2, -808 + SW / 2, FY + 3.7, FY + 4.4);
 
   // stoop, steps, pipe rails
-  const g0 = H(-828, -1297.0), st = (FY - g0) / 3;
+  const X0 = OX0 - 1.7, X3 = X0 - 1.05, g0 = H(X3, DZ), st = (FY - g0) / 3;
   k.S(K.CONC, '#C8C2B4');
-  k.box(-831.5, OZ, -824.5, -1298.6, BASE, FY);
-  for (let i = 1; i <= 3; i++) k.box(-831.5, -1298.6 + (i - 1) * 0.4, -824.5, -1298.6 + i * 0.4, BASE, FY - i * st + 0.001);
+  k.box(X0, DZ - 2, OX0, DZ + 2, BASE, FY);
+  for (let i = 1; i <= 3; i++) k.box(X0 - i * 0.35, DZ - 2, X0 - (i - 1) * 0.35, DZ + 2, BASE, FY - i * st + 0.001);
+  k.S(K.PLAIN, '#E2A21B');                            // yellow edges of the steps
+  for (let i = 0; i < 3; i++) k.box(X0 - i * 0.35 - 0.02, DZ - 2, X0 - i * 0.35 + 0.06, DZ + 2, FY - i * st - 0.1, FY - i * st + 0.02);
   k.S(K.PLAIN, '#B9BDBF');
-  for (const x of [-831.3, -824.7]) {
-    k.beam([x, FY + 0.95, OZ + 0.1], [x, FY + 0.95, -1298.6], 0.05);
-    k.beam([x, FY + 0.95, -1298.6], [x, g0 + 0.95, -1297.4], 0.05);
-    for (const z of [OZ + 0.15, -1298.7, -1297.5]) k.box(x - 0.03, z - 0.03, x + 0.03, z + 0.03, z > -1298 ? g0 : FY, (z > -1298 ? g0 : FY) + 0.95, false);
+  for (const z of [DZ - 1.9, DZ + 1.9]) {
+    k.beam([OX0 - 0.1, FY + 0.95, z], [X0, FY + 0.95, z], 0.05);
+    k.beam([X0, FY + 0.95, z], [X3, g0 + 0.95, z], 0.05);
+    for (const x of [OX0 - 0.15, X0 + 0.1, X3 + 0.05]) k.box(x - 0.03, z - 0.03, x + 0.03, z + 0.03, x < X0 ? g0 : FY, (x < X0 ? g0 : FY) + 0.95, false);
   }
 
   // ------------------------------------------------ ground: lots, drive, yard, lawns, beds (draped on the terrain)
-  const ZS = -1286.2;                                 // north edge of 14th Street
-  drape(K.ASPH, '#4A4B4D', -885, S, OX0, ZS);         // west front lot, Team Row
-  drape(K.ASPH, '#4A4B4D', OX0, -1298.2, OX1, -1288.2);
-  drape(K.ASPH, '#4A4B4D', OX1, S, E, -1288.2);
-  drape(K.ASPH, '#4A4B4D', E, -1416, -706, ZS);       // east drive and parking
+  const ZS = -1286.2, ZL = -1287.9;                   // north edge of 14th Street; back of its sidewalk, which ground.js draws
+  const LOT = '#55565A', LAWN = '#6B9A45';            // the asphalt of ground.js, which draws the drives up to the lots
+  const lay = (kind, hex, ring, lift = 0.09) => { G.S(kind, hex); G.drape(ring, lift); };
+  drape(K.ASPH, LOT, -885, S, OX0, -1295.6);          // west front lot, Team Row, and the mouth of its drive
+  lay(K.ASPH, LOT, [[-850, -1295.6], [-846.5, -1292.5], [-841.9, -1292.5], [-841.9, -1295.6]], 0.13);
+  drape(K.ASPH, LOT, OX1, S, E, -1294, 0.14);         // east front lot: the drive that runs on into it stands up to 14 cm over the dip here
+  lay(K.ASPH, LOT, [[-786, -1294], [-786, -1290.8], [-781.3, -1290.8], [-777.5, -1294]], 0.16);
+  lay(K.GRASS, LAWN, [[-885, -1295.6], [-850, -1295.6], [-846.5, -1292.5], [-846.5, ZL], [-885, ZL - 0.65]]);
+  drape(K.GRASS, LAWN, -841.9, -1295.6, OX0, ZL);
+  drape(K.GRASS, LAWN, OX0, -1298.2, OX1, ZL);
+  drape(K.GRASS, LAWN, OX1, -1294, -786, ZL);
+  lay(K.GRASS, LAWN, [[-777.5, -1294], [-781.3, -1290.8], [-781.3, ZL], [E, ZL], [E, -1294]], 0.13);
+  // west of the building, from its wall to the sidewalk of Hemphill Avenue (w1206976610)
+  lay(K.GRASS, LAWN, [[-886.9, ZL - 0.7], [-885, ZL - 0.7], [-885, NOTCH], [-915.4, NOTCH], [-908.7, -1337.8]]);
+  lay(K.GRASS, LAWN, [[-915.4, NOTCH], [WW, NOTCH], [WW, -1416], [-925, -1416], [-925, -1384.5], [-921.2, -1371.1]]);
+  drape(K.ASPH, '#4A4B4D', E, -1416, -706, ZL);       // east drive and parking
   drape(K.ASPH, '#47484A', -909, -1416, E, N);        // north service yard
-  drape(K.GRASS, '#6B9A45', OX0, -1288.2, E, ZS);
-  drape(K.GRASS, '#6B9A45', -925, NOTCH, -885, ZS);
-  drape(K.GRASS, '#6B9A45', -925, -1416, -909, NOTCH);
-  drape(K.PLAIN, '#5A4232', OX0, OZ, -831.5, -1298.2); // mulch beds
-  drape(K.PLAIN, '#5A4232', -824.5, OZ, OX1, -1298.2);
+  drape(K.PLAIN, '#5A4232', OX0, OZ, OX1, -1298.2);    // mulch bed along the office
+  drape(K.PLAIN, '#5A4232', -841.8, -1303.2, OX0, OZ); drape(K.PLAIN, '#5A4232', -841.8, S, OX0, DZ - 2.2);
   // paint: [x0, z0, x1, z1, hex]
   const paint = [];
   const lineX = (x, z0, z1, hex = '#E6E6DF') => paint.push([x - 0.06, z0, x + 0.06, z1, hex]);
@@ -311,45 +330,32 @@ export async function build(ctx) {
   for (const x of divs) lineX(x, ROW_Z - 3.2, ROW_Z + 3.2);
   lineZ(ROW_Z + 3.2, divs[0], divs[divs.length - 1], '#B3A369');
   lineZ(ROW_Z - 3.2, divs[0], divs[divs.length - 1], '#B3A369');
-  paint.push([-837, -1297.2, -831.6, -1291.8, '#2F6FB5']);              // two ADA stalls by the entrance
-  for (let x = -837; x <= -791; x += 2.7) lineX(x, -1297.2, -1291.8);
-  for (let x = -788; x <= -746; x += 2.7) { lineX(x, S, -1306.9); lineX(x, -1293.6, -1288.4); }
+  for (let x = -878; x <= -856; x += 2.7) lineX(x, -1310, -1305);
+  for (const x of [-853, -847]) paint.push([x - 0.8, -1306.4, x + 0.8, -1304.8, '#2F6FB5']);   // two ADA stalls, hatched between
+  for (const x of [-851.4, -848.6]) lineX(x, -1310, -1304.8);
+  for (let z = -1309.6; z < -1305; z += 0.9) lineZ(z, -851.4, -848.6);
+  for (let x = -779; x <= -746; x += 2.7) { lineX(x, S, -1306.9); lineX(x, -1300, -1294.4); }
   for (let z = -1374; z <= -1300; z += 2.7) { lineZ(z, -734, -728.6); lineZ(z, -711.4, -706.2); }
   for (let x = -800; x <= -746; x += 2.7) { lineX(x, -1388.7, -1383.3); lineX(x, -1412.7, -1407.3); }
-  for (const [x0, z0, x1, z1, hex] of paint) { G.S(K.PLAIN, hex); G.drape(rect(x0, z0, x1, z1), 0.13); }
+  for (const [x0, z0, x1, z1, hex] of paint) { G.S(K.PLAIN, hex); G.drape(rect(x0, z0, x1, z1), x0 > OX1 && x1 < E && z0 >= S ? 0.18 : 0.13); }
 
-  // yellow painted curbs and clipped hedges along the office front
-  k.S(K.PLAIN, '#E2A21B');
-  for (const [x0, x1] of [[OX0, -831.5], [-824.5, OX1]]) gbox(x0, -1298.4, x1, -1298.2, 0.15);
+  // yellow painted curbs round the mouths of the drives and by the entrance, clipped hedges along the office and before the
+  // west lot (cars push through that one)
+  for (const l of [[[-850, -1295.6], [-846.5, -1292.5], [-846.5, ZL - 0.2]], [[-841.9, -1295.4], [-841.9, ZL - 0.2]], [[-786, -1294], [-786, ZL - 0.2]], [[-777.5, -1294], [-781.3, -1290.8], [-781.3, ZL - 0.2]],
+    [[OX0, OZ], [-841.8, OZ], [-841.8, DZ + 2.2]], [[-841.8, DZ - 2.2], [-841.8, S + 0.2]]]) curb(k, H, l, '#E2A21B', 0.24);
   k.S(K.BUSH, '#3F5F2E');
-  for (const [x0, x1] of [[-839.2, -832.0], [-824.0, -806], [-804, -790.4]]) gbox(x0, -1300.0, x1, -1298.6, 0.95);
+  const hedges = [[-839.2, -1300, -822.4, -1298.6], [-821.6, -1300, -806, -1298.6], [-804, -1300, -790.4, -1298.6], [-841.6, -1303, -840, -1300.6], [-841.6, -1311.8, -840, -1307.8]];
+  for (const q of hedges) gbox(...q, 0.95);
+  for (const [x0, x1] of [[-876, -862.4], [-862.4, -849]]) gbox(x0, -1294.8, x1, -1291, 0.8);
 
-  // trees: round crowns on short trunks
-  const ico = new THREE.IcosahedronGeometry(1, 1);
-  const ip = ico.attributes.position.array;
-  const tree = (x, z, r, h) => {
-    const g = H(x, z);
-    k.S(K.PLAIN, '#5B4633'); k.box(x - 0.14, z - 0.14, x + 0.14, z + 0.14, g - 0.2, g + h, false);
-    k.S(K.BUSH, '#4F7A33');
-    const cy = g + h + r * 0.7;
-    for (let i = 0; i < ip.length; i += 9) {
-      const t = [0, 3, 6].map((o) => [x + ip[i + o] * r, cy + ip[i + o + 1] * r * 0.85, z + ip[i + o + 2] * r]);
-      const a = t[0], b = t[1], c = t[2];
-      const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-      const nn = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-      const cx = (a[0] + b[0] + c[0]) / 3 - x, cyy = (a[1] + b[1] + c[1]) / 3 - cy, cz = (a[2] + b[2] + c[2]) / 3 - z;
-      const sg = Math.sign(nn[0] * cx + nn[1] * cyy + nn[2] * cz) / Math.hypot(...nn);
-      k.face(t, nn.map((q) => q * sg));
-    }
-    col.addCircle(x, z, 0.3, { top: g + h, bottom: g - 1, id: ID + `tree${x | 0},${z | 0}` });
-  };
-  for (const [x, z, r, h] of [[-897, -1318, 2.8, 3.2], [-892, -1329, 3.2, 3.6], [-900, -1340, 2.6, 3.0], [-893, -1349, 2.9, 3.4], [-905, -1327, 2.4, 2.8],
-    [-917, -1365, 2.6, 3.0], [-916, -1395, 2.8, 3.2], [-887, -1289.5, 2.0, 2.6],
-    [-837.2, -1299.3, 1.4, 1.6], [-822.6, -1299.3, 1.4, 1.6], [-834, -1287.2, 2.6, 3.4], [-815, -1287.2, 2.6, 3.4], [-796, -1287.2, 2.6, 3.4],
-    [-779, -1287.2, 2.8, 3.4], [-761, -1287.2, 2.8, 3.4], [-749, -1287.2, 2.4, 3.0]]) tree(x, z, r, h);
+  // Trees, planted by the trees module: [x, z, species (0 oak, 1 magnolia), scale]. Evergreens at the corners, bare-trunked
+  // ones on the bank towards the street and down to Hemphill.
+  ctx.anchors.landmarkTrees = Float32Array.from([...(ctx.anchors.landmarkTrees || []), -897, -1318, 0, 0.7, -892, -1329, 0, 0.8, -900, -1340, 0, 0.7, -893, -1349, 0, 0.75, -900.5, -1327, 0, 0.6,
+    -917, -1365, 1, 0.8, -916, -1373, 1, 0.8, -916, -1395, 0, 0.7, -888.5, -1309, 1, 0.9, -886, -1297, 0, 0.6, -835.5, -1292, 1, 0.6, -821.5, -1291.4, 0, 0.6, -817.4, -1294.6, 0, 0.6, -799, -1291.6, 0, 0.55, -793, -1293, 1, 0.6,
+    -776, -1291.4, 0, 0.6, -762, -1291.2, 0, 0.6, -749, -1291.4, 0, 0.5]);
 
   // light poles
-  const poles = [[-878, -1288.8], [-858, -1288.8], [-806, -1288.8], [-770, -1290.0], [-739, -1305], [-739, -1345], [-739, -1385], [-875, -1397], [-822, -1397], [-772, -1397]];
+  const poles = [[-878, -1289.5], [-858, -1289.5], [-806, -1289.5], [-770, -1290.0], [-739, -1305], [-739, -1345], [-739, -1385], [-875, -1397], [-822, -1397], [-772, -1397]];
   for (const [x, z] of poles) {
     const g = H(x, z);
     k.S(K.PLAIN, '#6B7074'); k.box(x - 0.09, z - 0.09, x + 0.09, z + 0.09, g - 0.2, g + 8.0, false);
@@ -400,35 +406,40 @@ export async function build(ctx) {
   };
   fence([[-909, N], [-909, -1416], [-706, -1416], [-706, -1380]]);
 
+  shops(ctx, k, G, K);
+
   // ------------------------------------------------ material, meshes
   const pars = 'attribute vec4 aA; attribute vec4 aB; varying vec4 vA; varying vec4 vB;';
   const U = (h) => ({ value: look.linV(h) });
   const L = Array.from({ length: 20 }, (_, i) => new THREE.Vector4(...(lamps[i] || [0, 0, 1, 0])));
-  const mat = look.litMaterial({
+  const uniforms = {
+    uWarm: U('#FFD7A0'), uLamp: U('#FFF1DE'), uMull: U('#B8BCBE'), uCap: U('#B3B6B5'), uPanel: U('#A9ACAA'),
+    uNavy: U('#1C2F4A'), uGold: U('#B3A369'), uSafety: U('#E8B21F'), uRed: U('#9E2A24'),
+    uSign: { value: sign }, uL: { value: L }, uText: { value: textAtlas(THREE) },
+  };
+  // pull: ground.js draws its streets by up to 0.12 % of the distance nearer than they are; what lies on them must be nearer still
+  const mat = (pull) => look.litMaterial({
     vertexColors: true,
-    vertexPars: pars,
+    vertexPars: pars + 'uniform float uPull;',
     vertexMain: 'vA = aA; vB = aB;',
+    vertexWorld: 'wp.xyz = mix(wp.xyz, uCamPos, uPull);',
     fragmentPars: FRAG,
     fragmentMain: FRAG_MAIN,
-    uniforms: {
-      uWarm: U('#FFD7A0'), uLamp: U('#FFF1DE'), uMull: U('#B8BCBE'), uCap: U('#B3B6B5'), uPanel: U('#C6C8C6'),
-      uNavy: U('#1C2F4A'), uGold: U('#B3A369'), uSafety: U('#E8B21F'),
-      uSign: { value: sign }, uL: { value: L }, uText: { value: textAtlas(THREE) },
-    },
+    uniforms: { ...uniforms, uPull: { value: pull } },
   });
   const group = new THREE.Group();
   group.name = 'scc';
-  const main = k.mesh(mat);
+  const main = k.mesh(mat(0));
   group.add(main);
   ctx.castShadow(main);
-  group.add(G.mesh(mat));
+  group.add(G.mesh(mat(0.0014)));
 
   // ------------------------------------------------ collision
   col.addPolygon(F([[E, N], [E, S], [W, S], [W, NOTCH], [WW, NOTCH], [WW, N]]), { top: TOP, bottom: BASE, id: ID + 'shell' });
   block('office', OX0, S, OX1, OZ, OT, true);
-  block('stoop', -831.5, OZ, -824.5, -1298.6, FY, true);
-  for (let i = 1; i <= 3; i++) block(`step${i}`, -831.5, -1298.6 + (i - 1) * 0.4, -824.5, -1298.6 + i * 0.4, FY - i * st, true);
-  for (const [x0, x1] of [[-839.2, -832.0], [-824.0, -806], [-804, -790.4]]) block(`hedge${x0}`, x0, -1300.0, x1, -1298.6, maxH(x0, -1300, x1, -1298.6) + 0.95);
+  block('stoop', X0, DZ - 2, OX0, DZ + 2, FY, true);
+  for (let i = 1; i <= 3; i++) block(`step${i}`, X0 - i * 0.35, DZ - 2, X0 - (i - 1) * 0.35, DZ + 2, FY - i * st, true);
+  for (const q of hedges) block(`hedge${q[0]},${q[1]}`, ...q, maxH(...q) + 0.95);
 
   // ------------------------------------------------ hand-offs
   ctx.treeless.push(F(rect(-926, -1418, -705, ZS)), F(rect(-706, -1332, -692, -1300)));

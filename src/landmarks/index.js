@@ -76,6 +76,7 @@ export const LANDMARKS = [
   { key: 'marta', load: () => import('./marta.js') },
   { key: 'interiors', load: () => import('./interiors.js') },
   { key: 'gtpd_hq', load: () => import('./gtpd_hq.js') },
+  { key: 'hemphill_14th', load: () => import('./hemphill_14th.js') },   // its shops are built by scc.js
 ];
 
 // Landmarks whose walls, plazas or trim share planes (found by test: the others have nothing to part and skip the search)
