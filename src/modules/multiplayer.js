@@ -725,7 +725,8 @@ export async function init(ctx) {
         if (session.state === 'alone' && session.why !== 'gone') { session.heard(w.open); show(); return; }   // it took too long: ask first
         if (w.open) {
           try {
-            const { Client } = await lib, joined = await new Client(endpoint).joinById(w.id, { version: VERSION, browser, lite: 1 });
+            // the server answers, but the library's file is gone from the site: a newer version is out
+            const { Client } = await lib.catch(() => { throw new Error('no library: another version'); }), joined = await new Client(endpoint).joinById(w.id, { version: VERSION, browser, lite: 1 });
             if (generation !== attempt) { await joined.leave(); return; }
             arrive(joined);
             return;

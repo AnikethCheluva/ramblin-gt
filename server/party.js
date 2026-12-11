@@ -10,7 +10,7 @@
 //           { op: 'finish', round, value }                                  value: number, or null for "did not finish"
 //   'pm'    [to, type, numbers]   to: 'all' (the rest of the party), 'host' or a player id. Numbers only: no text to moderate.
 // Server to client
-//   'parties' every party, on each change (to players without a party within 2 s): [{ id, game, opts, live, state: 'lobby' | 'play', host, round, seed, ending, members: [...] }]
+//   'parties' every party, on each change of one's own, else within 5 s: [{ id, game, opts, live, state: 'lobby' | 'play', host, round, seed, ending, members: [...] }]
 //             member: { id, team, value, done, wait, off }   wait: joined or came back mid-round, plays the next one; off: connection lost
 //   'party:go' { id, round, seed, late }   to each player who takes part, at the start (and on a mid-round join of a live party)
 //   'party:invite' { id, from }      to everyone; the party's own members learn that it went out
@@ -27,8 +27,9 @@ export const PARTY = {
   value: 1e6,         // results are between 0 and this
   // Relayed messages. rate, burst: what a player may spend in a second, and save up; a message costs 1, and 1 more for 25
   // numbers sent on. few: numbers in one (the games use 7 at most); 'state', the world of a live game, has up to 240 (the
-  // games: 192), comes 5 times a second and has a purse of its own.
-  rate: 45, burst: 90, few: 12, numbers: 240, states: 8,
+  // games: 192), comes 5 or 10 times a second and has a purse of its own.
+  rate: 45, burst: 90, few: 12, numbers: 240, states: 12,   // (states: 5 a second, 10 in the football game)
+  ops: 1.5, opsBurst: 6,   // create, join, change team: each is told to others
 };
 /** A 'pm' as the bytes of its message, with fractions in 4 bytes where the usual packing takes 8. Only for 'state', which comes
  *  five times a second with a hundred numbers in it: a round of it costs more data than all walking about. */
@@ -71,12 +72,15 @@ export class Parties {
     }));
   }
 
-  // To those in a party at once; to everybody now and then: the list is long, and each change would go to a hundred people.
+  // To the party it is about, and to those who just left it, at once; to everybody now and then: the list is long, and each
+  // change would go to a hundred people.
   publish(all = false) {
     if (this.dirty) {
       this.dirty = false; this.late = true;
       const view = this.view();
-      if (!all) for (const id of new Set([...this.of.keys(), ...this.gone])) this.send(id, 'parties', view);
+      const to = new Set(this.gone);
+      for (const p of view) { const now = JSON.stringify(p), party = this.list.get(p.id); if (party.told !== now) { party.told = now; for (const { id } of p.members) to.add(id); } }
+      if (!all) for (const id of to) this.send(id, 'parties', view);
       this.gone.clear();
     }
     if (!all || !this.late) return;
@@ -86,6 +90,7 @@ export class Parties {
 
   op(id, msg, now = Date.now()) {
     if (!msg || typeof msg !== 'object' || !this.spend(id, 5, now)) return;
+    if (/^(create|join|team)$/.test(msg.op) && !this.spend(`${id} ops`, 1, now, PARTY.ops, PARTY.opsBurst)) return;
     const mine = this.of.get(id), host = mine?.host === id;
     if (msg.op === 'create') {
       if (typeof msg.game !== 'string' || !GAME.test(msg.game)) return;
@@ -228,7 +233,7 @@ export class Parties {
     this.settle(party, now);
   }
 
-  forget(id) { this.leave(id); this.budget.delete(id); }
+  forget(id) { this.leave(id); this.budget.delete(id); this.budget.delete(`${id} ops`); }
 
   relay(from, msg, now = Date.now()) {
     const party = this.of.get(from);
