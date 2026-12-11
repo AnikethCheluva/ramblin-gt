@@ -4,7 +4,7 @@
 // ONE shared facade material. Floors, windows, mullions, trim and night lights are painted in the fragment shader
 // from per-vertex parameters. Landmarks replace some buildings (ctx.suppress). See AGENTS.md.
 
-import { RECT } from '../regions/downtown.data.js';
+import { RECTS, regionOf } from '../regions/rects.js';
 const ARCH = ['historic', 'modern', 'concrete', 'dorm', 'deck', 'tower', 'techsq', 'house', 'frat', 'commercial',
   'industrial', 'office', 'church', 'shed', 'canopy'];
 const AI = Object.fromEntries(ARCH.map((a, i) => [a, i]));
@@ -30,6 +30,18 @@ const LOOK = {
   canopy: { wall: ['#9DA3A6', '#B9B4A8'], trim: ['#C8C6C0', '#B5B3AD'], glass: ['#3E4F5C'], roof: ['#9DA3A6', '#A9A8A2'], win: [3, 0, 0, 0], fh: 4, par: 0 },
 };
 
+// The east side's houses, by year and form (data/eastside_buildings.json). porch: its width as a share of the front, d: its depth,
+// piers: brick piers under the posts, lean: the porch roof leans on the house (else a gable of its own), stack: share with a
+// chimney, si: whose windows the shader paints.
+const HOUSES = {
+  w: { wall: ['#EDEBE4', '#E8DDBF', '#C3CACB', '#E6DBAA', '#AEBBC2', '#AEB8A0', '#F2EFE6', '#D9D2C3', '#93A6A3', '#C7A58F'], win: [3.0, 0.3, 0.24, 0.8], porch: 0.8, d: 2.1, lean: 1, stack: 0.5 },      // wood cottages, 1880s to 1940s
+  v: { wall: ['#D9CBA8', '#9FB09A', '#8FA3AD', '#C6A79C', '#EFEDE6', '#7F9087', '#B7A58C', '#A8B7C4', '#E3D6B4'], win: [2.6, 0.32, 0.18, 0.84], fh: 3.4, porch: 0.86, d: 2.4, lean: 1, stack: 0.8 },        // Victorian, Inman Park
+  b: { wall: ['#8E5340', '#7F4A3A', '#A0654E', '#75483A', '#93604C', '#B9A98C', '#A7AD9C', '#8A5A48'], win: [3.3, 0.42, 0.26, 0.78], porch: 0.62, d: 2.6, piers: 1, stack: 0.8 },                               // bungalows of the 1910s to 1940s
+  r: { wall: ['#9C6050', '#A87562', '#8E5A4A', '#B98F78', '#D9D2C3'], win: [3.4, 0.4, 0.34, 0.78], porch: 0.22, d: 1.4, lean: 1, stack: 0.3 },                                                              // 1950s to 1980s
+  n: { wall: ['#E6E4DC', '#8C9AA0', '#C6C0AE', '#707C7A', '#A8988A', '#F0EEE8', '#9C5C48', '#B8BFC0', '#5F6B70'], win: [2.8, 0.36, 0.2, 0.82], porch: 0.6, d: 2.0, lean: 1, stack: 0.3 },                  // new, in the old manner
+  m: { wall: ['#EDEBE6', '#D6D4CE', '#5B5F62', '#8C8F8E', '#B89A78', '#3E4245', '#C9C5BB'], win: [3.6, 0.62, 0.1, 0.86], roof: ['#B4B2AC', '#A9A8A2'], si: 'office' },                                     // new, flat roofs
+  t: { wall: ['#8E5340', '#A0654E', '#B49A7A', '#C9C2B4', '#6F4B40', '#9C5C48', '#D4CCBC'], win: [2.6, 0.42, 0.16, 0.8], fh: 3.2, par: 0.5, si: 'dorm' },                                                   // town houses
+};
 const HOUSE_T = new Set(['house', 'detached', 'semidetached_house', 'terrace', 'bungalow', 'residential', 'cabin', 'static_caravan']);
 const SHED_T = new Set(['shed', 'kiosk', 'hut', 'garage', 'garages', 'carport', 'guardhouse', 'booth', 'toilets', 'storage_tank', 'transformer_tower', 'steps']);
 const IND_T = new Set(['industrial', 'warehouse', 'hangar', 'manufacture', 'service', 'train_station', 'transportation']);
@@ -45,7 +57,7 @@ const OLD_DORMS_RE =/brown resid|harris resid|cloudman|howell|harrison resid|smi
 const CONN = [[-1300, 542], [-900, 566], [-500, 583], [-300, 595], [-200, 611], [-100, 631], [0, 645], [100, 658], [200, 660], [400, 672], [600, 660], [800, 770], [1000, 1075]];
 
 export async function init(ctx) {
-  const { THREE, world, collide, region, due = () => false } = ctx;   // region, due: downtown's own run (src/regions/downtown.js)
+  const { THREE, world, collide, region, due = () => false } = ctx;   // region, due: a region's own run (src/regions/regions.js)
   const t0 = performance.now();
   const resRings = world.areas.filter((a) => a.kind === 'lu_residential').map((a) => a.ring);
   const nearestRoad = roadIndex(world.roads);
@@ -163,7 +175,7 @@ export async function init(ctx) {
 
   // Per-building look: colours (sRGB bytes) with a small seeded hue/value spread, window parameters, roof plan.
   function lookFor(b, a, rnd) {
-    const L = LOOK[a], o = world.byId.get(b.of) || b;   // a part with no colour of its own takes its outline's
+    const S = HOUSES[b.style], L = S ? { ...LOOK.house, ...S } : LOOK[a], o = world.byId.get(b.of) || b;   // a part with no colour of its own takes its outline's
     const color = b.color || o.color, tint = b.glass || o.glass;
     const wall = (color && cssBytes(THREE, color)) || vary(pick(L.wall, rnd), rnd, a === 'tower' ? 0.04 : 0.07);
     const trim = vary(pick(L.trim, rnd), rnd, 0.03);
@@ -190,9 +202,9 @@ export async function init(ctx) {
     const win = b.win || L.win;
     const k = {
       a, wall, trim, glass, roofCol, roof, fh, pitch: L.pitch || 30,
-      par: a === 'house' || a === 'shed' || a === 'canopy' || b.area < 120 ? 0 : L.par,
+      par: a === 'house' && !S || a === 'shed' || a === 'canopy' || b.area < 120 ? 0 : L.par,
       w: [Math.round((win[0] / 10) * 255), Math.round(win[1] * 255), Math.round(win[2] * 255), Math.round(win[3] * 255)],
-      f: [Math.round((Math.min(fh, 9.9) / 10) * 255), Math.floor(rnd() * 256), AI[a]],
+      f: [Math.round((Math.min(fh, 9.9) / 10) * 255), Math.floor(rnd() * 256), AI[L.si || a]],
     };
     // aFac.z = archetype | 16 curtain wall | 32 glazed ground floor (a tall lobby on towers)
     if (tint) k.glass = cssBytes(THREE, tint) || k.glass;
@@ -215,6 +227,14 @@ export async function init(ctx) {
       for (const r of rings) walls(bt, r, y0, top, pad, 999, TRIM, k.trim);
       hpoly(bt, b.ring, b.holes, top, true, k.roofCol, FLAT, pad);
       hpoly(bt, b.ring, b.holes, y0, false, k.trim, TRIM, pad);
+      if (b.id === 'w270468871') {   // the lid over Freedom Parkway: piers along its long sides and between the two roadways, 13 m apart
+        for (const [x0, z0, n] of [[3252, 1229, 15], [3257, 1242, 15], [3266, 1253, 10]]) for (let i = 0; i < n; i++) {
+          const x = x0 + i * 11.8, z = z0 - i * 5.4, y = ctx.heightAt(x, z);
+          box(bt, x, z, 0.91, -0.414, 0.5, 0.5, y - 0.5, y0, k.wall, TRIM, null, 0, pad);
+          collide.addBox(x, z, 0.5, 0.5, 0.427, { top: y0, bottom: y - 1, id: b.id, walkable: false });
+        }
+        return;
+      }
       const n = b.ring.length / 2;
       if (n <= 12 && top - pad < 12) for (let i = 0; i < n; i++) {
         let x = b.ring[i * 2], z = b.ring[i * 2 + 1];
@@ -447,7 +467,7 @@ export async function init(ctx) {
 
   // Porches on the street side of houses; two-storey white porticos with a pediment on frat row.
   function porch(bt, b, plan) {
-    const k = K, frat = k.a === 'frat';
+    const k = K, frat = k.a === 'frat', S = HOUSES[b.style];
     const q = nearestRoad(b.cx, b.cz, 70);
     if (!q) return;
     let dx = q[0] - b.cx, dz = q[1] - b.cz;
@@ -465,7 +485,7 @@ export async function init(ctx) {
     const i = best, j = (i + 1) % n, ax0 = r[i * 2], az0 = r[i * 2 + 1], len = Math.hypot(r[j * 2] - ax0, r[j * 2 + 1] - az0);
     const tx = (r[j * 2] - ax0) / len, tz = (r[j * 2 + 1] - az0) / len, nx = tz, nz = -tx;
     const mx = ax0 + tx * len * 0.5, mz = az0 + tz * len * 0.5;
-    const wb = Math.min(len * (frat ? 0.31 : 0.36), frat ? 7 : 4.4), D = frat ? 3.2 : 2.4;
+    const wb = S ? clamp(len * S.porch / 2, 1.1, 5) : Math.min(len * (frat ? 0.31 : 0.36), frat ? 7 : 4.4), D = S?.d ?? (frat ? 3.2 : 2.4);
     const eave = plan ? b.top - plan.rh : b.top;
     const floorY = b.pad + (frat ? 0.65 : 0.5);
     const roofY = Math.min(frat && eave - b.pad > 7.2 ? b.pad + 6.7 : b.pad + 3.0, eave - 0.25);
@@ -474,6 +494,11 @@ export async function init(ctx) {
     let g = Infinity;
     for (const [s, d] of [[-wb, D], [wb, D], [0, D], [-wb, 0.3], [wb, 0.3]]) { const p = at(s, d); g = Math.min(g, ctx.heightAt(p[0], p[1])); }
     const pc = at(0, D / 2);
+    if (S) {   // where the house stands at the walk, the steps may not reach into it
+      const clear = (d) => { const e = at(0, d + 0.3 * clamp(Math.ceil((floorY - g) / 0.2) - 1, 1, 6)), c = nearestRoad(e[0], e[1], 30); return !c || Math.hypot(c[0] - e[0], c[1] - e[1]) > c[2] + 1.9; };
+      const d = [D, 1.3].find(clear);
+      return d && front(bt, b, k, S, { at, tx, tz, nx, nz, wb, D: d, g, floorY, roofY: Math.min(b.pad + 2.95, eave - (S.lean ? 0.7 : 0.2)) });
+    }
     box(bt, pc[0], pc[1], tx, tz, wb, D / 2, g - 0.3, floorY, frat ? k.trim : hexBytes('#8C5542'), frat ? TRIM : PLAIN, hexBytes('#A49C90'), FLAT, b.pad);
     const nc = frat ? (wb > 4.6 ? 6 : 4) : Math.max(2, Math.round((2 * wb) / 2.6) + 1);
     const cw = frat ? 0.27 : 0.11;
@@ -497,6 +522,43 @@ export async function init(ctx) {
     fronts.set(b.id, { x: mx, z: mz, nx, nz, y: roofY, width: 2 * wb });
   }
 
+  // The front of an east side house: porch with posts, its own roof, steps down to the yard. It all collides.
+  function front(bt, b, k, S, { at, tx, tz, nx, nz, wb, D, g, floorY, roofY }) {
+    const ang = Math.atan2(-tz, tx), deck = hexBytes('#8D8579'), brick = S.piers ? k.wall : null;
+    const put = (s, d, hl, hw, y0, y1, col, surf, top, ts, solid) => {
+      const p = at(s, d);
+      box(bt, p[0], p[1], tx, tz, hl, hw, y0, y1, col, surf, top, ts, b.pad);
+      if (solid) collide.addBox(p[0], p[1], hl, hw, ang, { top: y1, bottom: y0, id: b.id });
+    };
+    put(0, D / 2, wb, D / 2, g - 0.3, floorY, brick || hexBytes('#9A8F82'), PLAIN, deck, FLAT, true);
+    const n = clamp(Math.ceil((floorY - g) / 0.2) - 1, 1, 6), sx = wb > 2 ? (b.cx * 7 % 1 < 0.5 ? -0.4 : 0.4) * wb * (S.lean ? 1 : 0) : 0;
+    for (let i = 1; i <= n; i++) put(sx, D + i * 0.3 - 0.15, 0.65, 0.15, g - 0.3, floorY - (i * (floorY - g)) / (n + 1), hexBytes('#A7A196'), PLAIN, hexBytes('#B3ADA2'), FLAT, true);
+    const nc = wb < 1.8 ? 2 : Math.max(3, Math.round((2 * wb) / 2.5) + 1);
+    for (let c = 0; c < nc; c++) {
+      if (S.piers && nc > 3 && c > 0 && c < nc - 1 && c !== 1 && c !== nc - 2) continue;
+      const s = -wb + 0.25 + ((2 * wb - 0.5) * c) / (nc - 1), y = S.piers ? floorY + 1 : floorY;
+      if (S.piers) put(s, D - 0.25, 0.24, 0.24, floorY, y, k.wall, PLAIN, k.trim, TRIM);
+      put(s, D - 0.25, S.piers ? 0.14 : 0.07, S.piers ? 0.14 : 0.07, y, roofY, k.trim, TRIM, null, 0);
+    }
+    if (nc > 2 && !S.piers) for (const [a, c] of [[-wb + 0.25, sx - 0.7], [sx + 0.7, wb - 0.25]]) if (c - a > 0.5) put((a + c) / 2, D - 0.25, (c - a) / 2, 0.03, floorY + 0.72, floorY + 0.85, k.trim, TRIM, k.trim, TRIM);   // the rail
+    const P = (s, d, y) => { const p = at(s, d); return [p[0], y, p[1]]; }, W = wb + 0.25, d1 = D + 0.2, yb = roofY + 0.2;
+    put(0, D / 2 + 0.1, W, D / 2 + 0.1, roofY, yb, k.trim, TRIM, null, 0, true);
+    if (S.lean) {
+      poly(bt, [P(-W, 0, yb + 0.45), P(W, 0, yb + 0.45), P(W, d1, yb), P(-W, d1, yb)], [0, 1, 0], k.roofCol, PITCH, b.pad);
+      for (const e of [-1, 1]) poly(bt, [P(e * W, 0, yb), P(e * W, d1, yb), P(e * W, 0, yb + 0.45)], [tx * e, 0, tz * e], k.trim, TRIM, b.pad);
+    } else {
+      const hp = W * 0.45;
+      for (const e of [-1, 1]) poly(bt, [P(e * W, -0.3, yb), P(e * W, d1, yb), P(0, d1, yb + hp), P(0, -0.3, yb + hp)], [tx * e, 1, tz * e], k.roofCol, PITCH, b.pad);
+      poly(bt, [P(-W, d1, yb), P(W, d1, yb), P(0, d1, yb + hp)], [nx, 0, nz], k.trim, TRIM, b.pad);
+    }
+    const c = at(0, 0);
+    fronts.set(b.id, { x: c[0], z: c[1], nx, nz, y: roofY, width: 2 * wb });
+  }
+  function chimney(bt, b, plan, rnd) {
+    const o = plan.o, s = rnd() < 0.5 ? -1 : 1, q = plan.kind === 'gable' ? 0.75 : 0.35, x = o.cx + o.ax * o.hl * q * s - o.az * o.hw * 0.3, z = o.cz + o.az * o.hl * q * s + o.ax * o.hw * 0.3;
+    box(bt, x, z, o.ax, o.az, 0.45, 0.32, b.top - plan.rh, b.top + 0.7, hexBytes('#7C4A3C'), PLAIN, hexBytes('#4A4440'), FLAT, b.pad);
+  }
+
   // Small untagged structures got a generic 9-19 m height in the bake (no height, no levels): make them sheds and
   // keep collision in step.
   function fixTiny(b) {
@@ -516,6 +578,11 @@ export async function init(ctx) {
     const bottom = b.type === 'roof' ? b.top - 0.8 : b.mh > 0.5 ? b.bottom : b.y0 - 3;
     collide.remove(b.id);
     collide.addPolygon(b.ring, { holes: b.holes, top: ye, bottom, id: b.id });
+    if (region && plan.o) {   // one shape with a slope: the east side has 4,000 houses
+      const p = plan.o, l = p.hl + plan.ov, w = p.hw + plan.ov;
+      collide.addBox(p.cx, p.cz, l, w, Math.atan2(-p.az, p.ax), { top: b.top, bottom: ye - 0.1, id: b.id, rise: { x: p.cx, z: p.cz, ax: p.ax, az: p.az, l, w, r: plan.kind === 'gable' ? l : plan.kind === 'pyramid' ? 0 : Math.max(0, l - w), y: ye } });
+      return;
+    }
     for (let s = 1; s <= N; s++) {
       const q = 1 - (s - 0.5) / N, o = { top: ye + (plan.rh * s) / N, bottom: ye, id: b.id };
       if (plan.kind === 'inset') { const r = offsetRing(plan.eaveRing, plan.s * (1 - q)); if (ringOk(plan.eaveRing, r)) collide.addPolygon(r, o); continue; }
@@ -598,16 +665,18 @@ export async function init(ctx) {
     if (b.hasParts || (b.of && ctx.suppress.has(b.of))) continue;
     const rnd = rng(hashStr(b.of || b.id));   // the parts of one building share one look
     K = lookFor(b, a, rnd);
-    // What the region draws itself is in meshes of its own here (far), shown until the region is.
-    const inR = !region && b.cx > RECT[0] && b.cx < RECT[2] && b.cz > RECT[1] && b.cz < RECT[3];
+    // What a region draws itself is in meshes of its own here (far[n]), shown until the region is.
+    const inR = region ? -1 : regionOf(b.cx, b.cz);
     const s = region ? 900 : Math.hypot(b.cx, b.cz) < 800 ? 450 : 1100;   // chunk size in m: smaller ones draw more calls, bigger ones more triangles
-    const key = `${inR ? 'far' : ''}${s}:${Math.floor(b.cx / s)}:${Math.floor(b.cz / s)}`;
+    const key = `${inR < 0 ? '' : `far${inR}:`}${s}:${Math.floor(b.cx / s)}:${Math.floor(b.cz / s)}`;
     let bt = chunks.get(key);
     if (!bt) chunks.set(key, (bt = newBatch()));
     try {
       const plan = build(bt, b, rnd);
       if (plan && !(b.part && b.of)) stepRoof(b, plan);
-      if ((a === 'frat' || (a === 'house' && rnd() < 0.75)) && !b.part && b.area > 60) porch(bt, b, plan);
+      const S = HOUSES[b.style];
+      if (S ? S.porch && !(b.style === 'n' && rnd() < 0.2) : (a === 'frat' || (a === 'house' && rnd() < 0.75)) && !b.part && b.area > 60) porch(bt, b, plan);
+      if (S?.stack > rnd() && plan?.o) chimney(bt, b, plan, rnd);
     } catch (e) { ctx.report(`buildings ${b.id}`, e); }
   }
   // Multi-part outlines: main.js gives the outline one prism at its own top; give each part its own height instead.
@@ -622,7 +691,7 @@ export async function init(ctx) {
   for (const [r, o] of partCols) if (!ctx.suppress.has(o.id)) collide.addPolygon(r, o);
 
   // ------------------------------------------------------------- meshes
-  const mat = region ? region.buildings.mat : facadeMaterial(ctx), far = [];
+  const mat = region ? region.buildings.mat : facadeMaterial(ctx), far = RECTS.map(() => []);
   const group = new THREE.Group();
   let tris = 0;
   for (const [key, bt] of chunks) {
@@ -644,17 +713,17 @@ export async function init(ctx) {
     const m = new THREE.Mesh(g, mat);
     m.matrixAutoUpdate = false;
     group.add(m);
-    if (key.startsWith('far')) far.push(m);
+    if (key.startsWith('far')) far[+key[3]].push(m);
     tris += bt.i.length / 3;
   }
   chunks.clear();   // the build arrays; ctx.buildings' closures would otherwise keep them alive
   ctx.addLayer('buildings', group);
   ctx.castShadow(group);
-  let joined = null;   // the region's ctx.buildings
+  const joined = [];   // the regions' ctx.buildings
   ctx.buildings = {
-    mat, far, join(b) { joined = b; },
-    archetypeOf: (id) => arch.get(id) || joined?.archetypeOf(id) || null,
-    frontOf: (id) => fronts.get(id) || joined?.frontOf(id) || null,   // street-facing porch of a house / frat: {x, z, nx, nz, y, width}
+    mat, far, join(n, b) { joined[n] = b; },
+    archetypeOf: (id) => arch.get(id) || joined.reduce((v, b) => v || b.archetypeOf(id), null),
+    frontOf: (id) => fronts.get(id) || joined.reduce((v, b) => v || b.frontOf(id), null),   // street-facing porch of a house / frat: {x, z, nx, nz, y, width}
     stats: { chunks: group.children.length, tris, ms: Math.round(performance.now() - t0) },
   };
   return {};
@@ -1025,7 +1094,7 @@ function roadIndex(roads) {
     if (!KEEP.has(r.kind) || r.tunnel) continue;
     const p = r.pts;
     for (let i = 0; i + 3 < p.length; i += 2) {
-      const s = [p[i], p[i + 1], p[i + 2], p[i + 3]];
+      const s = [p[i], p[i + 1], p[i + 2], p[i + 3], r.width / 2];
       for (let x = Math.floor(Math.min(s[0], s[2]) / C); x <= Math.floor(Math.max(s[0], s[2]) / C); x++)
         for (let z = Math.floor(Math.min(s[1], s[3]) / C); z <= Math.floor(Math.max(s[1], s[3]) / C); z++) {
           const k = x * 100003 + z;
@@ -1044,7 +1113,7 @@ function roadIndex(roads) {
         const vx = s[2] - s[0], vz = s[3] - s[1], l2 = vx * vx + vz * vz;
         const t = l2 > 0 ? clamp(((x - s[0]) * vx + (z - s[1]) * vz) / l2, 0, 1) : 0;
         const qx = s[0] + vx * t, qz = s[1] + vz * t, d = (qx - x) ** 2 + (qz - z) ** 2;
-        if (d < bd) { bd = d; best = [qx, qz]; }
+        if (d < bd) { bd = d; best = [qx, qz, s[4]]; }
       }
     }
     return best;

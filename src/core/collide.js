@@ -4,8 +4,14 @@
 export function createCollide(bounds, heightAt, cell = 16) {
   const { x0, z0 } = bounds;
   const nx = Math.ceil((bounds.x1 - x0) / cell) + 1, nz = Math.ceil((bounds.z1 - z0) / cell) + 1;
-  const segCells = new Map(), polyCells = new Map(), byId = new Map();   // byId: id -> poly indices
-  const polys = [];                 // {rings:[Float32Array], top, bottom, id, walkable, alive, minx, maxx, minz, maxz}
+  const segCells = new Map(), polyCells = new Map(), byId = new Map();   // byId: id -> poly index, or several
+  // o.rise: a pitched roof, { x, z, ax, az, l, w, r, y }: centre, axis, half length and width at the eaves, half length of the ridge,
+  // height of the eaves; `top` is the ridge. One shape that people walk on as it is drawn.
+  // 90,000 shapes with both regions in, so they live in plain number arrays (an object each took 25 MB): N per shape TOP,
+  // BOTTOM and its box, flags, and where its segments start (all rings, holes too, one after the other).
+  const TOP = 0, BOT = 1, X0 = 2, X1 = 3, Z0 = 4, Z1 = 5, N = 6, ALIVE = 1, WALK = 2, ids = [], rises = new Map();
+  let num = new Float32Array(N << 16), flag = new Uint8Array(1 << 16), from = new Uint32Array(1 << 16);
+  const more = (a, k) => { const g = new a.constructor(k); g.set(a); return g; };
   let segs = new Float32Array(1 << 20), sn = 0;   // ax, az, bx, bz, poly index of every segment end to end; numbers used
   let stamp = 1;
   const seen = new Uint32Array(1 << 20);   // per-segment visit stamps (grown on demand)
@@ -22,21 +28,29 @@ export function createCollide(bounds, heightAt, cell = 16) {
       minx = Math.min(minx, ring[i]); maxx = Math.max(maxx, ring[i]);
       minz = Math.min(minz, ring[i + 1]); maxz = Math.max(maxz, ring[i + 1]);
     }
-    const pi = polys.length;
-    polys.push({ rings, top: o.top ?? 1e4, bottom: o.bottom ?? -1e4, id: o.id ?? '', walkable: o.walkable !== false, alive: true, minx, maxx, minz, maxz });
-    push(byId, o.id ?? '', pi);
-    for (let j = ci(minx) - 0; j <= ci(maxx); j++) for (let k = cj(minz); k <= cj(maxz); k++) push(polyCells, k * nx + j, pi);
+    const pi = ids.length;
+    if (pi + 1 >= flag.length) { const k = Math.ceil(flag.length * 1.4); num = more(num, k * N); flag = more(flag, k); from = more(from, k); }
+    ids.push(o.id ?? '');
+    num[pi * N + TOP] = o.top ?? 1e4; num[pi * N + BOT] = o.bottom ?? -1e4;
+    num[pi * N + X0] = minx; num[pi * N + X1] = maxx; num[pi * N + Z0] = minz; num[pi * N + Z1] = maxz;
+    flag[pi] = ALIVE | (o.walkable !== false ? WALK : 0);
+    from[pi] = sn;
+    if (o.rise) rises.set(pi, o.rise);
+    const was = byId.get(ids[pi]);
+    if (was === undefined) byId.set(ids[pi], pi); else if (was.push) was.push(pi); else byId.set(ids[pi], [was, pi]);
+    for (let j = ci(minx); j <= ci(maxx); j++) for (let k = cj(minz); k <= cj(maxz); k++) push(polyCells, k * nx + j, pi);
     for (const r of rings) {
       const n = r.length / 2;
       for (let i = 0; i < n; i++) {
         const a = i * 2, b = ((i + 1) % n) * 2;
         const si = sn / 5;
-        if (sn + 5 > segs.length) { const g = new Float32Array(Math.ceil(segs.length * 1.4)); g.set(segs); segs = g; }
+        if (sn + 5 > segs.length) segs = more(segs, Math.ceil(segs.length * 1.4));
         segs[sn++] = r[a]; segs[sn++] = r[a + 1]; segs[sn++] = r[b]; segs[sn++] = r[b + 1]; segs[sn++] = pi;
         for (let j = ci(Math.min(r[a], r[b])); j <= ci(Math.max(r[a], r[b])); j++)
           for (let k = cj(Math.min(r[a + 1], r[b + 1])); k <= cj(Math.max(r[a + 1], r[b + 1])); k++) push(segCells, k * nx + j, si);
       }
     }
+    from[pi + 1] = sn;
     return pi;
   }
 
@@ -57,11 +71,10 @@ export function createCollide(bounds, heightAt, cell = 16) {
 
   // Also drops the shape from the grid, so a collider re-added every time (a parked car) leaves no dead entries behind.
   function remove(id) {
-    for (const pi of byId.get(id) || []) {
-      const p = polys[pi];
-      if (!p.alive) continue;
-      p.alive = false;
-      for (let j = ci(p.minx); j <= ci(p.maxx); j++) for (let k = cj(p.minz); k <= cj(p.maxz); k++) {
+    for (const pi of [byId.get(id) ?? []].flat()) {
+      flag[pi] &= ~ALIVE; rises.delete(pi);
+      const p = pi * N;
+      for (let j = ci(num[p + X0]); j <= ci(num[p + X1]); j++) for (let k = cj(num[p + Z0]); k <= cj(num[p + Z1]); k++) {
         const pc = polyCells.get(k * nx + j);
         if (pc) { const i = pc.indexOf(pi); if (i >= 0) pc.splice(i, 1); }
         const sc = segCells.get(k * nx + j);
@@ -71,19 +84,27 @@ export function createCollide(bounds, heightAt, cell = 16) {
     byId.delete(id);
   }
 
-  function inRing(x, z, r) {
+  function inPoly(x, z, pi) {   // (crossings of all rings: a hole's take it out again)
+    const p = pi * N;
+    if (x < num[p + X0] || x > num[p + X1] || z < num[p + Z0] || z > num[p + Z1]) return false;
     let inside = false;
-    const n = r.length / 2;
-    for (let i = 0, j = n - 1; i < n; j = i++) {
-      const xi = r[i * 2], zi = r[i * 2 + 1], xj = r[j * 2], zj = r[j * 2 + 1];
-      if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+    for (let s = from[pi], e = from[pi + 1]; s < e; s += 5) {
+      const za = segs[s + 1], zb = segs[s + 3];
+      if ((za > z) !== (zb > z) && x < ((segs[s + 2] - segs[s]) * (z - za)) / (zb - za) + segs[s]) inside = !inside;
     }
     return inside;
   }
-  function inPoly(x, z, p) {
-    if (x < p.minx || x > p.maxx || z < p.minz || z > p.maxz || !inRing(x, z, p.rings[0])) return false;
-    for (let h = 1; h < p.rings.length; h++) if (inRing(x, z, p.rings[h])) return false;
-    return true;
+  function topAt(pi, x, z) {
+    const r = rises.get(pi), top = num[pi * N + TOP];
+    if (!r) return top;
+    const a = Math.abs((x - r.x) * r.ax + (z - r.z) * r.az), c = Math.abs((z - r.z) * r.ax - (x - r.x) * r.az), f = Math.max(c / r.w, r.l > r.r ? (a - r.r) / (r.l - r.r) : 0);
+    return top - (top - r.y) * (f < 0 ? 0 : f > 1 ? 1 : f);
+  }
+  // Does shape pi stop a body from y to y + height at (x, z)?
+  function stops(pi, x, z, y, height, step) {
+    const top = num[pi * N + TOP], f = flag[pi];
+    if (!(f & ALIVE) || y >= top - 0.05 || y + height <= num[pi * N + BOT] || (step && f & WALK && top <= y + step)) return false;
+    return !rises.has(pi) || topAt(pi, x, z) > y + Math.max(step, 0.05);
   }
   function nextStamp() { if (++stamp > 0xfffffff0) { seen.fill(0); pseen.fill(0); stamp = 1; } return stamp; }
 
@@ -93,9 +114,12 @@ export function createCollide(bounds, heightAt, cell = 16) {
     const cell = polyCells.get(cj(z) * nx + ci(x));
     if (!cell) return g;
     for (let c = 0; c < cell.length; c++) {   // indexed: no iterator per query
-      const p = polys[cell[c]];
-      if (!p.alive || !p.walkable || p.top <= g || p.top > y + stepUp) continue;
-      if (inPoly(x, z, p)) g = p.top;
+      const pi = cell[c];
+      let t = num[pi * N + TOP];
+      if (flag[pi] !== (ALIVE | WALK) || t <= g) continue;
+      if (rises.has(pi)) t = topAt(pi, x, z);
+      if (t <= g || t > y + stepUp) continue;
+      if (inPoly(x, z, pi)) g = t;
     }
     return g;
   }
@@ -111,17 +135,13 @@ export function createCollide(bounds, heightAt, cell = 16) {
       // Inside a footprint (fast movers): pop out through the nearest edge.
       const pc = polyCells.get(cj(pos.z) * nx + ci(pos.x));
       if (pc) for (let c = 0; c < pc.length; c++) {
-        const p = polys[pc[c]];
-        if (!p.alive || pos.y >= p.top - 0.05 || pos.y + height <= p.bottom || (step && p.walkable && p.top <= pos.y + step) || !inPoly(pos.x, pos.z, p)) continue;
+        const pi = pc[c];
+        if (!stops(pi, pos.x, pos.z, pos.y, height, step) || !inPoly(pos.x, pos.z, pi)) continue;
         let best = Infinity, bx = 0, bz = 0;
-        for (let h = 0; h < p.rings.length; h++) {
-          const r = p.rings[h], n = r.length / 2;
-          for (let i = 0; i < n; i++) {
-            const a = i * 2, b = ((i + 1) % n) * 2;
-            const q = closest(pos.x, pos.z, r[a], r[a + 1], r[b], r[b + 1]);
-            const d = (q[0] - pos.x) ** 2 + (q[1] - pos.z) ** 2;
-            if (d < best) { best = d; bx = q[0]; bz = q[1]; }
-          }
+        for (let s = from[pi], e = from[pi + 1]; s < e; s += 5) {
+          const q = closest(pos.x, pos.z, segs[s], segs[s + 1], segs[s + 2], segs[s + 3]);
+          const d = (q[0] - pos.x) ** 2 + (q[1] - pos.z) ** 2;
+          if (d < best) { best = d; bx = q[0]; bz = q[1]; }
         }
         const d = Math.sqrt(best) || 1e-6;
         pos.x = bx + ((bx - pos.x) / d) * radius * 1.01;
@@ -134,8 +154,8 @@ export function createCollide(bounds, heightAt, cell = 16) {
         for (let c = 0; c < sc.length; c++) {
           const si = sc[c];
           if (si < seen.length) { if (seen[si] === st) continue; seen[si] = st; }
-          const s = si * 5, p = polys[segs[s + 4]];
-          if (!p.alive || pos.y >= p.top - 0.05 || pos.y + height <= p.bottom || (step && p.walkable && p.top <= pos.y + step)) continue;
+          const s = si * 5;
+          if (!stops(segs[s + 4], pos.x, pos.z, pos.y, height, step)) continue;
           const q = closest(pos.x, pos.z, segs[s], segs[s + 1], segs[s + 2], segs[s + 3]);
           const dx = pos.x - q[0], dz = pos.z - q[1], d2 = dx * dx + dz * dz;
           if (d2 >= radius * radius) continue;
@@ -172,12 +192,12 @@ export function createCollide(bounds, heightAt, cell = 16) {
         for (let c = 0; c < sc.length; c++) {
           const si = sc[c];
           if (si < seen.length) { if (seen[si] === st) continue; seen[si] = st; }
-          const g = si * 5, p = polys[segs[g + 4]];
-          if (!p.alive) continue;
+          const g = si * 5, pi = segs[g + 4];
+          if (!(flag[pi] & ALIVE)) continue;
           const t = segX(ax, az, bx, bz, segs[g], segs[g + 1], segs[g + 2], segs[g + 3]);
           if (t < 0 || t >= tMin) continue;
           const y = ay + (by - ay) * t;
-          if (y < p.top && y > p.bottom) tMin = t;
+          if (y < (rises.get(pi)?.y ?? num[pi * N + TOP]) && y > num[pi * N + BOT]) tMin = t;
         }
       }
     }
@@ -191,15 +211,30 @@ export function createCollide(bounds, heightAt, cell = 16) {
     return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : -1;
   }
 
+  // A shape as others see it; `alive` switches it on and off.
+  class Shape {
+    constructor(pi) { this.pi = pi; }
+    get id() { return ids[this.pi]; }
+    get top() { return num[this.pi * N + TOP]; }
+    get bottom() { return num[this.pi * N + BOT]; }
+    get minx() { return num[this.pi * N + X0]; }
+    get maxx() { return num[this.pi * N + X1]; }
+    get minz() { return num[this.pi * N + Z0]; }
+    get maxz() { return num[this.pi * N + Z1]; }
+    get walkable() { return !!(flag[this.pi] & WALK); }
+    get alive() { return !!(flag[this.pi] & ALIVE); }
+    set alive(on) { if (on) flag[this.pi] |= ALIVE; else flag[this.pi] &= ~ALIVE; }
+  }
+
   // Shapes overlapping a point (any height): for "which building am I in / on".
   function shapesAt(x, z) {
     const out = [];
     const cell = polyCells.get(cj(z) * nx + ci(x));
-    if (cell) for (const pi of cell) { const p = polys[pi]; if (p.alive && inPoly(x, z, p)) out.push(p); }
+    if (cell) for (const pi of cell) if (flag[pi] & ALIVE && inPoly(x, z, pi)) out.push(new Shape(pi));
     return out;
   }
 
-  const forEach = (fn) => { for (const p of polys) if (p.alive) fn(p); };   // every live shape (boot-time use)
+  const forEach = (fn) => { for (let pi = 0; pi < ids.length; pi++) if (flag[pi] & ALIVE) fn(new Shape(pi)); };   // every live shape (boot-time use)
 
-  return { forEach, addPolygon, addCircle, addBox, remove, groundAt, resolve, segmentHit, shapesAt, get count() { return polys.length; } };
+  return { forEach, addPolygon, addCircle, addBox, remove, groundAt, resolve, segmentHit, shapesAt, get count() { return ids.length; } };
 }

@@ -16,7 +16,7 @@
 //   npc: { pos (Vector3, feet), yaw, look, owner, visible, air, hy (hop height) }
 import * as THREE from 'three';
 import { carGeometries, pickCarType, CAR_PARS, CAR_TYPES } from '../core/cars.js';
-import { RECT } from '../regions/downtown.data.js';
+import { inside, regionOf } from '../regions/rects.js';
 
 // Cycleways too: on campus they are the shared paths (Tech Green's ring, Atlantic Drive's mall).
 const WALKWAYS = new Set(['footway', 'path', 'pedestrian', 'steps', 'cycleway']);
@@ -29,13 +29,15 @@ const TAU = Math.PI * 2;
 const wrap = (a) => a - TAU * Math.round(a / TAU);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const rnd = (a, b) => a + Math.random() * (b - a);
-const inRect = (x, z) => x > RECT[0] && x < RECT[2] && z > RECT[1] && z < RECT[3];
-// Downtown's streets and paths come in while you play (the 'region' event): both graphs take them on behind their own
+// A region's streets and paths come in while you play (the 'region' event): both graphs take them on behind their own
 // edges, so nobody under way loses his place. run(steps): a generator's work, all now, or 6 ms at a time.
 const run = (g) => { while (!g.next().done); };
 async function runSlowly(g) { for (let t = performance.now(); !g.next().done;) if (performance.now() - t > 6) { await new Promise((ok) => setTimeout(ok)); t = performance.now(); } }
-// Where downtown is full of people: the stadium and its plaza, the aquarium, the Coca-Cola place, the park. [x, z, r]
-const HOT = [[-330, 2130, 230], [206, 1245, 160], [438, 1345, 130], [382, 1567, 190]];
+// For both: one 'region' event after the other, each with the streets there were before it. f({ world, rect }, had)
+const inTurns = (roads) => (f) => { let had = roads, last = Promise.resolve(); return (e) => { last = last.then(async () => { const h = had; had = e.world.roads; await f(e, h); }); }; };
+// Where downtown is full of people: the stadium and its plaza, the aquarium, the Coca-Cola place, the park. On the east side:
+// Ponce City Market, the Krog Street Market, the park by the pond. [x, z, r]
+const HOT = [[-330, 2130, 230], [206, 1245, 160], [438, 1345, 130], [382, 1567, 190], [2950, 230, 200], [2990, 2090, 130], [2990, 780, 190]];
 
 export function createNpcs(ctx) {
   const col = ctx.collide, camera = ctx.camera, A = ctx.avatar, TR = ctx.terrain;
@@ -56,7 +58,7 @@ export function createNpcs(ctx) {
   // Nodes are OSM vertices (shared vertices join ways), edges the segments between them. Each edge is checked once,
   // when a student first wants it: an edge that runs through a wall is never used.
   const key = new Map(), nx = [], nz = [], ea = [], eb = [], er = [];   // er: the edge's way
-  let NN = 0, NE = 0, E0 = Infinity, NX, NZ, EA, EB, EL, EOK, ECOMP, ELANE, AS, AE, CS, CE;   // E0: the first edge of downtown's own
+  let NN = 0, NE = 0, E0 = Infinity, NX, NZ, EA, EB, EL, EOK, ECOMP, ELANE, AS, AE, CS, CE;   // E0: the first edge of the regions' own
   const GX0 = TR.x0, GZ0 = TR.z0, GW = Math.ceil((TR.xMax - TR.x0) / CELL) + 1, GH = Math.ceil((TR.zMax - TR.z0) / CELL) + 1;
   const cellOf = (x, z) => { const i = Math.floor((x - GX0) / CELL), j = Math.floor((z - GZ0) / CELL); return i < 0 || j < 0 || i >= GW || j >= GH ? -1 : j * GW + i; };
   function* addWays(roads, gone) {   // gone: ways that the new ones replace
@@ -105,16 +107,16 @@ export function createNpcs(ctx) {
     for (let c = 0; c < GW * GH; c++) CS1[c + 1] += CS1[c];
     const CE1 = new Int32Array(CS1[GW * GH]), fill = CS1.slice(0, GW * GH);
     for (let e = 0; e < NE1; e++) cells(e, (c) => { CE1[fill[c]++] = e; });
-    if (gone) E0 = NE;
+    if (gone) E0 = Math.min(E0, NE);
     NN = NN1; NE = NE1; NX = NX1; NZ = NZ1; EA = EA1; EB = EB1; EL = EL1; EOK = EOK1; ECOMP = ECOMP1; ELANE = ELANE1; AS = AS1; AE = AE1; CS = CS1; CE = CE1;
   }
   run(addWays(ctx.world.roads));
-  ctx.on('region', async ({ world }) => {
-    const now = new Set(world.roads), old = new Set(ctx.world.roads), gone = new Set(ctx.world.roads.filter((r) => !now.has(r)));
+  ctx.on('region', inTurns(ctx.world.roads)(async ({ world, rect }, had) => {
+    const now = new Set(world.roads), old = new Set(had), gone = new Set(had.filter((r) => !now.has(r)));
     await runSlowly(addWays(world.roads.filter((r) => !old.has(r)), gone));
     for (const r of recs) if ((r.mode === WALK || r.mode === LOITER) && r.e >= 0 && EOK[r.e] === 2) retire(r);
-    fill = ctx.state === 'play' && inRect(A.pos.x, A.pos.z);
-  });
+    fill = ctx.state === 'play' && inside(rect, A.pos.x, A.pos.z);
+  }));
   // A body-height wall at (x, z)? (the walkway's own deck or a low step does not count)
   function blocked(x, z) {
     const y = surface(x, z);
@@ -274,7 +276,7 @@ export function createNpcs(ctx) {
     const cap = Math.round(api.max * scale * (ctx.isTouch ? 0.75 : 1));
     let b = busy(((ctx.clock.hour % 24) + 24) % 24);
     const x = near.x, z = near.z;
-    if (E0 < Infinity && inRect(x, z)) b = HOT.some((h) => (h[0] - x) ** 2 + (h[1] - z) ** 2 < h[2] * h[2]) ? Math.min(1, b * 1.5) : b * 0.7;   // downtown (estimated): full at the sights, fewer elsewhere
+    if (E0 < Infinity && regionOf(x, z) >= 0) b = HOT.some((h) => (h[0] - x) ** 2 + (h[1] - z) ** 2 < h[2] * h[2]) ? Math.min(1, b * 1.5) : b * 0.7;   // the regions (estimated): full at the sights, fewer elsewhere
     return Math.round(4 + (cap - 4) * b);
   }
   function nextEdge(r) {
@@ -611,15 +613,15 @@ function createTraffic(ctx) {
     NE = NE1; NX = NX1; NZ = NZ1; EA = EA1; EB = EB1; EL = EL1; AS = AS1; AE = AE1; CS = CS1; CE = CE1; LANES = L1;
   }
   run(addWays(ctx.world.roads, inCore)); run(index(ctx.ground?.approaches || []));
-  ctx.on('region', async ({ world }) => {
-    const now = new Set(world.roads), old = new Set(ctx.world.roads);
-    for (const r of ctx.world.roads) if (!now.has(r)) dead.add(r);
-    // downtown's streets, and the rest of the campus streets that run on into it
+  ctx.on('region', inTurns(ctx.world.roads)(async ({ world, rect }, had) => {
+    const now = new Set(world.roads), old = new Set(had), inRect = (x, z) => inside(rect, x, z);
+    for (const r of had) if (!now.has(r)) dead.add(r);
+    // the region's streets, and the rest of the campus streets that run on into it
     const e0 = NE;
-    function* both() { yield* addWays(world.roads.filter((r) => old.has(r)), (x, z) => !inCore(x, z) && inRect(x, z)); yield* addWays(world.roads.filter((r) => !old.has(r)), inRect); yield; yield* index(api.approaches || []); E0 = e0; }
+    function* both() { yield* addWays(world.roads.filter((r) => old.has(r)), (x, z) => !inCore(x, z) && inRect(x, z)); yield* addWays(world.roads.filter((r) => !old.has(r)), inRect); yield; yield* index(api.approaches || []); E0 = Math.min(E0, e0); }
     await runSlowly(both());
     for (const c of list) if (c.on && (dead.has(way[c.e]) || c.path.some((p) => dead.has(way[p[0]])))) c.on = false;
-  });
+  }));
 
   // ---- model: the shared car body (src/core/cars.js). aCar: which of its four body types, brake lights on. The instance
   // scale stretches the plain sedan of the shadow pass to the size of the type; the shader takes it out again here.
@@ -995,7 +997,7 @@ function createTraffic(ctx) {
     update, list,
     approaches: null,   // downtown's stop lines (ground.js's approaches of the region), set by src/downtown/traffic.js
     set inView(f) { npcsInView = f; },
-    stats: () => ({ cars: list.filter((c) => c.on).length, edges: NE, downtown: E0 < Infinity ? NE - E0 : 0 }),
+    stats: () => ({ cars: list.filter((c) => c.on).length, edges: NE, regions: E0 < Infinity ? NE - E0 : 0 }),
   };
   return api;
 }

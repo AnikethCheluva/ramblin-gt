@@ -958,7 +958,7 @@ void lamp(float mk, vec3 c, bool on, inout vec3 A, inout vec3 E, float K) {
   }
   const stats = { sites: sites.length, heads: heads.length, poles: poles.filter((p) => p.kind !== 'post').length, posts: poles.filter((p) => p.kind === 'post').length, arms: arms.length, blades: blades.length, signs: signs.length, misplaced, blocked, tris: () => tris };
   const NAMEOF = ['red', 'yellow', 'green', 'dark', 'flashing yellow', 'flashing red', 'red'];
-  if (REG) ctx.on('region', () => { ctx.signals.add(sites); ctx.signals.region = stats; });
+  if (REG) ctx.on('region', ({ n }) => { if (n === ctx.region.n) { ctx.signals.add(sites); (ctx.signals.regions ||= [])[n] = stats; } });
   else ctx.signals = {
     sites: all,
     at(x, z, r = 40) {

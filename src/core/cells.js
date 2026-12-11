@@ -6,6 +6,10 @@ import { createView } from './view.js';
 
 const SIZE = 128, LEAST = 3000, WIDE = 150;   // m a square; triangles and radius (m) from which a mesh is cut
 
+// From a street of houses and trees, what rises less than this over the eye at d metres stays behind them: nothing up to
+// 660 m, 7 m at 900 m, 40 m at 1500 m, 160 m at 3 km.
+export const lowLimit = (d) => Math.max((d - 200) * 0.03 - 14, (d - 1000) * 0.08);
+
 // Sorts idx by square (in place, order kept within a square) -> { start, box } of the squares, start in triangles.
 // W: x y z of the corners in the world.
 export function sortBySquare(idx, W, size = SIZE) {
@@ -56,7 +60,7 @@ export function createCells(gl) {
       }
       const { start, box } = sortBySquare(idx, W, g.boundingSphere.radius > 5000 ? SIZE * 4 : SIZE);   // (the land around the map is coarse)
       const e = {
-        o, bytes: idx.BYTES_PER_ELEMENT * 3, start, n: 1, starts: new Int32Array(box.length), counts: new Int32Array(box.length).fill(idx.length),   // all of it, until look()
+        o, land: o.name.startsWith('ground:'), bytes: idx.BYTES_PER_ELEMENT * 3, start, n: 1, starts: new Int32Array(box.length), counts: new Int32Array(box.length).fill(idx.length),   // all of it, until look()
         mid: box.map((b) => new THREE.Vector3((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2)),
         ext: box.map((b) => new THREE.Vector3((b[3] - b[0]) / 2 + 1, (b[4] - b[1]) / 2 + 1, (b[5] - b[2]) / 2 + 1)),   // + 1: what a shader moves
       };
@@ -68,13 +72,17 @@ export function createCells(gl) {
   }
 
   // Once per frame, when the camera is in its place.
-  function look(camera) {
-    if (meshes.length && !view.stale(camera)) return;
-    view.set(camera);
+  // low: in a street, squares of buildings that stay under lowLimit are left out (ctx.lowEye, regions.js).
+  let was = false;
+  function look(camera, low = false) {
+    if (meshes.length && low === was && !view.stale(camera)) return;
+    view.set(camera); was = low;
+    const eye = camera.position;
     for (const e of meshes) {
       let n = 0, sum = 0, last = -1;
       for (let i = 0; i < e.mid.length; i++) {
         if (!view.seesBox(e.mid[i], e.ext[i])) continue;
+        if (low && !e.land && e.mid[i].y + e.ext[i].y - eye.y < lowLimit(Math.hypot(e.mid[i].x - eye.x, e.mid[i].z - eye.z))) continue;
         const c = e.start[i + 1] - e.start[i];
         if (last === i - 1 && n) e.counts[n - 1] += c * 3; else { e.starts[n] = e.start[i] * e.bytes; e.counts[n++] = c * 3; }
         sum += c; last = i;

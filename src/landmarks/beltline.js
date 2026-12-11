@@ -7,6 +7,9 @@
 // - Retaining walls where the old rail line runs in a cut, some painted with procedural colour panels (no real art).
 // - Historic Fourth Ward Park's stormwater pond with its stone rim.
 // Ponce City Market, Krog Street and Piedmont Park are their own landmarks (ponce_krog.js, piedmont_park.js).
+// This is the far version: it is drawn until the east side in detail is in, which has the trail and the park themselves
+// (src/eastside/beltline.js, fourth_ward.js). The Northeast Trail (z < -900) is outside that region and stays: the same
+// code builds it as beltline_ne.js.
 // Two draw calls, one material: the flat ribbons (no shadow) and the structures (cast shadows).
 
 const EAST = [2666,-813.1,2669.9,-806.6,2680.6,-789.3,2703,-752.9,2734.4,-704.1,2739,-698,2762.4,-672.5,2764.8,-669.5,2767.3,-666.5,2799.4,-618.7,2815.5,-593.4,2854.7,-525,2874.8,-489,2891.4,-453.4,2910.1,-406.3,2926.4,-348.4,2932.3,-326.1,2957,-232.6,2959.1,-223.8,3004.2,-4.4,3019.7,100.4,3024.9,125,3025.4,127.5,3032.2,159.5,3046,224.3,3058.1,278.3,3058.5,280.2,3062.9,295.2,3086.2,357.7,3086.9,363.8,3085.2,369.9,3085.1,376.1,3095.1,404.1,3096.9,407.7,3103.9,412.8,3106.5,415.9,3108.5,420.5,3109.1,421.7,3125,458.2,3144.9,493.1,3149.8,501.6,3199,577.7,3216.8,601.9,3234.6,626.2,3236.5,628.4,3254.9,649.6,3257.2,652.4,3278.8,677.3,3284.4,683.7,3309.4,713.5,3333.2,741.9,3355.4,766.9,3369.2,783.2,3389,806.4,3418.7,843.8,3441.4,878.9,3460.4,916.7,3464.5,927.4,3469.3,940,3478.2,970.7,3484.2,995.8,3489.5,1026.7,3492.1,1051.1,3492,1071.4,3492.2,1082.5,3489.6,1106.5,3489.8,1157.6,3487.6,1169.2,3484,1187.7,3475.7,1218.9,3467.7,1244,3465.3,1251.7,3463.9,1255.9,3458.6,1271.1,3450.3,1291.9,3434.5,1321.6,3423.2,1339.7,3415,1352.3,3406.9,1363.2,3404.8,1366,3394.6,1379.9,3374.2,1406.9,3350.4,1430.9,3284.5,1493.3,3283,1494.8,3225.4,1540.2,3220.7,1543.9,3178.1,1578.1,3143.5,1609.1,3112.5,1643.7,3101.1,1658.1,3086.7,1677.5,3075.6,1693.5,3054.2,1731.6,3036.8,1768.9,3027.1,1790.8,3013.1,1837.3,3002.5,1884.8,3001.5,1890.6,3000.6,1895.3,2998.6,1906.9,2993.3,1937.7,2982.1,2003.7,2980.1,2015,2971.6,2067.3,2967.1,2095.1,2957.4,2163.1,2950.1,2213.4,2946.1,2241.9,2944.9,2259.6,2945.2,2267.9,2947.4,2277.8,2954,2290.9,2957.1,2294.5,2967.9,2306.1,2973.7,2318.2,2979.7,2335.1,2985.1,2343.1,2992.8,2347.9,3001.4,2351.3,3007.3,2351.7,3011.9,2351.1,3017.7,2349.6,3085.3,2331.5,3089.2,2333.5,3096.1,2338.1,3104.3,2342.7];
@@ -20,7 +23,10 @@ const OVER_IDS = ['w226119769', 'w44062174', 'w44062182', 'w29094065', 'w1563247
 const W = 4.3;          // trail width (14 ft)
 const SH = 1.5;         // shoulder width
 const LAMP = 32;        // lamp spacing, metres of chainage
-const BRIDGES = [[22, 23, 'Ponce de Leon Ave', 16], [31, 32, 'North Ave', 14], [52, 53, 'Ralph McGill Blvd', 12]];
+const BRIDGES = [[26, 27, 'Ponce de Leon Ave', 16], [35, 36, 'North Ave', 14], [56, 57, 'Ralph McGill Blvd', 12]];   // points of NORTH + EAST
+// NE crosses the region's north edge (z -900) between its 4th and 5th point. South of it the line is the far version's.
+const CUT = [NE[6] + (NE[8] - NE[6]) * (900 + NE[7]) / (NE[7] - NE[9]), -900];
+const NORTH = [...CUT, NE[6], NE[7], NE[4], NE[5], NE[2], NE[3]], BEYOND = [...CUT, ...NE.slice(8)];
 // Surface kinds painted by the shader.
 const TRAIL = 0, SHOULDER = 1, CONC = 2, MURAL = 3, STEEL = 4, LAMPK = 5, ROAD = 6, WATER = 7, STONE = 8, PLAIN = 9;
 
@@ -42,6 +48,7 @@ const every = (p, k) => p.filter((_, i) => (i >> 1) % k === 0 || i >= p.length -
 export const meta = {
   key: 'beltline',
   name: 'Atlanta BeltLine',
+  far: true,
   osmIds: [],
   anchor: [3090, 392],   // the North Ave bridge, the classic skyline view
   facts: [
@@ -52,7 +59,6 @@ export const meta = {
   ],
   names: [
     { name: 'BeltLine Eastside Trail', sub: 'Rail-trail, 10th St to Krog St', ring: buffer(every(EAST, 2), 9) },
-    { name: 'BeltLine Northeast Trail', sub: 'Rail-trail along Piedmont Park', ring: buffer(every(NE, 3), 9) },
     { name: 'Historic Fourth Ward Park', sub: 'Park and stormwater pond', ring: H4W },
   ],
 };
@@ -80,9 +86,12 @@ function surfaceFn(ctx) {
   };
 }
 
+export const NE_NAME = { name: 'BeltLine Northeast Trail', sub: 'Rail-trail along Piedmont Park', ring: buffer(every(NE, 3), 9) };
+
 const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
 
-export async function build(ctx) {
+export async function build(ctx, ne = false) {
+  const KEY = ne ? 'beltline_ne' : 'beltline';
   const { THREE, look } = ctx;
   const S = surfaceFn(ctx), h5 = ctx.heightAt;
   const C = ctx.collide;
@@ -151,7 +160,7 @@ export async function build(ctx) {
   const roads = [];    // street stubs under the bridges: [x, z, ux, uz, halfLen, halfWidth]
   const lampsAt = [];
   let wallId = 0, segId = 0;
-  const OVERS = planOverpasses(ctx);
+  const OVERS = planOverpasses(ctx).filter((o) => ne === o.cz < -900);
   const underDeck = (x, z) => OVERS.some((o) => inRing(o.ring, x, z));
 
   function buildTrail(pts, name, bridgeSpans) {
@@ -262,10 +271,10 @@ export async function build(ctx) {
       for (let k = 0; k < run.length - 1; k++) {
         const A = run[k], B = run[k + 1], top = Math.max(A.y, B.y);
         const r = [A.x + A.tz * DW, A.z - A.tx * DW, B.x + B.tz * DW, B.z - B.tx * DW, B.x - B.tz * DW, B.z + B.tx * DW, A.x - A.tz * DW, A.z + A.tx * DW];
-        C.addPolygon(ccw(r), { top, bottom: top - 1.2, id: `beltline:deck${segId++}` });
+        C.addPolygon(ccw(r), { top, bottom: top - 1.2, id: `${KEY}:deck${segId++}` });
         for (const side of [-1, 1]) {
           const mx = (A.x + B.x) / 2 - ((A.tz + B.tz) / 2) * side * (DW - 0.1), mz = (A.z + B.z) / 2 + ((A.tx + B.tx) / 2) * side * (DW - 0.1);
-          C.addBox(mx, mz, 0.12, Math.hypot(B.x - A.x, B.z - A.z) / 2 + 0.05, Math.atan2(A.tx, A.tz), { top: top + 1.3, bottom: top - 1.2, id: `beltline:rail${segId++}`, walkable: false });
+          C.addBox(mx, mz, 0.12, Math.hypot(B.x - A.x, B.z - A.z) / 2 + 0.05, Math.atan2(A.tx, A.tz), { top: top + 1.3, bottom: top - 1.2, id: `${KEY}:rail${segId++}`, walkable: false });
         }
       }
     }
@@ -283,7 +292,7 @@ export async function build(ctx) {
         if (top - hmin < 0.1) continue;
         const hw = W / 2 + 0.2;
         const r = [A.x + A.tz * hw, A.z - A.tx * hw, B.x + B.tz * hw, B.z - B.tx * hw, B.x - B.tz * hw, B.z + B.tx * hw, A.x - A.tz * hw, A.z + A.tx * hw];
-        C.addPolygon(ccw(r), { top, bottom: hmin - 0.5, id: `beltline:trail${segId++}` });
+        C.addPolygon(ccw(r), { top, bottom: hmin - 0.5, id: `${KEY}:trail${segId++}` });
       }
     }
 
@@ -318,7 +327,7 @@ export async function build(ctx) {
       const sx = -tz, sz = tx, y = yt - 0.19;
       quad([hx - sx * 0.5 - tx * 0.13, y, hz - sz * 0.5 - tz * 0.13], [hx + sx * 0.5 - tx * 0.13, y, hz + sz * 0.5 - tz * 0.13],
         [hx + sx * 0.5 + tx * 0.13, y, hz + sz * 0.5 + tz * 0.13], [hx - sx * 0.5 + tx * 0.13, y, hz - sz * 0.5 + tz * 0.13], [0, -1, 0]);
-      C.addCircle(x, z, 0.15, { top: yt, bottom: y0 - 1, id: `beltline:lamp${segId++}`, walkable: false }, 6);
+      C.addCircle(x, z, 0.15, { top: yt, bottom: y0 - 1, id: `${KEY}:lamp${segId++}`, walkable: false }, 6);
       lampsAt.push(x, z);
     }
 
@@ -346,13 +355,12 @@ export async function build(ctx) {
       quad([pa[0], ha, pa[1]], [pb[0], hb, pb[1]], [qb[0], hb, qb[1]], [qa[0], ha, qa[1]], [0, 1, 0]);
       if (k % 2 === 0) {
         const mx = (pa[0] + pb[0]) / 2, mz = (pa[1] + pb[1]) / 2, l = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]);
-        C.addBox(mx, mz, 0.3, l, Math.atan2(A.o.tx, A.o.tz), { top: Math.max(ha, hb), bottom: Math.min(ya, yb) - 1, id: `beltline:wall${segId++}`, walkable: false });
+        C.addBox(mx, mz, 0.3, l, Math.atan2(A.o.tx, A.o.tz), { top: Math.max(ha, hb), bottom: Math.min(ya, yb) - 1, id: `${KEY}:wall${segId++}`, walkable: false });
       }
     }
   }
 
-  const east = buildTrail(EAST, 'Eastside', BRIDGES);
-  const ne = buildTrail(NE, 'Northeast', [[139, 140, 'Clear Creek', 0]]);   // research/beltline_route.json span 138-139 (NE runs one ahead)
+  const east = ne ? buildTrail(BEYOND, 'Northeast', [[136, 137, 'Clear Creek', 0]]) : buildTrail([...NORTH, ...EAST], 'Eastside', BRIDGES);
 
   // ------------------------------------------------------------------ under the road bridges over the trail
   // Piedmont Ave, Highland Ave, Edgewood Ave and Freedom Pkwy cross over the old rail cut (OSM bridge=yes, layer 1).
@@ -372,7 +380,7 @@ export async function build(ctx) {
       quad([ax, Math.min(ga, ta), az], [bx, Math.min(gb, tb), bz], [bx, tb, bz], [ax, ta, az], hint, [0, 0, 0], [0, 0, 0], [0, tb - gb, 0], [0, ta - ga, 0]);
       const l = Math.hypot(bx - ax, bz - az);
       if (l > 0.2) C.addBox((ax + bx) / 2 - hint[0] * 0.3, (az + bz) / 2 - hint[2] * 0.3, 0.3, l / 2, Math.atan2(bx - ax, bz - az),
-        { top: Math.min(ta, tb), bottom: Math.min(ga, gb) - 2, id: `beltline:abut${segId++}`, walkable: false });
+        { top: Math.min(ta, tb), bottom: Math.min(ga, gb) - 2, id: `${KEY}:abut${segId++}`, walkable: false });
     };
     // wing walls: every ring edge, cut where it enters the trail opening (f is linear along an edge)
     for (let i = 0; i < n; i++) {
@@ -416,7 +424,7 @@ export async function build(ctx) {
           quad([ax, Math.min(ga, ta), az], [bx, Math.min(gb, tb), bz], [bx, tb, bz], [ax, ta, az], hint,
             [sa, Math.min(ga, ta) - y0, wid], [sb, Math.min(gb, tb) - y0, wid], [sb, tb - y0, wid], [sa, ta - y0, wid]);
           C.addBox((ax + bx) / 2 - hint[0] * 0.3, (az + bz) / 2 - hint[2] * 0.3, 0.3, Math.hypot(bx - ax, bz - az) / 2, Math.atan2(bx - ax, bz - az),
-            { top: Math.min(ta, tb), bottom: Math.min(ga, gb) - 2, id: `beltline:abut${segId++}`, walkable: false });
+            { top: Math.min(ta, tb), bottom: Math.min(ga, gb) - 2, id: `${KEY}:abut${segId++}`, walkable: false });
         }
       }
       kind = CONC;
@@ -438,7 +446,7 @@ export async function build(ctx) {
   }
 
   // ------------------------------------------------------------------ Historic Fourth Ward Park pond
-  {
+  if (!ne) {
     const r = POND, n = r.length / 2;
     let cx = 0, cz = 0;
     for (let i = 0; i < n; i++) { cx += r[i * 2] / n; cz += r[i * 2 + 1] / n; }
@@ -467,7 +475,7 @@ export async function build(ctx) {
   // ------------------------------------------------------------------ meshes
   const mat = material(look, lampsAt);
   const group = new THREE.Group();
-  group.name = 'landmark:beltline';
+  group.name = `landmark:${KEY}`;
   const mesh = (b, name) => {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(b.P, 3));
@@ -480,7 +488,7 @@ export async function build(ctx) {
     m.matrixAutoUpdate = false;
     return m;
   };
-  const flat = mesh(FLAT, 'beltline:ground'), solid = mesh(SOLID, 'beltline:structures');
+  const flat = mesh(FLAT, `${KEY}:ground`), solid = mesh(SOLID, `${KEY}:structures`);
   group.add(flat, solid);
   ctx.castShadow(solid, depthMat(look));
 
@@ -489,7 +497,7 @@ export async function build(ctx) {
   const skip = (x, z) => (x > 2800 && x < 3140 && z > 120 && z < 390)            // Ponce City Market, 725 Ponce, Ford lofts
     || inRing(POND, x, z) || underDeck(x, z) || (x > 3370 && x < 3470 && z > 1065 && z < 1135)      // pond, skatepark
     || roads.some(([rx, rz, ux, uz, hl, hw]) => { const dx = x - rx, dz = z - rz, a = dx * ux + dz * uz; return Math.abs(a) < hl && Math.abs(dx * uz - dz * ux) < hw + 4; });
-  for (const [pts, gap] of [[EAST, 11], [NE, 14]]) {
+  for (const [pts, gap] of ne ? [[BEYOND, 14]] : [[EAST, 11]]) {
     const sm = samples(pts, gap);
     for (const o of sm) for (const side of [-1, 1]) {
       const h = hash(o.s, side);
@@ -501,15 +509,16 @@ export async function build(ctx) {
     }
   }
   // Historic Fourth Ward Park: young trees around the lawn edge
-  for (let i = 0; i < H4W.length; i += 4) {
+  if (!ne) for (let i = 0; i < H4W.length; i += 4) {
     const x = H4W[i], z = H4W[i + 1];
     if (!inRing(POND, x, z) && hash(x, z) > 0.3) trees.push(x - 6 * Math.sign(x - 3010), z, 0, 0.55);
   }
   const prevT = ctx.anchors.landmarkTrees;
   ctx.anchors.landmarkTrees = prevT ? Float32Array.from([...prevT, ...trees]) : new Float32Array(trees);
   for (const o of OVERS) ctx.treeless.push(new Float32Array(o.ring));
-  ctx.treeless.push(new Float32Array(buffer(EAST, W / 2 + SH)), new Float32Array(buffer(NE, W / 2 + SH)),
-    new Float32Array([3080, 380, 3088, 400, 2990, 330, 2990, 300]));   // the open skyline view west from the North Ave bridge
+  ctx.treeless.push(new Float32Array(buffer(ne ? BEYOND : EAST, W / 2 + SH)));
+  if (ne) return group;
+  ctx.treeless.push(new Float32Array([3080, 380, 3088, 400, 2990, 330, 2990, 300]));   // the open skyline view west from the North Ave bridge
 
   ctx.anchors.beltline = { east: east.map((o) => [o.x, o.y, o.z]), trailhead: [EAST[0], EAST[1]], lines: [EAST, NE] };   // lines: flat [x, z, ...] for the map
   return group;

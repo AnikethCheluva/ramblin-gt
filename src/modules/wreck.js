@@ -557,12 +557,15 @@ export async function init(ctx) {
     home.yaw = h[2];
   }
 
-  // Tree trunks and street furniture: trees.js publishes positions only (ctx.trees), so gather them once as upright
-  // circles [x, z, base y, radius] (benches and bike racks as two along their length) and bucket them on a grid.
-  // ponytail: one trunk radius for every species, terrain height as the trunk base.
-  const T = ctx.trees, OB = [];
-  if (T) {
-    for (let i = 0; i < T.count; i++) OB.push(T.x[i], T.z[i], ctx.heightAt(T.x[i], T.z[i]), TRUNK);
+  // Tree trunks and street furniture: trees.js publishes positions only (ctx.trees), so gather them as upright
+  // circles [x, z, base y, radius] (benches and bike racks as two along their length) and bucket them on a grid: at boot,
+  // and again when a region (src/regions/) has put its own trees in the place of the far ones.
+  // ponytail: one trunk radius for every species.
+  let O = new Float32Array(0), OG = null;
+  function gather() {
+    const T = ctx.trees, OB = [];
+    if (!T) return;
+    for (let i = 0; i < T.count; i++) OB.push(T.x[i], T.z[i], T.y[i], TRUNK);
     for (const [k, r, half] of FURNITURE) {
       const L = (T.props && T.props[k]) || [];
       for (let i = 0; i + 3 < L.length; i += 4) {
@@ -571,17 +574,18 @@ export async function init(ctx) {
         if (half) OB.push(L[i] - ax, L[i + 2] - az, L[i + 1], r);
       }
     }
-  }
-  const O = new Float32Array(OB), ON = O.length / 4, OG = ON ? (() => {
-    const t = ctx.terrain, nx = Math.ceil((t.xMax - t.x0) / TCELL), nz = Math.ceil((t.zMax - t.z0) / TCELL);
+    O = new Float32Array(OB);
+    const ON = O.length / 4, t = ctx.terrain, nx = Math.ceil((t.xMax - t.x0) / TCELL), nz = Math.ceil((t.zMax - t.z0) / TCELL);
     const cell = (i) => clamp(Math.floor((O[i * 4] - t.x0) / TCELL), 0, nx - 1) + clamp(Math.floor((O[i * 4 + 1] - t.z0) / TCELL), 0, nz - 1) * nx;
     const start = new Uint32Array(nx * nz + 1), idx = new Uint32Array(ON);
     for (let i = 0; i < ON; i++) start[cell(i) + 1]++;
     for (let c = 0; c < nx * nz; c++) start[c + 1] += start[c];
     const fill = start.slice(0, nx * nz);
     for (let i = 0; i < ON; i++) idx[fill[cell(i)]++] = i;
-    return { nx, nz, x0: t.x0, z0: t.z0, start, idx };
-  })() : null;
+    OG = { nx, nz, x0: t.x0, z0: t.z0, start, idx };
+  }
+  gather();
+  ctx.on('region', gather);
   // The same trunks and furniture for every other vehicle (team cars, rocket bike, trike): moves p (a Vector3, feet)
   // off any post within r and returns true on a hit. ctx.trees.pushOut only knows trunks.
   function pushOut(p, r) {
