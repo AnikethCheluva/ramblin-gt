@@ -176,7 +176,7 @@ try {
     ctx.scene.traverse((o) => { if (o.name === 'ground:outer') l.push(o.visible); });
     return { shown: ctx.downtown.shown, l };
   });
-  assert.deepEqual(land, { shown: true, l: [true, false] });
+  assert.deepEqual(land, { shown: true, l: [true, false, true] });   // the rest, downtown, the east side
   assert.deepEqual(await offline.evaluate(() => window.rb.ctx.errors), []);
   await offlineContext.close();
   console.log('Two isolated browsers connected, shared movement and rocket bike, and delivered chat.' + (process.env.TEST_LATENCY ? ' WebSocket frames had 40–60 ms delay each way.' : '') + (process.env.TEST_MOBILE ? ' One player used a mobile viewport.' : ''));
