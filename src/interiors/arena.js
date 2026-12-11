@@ -11,7 +11,7 @@ export const meta = metaOf(P, { dir: [0.25, 1, 0.28], tint: [1.02, 0.99, 0.95], 
 const look = {
   seat: '#2C2E34', dim: 0.92, pad: '#A50F26', trim: '#26282D', bench: '#1E2024', step: '#A39A88', soffit: '#2A2C30', floor: '#4A4A4D', apron: '#2B2C2F', signs: BLACK, warm: '#FFCF8A', wood: '#663610',
   conWalls: 34, conWall: [K.WOOD, '#7A5230'], high: [K.PLAIN, '#26282D'], conTop: 11.9, gapTop: WK.y, boardName: 'ATLANTA', out: BACK + 0.2,
-  people: 620, shirts: ['#C8102E', '#C8102E', '#A5132B', '#1D1F23', '#1D1F23', '#E4E1DA', '#8C9096', '#31486B', '#D8D3C6', '#5B2333'], away: [-20, -34, -6, -11],
+  people: 620, shirts: ['#C8102E', '#C8102E', '#A5132B', '#1D1F23', '#1D1F23', '#E4E1DA', '#8C9096', '#31486B', '#D8D3C6', '#5B2333'], away: [-20, -34, -6, -9],
   court: { wood: '#DDC09F', arc: [1, 1, 1], lane: RED, border: BLACK, letters: '#F4F2EC', fill: RED, edge: BLACK, mid: 'ATLANTA', midW: 11.5, end: ['ATLANTA HAWKS', 'ATLANTA HAWKS'], side: 'ATLANTA, GEORGIA', dashes: 1, glow: '#B01A30', hall: [45, 37, 12.3, 28], lamps: [0, 2.2] },
   boards: { back: ['#26262B', '#0E0E11'], hot: '#F2B632', mid: 'ATLANTA', rest: ['ATLANTA', 'HAWKS'], words: ['ATLANTA', 'HAWKS', 'MAKE SOME NOISE', 'ATLANTA'], ribbon: '#A50F26', led: BLACK },
   lobby: { floor: '#8E8B86', ceil: '#C9C5BD', wall: [K.WOOD, '#8A5A34'], name: 'WELCOME TO ATLANTA', low: BACK - WK.d1 + 0.1 },

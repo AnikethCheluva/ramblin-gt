@@ -19,12 +19,12 @@ const many = (t) => t.endsWith('s'), has = (t) => `${t} ${many(t) ? 'have' : 'ha
 export const time = (ticks) => { const t = Math.ceil(ticks / HZ); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 export const period = (s) => (s.phase === PHASE.END ? 'FINAL' : s.phase === PHASE.HALF ? 'HALF' : ['1ST', '2ND', 'EXTRA'][s.half - 1]);
 
-// What happened, in plain words. shot: how your own shot ended, if it was yours
-export function told(s, who, shot) {
+// What happened, in plain words. shot: how your own shot ended, if it was yours. close: a lay-up or dunk, which has no meter
+export function told(s, who, shot, close) {
   const { why, i, pts } = s.res, t = i >= 0 ? Sim.teamOf(i) : 0, next = `${has(who[s.next.team])}.`;
   switch (why) {
     case WHY.MADE: return `${pts === 3 ? 'Three points' : pts === 2 ? 'Two points' : 'One point'}, ${who[t]}.`;
-    case WHY.MISS: return shot === OUT.SHORT || shot === OUT.AIR ? 'Short. Hold a little longer.' : shot === OUT.LONG ? 'Long. Let go a little sooner.' : shot ? 'Off the rim.' : '';
+    case WHY.MISS: return !shot ? '' : close ? 'Off the rim.' : shot === OUT.SHORT || shot === OUT.AIR ? 'Short. Hold a little longer.' : shot === OUT.LONG ? 'Long. Let go a little sooner.' : 'Off the rim.';
     case WHY.BLOCK: return `Blocked by ${who[t]}.`;
     case WHY.STEAL: return `${who[t]} ${many(who[t]) ? 'take' : 'takes'} the ball.`;
     case WHY.SHOTFOUL: return `Foul on the shot. One free throw for ${pts} points, ${who[1 - t]}.`;
@@ -34,11 +34,26 @@ export function told(s, who, shot) {
     default: return '';
   }
 }
+// Counts what you did into T.own, the numbers of the card. m: who you were before this step. Returns null, or { shot, close } for told()
+// when something has happened. T.saw: the shot was seen in the air; a dunk can be over between two states of the host.
+export function tally(T, s, m) {
+  const b = s.ball, flies = b.st === BALL.SHOT, { why, i, pts } = s.res, own = T.own;
+  if (flies && !T.flies) { T.saw = true; T.shot = b.from >= 0 && b.from === m ? b.out : 0; T.close = s.act[b.from] === ACT.LAYUP || s.act[b.from] === ACT.DUNK; }
+  T.flies = flies;
+  if (s.count === T.count) return null;
+  T.count = s.count;
+  const missed = !T.saw && i === m && (why === WHY.MADE || why === WHY.MISS), how = { shot: missed ? OUT.OFF : T.shot, close: missed || T.close };
+  if (why === WHY.MADE && how.shot) { own.pts += pts; if (pts === 3) own.threes++; }
+  if (i >= 0 && i === m) { if (why === WHY.REBOUND) own.boards++; if (why === WHY.STEAL || why === WHY.BLOCK) own.steals++; }
+  if (!flies) { T.saw = false; T.shot = 0; }
+  return how;
+}
 
 const CSS = `
 .rb-bb-on :is(.rb-readout, .rb-compass, .rb-mini, .rb-hotbar, .rb-hint, .rb-wp, .rb-panels) { display: none !important; }
 .rb-root.rb-bb-on .rb-mp { --mp-top: 10px; }
-@media (max-width: 1000px) and (orientation: landscape) { .rb-root.rb-bb-on .rb-mp { --mp-top: 52px; } }
+body:has(.rb-bb-on) .rb-gquit { top: calc(var(--tt) + 3px); right: var(--te); }   /* where the small map was: off the words */
+@media (max-width: 1000px) and (orientation: landscape) { .rb-root.rb-bb-on .rb-mp { --mp-top: 112px; } .rb-root.rb-bb-on .rb-banner { top: calc(112px + env(safe-area-inset-top)); } }   /* the chat button and the banner: under the score and the words */
 .rb-bb { position: absolute; inset: 0; overflow: hidden; pointer-events: none; font: 600 14px/1.35 var(--rb-font, ui-monospace, monospace); color: #fff; }
 .rb-root:not([data-state="play"]) .rb-bb { visibility: hidden; }
 .rb-bb-top { position: absolute; left: 50%; top: calc(10px + env(safe-area-inset-top)); transform: translateX(-50%); zoom: var(--ui, 1); text-align: center; width: max-content; max-width: 94vw; }
@@ -50,12 +65,12 @@ const CSS = `
 .rb-bb-say { width: max-content; max-width: 100%; box-sizing: border-box; margin: 5px auto 0; padding: 4px 11px; background: rgba(0,26,50,.78); white-space: normal; } .rb-bb-say:empty { visibility: hidden; }
 .rb-bb-tag, .rb-bb-name { position: absolute; left: 0; top: 0; will-change: transform; }
 .rb-bb-tag b { display: block; width: 24px; margin: -24px 0 0 -12px; border-radius: 12px; text-align: center; line-height: 24px; background: #FFD15C; border: 1px solid #fff; box-sizing: border-box; color: #001c36; }
+.rb-bb-to { position: absolute; left: 0; top: 0; width: 22px; height: 15px; margin: -15px 0 0 -11px; background: #FFD15C; clip-path: polygon(0 0, 100% 0, 50% 100%); will-change: transform; }
 .rb-bb-name { font-size: 12px; white-space: nowrap; text-shadow: 0 1px 2px #000, 0 0 6px rgba(0,0,0,.8); }
 .rb-bb-name b { display: block; transform: translate(-50%, -100%); max-width: 110px; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .rb-bb [hidden] { display: none; }
 @media (max-width: 1000px) { .rb-bb-line small { display: none; } .rb-bb-line i { display: inline; } }
-@media (orientation: portrait) and (max-width: 760px) { .rb-bb-top { top: calc(62px + env(safe-area-inset-top)); } .rb-bb-line > span { padding: 6px 8px; }
-  body:has(.rb-bb-on) .rb-gquit { top: calc(11px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); } }`;   // where the small map was: off the words
+@media (orientation: portrait) and (max-width: 760px) { .rb-bb-top { top: calc(62px + env(safe-area-inset-top)); } .rb-bb-line > span { padding: 6px 8px; } }`;
 
 export function create(ctx) {
   const { ui, input, avatar: A, games: G } = ctx, net = ctx.multiplayer?.net, host = document.querySelector('.rb-root') || document.body;
@@ -76,7 +91,7 @@ export function create(ctx) {
     M = {
       P, o, place, stage, teams, party, round, team: o.team, who: teams.map((t) => t.name), board: X.show, me: codeOf(party ? net.id : 'me', round), s: Sim.create({ seed: o.seed & 0xffffff, level: o.level, line: P.key === 'sf' ? 1 : 0 }),
       inputs: new Map(), others: new Map(), acc: 0, dir: -1, run: false, had: false, lock: false, synced: false, rivals: false, rollT: 0, sendT: 0, sentPhase: -1, sentKey: '',
-      count: 0, phase: -1, shot: 0, shooting: false, own: { pts: 0, threes: 0, boards: 0, steals: 0 }, score: '', word: null, sayT: 0, endT: 0, ringT: 0, boardT: 0, boardKey: '', tags: [], names: [],
+      count: 0, phase: -1, shot: 0, close: false, saw: false, flies: false, own: { pts: 0, threes: 0, boards: 0, steals: 0 }, score: '', word: null, sayT: 0, endT: 0, ringT: 0, boardT: 0, boardKey: '', tags: [], names: [],
       teach: G.get(P.id).plays ? {} : { shot: 1, pass: 1, steal: 1 }, bench: new ctx.THREE.Vector3(...at),
     };
     M.inputs.set(M.me, M.in = Sim.newInput()); M.out = Sim.newInput();
@@ -184,7 +199,7 @@ export function create(ctx) {
   }
 
   // ---------------------------------------------------------------- keys, mouse, fingers
-  const mine = () => Sim.mineOf(M.s, M.me);
+  const mine = () => Sim.mineOf(M.s, M.me), HOLD = () => (touch() ? 'Hold SHOOT, let go on green.' : 'Hold Space, let go on green.');
   function read() {
     const s = M.s, I = M.in, mv = input.move, m = mine(), b = s.ball, ball = m >= 0 && Sim.holder(s) === m && (s.phase === PHASE.LIVE || s.phase === PHASE.FREE), down = input.held('jump') || input.held('fire');
     M.dir = Math.hypot(mv.x, mv.y) > 0.25 ? (Math.round((Math.atan2(-mv.y, mv.x) * 32) / TAU) + 32) % 32 : -1;   // right on the screen is +x, up is -y: the camera stands at +y
@@ -193,7 +208,7 @@ export function create(ctx) {
     if (ball !== M.had) { M.had = ball; M.lock = down; }   // a button that was down already means nothing new when the ball changes hands
     if (!down) M.lock = false;
     const hold = !M.lock && (ball || s.phase === PHASE.TIP) && (down || input.pressed('jump') || input.pressed('fire'));   // a press shorter than a frame counts, too
-    if (ball && I.hold && !hold && s.act[m] === ACT.SHOOT) { const ms = Math.round((s.at[m] * 1000) / HZ); hit('rel', Math.max(1, Math.min(1000, ms))); if (ms >= 100) { M.teach.shot = 0; } }
+    if (ball && I.hold && !hold && s.act[m] === ACT.SHOOT) { const ms = Math.round((s.at[m] * 1000) / HZ); hit('rel', Math.max(1, Math.min(1000, ms))); if (ms >= 100) M.teach.shot = 0; else say(HOLD(), 2); }
     I.hold = hold;
     const other = input.pressed('interact') || input.pressed('ability');
     if (ball) {
@@ -217,6 +232,7 @@ export function create(ctx) {
     M.shotEl = el('div', 'rb-bb-shot', top);
     M.say = el('div', 'rb-bb-say', top); M.say.setAttribute('role', 'status');
     for (let i = 0; i < 2; i++) { const t = el('div', 'rb-bb-tag', hud); el('b', '', t).textContent = i + 1; t.hidden = true; M.tags.push(t); }
+    M.to = el('div', 'rb-bb-to', hud); M.to.hidden = true;
   }
   const say = (text, secs = 0) => { set(M.say, text); M.sayT = secs ? ctx.time + secs : 0; };
   const put = (e, i) => {   // a tag over athlete i
@@ -224,6 +240,15 @@ export function create(ctx) {
     if (e.hidden === _p.on) e.hidden = !_p.on;
     if (_p.on) e.style.transform = `translate(${_p.x.toFixed(1)}px,${_p.y.toFixed(1)}px)`;
   };
+  // Fingers: an arrow over the mate PASS would go to, at the edge of the screen when he is not on it
+  function passMark(m) {
+    const on = M.had && M.s.phase === PHASE.LIVE && touch();
+    if (M.to.hidden === on) M.to.hidden = !on;
+    if (!on) return;
+    M.stage.at(Sim.passTo(M.s, m, { x: M.in.x, y: M.in.y, pass: 3 }), _p);
+    const x = Math.max(18, Math.min(innerWidth - 18, _p.x)), y = Math.max(150, Math.min(innerHeight - 190, _p.y)), a = x === _p.x ? 0 : Math.atan2(_p.y - y, _p.x - x) - Math.PI / 2;
+    M.to.style.transform = `translate(${x.toFixed(1)}px,${(a ? y + 30 : _p.y).toFixed(1)}px) rotate(${a.toFixed(2)}rad)`;
+  }
   function tags() {
     const s = M.s, m = mine(), pass = M.had && s.phase === PHASE.LIVE && !touch(), list = pass ? Sim.mates(m) : [];
     M.tags.forEach((t, j) => { if (pass) put(t, list[j]); else if (!t.hidden) t.hidden = true; });
@@ -243,17 +268,17 @@ export function create(ctx) {
     if (ring.el.hidden === show) ring.el.hidden = !show;
     set(ring.text, ''); ring.text.hidden = true;
     if (show) { M.stage.at(M.ringI, _p, 0.1); ring.el.style.transform = `translate(${_p.x.toFixed(1)}px,${_p.y.toFixed(1)}px) scale(.8)`; }
-    if (free && !M.say.textContent) say(touch() ? 'Hold SHOOT, let go on green.' : 'Hold Space, let go on green.');
+    if (free && !M.say.textContent) say(HOLD());
   }
   function word() {   // what the buttons do now
     const s = M.s, m = mine();
-    if (m < 0) return '';
+    if (m < 0) return s.phase === PHASE.HALF || s.phase === PHASE.END ? '' : 'out';   // more than three on your side, or you have just come
     if (s.phase === PHASE.FREE) return M.had ? 'free' : '';
     if (s.phase === PHASE.TIP) return 'tip';
     if (s.phase !== PHASE.LIVE) return '';
     return M.had ? 'ball' : Sim.teamOf(m) === s.off ? 'mate' : 'guard';
   }
-  const BUTTONS = { free: [['jump', 'SHOOT']], tip: [['jump', 'JUMP']], ball: [['jump', 'SHOOT'], ['ability', 'PASS']], mate: [['jump', 'JUMP'], ['ability', 'SWITCH']], guard: [['jump', 'BLOCK'], ['ability', 'SWITCH'], ['fire', 'STEAL']], '': [] };
+  const BUTTONS = { free: [['jump', 'SHOOT']], tip: [['jump', 'JUMP']], ball: [['jump', 'SHOOT'], ['ability', 'PASS']], mate: [['jump', 'JUMP'], ['ability', 'SWITCH']], guard: [['jump', 'BLOCK'], ['ability', 'SWITCH'], ['fire', 'STEAL', 1]], out: [], '': [] };   // STEAL after SWITCH: it must not lie where PASS was
   function lines(dt) {
     const s = M.s, sc = s.score.join(), at = s.phase === PHASE.HALF || s.phase === PHASE.END || s.phase === PHASE.TIP ? -1 : s.off, shot = s.phase === PHASE.LIVE || s.phase === PHASE.DEAD ? Math.ceil(s.shot / HZ) : null;
     M.line.forEach(([e, b], i) => { set(b, String(s.score[i])); if (e._b !== (at === i)) { e._b = at === i; e.classList.toggle('ball', e._b); } });
@@ -263,7 +288,7 @@ export function create(ctx) {
     const w = word();
     if (w !== M.word) {
       M.word = w;
-      ctx.emit('ui:buttons', { owner: 'basketball', buttons: [...BUTTONS[w].map(([action, label]) => ({ action, label })), ...['transform', 'slot1', 'scan', 'map'].map((action) => ({ action, hidden: true })), ...(w ? [] : [{ action: 'jump', hidden: true }])] });
+      ctx.emit('ui:buttons', { owner: 'basketball', buttons: [...BUTTONS[w].map(([action, label, late]) => ({ action, label, late })), ...['transform', 'slot1', 'scan', 'map'].map((action) => ({ action, hidden: true })), ...(BUTTONS[w].length ? [] : [{ action: 'jump', hidden: true }])] });
       teach(w);
     }
     if (M.sayT && ctx.time > M.sayT) { say(''); teach(w); }
@@ -281,29 +306,21 @@ export function create(ctx) {
   function teach(w) {   // three hints in the first match, each until you did it
     if (M.sayT) return;
     const T = M.teach, t = touch();
-    say(w === 'ball' && T.shot ? (t ? 'Hold SHOOT, let go on green. Near the basket: run and tap it.' : 'Hold Space, let go on green. Near the basket: run and tap it.')
+    say(w === 'out' ? 'You come in at the next whistle.' : w === 'ball' && T.shot ? `${HOLD()} Near the basket: run and tap it.`
       : w === 'ball' && T.pass ? (t ? 'PASS gives it to the player you steer at.' : 'Q passes to the player you steer at, 1 and 2 to that player.')
         : w === 'guard' && T.steal ? (t ? 'STEAL reaches for the ball, BLOCK jumps at a shot.' : 'F reaches for the ball, Space jumps at a shot, Q changes the player.') : w === 'tip' ? (t ? 'Tap JUMP when the ball comes down.' : 'Press Space when the ball comes down.') : '');
   }
 
   // ---------------------------------------------------------------- what happens, seen from the state. m: who you were before this step
   function watch(m) {
-    const s = M.s, b = s.ball;
-    if (b.st === BALL.SHOT) { if (!M.shooting) { M.shooting = true; M.shot = b.from >= 0 && b.from === m ? b.out : 0; } } else if (M.shooting && s.count === M.count) M.shooting = false;
-    if (s.count !== M.count) {
-      M.count = s.count; M.shooting = false;
-      const { why, i, pts } = s.res, own = M.own, text = told(s, M.who, M.shot);
-      if (why === WHY.MADE && M.shot) { own.pts += pts; if (pts === 3) own.threes++; }
-      if (i >= 0 && i === m) { if (why === WHY.REBOUND) own.boards++; if (why === WHY.STEAL || why === WHY.BLOCK) own.steals++; }
-      if (why === WHY.MADE || why === WHY.MISS) M.shot = 0;
-      if (text) say(text, 2.4);
-    }
+    const s = M.s, how = tally(M, s, m), text = how && told(s, M.who, how.shot, how.close);
+    if (text) say(text, 2.4);
     if (s.phase === M.phase) return;
     const was = M.phase;
     M.phase = s.phase;
     if (s.phase === PHASE.HALF) ui.banner(s.half === 1 ? 'HALF TIME' : 'EXTRA TIME', s.half === 1 ? `${s.score[0]} – ${s.score[1]}` : 'The next basket wins', 3000);
-    else if (s.phase === PHASE.LIVE && was === PHASE.DEAD && s.half === 2 && s.clock > 89 * HZ) say(`Now you shoot at the ${Sim.dir(s, M.team) > 0 ? 'right' : 'left'} basket.`, 3);
-    else if (s.phase === PHASE.LIVE && was === PHASE.TIP) say(`You shoot at the ${Sim.dir(s, M.team) > 0 ? 'right' : 'left'} basket.`, 3);
+    else if (s.phase === PHASE.LIVE && was === PHASE.DEAD && s.half === 2 && s.clock > 89 * HZ && mine() >= 0) say(`Now you shoot at the ${Sim.dir(s, M.team) > 0 ? 'right' : 'left'} basket.`, 3);
+    else if (s.phase === PHASE.LIVE && was === PHASE.TIP && mine() >= 0) say(`You shoot at the ${Sim.dir(s, M.team) > 0 ? 'right' : 'left'} basket.`, 3);
     else if (s.phase === PHASE.END) { const [a, c] = s.score; say(''); ui.banner(a === c ? 'DRAW' : wins(M.who[a > c ? 0 : 1]).toUpperCase(), `${a} – ${c}`, 2800); }
   }
 
@@ -320,7 +337,7 @@ export function create(ctx) {
     for (; M.acc >= 1; M.acc--) { const m = mine(); Sim.step(s, M.inputs, boss); watch(m); }
     if (s.phase === PHASE.END && (M.endT += dt) > 3) { result(); return; }
     M.stage.draw(s, { mine: mine(), team: M.team }, dt);
-    lines(dt); tags(); meter(dt);
+    lines(dt); tags(); passMark(mine()); meter(dt);
   }
 
   return { get on() { return !!M; }, get state() { return M && { ...M.s, me: mine(), team: M.team, boss: runs(), had: M.had, word: M.word, say: M.say.textContent, own: M.own, others: M.others.size, synced: M.synced, names: M.who }; }, start, stop, update, hear };

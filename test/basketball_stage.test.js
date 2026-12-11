@@ -30,7 +30,7 @@ for (const [name, aspect] of [['wide', 1.78], ['upright phone', 0.46]]) test(`ba
   for (let n = 0; n < 16000 && s.phase !== sim.PHASE.END; n++) {
     sim.step(s, new Map()); stage.draw(s, { mine: -1, team: 0 }, 1 / 60);
     const p = cam.position, across = (p.x - place.x) * Math.cos(yaw) + (p.z - place.z) * Math.sin(yaw);
-    assert.ok(across > 1 && across < 19 && p.y > place.y + 3 && p.y < place.y + 10.5, `the camera left its place: ${across}`);
+    assert.ok(across > 1 && across < 19 && p.y > place.y + 3 && p.y < place.y + (aspect < 1 ? 16.5 : 10.5), `the camera left its place: ${across} ${p.y - place.y}`);
     balls.getMatrixAt(0, M); V.setFromMatrixPosition(M); if (n > 2) jump = Math.max(jump, V.distanceTo(B)); B.copy(V);
     if (s.phase === sim.PHASE.LIVE || s.phase === sim.PHASE.FREE) { frames++; V.project(cam); if (Math.abs(V.x) > 1 || Math.abs(V.y) > 1) off++; }
   }

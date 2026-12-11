@@ -81,7 +81,7 @@ export async function bowl(ctx, kit, P, look) {
   for (let i = 0; i < 12; i++) { const x = 7.2 + i * 0.68; for (const s of [-1, 1]) { chair(s * x, -9.25, 1, look.bench); bench[s > 0 ? 'home' : 'away'].push([s * x, -9.2]); } chair(-5.2 + i * 0.95, -9.95, 1, '#24262B'); }
   for (const s of [-1, 1]) { const x = s * 9.6; B.style(K.PLAIN, '#17191D').block(rect(x, 9.05, 6, 0.3), 0, 0.92); solid(rect(x, 9.05, 6, 0.3), 0, 0.92, false); screen([x + 3, 8.89], [x - 3, 8.89], 0.05, 0.88, [0, -1], PIC.led, { u0: 0, u1: 0.5 }); }
   for (let i = 0; i < 14; i++) chair(-5.2 + i * 0.8, 9.6, -1, '#24262B');
-  people.push([[-5.6, 9.6], [5.6, 9.6], 0, 14, 0, -1]);
+  people.push([[-5.6, 9.6], [5.6, 9.6], 0, 14, 0, -1], [[-5.675, -9.95], [5.725, -9.95], 0, 12, 0, 1]);
 
   // ================================================================== steps up the aisles: half a row high, a handrail in the middle
   // p(k): the aisle's line at row k (fractions too), y(k): the height of row k, e: along the rows, shift: metres off the line
@@ -93,8 +93,8 @@ export async function bowl(ctx, kit, P, look) {
       B.style(K.CONC, look.step).flat(...r, h); B.style(K.CONC, look.step, 0, 0.62).wall(r[0], r[1], lo, h, front, { dir: 1 }); solid(r, lo - 0.1, h);
     }
     if (hand) for (let k = k0 + 1; k + 4 < k1; k += 6) {
-      const a = p(k + 0.2), b = p(k + 4.2), P3 = (c, h) => [c[0], h, c[1]], ya = y(k) + 0.9, yb = y(k + 4) + 0.9; B.style(K.PLAIN, RAIL).bar(P3(a, ya), P3(b, yb), 0.05);
-      for (const [c, h] of [[a, ya], [mix(a, b, 0.5), (ya + yb) / 2], [b, yb]]) B.bar(P3(c, h - 0.95), P3(c, h), 0.045); fence(a, b, y(k) - 0.2, yb, 0.08);
+      const a = p(k + 0.2), b = p(k + 4.2), P3 = (c, h) => [c[0], h, c[1]], ya = y(k) + 0.9, yb = y(k + 4) + 0.9; seats.style(0, RAIL, 2).bar(P3(a, ya), P3(b, yb), 0.05);   // with the seats: it gives way to the camera
+      for (const [c, h] of [[a, ya], [mix(a, b, 0.5), (ya + yb) / 2], [b, yb]]) seats.bar(P3(c, h - 0.95), P3(c, h), 0.045); fence(a, b, y(k) - 0.2, yb, 0.08);
     }
   }
   // the wall at the end of some rows: p(k), y(k) as above, from row k0 to k1, its foot at `foot`; to: a point on its free side
@@ -158,7 +158,7 @@ export async function bowl(ctx, kit, P, look) {
       return;
     }
     B.style(K.LAMP, look.warm, 0.5).wall(p(-w / 2, 0.03), p(w / 2, 0.03), y + 1.05, y + 2.1, n, { dir: 1 });
-    B.style(K.PLAIN, '#2A2420'); for (let u = -w / 2 + 0.4; u < w / 2 - 0.3; u += 0.9) B.wall(p(u, 0.05), p(u + 0.62, 0.05), y + 1.25, y + 1.75, n, { dir: 1 });
+    B.style(K.PLAIN, '#2A2420'); const c = Math.floor((w - 0.3) / 0.9); for (let j = 0; j < c; j++) { const u = (j - c / 2) * 0.9 + 0.14; B.wall(p(u, 0.05), p(u + 0.62, 0.05), y + 1.25, y + 1.75, n, { dir: 1 }); }
     B.style(K.WOOD, look.wood).block([p(-w / 2, 0), p(w / 2, 0), p(w / 2, 0.6), p(-w / 2, 0.6)], y, y + 1.05); solid([p(-w / 2, 0), p(w / 2, 0), p(w / 2, 0.6), p(-w / 2, 0.6)], y, y + 1.05, false);
     sign(FOOD[(i * 5) % 12], ...p(0, 0.08), y + 2.12, Math.min(w, 3.6), 0.42, ...n, { bg: look.signs, px: 32 });
   }
@@ -258,7 +258,7 @@ export async function bowl(ctx, kit, P, look) {
     B.style(K.PLAIN, look.lobby.ceil).flat(p(0, low), p(W, low), p(W, D), p(0, D), hi, -1);
     for (const u of [0, W]) for (const [v0, v1, top] of [[0, low, doorTop], [low, D, hi]]) if (v1 > v0) { B.style(...look.lobby.wall).wall(p(u, v0), p(u, v1), LY, top, mid, { u: v0 }); fence(p(u, v0), p(u, v1), LY - 1, top, 0.2); }
     B.style(K.GLOW, '#5A5F64').wall(p(0, D), p(W, D), LY, hi, mid); fence(p(0, D + 0.05), p(W, D + 0.05), LY - 1, hi, 0.2);   // the glass front
-    B.style(K.PLAIN, '#24272C'); for (let u = 0; u <= W + 0.01; u += W / 8) B.block([p(u - 0.06, D - 0.2), p(u + 0.06, D - 0.2), p(u + 0.06, D), p(u - 0.06, D)], LY, hi, { top: false });
+    B.style(K.PLAIN, '#24272C'); for (let u = 0; u <= W + 0.01; u += W / 8) if (!Lb.doors.some((d) => Math.abs(u - W / 2 - d) < 2)) B.block([p(u - 0.06, D - 0.2), p(u + 0.06, D - 0.2), p(u + 0.06, D), p(u - 0.06, D)], LY, hi, { top: false });
     for (const d of Lb.doors) { const u = W / 2 + d; B.style(K.PLAIN, '#1B1D1F').wall(p(u - 1.9, D - 0.06), p(u + 1.9, D - 0.06), LY, LY + 2.9, mid); B.style(K.GLOW, '#8E979B'); for (const x of [-0.92, 0.92]) B.wall(p(u + x - 0.82, D - 0.08), p(u + x + 0.82, D - 0.08), LY + 0.15, LY + 2.25, mid); sign('EXIT', ...p(u, D - 0.1), LY + 2.36, 1.2, 0.44, -Lb.n[0], -Lb.n[1], { bg: '#1E6B3A', glow: 0.9, px: 40 }); }
     B.style(K.LAMP, '#FFF1DC', 1); for (let v = low + 2; v < D - 1; v += 4) for (let u = 2; u < W - 1; u += 4.1) B.flat(p(u, v), p(u + 1.4, v), p(u + 1.4, v + 0.4), p(u, v + 0.4), hi - 0.03, -1);
     for (let u = 2.2; u < W - 3.2; u += 2.3) { const r = (a, b, c, d) => [p(u + a, D - c), p(u + b, D - c), p(u + b, D - d), p(u + a, D - d)]; B.style(K.PLAIN, '#B9BDC0').block(r(0, 0.22, 7, 5.9), LY, LY + 0.98); B.style(K.PLAIN, '#1B1D20').block(r(-0.02, 0.24, 7.02, 5.88), LY + 0.98, LY + 1.03); B.style(K.LAMP, '#5FD08A', 0.7).flat(...r(0.04, 0.18, 6.1, 5.95), LY + 1.04); solid(r(0, 0.22, 7, 5.9), LY, LY + 1.05, false); }   // ticket readers

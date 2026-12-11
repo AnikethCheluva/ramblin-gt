@@ -13,7 +13,7 @@ const look = {
   conWalls: 28, conWall: [K.BLOCK, '#A9A8A4'], high: [K.CONC, '#34373E'], conTop: 15.3, gapTop: 15.3, boardName: 'McCAMISH PAVILION', out: P.con.d + 0.3,
   section: (i) => (i === 7 ? { benches: 12, hex: '#1C3D66' } : null),                             // the students' end: boards without backs
   number: (n) => (n > 216 ? n - 17 : n),
-  people: 420, shirts: ['#F2F0E8', '#F2F0E8', '#E4DFCF', '#B3A369', '#C9B978', '#003057', '#1B2A41', '#8C9096', '#D8D3C6', '#5A6B84'], away: [-19, -32, -6, -11],
+  people: 420, shirts: ['#F2F0E8', '#F2F0E8', '#E4DFCF', '#B3A369', '#C9B978', '#003057', '#1B2A41', '#8C9096', '#D8D3C6', '#5A6B84'], away: [-19, -32, -6, -9],
   court: { wood: '#D9AE74', arc: [0.86, 0.74, 0.60], lane: '#0B2C52', border: '#0B2C52', letters: '#F2F2EE', fill: GOLD, edge: NAVY, mid: 'TECH', midW: 17, end: ['GEORGIA TECH', 'YELLOW JACKETS'], side: 'McCAMISH PAVILION', glow: '#1F5FB0', hall: [41, 34, 10.7, 20], lamps: [1.1, 0] },
   boards: { back: ['#02203F', '#001226'], hot: '#E0BF5A', honey: true, mid: 'TECH', rest: ['GEORGIA TECH', 'YELLOW JACKETS'], words: ['GEORGIA TECH', 'YELLOW JACKETS', 'McCAMISH PAVILION', 'GO JACKETS'], ribbon: '#0E4C92', led: '#0A3A72' },
   lobby: { low: 2.65, floor: '#C7B79C', ceil: '#DAD8D2', wall: [K.BLOCK, '#8E4634'], name: 'McCAMISH PAVILION' },
@@ -62,7 +62,7 @@ export async function build(ctx, kit) {
     const a = hex(i, 8), b = hex(i + 1, 8), h = 21.5; B.style(K.PLAIN, '#3C4048'); for (const d of [0, 0.7]) B.bar([a[0], h + d, a[1]], [b[0], h + d, b[1]], 0.09); B.bar([a[0], h, a[1]], [b[0], h + 0.7, b[1]], 0.05); B.bar([a[0], h, a[1]], [a[0], dome(8) - 0.3, a[1]], 0.05);
     B.style(K.PLAIN, '#17181B'); const n = [a[0] / 8, a[1] / 8]; B.block(rect(a[0], a[1], 1.1, 1.3, -n[1], n[0]), h - 1.9, h - 0.1, { under: true }); B.style(K.PLAIN, '#2C2E33').wall(...[-0.45, 0.45].map((k) => [a[0] - n[1] * k + n[0] * 0.66, a[1] + n[0] * k + n[1] * 0.66]), h - 1.8, h - 0.2, n, { dir: 1 });
   }
-  // struts under the balcony: they lean out of the concourse
-  for (let i = 0; i < 22; i++) { const s = P.ring.len * (i + 0.5) / 22; if (H.inGap(s) || H.inLobby(s)) continue; const p = (d, h) => { const q = at(s, d); return [q[0], h, q[1]]; }; B.style(K.PLAIN, '#24272D').bar(p(3.6, P.con.y), p(1.1, 10.3), 0.34, 0.5); B.bar(p(3.6, P.con.y), p(6, 10.3), 0.3, 0.45); H.solid(H.round(...at(s, 3.6), 0.35, 6), P.con.y, P.con.y + 1.6, false); }
+  // struts under the balcony: they lean out of the concourse. With the seats, because those give way to the camera
+  for (let i = 0; i < 22; i++) { const s = P.ring.len * (i + 0.5) / 22; if (H.inGap(s) || H.inLobby(s)) continue; const p = (d, h) => { const q = at(s, d); return [q[0], h, q[1]]; }; H.seats.style(0, '#24272D', 2).bar(p(3.6, P.con.y), p(1.1, 10.3), 0.34, 0.5); H.seats.bar(p(3.6, P.con.y), p(6, 10.3), 0.3, 0.45); H.solid(H.round(...at(s, 3.6), 0.35, 6), P.con.y, P.con.y + 1.6, false); }
   return H.done();
 }

@@ -91,7 +91,7 @@ export async function createStage(ctx, place, teams) {
     fragmentPars: 'uniform sampler2D uNum; varying vec3 vO, vON; flat varying vec4 vA; flat varying vec3 vB, vC;',
     fragmentMain: `
       float front = step(vON.z, 0.0), side = abs(vO.x), two = step(9.5, vA.w), h = mix(0.21, 0.16, front), w = h * 0.64;
-      albedo = mix(vA.rgb, vC, max(step(0.142, side) * step(vO.y, 0.33), step(0.41, vO.y - 0.4 * max(0.0, side - 0.09))));   // bands down the sides and round the neck
+      albedo = mix(vA.rgb, vC, max(step(0.142, side) * step(0.01, vO.y) * step(vO.y, 0.33), step(0.41, vO.y - 0.4 * max(0.0, side - 0.09))));   // bands down the sides, not to the hem (the shorts come through there), and round the neck
       float u = (front > 0.5 ? -vO.x : vO.x) / w, v = (vO.y - mix(0.13, 0.15, front)) / h, at = u * 0.94 + 0.5 * two + 0.5, cell = floor(at);
       float on = step(0.0, at) * step(cell, two) * step(0.0, v) * step(v, 1.0) * step(0.35, abs(vON.z)), d = two > 0.5 && cell < 0.5 ? floor(vA.w / 10.0) : mod(vA.w, 10.0);
       vec2 t = textureGrad(uNum, vec2((d + fract(at)) / 10.0, v), vec2(dFdx(u) * 0.094, dFdx(v)), vec2(dFdy(u) * 0.094, dFdy(v))).rg * on;
@@ -184,13 +184,13 @@ export async function createStage(ctx, place, teams) {
     const b = s.ball, tall = camera.aspect < 1, free = s.phase === PHASE.FREE, d = dir(s, s.next.team), i = b.st === BALL.HELD ? b.i : -1, bx = i >= 0 ? s.px[i] + s.ox[i] : b.x, by = i >= 0 ? s.py[i] + s.oy[i] : b.y;
     let x, y, h, lx, ly, lh;
     if (free) { x = d * (RIM.line - (tall ? 7 : 5.2)); y = 1.5; h = tall ? 4.2 : 3.1; lx = d * RIM.x; ly = 0; lh = tall ? 1.6 : 2.1; } else {
-      x = clamp(bx + (s.phase === PHASE.LIVE ? 1.4 * dir(s, s.off) : 0), -9.2, 9.2) * 0.94; y = tall ? 18.5 : 13.4; h = tall ? 9.5 : 6.7; lx = x + clamp(bx - x, -1.5, 1.5); ly = clamp(by * 0.25, -1, 1) + (tall ? -0.6 : 0.8); lh = 1;
+      x = clamp(bx + (s.phase === PHASE.LIVE ? 1.4 * dir(s, s.off) : 0), -9.2, 9.2) * 0.94; y = tall ? 17.5 : 13.4; h = tall ? 16 : 6.7; lx = x + clamp(bx - x, -1.5, 1.5); ly = clamp(by * 0.25, -1, 1) + (tall ? 1.6 : 0.8); lh = 1;
     }
     const cut = !eye.on || free !== eye.free, k = cut ? 1 : 1 - Math.exp(-4 * dt);
     eye.on = true; eye.free = free;
     for (const [n, v] of [['x', x], ['y', y], ['h', h], ['lx', lx], ['ly', ly], ['lh', lh]]) eye[n] += (v - eye[n]) * k;
     toWorld(eye.x, eye.y, eye.h, cam.pos); toWorld(eye.lx, eye.ly, eye.lh, cam.look);
-    const fov = free ? (tall ? 74 : 52) : tall ? 62 : 43;
+    const fov = free ? (tall ? 74 : 52) : tall ? 66 : 43;
     if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
     camera.position.copy(cam.pos); camera.lookAt(cam.look); camera.updateMatrixWorld();   // main.js does it again; `at` needs it now
     ctx.camOverride = cam;

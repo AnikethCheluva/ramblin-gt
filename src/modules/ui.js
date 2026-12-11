@@ -998,7 +998,7 @@ export async function init(ctx) {
     if (act === 'settings' || act === 'controls' || act === 'credits') { if (sheetName === act) return closeSheet(); sfx.select(); return openSheet(act, b.classList.contains('rb-mi') ? b : null); }
     if (act === 'back') return closeSheet();
     if (act === 'customize') { sfx.select(); closeSheet(false); editorFrom = ctx.state === 'pause' ? 'pause' : 'title'; return ctx.setState('editor'); }
-    if (act === 'quit') { sfx.back(); stopActivity(); return ctx.setState('title'); }   // a game ends here, and a visit indoors at the door: the title shows the campus
+    if (act === 'quit') { sfx.back(); stopActivity(); if (ctx.activity === ctx.interiors?.visit) stopActivity(); return ctx.setState('title'); }   // a game ends here, and a visit indoors at the door: the title shows the campus
     if (act === 'done') return editorDone();
     if (act === 'random') return editorRandom();
   });
@@ -1269,7 +1269,7 @@ export async function init(ctx) {
     for (const list of owners.values()) for (const b of list) if (b && b.action) by.set(b.action, { ...(by.get(b.action) || {}), hidden: false, ...b });
     Object.assign(by.get('interact'), { hidden: !at || !!at.out, label: at?.label || 'USE' });
     let n = 0;
-    for (const a of THUMB) if (by.has(a) && !by.get(a).hidden) by.get(a).slot = n++;
+    for (const late of [false, true]) for (const a of THUMB) if (by.has(a) && !by.get(a).hidden && !!by.get(a).late === late) by.get(a).slot = n++;   // late: after the others
     input.setButtons([...by.values()]);
   }
   ctx.on('ui:buttons', (d) => {
@@ -1621,7 +1621,7 @@ export async function init(ctx) {
   const shownAt = new Map();
   function placeLines() {
     if (ctx.inside?.key === 'marta' && !ctx.mapPos) return [null, ctx.inside.name, 'MARTA'];   // its name, not that of what stands above
-    const best = places.best >= 0 ? places.list[places.best] : null, imp = places.imp >= 0 ? places.list[places.imp] : null;
+    const imp = places.imp >= 0 ? places.list[places.imp] : null, best = ctx.inside && imp?.lm === ctx.inside.key ? imp : places.best >= 0 ? places.list[places.best] : null;   // in a landmark's room: the landmark, not a part of it
     const P = here(), st = (!best || best.kind === 'district') && streetAt(P.x, P.z);
     if (st) return [null, st, best ? best.name : 'Atlanta, Georgia'];
     return [best, best ? best.name : 'Atlanta', imp && imp !== best ? imp.name : best ? best.sub || (imp ? '' : 'Atlanta, Georgia') : 'Georgia, USA'];
@@ -2338,7 +2338,8 @@ export async function init(ctx) {
     if (input.pressed('inventory') && !modal) { if (overlay === 'inv') closeInv(); else if (ctx.state === 'play' && !overlay) openInv(); }
     if (input.pressed('logbook') && !modal) { if (overlay === 'log') closeLog(); else openLog(); }
     if (input.pressed('map') && !modal) { if (overlay === 'map') closeMap(); else if (ctx.state === 'play' || (ctx.state === 'pause' && !sheetName)) openMap(); }
-    if (ctx.state === 'play' && input.pressed('scan')) setScan(!scan.on);
+    if (ctx.activity?.still) setScan(false);   // a match: the cards would lie over the players
+    else if (ctx.state === 'play' && input.pressed('scan')) setScan(!scan.on);
     if (ctx.state === 'play' && input.pressed('exit')) { const it = ctx.interact.current; if (it?.out) it.use(ctx); else selectTransport('walk'); }
     if (ctx.state === 'play') {
       resetHold(dt);

@@ -387,7 +387,7 @@ function pass(s, i, j) {
   b.x = s.px[i] + cos(s.hd[i]) * 0.2; b.y = s.py[i] + sin(s.hd[i]) * 0.2; b.z = 1.35;
   b.st = BALL.PASS; b.i = j; b.from = i; s.last = i; fly(s, x, y, 1.3, T);
 }
-function passTo(s, i, h) {   // 1 2: that mate. 3: the one he steers or looks at
+export function passTo(s, i, h) {   // whom h.pass means. 1 2: that mate. 3: the one he steers or looks at
   const from = teamOf(i) * 3, mates = [from, from + 1, from + 2].filter((j) => j !== i);
   if (h.pass < 3) return mates[h.pass - 1];
   const a = h.x || h.y ? atan2(h.y, h.x) : s.hd[i], off = (j) => abs(turn(atan2(s.py[j] - s.py[i], s.px[j] - s.px[i]) - a)) + (h.x || h.y ? 0 : 0.6 * (guarded(s, j) < 1.5));

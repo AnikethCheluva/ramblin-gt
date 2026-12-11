@@ -13,6 +13,7 @@
 // claim     (name, stop, opts) -> Promise(bool). opts land on ctx.activity beside { name, stop }:
 //             timed: speed boosts (see perk) do nothing until release; allow: avatar modes the hotbar may switch to meanwhile;
 //             maxSpeed: m/s cap while not on foot (carrying the T, the bike in Dining Wars);
+//             still: your own figure only waits: no scan over the picture;
 //             room: played in the room (interiors.js) of this key: standing in it is nothing to quit, and you are in it again after.
 //           stop() must end the game without a card: the pause menu's Quit row and the touch X call it.
 // countdown (n, onGo, sub): 3-2-1-GO banners over the last 3 s, then onGo(). release() cancels it.
@@ -96,7 +97,7 @@ export async function init(ctx) {
     if (opts?.party && !again && ctx.party && !ctx.party.starting && !(await ctx.party.ask(opts.party))) return false;
     const cur = ctx.activity;
     if (cur && cur.name !== name && !(opts?.room && cur === ctx.interiors?.visit && ctx.inside.key === opts.room)) {
-      if (!(await ui.choose(`Quit ${cur.name}?`, [{ label: `Quit and start ${name}`, value: true }]))) return false;
+      if (!ctx.party?.starting && !(await ui.choose(`Quit ${cur.name}?`, [{ label: `Quit and start ${name}`, value: true }]))) return false;   // a party's round waits for nobody: all that can be left is a visit to another room
       try { cur.stop(); } catch (e) { ctx.report('games', e); }
     }
     if (opts?.timed && [...A.buffs.values()].some((b) => b.perk && b.until > ctx.time)) ui.toast('Speed boosts are off during this game.', 2600);

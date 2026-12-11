@@ -144,15 +144,20 @@ const BIG = /* glsl */ `
     emissive = albedo; albedo = vec3(0.0);
   }`;
 
-// Seats are two leaning strips a row (aK: seats along it, height 0..1, part, row) with the gaps cut out while you can see them.
+// Seats are two leaning strips a row (aK: row, seats along it, height 0..1, part) with the gaps cut out while you can see them.
+// Whole seats within 3 m of the camera are left out: it goes through them behind you, as you walk down an aisle. Part 2 is no seat:
+// any plain thing that has to give way to the camera in the same manner.
 const SEAT = /* glsl */ `
   float f = fract(vK.y), far = clamp(fwidth(vK.y) * 3.2 - 0.6, 0.0, 1.0), x = abs(f - 0.5), y = vK.z;
   bool back = vK.w < 0.5;
+  vec3 al = normalize(cross(vec3(0.0, 1.0, 0.0), n) + 1e-5), at = vWorld;   // along the row; at: the middle of this seat
+  if (vK.w < 1.5) { at -= al * (f - 0.5) * 0.52 * sign(dot(al, dFdx(vWorld)) * dFdx(vK.y) + dot(al, dFdy(vWorld)) * dFdy(vK.y)); at.y += back ? 0.45 - 0.86 * y : 0.03 - 0.3 * y; }
+  if (distance(at, uCamPos) < 3.0) discard;
   float b = back ? (y - 0.46) / 0.54 : y;                       // 0..1 up the shell itself; below it the back strip is legs
   vec2 c = vec2(x - 0.34, max(b - 0.72, 0.28 - b) - 0.0) ;
   bool on = b > 0.0 && x < 0.455 && !(c.x > 0.0 && c.y > 0.0 && length(c / vec2(0.115, 0.28)) > 1.0), leg = back && b <= 0.0 && x > 0.46;
-  if (far < 0.6 && !on && !leg) discard;
-  if (leg) albedo = vec3(0.05); else {
+  if (vK.w < 1.5 && far < 0.6 && !on && !leg) discard;
+  if (vK.w > 1.5) {} else if (leg) albedo = vec3(0.05); else {
     albedo *= 0.93 + 0.14 * hash2(vec2(floor(vK.y), floor(vP.y * 7.0)));
     albedo *= back ? 0.8 + 0.28 * b : 0.72 + 0.2 * b;
     albedo *= mix(1.0 - 0.25 * smoothstep(0.36, 0.455, x), 0.74, far);
@@ -163,7 +168,8 @@ const CROWD_V = /* glsl */ `
   vec2 id = floor(instanceMatrix[3].xz * 7.0);
   float h1 = texelFetch(uNoise, ivec2(mod(id, 256.0)), 0).r, h2 = texelFetch(uNoise, ivec2(mod(id * 3.0 + 17.0, 256.0)), 0).r;
   float beat = abs(fract(uTime * (0.22 + 0.2 * h1) + h2) - 0.5) * 2.0, up = step(0.93, h1) * smoothstep(0.3, 0.8, beat);
-  if (aP == 3.0) transformed = vec3(position.x * 1.1, mix(position.y, 1.75 - position.y * 0.55, up), position.z * mix(1.0, 0.4, up));   // arms: in the lap, or up
+  if (distance((modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz + vec3(0.0, 0.8, 0.0), uCamPos) < 3.0) transformed *= 0.0;   // as the seats
+  else if (aP == 3.0) transformed = vec3(position.x * 1.1, mix(position.y, 1.75 - position.y * 0.55, up), position.z * mix(1.0, 0.4, up));   // arms: in the lap, or up
   transformed.x += (beat - 0.5) * 0.05 * max(0.0, position.y - 0.4);
   if (aP == 1.0 || aP == 3.0) vColor = mix(mix(vec3(0.62, 0.36, 0.23), vec3(0.16, 0.075, 0.04), step(0.5, h2)), vec3(0.36, 0.19, 0.11), step(0.75, h1));
   if (aP == 2.0) vColor = mix(vec3(0.03, 0.04, 0.08), vec3(0.12, 0.11, 0.09), step(0.6, h2));
