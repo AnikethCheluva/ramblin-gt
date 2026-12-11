@@ -284,6 +284,10 @@ Shared named things. The owner sets them; readers must cope with them missing.
   `marta:shift`, not `teleport`). Only `src/marta/doors.js` (names, doors, map lines) loads at boot. `ctx.marta` (missing before the
   first visit) = `{ train: id | null, clock: pinned seconds | null, place(object, pose), onMap(pose, out) }`; a rider's pose has the mode
   `veh:marta_<train>`, the avatar stays in `walk`. `ctx.mapPos` `{ x, z } | null`: where the maps show you while you ride.
+- Mercedes-Benz Stadium inside is the room `stadium` (`src/interiors/stadium.js`, its numbers in `stadium_plan.js`, its shaders,
+  boards and signs in `stadium_look.js`). Field at room y 0 = world 26. Its four doors in `INTERIORS` must equal `GATES` of the
+  plan; `test/stadium.test.js` checks that, walks every floor, and fails if a slit or an edge to fall from appears. `rb.room().extra.field`
+  is the middle of the field, `extra.rows` the rows of seats. At night the room dims in its own shaders, not in `meta.light`, so players stay bright. Our own boards and generic signs only, no club, league or sponsor marks.
 - Chat and names pass `server/moderation.js`. Keep it mild: strong swearing becomes stars, slurs are refused.
 - Save keys in use: look, hour, quality, autoQuality, settings, hotbar, pin, log, pos, guide, hints, games, dining, traditions, rockets,
   teamVehicles, welcome.
