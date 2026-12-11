@@ -753,6 +753,7 @@ export async function build(ctx) {
   for (const q of medians) {
     const y = Math.max(q.yS, q.yN) + 2;
     if (lamps.some((l) => Math.hypot(l.x - q.x, l.z - q.z) < 52) || hits(q.x, q.z, q.x, q.z, 0.3, y - 2, y + 2)) continue;
+    if (every.some((w) => !w.main && close(w, q.x, q.z, w.hw + 0.5) && Math.abs(onWay(w, q.x, q.z) - y + 2) < 2)) continue;   // a ramp runs in the median here
     if ([0, 6, -6].some((d) => { const x = q.x + q.uz * d, z = q.z - q.ux * d; return decks.some((e) => inDeckRing(x, z, e) && e.heightAt(x, z) > y); })) continue;   // no pole through a deck
     lamps.push(q);
   }
