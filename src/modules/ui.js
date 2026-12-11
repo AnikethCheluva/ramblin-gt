@@ -2,7 +2,7 @@
 // compass, minimap, full map, banners, toasts, prompt, panels), Tech Scan, waypoints, touch buttons, UI blips.
 // DOM and 2D canvas only. Text updates run at 4 Hz; per-frame work (minimap blit, overlay transforms) runs in a rAF
 // callback queued after the core's, so overlays line up with the frame just rendered. See AGENTS.md "ctx.ui".
-import { createMapArt, drawMinimap, hexPath, lineMap, playerArrow, MAP_COL } from '../ui/map.js';
+import { createMapArt, drawMinimap, hexPath, lineMap, loopMap, playerArrow, MAP_COL } from '../ui/map.js';
 import { createPlaces, greekLetters } from '../ui/places.js';
 import { RECT } from '../regions/downtown.data.js';
 import CSS from '../ui/style.js';
@@ -40,8 +40,8 @@ const OPEN = ['tech_green', 'tech_tower', 'student_center'];   // can be travell
 const ROOMS = [['tech_tower', 'Tech Tower'], ['culc', 'Clough Commons'], ['student_center', 'Student Center'], ['library', 'Price Gilbert Library', 'crosland_pg'], ['klaus', 'Klaus Building'], ['crc', 'CRC']];   // landmarks/interiors.js
 // Full-map pin colours (Okabe-Ito sky blue and reddish purple: they stay apart for colour-blind players, and each kind
 // also has its own shape).
-const PIN = { collect: '#56B4E9', game: '#CC79A7', station: '#009E73' };
-const PIN_KIND = { collect: 'Collectible', game: 'Minigame', station: 'MARTA station' };
+const PIN = { collect: '#56B4E9', game: '#CC79A7', station: '#009E73', streetcar: '#A6DCFF' };
+const PIN_KIND = { collect: 'Collectible', game: 'Minigame', station: 'MARTA station', streetcar: 'Streetcar' };
 const ACTIONS = [
   [['forward', 'left', 'back', 'right'], 'Move'], [['sprint'], 'Sprint'], [['jump'], 'Jump'], [['down'], 'Descend (Buzz)'],
   [['interact'], 'Interact'], [['inventory'], 'Inventory'], [['logbook'], 'Logbook'], [['transform'], 'Become Buzz'], [['fire'], 'Throw food / Sting'], [['ability'], 'Swarm (Buzz)'],
@@ -166,7 +166,7 @@ const MARKUP = `
     <div class="rb-map-btns"><button data-z="in" title="Zoom in">+</button><button data-z="out" title="Zoom out">−</button><button data-z="me" title="Centre on you">ME</button><button data-z="close" title="Close (M)">CLOSE</button></div>
   </div>
   <div class="rb-map-legend rb-panel">
-    <div class="p"><i style="--c:#EAAA00" class="h"></i>Landmark</div><div class="p"><i style="--c:${PIN.collect}" class="d"></i>Collectible</div><div class="p"><i style="--c:${PIN.game}" class="o"></i>Minigame</div><div class="p"><i style="--c:${PIN.station};width:11px;height:11px;clip-path:polygon(0 0,100% 0,100% 100%,62% 100%,62% 42%,82% 42%,82% 20%,18% 20%,18% 42%,38% 42%,38% 100%,0 100%)"></i>MARTA</div><div class="p rb-lg-mp"><i style="--c:#ffffff" class="t"></i>Player</div>
+    <div class="p"><i style="--c:#EAAA00" class="h"></i>Landmark</div><div class="p"><i style="--c:${PIN.collect}" class="d"></i>Collectible</div><div class="p"><i style="--c:${PIN.game}" class="o"></i>Minigame</div><div class="p"><i style="--c:${PIN.station};width:11px;height:11px;clip-path:polygon(0 0,100% 0,100% 100%,62% 100%,62% 42%,82% 42%,82% 20%,18% 20%,18% 42%,38% 42%,38% 100%,0 100%)"></i>MARTA</div><div class="p"><i style="--c:${PIN.streetcar}" class="l"></i>Streetcar</div><div class="p rb-lg-mp"><i style="--c:#ffffff" class="t"></i>Player</div>
     <div><i style="--c:${MAP_COL.landmark}"></i>Landmark building</div><div><i style="--c:${MAP_COL.greek}"></i>Greek house</div>
     <div><i style="--c:${MAP_COL.campusBld}"></i>Georgia Tech building</div><div><i style="--c:${MAP_COL.campus}" class="l"></i>Campus boundary</div>
   </div>
@@ -1858,12 +1858,14 @@ export async function init(ctx) {
       const lines = s.key === 'five_points' ? 'Red, Gold, Blue and Green Lines' : s.net === 'ns' ? 'Red and Gold Lines' : 'Blue and Green Lines';
       P.push({ x: s.x, z: s.z, t: s.name, min: 0.35, cat: 'station', title: `${s.name} Station`, text: `${lines}. Trains every 2 minutes here, every 5 to 6 in real life.` });
     }
+    const car = ctx.streetcar;   // there once downtown is loaded
+    if (car) for (const q of car.stops) P.push({ x: q.x, z: q.z, t: q.name, min: 0.5, cat: 'streetcar', title: `${q.name} streetcar stop`, text: `Atlanta Streetcar, downtown loop. Next one: ${car.waits(q).map(car.mins).join(', then ')}. Board while its doors are open.` });
     return P;
   }
   ctx.ui.mapPins = gamePins;   // debug / tests: what the full map pins right now
   // Markers the static pins already show (the full map skips them; the minimap and waypoints keep them).
   // The Wreck and the nearest Stinger stop are no places, games or collectibles: not on the full map either.
-  const PINNED = new Set(['scc', 'trad:cake', 'trad:mini', 'trad:t', 'dining:join-nav', 'dining:join-willage', 'wreck', 'stingers:stop', 'marta:stop']);
+  const PINNED = new Set(['scc', 'trad:cake', 'trad:mini', 'trad:t', 'dining:join-nav', 'dining:join-willage', 'wreck', 'stingers:stop', 'marta:stop', 'streetcar:stop']);
   const pinned = (k) => PINNED.has(k) || k.startsWith('game:');
   const FONTS = { d: '700 13px "RB Mono", ui-monospace, monospace', l: '700 12px "RB Mono", ui-monospace, monospace', a: '500 12px "RB Mono", ui-monospace, monospace', g: '700 12px "RB Mono", ui-monospace, monospace', b: '500 12px "RB Mono", ui-monospace, monospace', m: '700 12px "RB Mono", ui-monospace, monospace' };
   const FILL = { d: '#ffffff', l: '#ffffff', a: 'rgba(255,255,255,.8)', g: '#ffffff', b: 'rgba(255,255,255,.66)', m: '#ffffff' };
@@ -1873,6 +1875,7 @@ export async function init(ctx) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     lineMap(g, MAP_LINES, LINE_COLORS, s, ox, oz);
+    if (ctx.streetcar) loopMap(g, ctx.streetcar.line, PIN.streetcar, s, ox, oz);
     const placed = [...(fm.hud || [])];
     const free = (x0, y0, x1, y1) => { for (const r of placed) if (x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]) return false; placed.push([x0, y0, x1, y1]); return true; };
     const text = (x, y, t, f) => { g.font = FONTS[f]; g.lineWidth = 3.5; g.strokeStyle = 'rgba(2,22,42,.92)'; g.strokeText(t, x, y); g.fillStyle = FILL[f]; g.fillText(t, x, y); };
@@ -1933,6 +1936,7 @@ export async function init(ctx) {
       g.strokeStyle = '#001a33'; g.lineWidth = 1.5; g.beginPath();
       if (p.cat === 'collect') { g.fillStyle = PIN.collect; g.moveTo(x, y - 7); g.lineTo(x + 7, y); g.lineTo(x, y + 7); g.lineTo(x - 7, y); g.closePath(); }
       else if (p.cat === 'station') { g.fillStyle = PIN.station; g.rect(x - 6, y - 6, 12, 12); }
+      else if (p.cat === 'streetcar') { g.fillStyle = PIN.streetcar; g.arc(x, y, 4.5, 0, Math.PI * 2); }
       else { g.fillStyle = PIN.game; g.arc(x, y, 6, 0, Math.PI * 2); }
       g.fill(); g.stroke();
       if (p.cat === 'game') { g.fillStyle = '#001a33'; g.beginPath(); g.arc(x, y, 2, 0, Math.PI * 2); g.fill(); }

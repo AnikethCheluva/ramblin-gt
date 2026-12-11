@@ -434,7 +434,16 @@ export async function build(ctx) {
     return true;
   }
   const bodies = list.flatMap((c) => c.half), arr = cars.instanceMatrix.array;
-  let markT = 0;
+  let markT = 0, shown = false;
+  // seconds until each car is at stop s, the next one first; 0 while one stands there
+  const waits = (s, t = now()) => list.map((c) => { const w = ((T[s.i] - (((t - EPOCH - c.late) + (c.k * lap) / CARS) % lap)) % lap + lap) % lap; return w > lap - DWELL ? 0 : w; }).sort((a, b) => a - b);
+  const mins = (w) => (w ? `${Math.ceil(w / 60)} min` : 'now');
+  function arrivals(s, w) {
+    shown = true;
+    const at = (q) => (q ? `${Math.floor(q / 60)}:${String(Math.floor(q % 60)).padStart(2, '0')}` : 'here');
+    ctx.ui.panel('streetcar:stop', `<div class="rb-k"><span style="display:inline-block;width:9px;height:9px;margin-right:6px;background:${C.blue}"></span>Atlanta Streetcar</div><b>${esc(s.name)}</b>`
+      + w.map((q, k) => `<div style="display:flex;justify-content:space-between;gap:12px"><span>${k ? 'Then' : 'Next streetcar'}</span><b>${at(q)}</b></div>`).join(''));
+  }
   function update(dt) {
     const t = now(), cam = camera.position, cw = ctx.state === 'play';
     dt = Math.min(dt, 0.1);
@@ -488,14 +497,16 @@ export async function build(ctx) {
       markT = 0.5;
       let mk = null, d0 = 160;
       if (riding()) { const s = stops[ride.car.next]; mk = { x: s.x, z: s.z, label: `Next stop · ${s.name}`, color: C.blue, kind: 'pin' }; }
-      else if (cw) for (const s of stops) {
+      let here = null;
+      if (!mk && cw) for (const s of stops) {
         const d = Math.hypot(s.x - A.pos.x, s.z - A.pos.z);
-        if (d < d0) { d0 = d; const w3 = Math.min(...list.map((c) => ((T[s.i] - (((t - EPOCH - c.late) + (c.k * lap) / CARS) % lap)) % lap + lap) % lap)); mk = { x: s.x, z: s.z, label: `Streetcar · ${s.name} · ${w3 > lap - DWELL ? 'now' : `${Math.ceil(w3 / 60)} min`}`, color: C.blue, kind: 'pin', range: 160 }; }
+        if (d < d0) { d0 = d; here = s; mk = { x: s.x, z: s.z, label: `Streetcar · ${s.name} · ${mins(waits(s, t)[0])}`, color: C.blue, kind: 'pin', range: 160 }; }
       }
+      if (here && d0 < 60 && !ctx.activity && Math.abs(A.pos.y - here.y) < 8) arrivals(here, waits(here, t)); else if (shown) { shown = false; ctx.ui.panel('streetcar:stop', null); }
       if (mk) ctx.markers.set('streetcar:stop', mk); else ctx.markers.delete('streetcar:stop');
     }
   }
-  const api = game.streetcar = { update, bodies, cars: list, stops, ride, pose, lap, skew: 0, stats: { west: west.tris, east: east.tris, half: B.tris, poles: poles.length } };   // skew: seconds added to the clock (tests)
+  const api = game.streetcar = { update, line: LOOP, waits, mins, bodies, cars: list, stops, ride, pose, lap, skew: 0, stats: { west: west.tris, east: east.tris, half: B.tris, poles: poles.length } };   // skew: seconds added to the clock (tests)
   return group;
 }
 
