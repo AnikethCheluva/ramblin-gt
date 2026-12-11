@@ -430,7 +430,7 @@ function decode(w, terrain) {
     const f = ROAD_FIX[r.id] || {}, bl = f.bl ?? (r.bl || 0), pk = r.pk || 0, cy = r.cy || 0;
     return {
       id: r.id, kind: r.k, name: r.n || '', width: f.w ?? r.w * 0.1, pts: m(r.p), surface: r.s || '', bridge: !!r.br,
-      tunnel: !!r.tn, low: !!r.lo, layer: r.ly || 0, lanes: f.ln ?? (r.ln || 0), oneway: !!r.ow, footway: r.fw || '',
+      tunnel: !!r.tn, low: !!r.lo, closed: !!r.cl, layer: r.ly || 0, lanes: f.ln ?? (r.ln || 0), oneway: !!r.ow, footway: r.fw || '',
       // An odd count with no split tagged and no centre turn lane: the extra lane runs forward.
       lanesBack: f.lb ?? (r.lb || (!r.ow && !r.tw && r.ln > 2 && r.ln % 2 ? r.ln >> 1 : 0)), bike: bl, park: pk, marking: r.cm || '',
       // Two-way left-turn lane in the middle; turn lanes by OSM ('l|-|tr', left to right, forward and backward); mph.

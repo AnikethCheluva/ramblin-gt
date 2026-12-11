@@ -573,7 +573,8 @@ if DT:     # Andrew Young Blvd's last block to Spring St as the rest of it; Stat
     # International Plaza: grey concrete walks in a grid, red-brown paving along its east and south sides (aerials)
     STREET_ID.update({**{"w" + i: {"s": "concrete"} for i in ("668112842", "668112844", "668112847", "668112848", "668112849", "668112854", "1292706037",
         "1545305917", "1545305919", "1545305921", "1545305923")}, **{"w" + i: {"s": "paving_stones"} for i in ("311534094", "1378133507", "1378133508")}})
-    STREET_ID.update({"w1040543348_1": {"_wt": 9.1, "pk": 2}, "w562444411": {"k": "unclassified"}, "w1545451832": {"k": "unclassified"}})
+    STREET_ID.update({"w1040543348_1": {"_wt": 9.1, "pk": 2}, "w562444411": {"k": "unclassified"}, "w1545451832": {"k": "unclassified"}, "w9258033": {"s": "paving_stones"},
+                      "w562648383": {"s": "concrete"}, "w623089490": {"s": "concrete"}})   # (the ramps off Ted Turner Dr's viaduct are concrete as it is)
 SPLIT_ID = {234900122: 91.7, 750019484: -60}   # cut in two this far along (negative: from the end); the second piece is id + "b"
 # A sidewalk redrawn as the shared path GT built in 2024 from the end of the track past Groseclose and the ISyE Annex to
 # Regents Dr (traced from the July 2024 phase plan, about 2 m): its line and width.
@@ -650,6 +651,8 @@ for key, e in ways.items():
                 rd["ly"] = int(num(t["layer"])) * (-1 if str(t["layer"]).startswith("-") else 1)
             rails.append(rd)
         continue
+    if DT and hw == "construction" and ("footway" in t or t.get("name") in ("Alabama Street Southwest", "Broad Street Southwest")):
+        hw = t.get("construction") or "tertiary"     # closed round Five Points while the station is rebuilt, but paved as before
     if not hw or hw in ("proposed", "construction", "elevator", "corridor", "raceway", "abandoned", "razed"):
         continue
     if t.get("indoor") == "yes" or (t.get("level", "0").lstrip("-").replace(".", "").isdigit() and float(t.get("level", "0").split(";")[0]) < 0):
@@ -735,6 +738,8 @@ for key, e in ways.items():
             rd["xs"] = 1
         if t.get("crossing:island") == "yes":
             rd["ci"] = 1
+    if DT and t.get("highway") == "construction" and t.get("access") == "no":
+        rd["cl"] = 1                     # closed to cars
     for src, dst in (("name", "n"), ("surface", "s"), ("footway", "fw"), ("traffic_calming", "tc")):
         if t.get(src):
             rd[dst] = t[src]
@@ -1129,6 +1134,16 @@ if DT:
     for a in world["areas"]:    # OSM still has these as building sites: the plazas of Centennial Yards (open since June 2026) and of Grady's Correll Pavilion
         if a["id"] in ("w1458176290", "w270880931"):
             a["k"] = "plaza"
+        if a["id"] in ("w265352601", "w800872817", "w800872821", "w800872831"):     # Peachtree Fountains Plaza is a park in OSM; it is paved in brick
+            a.update(k="plaza", tg="paving_stones")
+        if a["id"] in ("w800872818", "w800872819", "w800872820"):     # its basins and the court's are built (fountains() in src/landmarks/marta.js)
+            a.update(k="plaza", tg="paving_stones")
+    # Not in OSM, outlines after the aerial: the plazas round Five Points station and the brick of Upper Alabama Street.
+    for n, (t, r) in enumerate([
+            ("", [5507, 22405, 5560, 22335, 5690, 22185, 5808, 22082, 6093, 21843, 6170, 21900, 6210, 21990, 5990, 22225, 5755, 22557, 5590, 22815, 5390, 22680, 5440, 22540]),
+            ("", [4876, 22372, 5358, 22690, 5590, 22815, 5890, 23210, 5653, 23546, 5490, 23465, 4920, 23110, 4780, 22970, 4870, 22460]),
+            ("paving_stones", [5990, 23890, 6660, 24340, 6580, 24460, 5900, 24020])]):
+        world["areas"].append({"id": "dt_plaza%d" % n, "k": "plaza", "r": r, **({"tg": t} if t else {})})
     world.update(region="downtown", core=list(DOWNTOWN), outer=None, terrain=None, campus=[], decks=STREETS["decks"])
     put("downtown.json", json.dumps(world, separators=(",", ":"), ensure_ascii=False).encode())    # to read and to test; not downloaded
     print("downtown", {k: len(v) for k, v in world.items() if isinstance(v, list)})

@@ -893,7 +893,7 @@ export async function init(ctx) {
   // Rail tracks (bake.py kind 'rail'): kept out of every road pass; painted into the cover (paintRails) and laid as
   // ribbons in the fine region (rail beds below). Rail bridges get decks in the OSM bridge pass.
   const RD = W.roads.filter((r) => r.kind !== 'rail' && !NOT_DRAWN.has(r.id));
-  if (DK) for (const r of W.roads) if (r.bridge) for (let i = 0; i < r.pts.length; i += 2) if (DK.on(r.pts[i], r.pts[i + 1])) r.bridge = false;   // on or under a deck: no bridge of its own
+  if (DK) for (const r of W.roads) if (r.bridge) for (let i = 0; i < r.pts.length; i += 2) if (DK.on(r.pts[i], r.pts[i + 1])) { r.bridge = false; r.onDeck = true; }   // on or under a deck: no bridge of its own
   const RAILS = W.roads.filter((r) => r.kind === 'rail' && !r.tunnel && !ctx.suppress.has(r.id));
   const group = new THREE.Group();
   group.name = 'ground';
@@ -2712,11 +2712,12 @@ export async function init(ctx) {
       const ow = e.w1 === hw ? e.w2 : e.w1;
       cuts.push([o.s, paved ? ow + 0.5 : ow + filletR(hw, ow) - 2]);   // curb back in full where the curb return ends
       // Two walks that part at a sharp angle (a Y, so neither end is trimmed) lie over each other for longer: no pattern as far as that goes.
-      if (paved) for (const sg of [-1, 1]) {
+      // In downtown's odd-angled junctions the same for two streets, else the edge of each runs across the other.
+      if (paved || REG) for (const sg of [-1, 1]) {
         const i = o.node * 2, j = i + sg * 2, dx = P[j] - P[i], dz = P[j + 1] - P[i + 1], l = Math.hypot(dx, dz);
         if (l) for (const [x, z, w] of e.dir) {
-          const q = styles.get(w), c = (dx * x + dz * z) / l, R = Math.min(25, (q.hw + hw * c) / Math.sqrt(Math.max(1 - c * c, 1e-3))) / 2;
-          if (w !== r && q.layer === st.layer && c > 0) cuts.push([o.s + sg * R, R]);
+          const q = styles.get(w), c = (dx * x + dz * z) / l, R = Math.min(25, (q.hw + hw * c) / Math.sqrt(Math.max(1 - c * c, 1e-3)) + (paved ? 0 : 3)) / 2;
+          if (w !== r && q.layer === st.layer && c > (paved ? 0 : 0.6) && (paved || (q.vehicle && c < 0.95))) cuts.push([o.s + sg * R, R]);
         }
       }
     }
@@ -2786,6 +2787,13 @@ export async function init(ctx) {
           if (sg < 0) lo = -e / kk; else hi = e / kk;
         }
         if (hi - lo < 0.5) { const { d, q } = nearVeh(o.x, o.z); gone = d < -0.3 && Math.abs((q[2] - q[0]) * o.tx + (q[3] - q[1]) * o.tz) > 0.9 * Math.hypot(q[2] - q[0], q[3] - q[1]); lo = -hw; hi = hw; }
+      }
+      // Nor past the edge of a deck, through its parapet: only the part on the side the walk belongs to.
+      if (DK && !storey && !st.vehicle && !zebra && !steps && !on && !gone) {
+        const up = r.onDeck || DK.on(o.x, o.z), off = (e) => { const x = o.x + sx * e * kk * o.m, z = o.z + sz * e * kk * o.m; return DK.on(x, z) !== up && DK.over(x, z) - DK.low(x, z) > 0.6; };
+        while (lo < hi && off(lo)) lo += 0.15;
+        while (hi > lo && off(hi)) hi -= 0.15;
+        gone = hi - lo < 0.5;
       }
       const cr = (cw * kk * o.m * (hi - lo)) / (2 * hw);   // the step to the next profile vertex across
       const flush = st.vehicle && jf > 0 && !on ? [-1, 1].map((sg) => onStreet(r, o.x + sx * sg * (hw * kk + 0.15) * o.m, o.z + sz * sg * (hw * kk + 0.15) * o.m)) : null;
@@ -3288,6 +3296,8 @@ export async function init(ctx) {
           if (drop && crossThrough(x0, z0, hh)) { x0 += (x1 - x0) * f; z0 += (z1 - z0) * f; }
           else if (drop && crossThrough(x1, z1, hh)) { x1 -= (x1 - x0) * f; z1 -= (z1 - z0) * f; }
         }
+        // Civic Center station's sidewalks (src/landmarks/marta.js) lie beside West Peachtree St's deck
+        if (d.id === 'w38976074' && Math.min(z0, z1) > (x0 < 910 ? 856 : 869) && Math.max(z0, z1) < (x0 < 910 ? 950 : 965.3)) continue;
         const h0 = h(x0, z0), h1 = h(x1, z1), hh = Math.max(h0, h1);
         // along the real deck the plaza's edges are its planters and fence (fifth_street_bridge.js): collision only
         const tm = ((x0 + x1) / 2 - d.cx) * d.dx + ((z0 + z1) / 2 - d.cz) * d.dz;

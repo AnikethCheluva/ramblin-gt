@@ -262,8 +262,8 @@ export function halls(ctx, key) {
     use({ ...st, n: 0, surf: SIGN, trim: hex, sp: st.surf });
     const y0 = y - cap * 0.25, s0 = s - cap * 0.25;
     // text reads left to right for someone facing the wall: against a -> b
-    if (up) k.quad([P(s0, y), P(s0, y + w), P(s0 + H, y + w), P(s0 + H, y)], [nx, 0, nz], [[0, t.v0], [t.u1, t.v0], [t.u1, t.v1], [0, t.v1]]);
-    else k.quad([P(s, y0), P(s + w, y0), P(s + w, y0 + H), P(s, y0 + H)], [nx, 0, nz], [[t.u1, t.v0], [0, t.v0], [0, t.v1], [t.u1, t.v1]]);
+    if (up) k.quad([P(s0, y), P(s0, y + w), P(s0 + H, y + w), P(s0 + H, y)], [nx, 0, nz], [[t.u0, t.v0], [t.u1, t.v0], [t.u1, t.v1], [t.u0, t.v1]]);
+    else k.quad([P(s, y0), P(s + w, y0), P(s + w, y0 + H), P(s, y0 + H)], [nx, 0, nz], [[t.u1, t.v0], [t.u0, t.v0], [t.u0, t.v1], [t.u1, t.v1]]);
     return w;
   }
 
@@ -288,7 +288,7 @@ export function halls(ctx, key) {
   return { ...k, use, facade, plate, vault, disc, hip, prism, roof, block, solid, slab, fence, stair, ribs, band, tilt, gable, sign, collide, finish, plain, get pad() { return k.pad; } };
 }
 
-// ------------------------------------------------------------------ sign atlas: 32 rows of white text
+// ------------------------------------------------------------------ sign atlas: 32 rows of white text, each filled from the left
 const SN = 1024, ROW = 32, PX = 20;       // canvas size, row height, cap height in pixels
 let signs = null;
 function atlas(ctx) {
@@ -297,20 +297,22 @@ function atlas(ctx) {
   cv.width = cv.height = SN;
   const tex = new ctx.THREE.CanvasTexture(cv);
   tex.anisotropy = 4;
-  return (signs = { g: cv.getContext('2d'), tex, row: 0, rows: new Map() });
+  return (signs = { g: cv.getContext('2d'), tex, x: 0, row: 0, rows: new Map() });
 }
 function writeSign(ctx, text) {
   const s = atlas(ctx), old = s.rows.get(text);
   if (old) return old;
-  const y = (s.row++ % (SN / ROW)) * ROW;
   s.g.font = `700 ${PX / 0.72}px "Helvetica Neue", Helvetica, Arial, sans-serif`;
   s.g.textBaseline = 'alphabetic'; s.g.fillStyle = '#fff';
   const w = Math.min(SN, Math.ceil(s.g.measureText(text).width) + 8);
-  s.g.fillText(text, 4, y + PX + 5, SN - 8);
+  if (s.x + w > SN) { s.x = 0; s.row++; }
+  const x = s.x, y = (s.row % (SN / ROW)) * ROW;
+  s.x += w;
+  s.g.fillText(text, x + 4, y + PX + 5, SN - 8);
   s.tex.needsUpdate = true;
   // 1.5 cap heights tall, baseline a quarter cap above the bottom; canvas y runs down, texture v up
   const bot = y + 5 + PX * 1.25, top = bot - PX * 1.5;
-  const t = { w: w / PX, u1: w / SN, v0: 1 - bot / SN, v1: 1 - top / SN };
+  const t = { w: w / PX, u0: x / SN, u1: (x + w) / SN, v0: 1 - bot / SN, v1: 1 - top / SN };
   s.rows.set(text, t);
   return t;
 }
@@ -393,7 +395,7 @@ if (surf == 4) {
     emissive += wc * mix(farLit, lit * pane * (0.34 + 0.42 * hash2(cell + 23.0)), fine) * uNight;
   }
 }
-if (vF.z < 0.5) emissive += albedo * max(vS.y - 1.0, 0.0) * uNight;`,
+emissive += albedo * max(vS.y - 1.0, 0.0) * uNight;`,
   });
   return MAT;
 }
