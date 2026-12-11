@@ -129,7 +129,7 @@ export async function init(ctx) {
         `${touch ? 'Tap' : 'Press a number for'} the rocket bike, Buzz, the Wreck or the trike. Collect more cars and rockets for your garage.`,
         `${touch ? 'Tap the gold button' : `Press ${key('interact')}`} at doors, cars and trains.`,
         `${touch ? 'Tap the small map, top right' : `${key('map')} for the map`}. Pick a place and follow the waypoint.`],
-      ['Meet people', `<div class="rb-wl-chat"><div class="rb-wl-strip"><span>Chat</span><span><i class="rb-hexi"></i>Online</span><span>Party</span></div><div class="rb-wl-say"><span><b>Alex</b>: race you to Tech Tower</span></div><div class="rb-wl-say"><b>Alex</b><em>Mute</em><em>Report</em></div></div><div class="rb-wl-ask">${touch ? cap('USE') : `<span class="rb-key">${name('interact')}</span>`}Ride with Alex</div>`, '',
+      ['Meet people', `<div class="rb-wl-chat"><div class="rb-wl-strip"><span>Chat</span><span><i class="rb-hexi"></i>Online</span><span>Party</span></div><div class="rb-wl-say"><span><b>Alex</b>: race you to Tech Tower</span></div><div class="rb-wl-say"><b>Alex</b><em>Mute</em><em>Report</em></div></div><div class="rb-wl-ask">${touch ? btn('Ride with Alex', ' rb-btn-p') : `<span class="rb-key">${name('interact')}</span>Ride with Alex`}</div>`, '',
         'Online you share the campus with other players. If it is full you play alone, and the game tells you when there is room.',
         `${touch ? 'Tap Chat to write.' : `${listed('Chat')} to chat.`} ${touch ? 'Tap' : 'Click'} a name to mute or report.`,
         `${touch ? 'Tap the gold button' : key('interact')} at someone's Wreck or team car to ride along.`],
