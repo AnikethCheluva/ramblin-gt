@@ -60,6 +60,7 @@ export default String.raw`
 
 /* menus: a numbered hex index spine; hover, focus and the open item fill the cell with honey */
 .rb-mi[hidden] { display: none; }
+a.rb-mi { text-decoration: none; }
 .rb-menu { display: flex; flex-direction: column; padding: 12px 0 8px; pointer-events: auto; }
 .rb-mi { position: relative; display: flex; align-items: center; gap: 14px; min-height: 44px; padding: 8px 22px 8px 16px; font-size: 16px; font-weight: 600;
   letter-spacing: .14em; text-transform: uppercase; color: var(--rb-t2); transition: color .12s, background .12s; }
@@ -735,4 +736,5 @@ body:has(.rb-root:is([data-sheet], [data-overlay="log"])) #credit { display: non
 .rb-rm .rb-wipe-c::before, .rb-rm .rb-wipe-c::after { display: none; }
 .rb-rm .rb-perch .rb-bee::before { animation: none; transform: scaleY(.36); }
 @keyframes rbfade { 0%, 100% { opacity: 0; } 40%, 60% { opacity: 1; } }
+@media (orientation: portrait) and (max-width: 760px) and (max-height: 760px) { .rb-title .rb-tele { display: none; } }   /* the menu needs the room */
 `;

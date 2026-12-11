@@ -278,7 +278,9 @@ Shared named things. The owner sets them; readers must cope with them missing.
   `veh:marta_<train>`, the avatar stays in `walk`. `ctx.mapPos` `{ x, z } | null`: where the maps show you while you ride.
 - Chat and names pass `server/moderation.js`. Keep it mild: strong swearing becomes stars, slurs are refused.
 - Save keys in use: look, hour, quality, autoQuality, settings, hotbar, pin, log, pos, guide, hints, games, dining, traditions, rockets,
-  teamVehicles.
+  teamVehicles, welcome.
+- `ctx.welcome` (welcome.js): the five pages for a new player. `open()` shows them, `due` says that Play will. They read their
+  keys from `input.KEYMAP` and from the Controls sheet (`ctx.ui.controls`): change a key there and the pages follow.
 - `ctx.wreck` (wreck.js): `{ object, pos, yaw, speed, occupied, park(pos, yaw) }`.
 - `ctx.buzz` (buzz.js): `{ active, carry(object3d), drop() -> object3d | null, carrying }`. `carry` reparents the
   object under Buzz (it dangles below); `drop` hands it back, detached.

@@ -23,6 +23,7 @@ const $ = (id) => document.getElementById(id);
 // Modules load in this order. Each file exports `async init(ctx)` returning `{ update(dt) }` or nothing.
 const MODULES = [
   ['ui', () => import('./modules/ui.js')],
+  ['welcome', () => import('./modules/welcome.js')],
   ['ground', () => import('./modules/ground.js')],
   ['buildings', () => import('./modules/buildings.js')],
   ['landmarks', null],

@@ -39,7 +39,10 @@ export async function init(ctx) {
   const names = new Map();
   let myName = '';
   try { myName = localStorage.getItem('rb-name') || ''; } catch {}
-  if (!myName) myName = 'Jacket ' + String(1000 + Math.floor(Math.random() * 9000));
+  if (!myName) {
+    myName = 'Jacket ' + String(1000 + Math.floor(Math.random() * 9000));
+    try { localStorage.setItem('rb-name', myName); } catch {}
+  }
   // The server drops a name that comes within 1 s of the last one, so the latest is sent 1.5 s after it.
   let nameAt = -1e9, nameT = 0;
   function sendName() {

@@ -116,6 +116,7 @@ const MARKUP = `
       <button class="rb-mi" data-act="settings"><span class="rb-mi-i"></span>Settings</button>
       <button class="rb-mi" data-act="controls"><span class="rb-mi-i"></span>Controls</button>
       <button class="rb-mi" data-act="credits"><span class="rb-mi-i"></span>Credits</button>
+      <a class="rb-mi" href="https://forms.gle/U9mmymByerStxT8Z6" target="_blank" rel="noopener"><span class="rb-mi-i"></span>Contribute</a>
     </div><div class="rb-orbit" aria-hidden="true"></div></div>
   </div>
   <div class="rb-tele rb-panel">
@@ -610,7 +611,7 @@ export async function init(ctx) {
   let wipe = null;
   function wipeToPlay() {
     if (wipe) return;
-    sfx.select(); input.requestLock();
+    sfx.select(); if (!ctx.welcome?.due) input.requestLock();   // the welcome pages want the mouse
     const n = phoneish() ? 16 : 30;
     let bees = '';
     for (let i = 0; i < n; i++) {
@@ -1064,7 +1065,7 @@ export async function init(ctx) {
     const f = document.activeElement;
     if ((e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') && f && f.tagName === 'BUTTON' && root.contains(f)) { e.preventDefault(); f.click(); return; }
     if (!menu) return;
-    const btns = [...menu.querySelectorAll('button')], n = btns.length;
+    const btns = [...menu.querySelectorAll('button:not([hidden]), a[href]')], n = btns.length;
     if (modal && /^Digit[1-9]$/.test(e.code)) { const b = btns[+e.code.slice(5) - 1]; if (b) b.click(); return; }
     const dir = e.code === 'ArrowDown' || e.code === 'KeyS' ? 1 : e.code === 'ArrowUp' || e.code === 'KeyW' ? -1 : 0;
     if (!dir || !n) return;
@@ -1130,6 +1131,7 @@ export async function init(ctx) {
     hasMenus: true,
     banner(title, sub = '', ms = 3500) { showBanner(title, sub, ms, '', false); },
     toast(text, ms = 2500) {
+      if (ctx.welcome?.hold(text, ms)) return;
       const t = el('div', 'rb-toast rb-panel', toastsBox, String(text ?? ''));
       while (toastsBox.children.length > (vh < 520 ? 2 : 3)) toastsBox.firstChild.remove();
       placeToasts();
@@ -1208,6 +1210,7 @@ export async function init(ctx) {
     sfx.select(); guideTick();
   }
   function guideEnd() { guide.done = true; ctx.save.set('guide', guide); ctx.ui.panel('guide', null); }
+  ctx.on('welcome:read', guideEnd);
   function guideTick() {   // 4 Hz in play
     if (guide.done) return;
     const p = ctx.avatar.pos, d = Math.hypot(p.x - walkX, p.z - walkZ);
@@ -1636,6 +1639,7 @@ export async function init(ctx) {
         <div class="rb-note">Fuel only burns with the engine on. Empty, it coasts and falls; the parachute opens near the ground. It refuels after landing.</div></section>`;
     body.innerHTML = touch() ? tc + mp + kb + rk : kb + mp + rk + tc;
   }
+  ctx.ui.controls = buildControls;   // welcome.js reads the keys of this table
   function buildCredits(body) {
     body.innerHTML = `<div class="rb-credits"><section>
       <p><b>GT Simulator</b>: Georgia Tech at 1:1.</p>
