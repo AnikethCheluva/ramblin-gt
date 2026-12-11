@@ -36,7 +36,7 @@ varying vec4 vJ;   // across, height share, height in metres, seed
 varying vec3 vC;
 float beat(float t) { float f = fract(t); return 4.0 * f * (1.0 - f); }   // thrown up and falling back
 float height(float x, float r, float a, float t) {
-  if (t < 0.0) return 0.75 + 0.6 * beat(uNow * 0.22 + r * 0.2) * step(0.2, fract(uNow * 0.031 + r * 0.37));   // between the shows
+  if (t < 0.0) return 1.0 + 0.9 * beat(uNow * 0.22 + r * 0.2) * step(0.2, fract(uNow * 0.031 + r * 0.37));   // between the shows
   float w;
   if (t < 9.0) w = 3.2 * smoothstep(r * 1.4, r * 1.4 + 1.2, t);                                  // ring after ring
   else if (t < 21.0) w = 1.0 + 3.6 * pow(max(0.0, sin(a * 2.0 - t * 2.6 + r)), 2.0);             // two crests run round each ring
@@ -48,10 +48,10 @@ float height(float x, float r, float a, float t) {
 }`,
     vertexMain: /* glsl */ `
 float t = position.y, sd = fract(aJet.w * 7.31 + aJet.z * 0.37);
-float h = height(aJet.x, aJet.z, aJet.w, uShow) * (0.93 + 0.14 * vnoise(vec2(uNow * 3.0 + sd * 90.0, aJet.z * 9.0)));
+float h = height(aJet.x, aJet.z, aJet.w, uShow) * (0.84 + 0.2 * fract(sd * 5.7)) * (0.93 + 0.14 * vnoise(vec2(uNow * 3.0 + sd * 90.0, aJet.z * 9.0)));
 vec3 foot = vec3(aJet.x, ${FLOOR.toFixed(2)}, aJet.y);
 vec2 side = normalize(vec2(foot.z - uCamPos.z, uCamPos.x - foot.x) + 1e-4);
-float w = 0.03 + 0.035 * h * t + 0.05 * smoothstep(0.3, 0.9, t) * min(h, 2.0) + 0.2 * smoothstep(0.2, 0.0, t) * min(h * 0.5, 1.0);   // a thin column, a loose head, the splash
+float w = (0.7 + 0.7 * fract(sd * 11.3)) * (0.05 + 0.035 * h * t) + (0.08 + 0.05 * min(h, 4.0)) * smoothstep(0.4, 0.9, t) + 0.22 * smoothstep(0.2, 0.0, t) * min(h * 0.5, 1.0);   // a column, each of its own thickness, a head of drops, the splash
 transformed = foot + vec3(side.x * position.x * w, h * t, side.y * position.x * w);
 objectNormal = vec3(0.0, 1.0, 0.0);
 vJ = vec4(position.x, t, h, sd);
@@ -61,10 +61,10 @@ vC = uShow < 0.0 ? vec3(0.75, 0.85, 1.0) : 0.55 + 0.45 * cos(6.2832 * (q * 0.21 
     fragmentMain: /* glsl */ `
 float run = vJ.y * vJ.z;
 float d = vnoise(vec2(vJ.x * 1.6 + vJ.w * 40.0, run * 4.0 - uTime * 13.0)) * 0.5 + vnoise(vec2(vJ.x * 4.0 - vJ.w * 60.0, run * 11.0 - uTime * 17.0)) * 0.5;
-float edge = 1.0 - vJ.x * vJ.x, loose = smoothstep(0.1, 0.9, vJ.y);   // solid at the nozzle, drops at the top
-alpha = edge * smoothstep(-0.02, 0.22, vJ.y) * mix(0.8, smoothstep(0.42, 0.62, d) * 0.9, loose) * (1.0 - smoothstep(0.75, 1.0, vJ.y + 0.3 * (d - 0.5)));
-albedo = vec3(0.86, 0.91, 0.94) * (0.8 + 0.4 * d);
-emissive = vC * uNight * (1.5 - 1.1 * vJ.y);
+float edge = min(1.0, 2.2 * (1.0 - vJ.x * vJ.x)), loose = smoothstep(0.1, 0.9, vJ.y);   // solid at the nozzle, drops at the top
+alpha = edge * smoothstep(-0.02, 0.22, vJ.y) * mix(0.97, smoothstep(0.34, 0.54, d), loose) * (1.0 - smoothstep(0.82, 1.0, vJ.y + 0.3 * (d - 0.5)));
+albedo = vec3(0.94, 0.97, 1.0) * (0.84 + 0.3 * d);   // white with air
+emissive = vec3(0.16, 0.17, 0.18) * (1.0 - uNight) + vC * uNight * (1.5 - 1.1 * vJ.y);
 if (alpha < 0.02) discard;`,
   });
   const mesh = new THREE.Mesh(g, mat);

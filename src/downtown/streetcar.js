@@ -95,6 +95,7 @@ export async function build(ctx) {
   // ---------------------------------------------------------------- geometry
   function Shape() {
     const p = [], n = [], c = [], s = [], lin = {};
+    let tris = 0;
     const col = (h) => (lin[h] ||= look.linV(h));
     // a quad a b c d, seen counter-clockwise; uv: [u0, v0, u1, v1] over a-b and a-d; door: how far it slides (m, sign: side)
     const quad = (q, h, kind = PAINT, uv = null, door = 0) => {
@@ -116,10 +117,12 @@ export async function build(ctx) {
       const pt = (e, i, j) => [e[0] + u[0] * i + v[0] * j, e[1] + u[1] * i + v[1] * j, e[2] + u[2] * i + v[2] * j];
       for (const [i0, j0, i1, j1] of [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]]) quad(sg > 0 ? [pt(a, i0, j0), pt(a, i1, j1), pt(b, i1, j1), pt(b, i0, j0)] : [pt(a, i1, j1), pt(a, i0, j0), pt(b, i0, j0), pt(b, i1, j1)], h);
     };
-    return { quad, box, rod, get tris() { return p.length / 9; }, done() {
+    return { quad, box, rod, get tris() { return tris; }, done() {
       const g = new THREE.BufferGeometry();
       for (const [k, a, m] of [['position', p, 3], ['normal', n, 3], ['color', c, 3], ['aS', s, 3]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, m));
       g.computeBoundingSphere(); g.computeBoundingBox();
+      tris = p.length / 9;
+      p.length = n.length = c.length = s.length = 0;   // copied; the running cars keep this function's scope alive
       return g;
     } };
   }
@@ -166,6 +169,15 @@ export async function build(ctx) {
     ctx.treeless.push(new Float32Array(q.flatMap((v) => [v[0], v[2]])));   // no lamp, tree or bin in the cars' way
     a = b;
     await rest();
+  }
+  // East of downtown no street is drawn under the track: Edgewood and Auburn Avenues, the track in their right lane.
+  const ROAD = [[-10.2, '#A9A59B'], [-8.2, '#57585B'], [-4.8, '#57585B'], [-1.95, '#C9A23A'], [-1.8, '#57585B'], [-1.4, ''], [1.4, '#57585B'], [4, '#A9A59B'], [6, '']];
+  for (let i = 0, row = null; i <= N; i += 2) {
+    await rest();
+    const on = in2(i) === east;
+    const to = on && ROAD.map(([o]) => { const p = side(i, o, 0); p[1] = clamp(top(p[0], p[2]), Y[at(i)] - 0.8, Y[at(i)] + 0.8) + 0.05; return p; });
+    if (row && to) for (let k = 0; k < ROAD.length - 1; k++) if (ROAD[k][1]) east.quad([row[k], row[k + 1], to[k + 1], to[k]], ROAD[k][1]);
+    row = to;
   }
   // poles on the pavement: the first free place 2.2 to 8 m beside the track, its kerb side first
   const solid = (x, z, y) => { for (const p of game.collide.shapesAt(x, z)) if (p.top > y + 1 && p.bottom < y + 3) return true; return false; };

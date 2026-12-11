@@ -224,7 +224,7 @@ export function towers(ctx, k) {
       const tab = NS[s], sg = s ? 1 : -1, pt = (i, j) => { const x = X0 + (X1 - X0) * i / N; return [x, tab[j][0], Z[s] + sg * tab[j][1] * out(x, s)]; };
       for (let i = 0; i < N; i++) for (let j = 0; j + 1 < tab.length; j++) {
         const a = pt(i, j + 1), b = pt(i + 1, j + 1), c = pt(i + 1, j), d = pt(i, j), v = (p) => p[1] - 41.7 + 0.4;
-        const blank = tab[j][0] < 95 && (s ? i < 10 : i >= 10) && tab[j][0] > 55;
+        const blank = tab[j][0] < 95 && (s ? i < 10 : i >= 10);
         if (blank) style(K.RIB, shell, 4.15); else style(K.WIN, win.w, win.row + 0.3);
         const ux = b[0] - a[0], uz = b[2] - a[2], wy = d[1] - a[1], wz = d[2] - a[2], nn = [-uz * wy, 0, ux * wy].map((q) => q * sg); nn[1] = -(ux * wz) * sg; const l = Math.hypot(...nn);
         k.quad([a, b, c, d], nn.map((q) => q / l), [[i * 4.15, v(a)], [i * 4.15 + 4.15, v(b)], [i * 4.15 + 4.15, v(c)], [i * 4.15, v(d)]]);
@@ -252,7 +252,7 @@ export function towers(ctx, k) {
     body(grow(r, -4.5), 36, 47, lobby('#4E4641', '#39424A', 9, 10.3), null); lid(r, 47, '#2B2927', false);
     body(r, 47, 169.4, st, null); wall(r, 169.4, 175.8, PLAIN('#34302D')); lid(r, 175.8, '#4A4744'); solid(r, 175.8, 169);
     piers(r, 10.3, 0.9, 0.35, 36, 169.4, '#453E39', { stop: true });
-    for (const i of [0, 2]) { style(K.SCREEN, '#1E66C8', 1.1); const L = k.edge(r, i).L; k.panel(r, i, -0.6, L + 0.6, 169.6, 175.7, 0.5); const e = k.edge(r, i); style(K.SIGN, '#FFFFFF', 1.6); k.text("GEORGIA'S OWN CREDIT UNION", e.x + e.tx * L / 2 + e.tz * 0.62, 172.6, e.z + e.tz * L / 2 - e.tx * 0.62, [-e.tx, -e.tz], 2.5); }
+    for (const i of [0, 2]) { style(K.SCREEN, '#1E66C8', 1.1); const L = k.edge(r, i).L; k.panel(r, i, -0.6, L + 0.6, 169.6, 175.7, 0.5); const e = k.edge(r, i); style(K.SIGN, '#FFFFFF', 1.6); k.text("GEORGIA'S OWN CREDIT UNION", e.x + e.tx * L / 2 + e.tz * 0.62, 172.6, e.z + e.tz * L / 2 - e.tx * 0.62, [-e.tx, -e.tz], 2.05); }
   }
   {   // 34 Peachtree: silver bands
     const r = plan('o281'), st = F('#C6CDD3', { bw: 1.5, fh: 3.75, wh: 2.15, sill: 1.1, glass: '#60707C', fr: '#E6E9EC', mir: 0.42, lit: 0.2 });
@@ -377,10 +377,11 @@ export function towers(ctx, k) {
     body(r, 28, 139.1, st, '#A9ABA9', { own, v0: 36 });
     for (let i = 0; i < 4; i++) if (!ends.includes(i)) for (const [a, b] of [[42, 68], [73, 99], [104, 130]]) { style(K.WIN, '#1F3B47', teal + 0.4); k.panel(r, i, 4, k.edge(r, i).L - 4, a, b, 0.2); }
     style(K.RIB, '#DAD6D4', 1.8); const g = grow(r, -2.5); k.walls(g, 139.1, 146.5); lid(g, 146.5, '#A9ABA9'); solid(g, 146.5, 139);
-    const store = ccw([323, 2246, 363, 2272, 324, 2333, 308, 2343, 264, 2335]), link = ccw([264, 2335, 324, 2333, 360, 2357, 400, 2383, 392, 2398, 359, 2397]), glass = ccw([439, 2310, 483, 2336, 482, 2343, 417, 2441, 386, 2424, 391, 2413, 384, 2408, 410, 2367, 405, 2364]);
+    const store = ccw([323, 2246, 363, 2272, 324, 2333, 308, 2343, 264, 2335]), link = ccw([264.4, 2335.2, 323.7, 2333.4, 376.3, 2367.7, 361, 2392.8, 358.2, 2397.5]), span = ccw([376.3, 2367.7, 376.3, 2370.6, 397.9, 2384.7, 388.7, 2399, 365.6, 2384.9]), under = Math.max(ctx.heightAt(385, 2377), ctx.heightAt(372, 2397)) + 7.5, glass = ccw([439, 2310, 483, 2336, 482, 2343, 417, 2441, 386, 2424, 391, 2413, 384, 2408, 410, 2367, 405, 2364]);
     const cream = F('#C9B99A', { bw: 5.2, fh: 4.4, ww: 3.6, wh: 2.6, sill: 1, panes: 2, rows: 2, glass: '#4A5560', fr: '#D9D0BC', lit: 0.15 });
     body(store, 29, 43.5, F('#CFC6B4', { bw: 7.8, fh: 9, ww: 6, wh: 7, sill: 0.5, panes: 3, rows: 2, glass: '#333A40', lit: 0.4 }), null); body(store, 43.5, 65, cream, '#A9A59B'); belt(store, 0.9, 64, 65.6, '#E4DDCC');
-    body(link, 29, 67.2, F('#CFC8BC', { bw: 3.6, fh: 4.2, ww: 2.2, wh: 2, sill: 1.1, glass: '#3A4854', lit: 0.15 }), '#A9A59B'); body(glass, 29, 41, lobby('#A58E84', '#34424C', 9, 6), null); body(glass, 41, 80.7, F('#E4E4E1', { bw: 1.2, fh: 4, ww: 0.95, wh: 3.2, sill: 0.4, glass: '#4A6478', sp: '#5B6E7C', fr: '#E4E4E1', mir: 0.4, lit: 0.15 }), '#A9A59B'); belt(glass, 0.3, 79.8, 81, '#E9E9E6');
+    const mid2 = F('#CFC8BC', { bw: 3.6, fh: 4.2, ww: 2.2, wh: 2, sill: 1.1, glass: '#3A4854', lit: 0.15 }); body(link, 29, 67.2, mid2, '#A9A59B'); body(span, under, 67.2, mid2, '#A9A59B', { v0: 29 }); lid(span, under, '#8F8B84', false);   // the middle part crosses Forsyth Street as a bridge
+    body(glass, 29, 41, lobby('#A58E84', '#34424C', 9, 6), null); body(glass, 41, 80.7, F('#E4E4E1', { bw: 1.2, fh: 4, ww: 0.95, wh: 3.2, sill: 0.4, glass: '#4A6478', sp: '#5B6E7C', fr: '#E4E4E1', mir: 0.4, lit: 0.15 }), '#A9A59B'); belt(glass, 0.3, 79.8, 81, '#E9E9E6');
   }
   {
     const r = plan('o85'), end = PLAIN('#DCD3C4'), st = F('#E2DACB', { bw: 2.4, fh: 2.92, wh: 1.6, sill: 1.05, glass: '#4A5258', fr: '#B9B2A6', mull: 0.08, lit: 0.35 });

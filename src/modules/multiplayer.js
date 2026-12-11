@@ -444,7 +444,7 @@ export async function init(ctx) {
   ctx.interact.add({ id: 'mp:leave', pos: A.pos, r: 4, get label() { return Math.abs(peers.get(ride.driver)?.motion.v || 0) < 1 ? 'Get out' : ''; }, when: () => A.mode === 'ride', use: () => getOut() });
   ctx.on('teleport', () => { if (A.mode === 'ride') { ride.place = false; A.setMode('walk'); } });
 
-  const BUS = 'veh:stinger';   // riding a Stinger: every player sees the same bus in the same place, so only the name is drawn
+  const BUS = 'veh:stinger';   // riding a Stinger or the streetcar: every player sees the same bus in the same place, so only the name is drawn
   function setForm(peer, mode) {
     if (peer.form) releaseForm(peer.mode, peer.form);
     peer.mode = mode;
@@ -784,7 +784,7 @@ export async function init(ctx) {
         // rocket modes go out as 'veh:yjsp_<id>', with '_c' while its parachute is out (the server accepts veh:<key>
         // modes); y is the rocket's middle
         const rk = a.mode.startsWith('rocket:') ? a.mode.slice(7) : null;
-        const pose = { x: a.pos.x, y: Math.min(a.pos.y, 4990) /* the server drops poses over 5000 */, z: a.pos.z, yaw: a.yaw, mode: ctx.marta?.train ? 'veh:marta_' + ctx.marta.train : rk ? 'veh:yjsp_' + rk + (ctx.rockets?.state(rk)?.phase === 'chute' ? '_c' : '') : a.mode === 'stinger' ? BUS : a.mode === 'ride' ? ride.mode : a.mode };
+        const pose = { x: a.pos.x, y: Math.min(a.pos.y, 4990) /* the server drops poses over 5000 */, z: a.pos.z, yaw: a.yaw, mode: ctx.marta?.train ? 'veh:marta_' + ctx.marta.train : rk ? 'veh:yjsp_' + rk + (ctx.rockets?.state(rk)?.phase === 'chute' ? '_c' : '') : a.mode === 'stinger' || a.mode === 'streetcar' ? BUS : a.mode === 'ride' ? ride.mode : a.mode };
         if (!lastSent || teleport || heartbeat >= 2 || Math.hypot(pose.x - lastSent.x, pose.y - lastSent.y, pose.z - lastSent.z) > 0.01 ||
             Math.abs(pose.yaw - lastSent.yaw) > 0.01 || pose.mode !== lastSent.mode) {
           room.send('pose', { ...pose, seq: ++sequence, teleport, t: Math.round(performance.now()) });

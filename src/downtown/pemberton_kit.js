@@ -261,7 +261,7 @@ const MAIN = /* glsl */ `
     albedo = mix(vec3(0.7, 0.55, 0.42), c, m) * (1.0 - 0.3 * max(pl(x, 0.62, 0.02, f.x), pl(u.y, 3.3, 0.04, f.y)));
     float g = step(0.6, vnoise(vec2(u.x * 0.16 + 3.0, row * 1.7))) * step(0.52, hash2(vec2(i, row + 20.0))) * step(p, 0.5), sx = fract(x / 0.62) * 0.62, sy = fract(u.y / 3.3) * 3.3 - 0.8 * hash2(vec2(i, 5.0));
     g *= dn(0.16, 0.17 + f.x, abs(sx - 0.31)) * dn(1.1, 1.12 + f.y, abs(sy - 1.25));
-    albedo = mix(albedo, vec3(0.03), g); emissive = vec3(1.0, 0.72, 0.36) * uNight * 0.8 * g;
+    albedo = mix(albedo, vec3(0.03), g); emissive = vec3(1.0, 0.72, 0.36) * uNight * 0.8 * g; if (p > 1.5) albedo *= vColor;   // p 2: no slots, tinted
   } else if (k == 11) {               // glass behind dark fins from height p up; plain glass and doors below
     float up = step(p, u.y), j = max(pl(u.x, 1.6, 0.07, f.x), pl(u.y - p, 2.6, 0.07, f.y) * (1.0 - up)), fin = pl(u.y, 0.5, 0.15, f.y) * up;
     albedo = mix(vColor * (0.3 + 0.2 * hash2(floor(u / vec2(1.6, 2.6)))), vec3(0.09, 0.075, 0.06), max(j, fin));

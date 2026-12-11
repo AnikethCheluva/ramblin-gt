@@ -33,7 +33,7 @@
 export const meta = {
   key: 'coca_cola',
   name: 'The Coca-Cola Company headquarters',
-  osmIds: ['w536717630', 'w536718218', 'w536718216', 'w536718217', 'w1450102600', 'w1450102601'],
+  osmIds: ['w536717630', 'w536718218', 'w536718216', 'w536718217', 'w1450102600', 'w1450102601', 'w287373844'],
   anchor: [40, 450],
   facts: [
     'North Avenue Tower: 29 floors, 122.8 m, 1980 (FABRAP)',
@@ -292,10 +292,25 @@ export async function build(ctx) {
   style(ROOF, '#6E6A66'); hpoly(insetRing(usa, 0.4), topU - 0.6);
   parapet(usa, topU - 0.6, topU, 0.4, '#5E534E');
   // penthouse, its south end an open well with four fans
-  style(PLAIN, '#5E534E'); box(rect(-55, -40, 462, 496), topU - 0.6, topU + 6.6);
-  well(rect(-55, -40, 496, 515), topU - 0.6, topU + 6.6, topU + 2.6, 0.5, '#5E534E');
+  style(PLAIN, '#9B9E9E'); box(rect(-55, -40, 462, 496), topU - 0.6, topU + 6.6);
+  well(rect(-55, -40, 496, 515), topU - 0.6, topU + 6.6, topU + 2.6, 0.5, '#9B9E9E');
   style(PLAIN, '#B9BCBC'); box(rect(-50.6, -43.4, 497.6, 513.4), topU + 2.6, topU + 4.4);
   for (let i = 0; i < 4; i++) fan(-47, 499.8 + i * 3.8, topU + 4.45, 1.7, i);
+
+  // ------------------------------------------------------------------ the parking deck west of it: six open floors, 19 m
+  const pkR = ringOf('w287373844');
+  if (pkR) {
+    const y = stats(pkR).median, n = pkR.length, inR = insetRing(pkR, 0.9);
+    vpad = y;
+    for (let k = 0; k < n; k++) {
+      const a = pkR[k], b = pkR[(k + 1) % n], L = Math.hypot(b[0] - a[0], b[1] - a[1]), m = Math.max(1, Math.round(L / 8.5));
+      style(PLAIN, '#26282A'); wall(inR[k], inR[(k + 1) % n], y - 3, y + 18);
+      style(PLAIN, '#B5AFA3'); wall(a, b, y - 3, y + 1.1); for (let f = 1; f <= 6; f++) wall(a, b, y + f * 3 - 0.35, y + f * 3 + 1.05);
+      style(PLAIN, '#A39D92'); for (let i = 0; i <= m; i++) { const t = Math.min(Math.max(i / m, 0.35 / L), 1 - 0.35 / L), x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t, u = (b[0] - a[0]) / L * 0.35, v = (b[1] - a[1]) / L * 0.35, o = [(b[1] - a[1]) / L * 0.06, (a[0] - b[0]) / L * 0.06]; wall([x - u + o[0], z - v + o[1]], [x + u + o[0], z + v + o[1]], y - 3, y + 19.05); }
+    }
+    for (let f = 1; f <= 6; f++) { style(PLAIN, '#8F8A80'); hpoly(pkR, y + f * 3 - 0.35, false, [inR]); }
+    parapet(pkR, y + 18, y + 19.05, 0.25, '#B5AFA3'); style(ROOF, '#A5A29B'); hpoly(insetRing(pkR, 0.25), y + 18);
+  }
 
   // ------------------------------------------------------------------ 9-storey office, link and pavilion
   const off = ringOf('w536718216'), padO = stats(off).median, topO = padO + 47.6;
@@ -439,6 +454,7 @@ export async function build(ctx) {
   C.addPolygon(F(spine), { top: pad + SPINE_TOP, bottom: pad + DECK - 0.2, id: id('spine') });
   pyramids.forEach((r, k) => C.addPolygon(F(r), { top: pad + DECK + 3.5, bottom: pad + DECK - 0.2, id: id(`skylight${k}`), walkable: false }));
   plant.forEach((r, k) => C.addPolygon(F(r), { top: pad + DECK + 2.2, bottom: pad + DECK - 0.2, id: id(`plant${k}`) }));
+  if (pkR) C.addPolygon(F(pkR), { top: stats(pkR).median + 18, bottom: yb - 1, id: id('deck') });
   C.addPolygon(F(usa), { top: topU - 0.6, bottom: yb - 1, id: id('usa') });
   C.addPolygon(F(off), { holes: [F(pit.slice().reverse())], top: topO - 1.0, bottom: yb - 1, id: id('office') });
   C.addPolygon(F(pit), { top: topO - 5.0, bottom: yb - 1, id: id('office-court') });

@@ -30,7 +30,7 @@ const CLS = Object.fromEntries(CLASSES.map((c, i) => [c, i]));
 // Land-cover palette (sRGB) and the class each paint reports through coverAt().
 const COVER = {
   yard: ['#6F9646', 'grass'], lawn: ['#6B9A45', 'grass'], mulch: ['#5E4A34', 'grass'], wood: ['#4E5431', 'wood'],
-  clay: ['#A8553A', 'dirt'], sand: ['#D3C39B', 'dirt'], urban: ['#A39E94', 'paved'], industrial: ['#8E8A82', 'paved'],
+  clay: ['#A8553A', 'dirt'], lot: ['#9A9078', 'dirt'], sand: ['#D3C39B', 'dirt'], urban: ['#A39E94', 'paved'], industrial: ['#8E8A82', 'paved'],
   ballast: ['#7A7268', 'paved'], concrete: ['#B9B4A8', 'paved'], plaza: ['#C3BDAF', 'paved'], brick: ['#9C5B45', 'paved'],
   gravel: ['#A39A86', 'paved'], boards: ['#8A6A48', 'paved'], play: ['#9A6A48', 'paved'], parking: ['#5E5F61', 'parking'],
   turf: ['#4C7740', 'pitch'], tennis: ['#3E7A5A', 'pitch'], court: ['#8E5A44', 'pitch'], track: ['#A4553F', 'pitch'],
@@ -214,7 +214,7 @@ function roadStyle(r, H, nearSignal) {
       lanes = lanes || (two ? Math.max(2, 2 * Math.round(r.width / 7)) : Math.max(1, Math.round(r.width / 3.5)));
       if (two && (rank >= 3 || r.width >= 9 || r.lanes >= 2)) F |= F_CENTER;
       if (lanes >= (two ? 3 : 2)) F |= F_LANES;
-      if (rank >= 4) F |= F_EDGE;
+      if (rank >= 4 || (r.oneway && s === 'concrete' && /^Centennial Olympic/.test(r.name))) F |= F_EDGE;   // (one-way past the arena: a yellow line on its left)
     }
     // MUTCD 3B.06: the left edge line of a one-way roadway (each side of a divided road, ramps) is yellow.
     if (r.oneway && (F & F_EDGE)) F |= F_DIV;
@@ -1314,7 +1314,11 @@ export async function init(ctx) {
     .filter((a) => !(a.kind.startsWith('lu_') && a.ring.length > 16 && selfCrosses(a.ring)))   // broken multipolygons
     // The ballpark (russ_chandler landmark) builds its own field, walls, stands and plazas: its stadium area is lawn
     // here, not concrete under the outfield and the left-field plaza.
-    .map((a) => ({ a, key: a.id === BALLPARK_AREA ? 'lawn' : REG && /campus|institutional/.test(a.kind) ? 'urban' : areaKey(a), o: orderOf(a), A: Math.abs(ringArea(a.ring)) }))
+    .map((a) => ({ a, key: a.id === BALLPARK_AREA ? 'lawn' : REG && /campus|institutional/.test(a.kind) ? 'urban' : REG && a.kind === 'dirt' ? 'lot' : areaKey(a), o: orderOf(a), A: Math.abs(ringArea(a.ring)) }))
+    // Georgia Aquarium: paved from the sidewalks of Ivan Allen Blvd and Luckie St to its walls (street photos)
+    .concat(REG ? [[116, 1104, 262, 1104, 262, 1142, 116, 1142], [110, 1104, 126, 1104, 126, 1365, 110, 1365]].map((r) => ({ a: { id: 'aquarium', kind: 'plaza', ring: Float32Array.from(r) }, key: 'concrete', o: 2.9, A: 1 }))
+      // the small car park beside International Plaza (aerials; its bays are lines in src/downtown/arena_district.js)
+      .concat([{ a: { id: 'plazalot', kind: 'plaza', ring: Float32Array.from([-19.8, 1859, -3.4, 1859, -3.4, 1917, -19.8, 1917]) }, key: 'parking', o: 5.5, A: 1 }]) : [])
     .sort((p, q) => p.o - q.o || q.A - p.A);
   // Short street tunnels under a plaza or footbridge (6th St in Tech Square, 16 m) are drawn at grade: under a real
   // building the mass hides them. Service and foot tunnels (drives under plazas) stay hidden.
@@ -1371,6 +1375,13 @@ export async function init(ctx) {
       if (!best || d < best.d) best = { d, q, t };
     }
     return best;
+  };
+  // At a deck's end a street is level across: on the deck or off it, as its middle is (a row's `over` below). What is painted
+  // on it takes the surface at the street's middle too, not at its own.
+  const onMiddle = (x, z) => {
+    const n = nearVeh(x, z), q = n?.q;
+    if (q) { x = q[0] + (q[2] - q[0]) * n.t; z = q[1] + (q[3] - q[1]) * n.t; }
+    return DK.on(x, z) ? DK.over : joinY;
   };
 
   // On-street parking lanes mapped as thin parking areas along a street whose ribbon already carries them (the bake
@@ -1769,9 +1780,9 @@ export async function init(ctx) {
     const rnd = mulberry(1234567);
     for (const { a, key } of areas) {
       if (!vis(a.ring)) continue;
-      if (key === 'wood' || key === 'clay') {
+      if (key === 'wood' || key === 'clay' || key === 'lot') {
         const [bx0, bz0, bx1, bz1] = bbox(a.ring), N = Math.min(6000, ((bx1 - bx0) * (bz1 - bz0)) / 5);
-        const cols = key === 'wood' ? ['#5E4A2E', '#6B5A36', '#3F4626', '#5B633A', '#71603C'] : ['#97492F', '#B8694A', '#8A4430', '#B0603F'];
+        const cols = key === 'wood' ? ['#5E4A2E', '#6B5A36', '#3F4626', '#5B633A', '#71603C'] : key === 'lot' ? ['#8A8468', '#7C7F58', '#A89C84', '#6F7A4C'] : ['#97492F', '#B8694A', '#8A4430', '#B0603F'];
         g.save(); g.beginPath(); trace(g, a.ring); g.clip();
         g.globalAlpha = 0.45;
         for (let i = 0; i < N; i++) {
@@ -2759,7 +2770,7 @@ export async function init(ctx) {
     const endH = (k, u) => { const E = S[S[k].s < L / 2 ? 0 : S.length - 1]; return H(E.x - E.tz * u, E.z + E.tx * u); };
     const yAt = (k, x, z, u = 0) => { const g = H(x, z); if (!level) return g; const w = lvW(S[k]); return Math.max(g, w * LY[k] + (1 - w) * Math.max(g, endH(k, u))); };
     let rows = S.map((o, k) => {
-      if (DK && !storey) over = DK.on(o.x, o.z) ? DK.over : joinY;
+      if (DK && !storey) over = zebra ? onMiddle(o.x, o.z) : DK.on(o.x, o.z) ? DK.over : joinY;
       const bk = overBulge ? bump(k) : 0, sd = sds ? sds[k] : 1, xl = lift ? xLift(o.s) : 0;
       const on = ons[k];
       const jf = st.vehicle || paved ? jfAt(o.s) : 1;
@@ -2902,7 +2913,9 @@ export async function init(ctx) {
   // A painted quad a0 a1 b0 b1 (points [x, z]; b after a).
   function paint4(q, col, list = paintQuads, layer = 3.1, lift = 0.07) {
     const b = batch(blockOf(q[0][0], q[0][1])), n = b.n, c = linCol(col), [A, B, D] = q;
+    if (DK && !storey) over = onMiddle((q[0][0] + q[3][0]) / 2, (q[0][1] + q[3][1]) / 2);
     for (const [x, z] of q) vert(b, x, SURF(x, z) + lift, z, 0, 0, 1, T_PLAIN, 1, layer, c);
+    over = null;
     if ((B[0] - A[0]) * (D[1] - A[1]) - (B[1] - A[1]) * (D[0] - A[0]) < 0) b.idx.push(n, n + 1, n + 2, n + 1, n + 3, n + 2); else b.idx.push(n, n + 2, n + 1, n + 1, n + 2, n + 3);
     roadTris += 2;
     list.push([b, n, n + 1, n + 2, n + 3]);
@@ -3345,7 +3358,7 @@ export async function init(ctx) {
     }
     const clear = (x, z) => { storey = 1; const d = nearVeh(x, z)?.d ?? 9; storey = 0; return d > 1.2 && !RAILS.some((r) => distToLine(x, z, r.pts) < 3); };
     const crosses = (x, z, ux, uz, d) => { const n = nearVeh(x, z), q = n?.q; return !!q && n.d < 3 && (d < 2.2 || !!deckAt(x + uz * 1.5, z - ux * 1.5)) && (n.d < -0.5 || Math.abs((q[2] - q[0]) * ux + (q[3] - q[1]) * uz) < 0.8 * Math.hypot(q[2] - q[0], q[3] - q[1])); };
-    await DK.build({ vert: (x, y, z, u, v, hw, code, col) => vert(DB, x, y, z, u, v, hw, code || plain, 1, 0.5, col), tri: (a, b, c) => DB.idx.push(a, b, c), collide: ctx.collide, lin: linCol, bents, clear, crosses, rail, due, rest: ctx.rest });
+    await DK.build({ vert: (x, y, z, u, v, hw, code, col) => vert(DB, x, y, z, u, v, hw, code || plain, 1, 0.5, col), tri: (a, b, c) => DB.idx.push(a, b, c), collide: ctx.collide, lin: linCol, bents, clear, crosses, rail, roofs: W.buildings.filter((b) => b.id === 'w501389325' || b.id === 'w270497377'), due, rest: ctx.rest });
     const top = new THREE.Mesh(await DK.topGeometry({ due, rest: ctx.rest }), terrainMat);
     top.name = 'ground:plaza';
     freeAfterUpload(top.geometry);

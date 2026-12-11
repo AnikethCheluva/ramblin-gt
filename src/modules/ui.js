@@ -508,6 +508,13 @@ export async function init(ctx) {
     _v.set(s.x, ctx.collide.groundAt(s.x, s.z, s.y + 0.6), s.z);
     ctx.collide.resolve(_v, 0.35, 1.75);
     teleport(_v.x, _v.z, s.yaw, _v.y + 0.6);
+    // Saved on one of downtown's decks, which come in later: up to it when they do, if you still stand there.
+    const x = _v.x, z = _v.z;
+    ctx.on('region', () => {
+      const p = ctx.avatar.pos;
+      if (ctx.inside || Math.hypot(p.x - x, p.z - z) > 3) return;
+      p.y = ctx.collide.groundAt(p.x, p.z, s.y + 0.6);
+    });
   }
 
   // The title's lazy swarm: bees on ellipses around the menu (outside its corners on desktop; under its glass anyway),
@@ -703,7 +710,7 @@ export async function init(ctx) {
     const A = ctx.avatar, wreck = ctx.wreck, trad = ctx.traditions;
     if (target === 'walk') {   // a car pulls over first, Buzz lands first (as B does), a rocket wants the ground
       if (current === 'buzz') input.press('transform');
-      else if (current.startsWith('veh:') && ctx.teamVehicles) ctx.teamVehicles.getOut();
+      else if (current.startsWith('veh:') && current !== 'veh:skyview' && ctx.teamVehicles) ctx.teamVehicles.getOut();
       else if (!current.startsWith('rocket:') || ctx.rockets?.getOut()) A.setMode('walk');
       return;
     }
@@ -1163,7 +1170,7 @@ export async function init(ctx) {
   let stripT = 0;
   const STRIP = { buzz: () => 'Space up · C down · Shift fast · F sting · G swarm · B walk', wreck: () => 'W/S drive · Space drift · H horn · Q get out', 'rocket-bike': () => `Shift boost · ${(bar.indexOf('walk') + 1) % 10} get off` };
   ctx.on('modeChange', ({ to }) => {
-    const k = to.startsWith('veh:') ? 'wreck' : to;
+    const k = to.startsWith('veh:') && to !== 'veh:skyview' ? 'wreck' : to;   // (no car keys on the SkyView wheel)
     clearTimeout(stripT);
     strip.classList.remove('on');
     if (!STRIP[k] || touch() || ctx.state !== 'play' || (hints[k] || 0) >= 3) return;
