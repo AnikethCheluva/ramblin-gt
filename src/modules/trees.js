@@ -147,10 +147,10 @@ const TREE_VWORLD = /* glsl */ `
   vFadeB = clamp((dCam - uLod.z - (vSeed - 0.5) * uLod.w) / 16.0 + 0.5, 0.0, 1.0);
   // Shadow pass: leaf cards (SHADOW 0) cast within uCardR, the crown stand-in (SHADOW 1) beyond (collapsed triangles draw
   // nothing). Over the last 6 m each texel takes one or the other, by its place from the tree's foot, so the pattern
-  // stays put when the map slides along with the player.
+  // stays put when the map slides along with the player (the place is not rounded: a foot between two texels would flip).
 #ifdef SHADOW
   vec4 foot = projectionMatrix * viewMatrix * vec4(base, 1.0);
-  vCut = vec3(floor((foot.xy * 0.5 + 0.5) / uShadowParams.x), clamp((dCam - uCardR - (vSeed - 0.5) * 16.0) / 6.0 + 1.0, 0.0, 1.0));
+  vCut = vec3((foot.xy * 0.5 + 0.5) / uShadowParams.x, clamp((dCam - uCardR - (vSeed - 0.5) * 16.0) / 6.0 + 1.0, 0.0, 1.0));
   if (vCut.z == 1.0 - float(SHADOW)) wp.xyz = base;
 #elif TIER == 0
   if (vFadeA == 1.0) wp.xyz = base;   // tierCut would drop every pixel
@@ -934,7 +934,8 @@ export async function init(ctx) {
   });
   const nearDepth = look.depthMaterial({
     ...treeOpts(0, { SHADOW: 0 }),
-    depthMain: 'if (shadowCut() || (vUv.x >= 0.0 && texture(uLeaf, vUv).a < leafCut())) discard;',
+    // the leaf is read before any pixel is dropped: after that its mip level is undefined, and changed with every texel the map moved
+    depthMain: 'float hole = texture(uLeaf, vUv).a - leafCut(); if (shadowCut() || (vUv.x >= 0.0 && hole < 0.0)) discard;',
   });
   const proxyDepth = look.depthMaterial({ ...treeOpts(1, { SHADOW: 1 }), side: THREE.FrontSide, depthMain: 'if (shadowCut()) discard;' });
   const farMat = look.litMaterial({
@@ -1126,7 +1127,7 @@ export async function init(ctx) {
     shU.crossVectors(S, shR);
     const fx = shFocus.dot(shR), fy = shFocus.dot(shU), H = shHalf + SH_PAD;
     const nearMax = (L.x + L.y / 2 + 3 + M) ** 2, midMin = Math.max(0, L.x - L.y / 2 - 3 - M) ** 2;
-    const shMax = (shReach + M) ** 2, cardMax = (uCardR.value + 8 + M) ** 2;   // stand-ins past shMax miss the shadow map
+    const shMax = (shReach + M) ** 2, cardMax = Math.max(0, uCardR.value + 8 + M) ** 2;   // stand-ins past shMax miss the shadow map
     nc.fill(0); mc.fill(0); pc.fill(0); cc.fill(0);
     for (let j = 0; j < aroundN; j++) {
       const i = around[j], x = TX[i], y = TY[i], z = TZ[i], sp = TS[i];
@@ -1433,11 +1434,14 @@ export async function init(ctx) {
   const lastPick = V(1e9, 0, 0), lastGrass = V(1e9, 0, 0);
   function applyQuality() {
     const d = ctx.quality.detail ?? 1, k = Math.sqrt(d);
-    uLod.value.set(120 * k, 24, 600 * k, 100);
-    uGrassR.value = 45 * d;
-    uCardR.value = 45 * k;
+    // Simple (Settings): whole crowns only near by, the billboards from half as far, tufts at your feet, and no shadows of
+    // leaves, only of crowns, as far as you would see them from the ground.
+    const simple = ctx.quality.trees === 'simple', cast = ctx.quality.shadowSize > 0;
+    uLod.value.set(simple ? 30 : 120 * k, simple ? 8 : 24, simple ? Math.min(300, 600 * k) : 600 * k, 100);
+    uGrassR.value = simple ? 14 : 45 * d;
+    uCardR.value = simple ? -35 : 45 * k;   // (-35: none, whatever is added to it)
     shHalf = ctx.quality.shadowHalf || 230;
-    shReach = 2 * shHalf;
+    shReach = !cast ? -27 : simple ? Math.min(2 * shHalf, 150) : 2 * shHalf;
     propR = 300 * k;
     lastPick.set(1e9, 0, 0); lastGrass.set(1e9, 0, 0);
     sortFar();   // the fade-in radius may have changed

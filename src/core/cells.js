@@ -41,7 +41,8 @@ export function createCells(gl) {
   const hook = (e) => { e.o.onBeforeRender = () => { live = e; }; e.o.onAfterRender = () => { live = null; }; };   // (out here: made inside cut they would keep its work array)
 
   // Before the first frame (geometry arrays may be freed after it), once every mesh under `roots` has its place.
-  function cut(roots) {
+  // stays(box, o): squares of a mesh o with userData.thin that are drawn however far they are.
+  function cut(roots, stays = () => false) {
     let W = new Float32Array(0);   // one work array for all of them
     for (const root of roots) root.traverse((o) => {
       const g = o.geometry, idx = g?.index?.array, pos = g?.attributes.position;
@@ -56,7 +57,7 @@ export function createCells(gl) {
       }
       const { start, box } = sortBySquare(idx, W, g.boundingSphere.radius > 5000 ? SIZE * 4 : SIZE);   // (the land around the map is coarse)
       const e = {
-        o, bytes: idx.BYTES_PER_ELEMENT * 3, start, n: 1, starts: new Int32Array(box.length), counts: new Int32Array(box.length).fill(idx.length),   // all of it, until look()
+        o, thin: box.map((b) => !!o.userData.thin && !stays(b, o)), bytes: idx.BYTES_PER_ELEMENT * 3, start, n: 1, starts: new Int32Array(box.length), counts: new Int32Array(box.length).fill(idx.length),   // all of it, until look()
         mid: box.map((b) => new THREE.Vector3((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2)),
         ext: box.map((b) => new THREE.Vector3((b[3] - b[0]) / 2 + 1, (b[4] - b[1]) / 2 + 1, (b[5] - b[2]) / 2 + 1)),   // + 1: what a shader moves
       };
@@ -67,14 +68,16 @@ export function createCells(gl) {
     return new Set(meshes.map((e) => e.o));
   }
 
-  // Once per frame, when the camera is in its place.
-  function look(camera) {
-    if (meshes.length && !view.stale(camera)) return;
-    view.set(camera);
+  // Once per frame, when the camera is in its place. reach: metres beyond which meshes with userData.thin are left out.
+  let was = Infinity;
+  function look(camera, reach = Infinity) {
+    if (meshes.length && !view.stale(camera) && reach === was) return;
+    view.set(camera); was = reach;
+    const { x, z } = camera.position;
     for (const e of meshes) {
       let n = 0, sum = 0, last = -1;
       for (let i = 0; i < e.mid.length; i++) {
-        if (!view.seesBox(e.mid[i], e.ext[i])) continue;
+        if (!view.seesBox(e.mid[i], e.ext[i]) || (e.thin[i] && Math.hypot(Math.max(0, Math.abs(x - e.mid[i].x) - e.ext[i].x), Math.max(0, Math.abs(z - e.mid[i].z) - e.ext[i].z)) > reach)) continue;
         const c = e.start[i + 1] - e.start[i];
         if (last === i - 1 && n) e.counts[n - 1] += c * 3; else { e.starts[n] = e.start[i] * e.bytes; e.counts[n++] = c * 3; }
         sum += c; last = i;

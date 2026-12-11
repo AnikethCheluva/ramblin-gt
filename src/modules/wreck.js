@@ -12,6 +12,7 @@
 //   avatar mode 'wreck' (label 'Wreck'); event 'wreck:horn' { x, z } whenever the klaxon sounds.
 import * as THREE from 'three';
 import { drag, pull } from '../core/motion.js';
+import { leave } from '../core/reap.js';
 
 const WB = 2.63, TRACK = 1.42, RW = 0.36, HX = 0.71, HZ = 1.315;   // wheelbase, track, wheel radius, hub x / z (m)
 // A 1930 Model A (40 hp, about 1,150 kg with two aboard): 0-30 mph in about 8 s and 58 mph flat out, as in Motor Trend's old
@@ -1057,6 +1058,7 @@ export async function init(ctx) {
   };
   readHome();
   park(home.p, home.yaw);
+  leave({ pos: S.pos, home: home.p, out: () => !S.occupied && !S.settle && Math.hypot(S.x - home.p.x, S.z - home.p.z) > 4, back: () => park(home.p, home.yaw) });
 
   return {
     update(dt) {

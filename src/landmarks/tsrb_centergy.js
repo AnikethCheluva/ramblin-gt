@@ -318,6 +318,8 @@ export async function build(ctx) {
   cg(1, 0.29, S_PAR - 0.6); wallY(741.1, -302.7, 733.0, -302.7, ybC, yC(S_PAR));
   cg(1, 0.37, S_PAR - 0.6); wallY(779.4, -340.6, 779.4, -302.7, ybC, yC(S_PAR));
   cg(1, 0.45, S_PAR - 0.6); wallY(733.0, -340.6, 779.4, -340.6, ybC, yC(S_PAR));
+  cg(1, 0.21, S_PAR - 0.6); wallY(779.4, -302.7, 778.9, -302.7, ybC, yC(L_COR - 0.8));   // the slab stands 0.5 m past the low wing
+  cp(0, 0.95); wallY(733.0, -340.9, 733.0, -340.6, ybC, yC(S_PAR - 3.0));                // and the tower 0.3 m past the slab
   style(ROOF, '#8F8E88', [0, 0.7, 0, 0]); hpoly(SL, yC(S_PAR - 0.4));
   style(PLAIN, '#B9B6AE'); box(rect(746.0, 768.0, -334.0, -316.0), yC(S_PAR - 0.4), yC(S_PAR + 3.6));
   style(PLAIN, '#8A5E4A'); box(rect(735.8, 737.8, -306.6, -304.6), yC(S_PAR - 0.4), yC(S_PAR + 3.8));

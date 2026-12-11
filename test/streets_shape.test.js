@@ -1,0 +1,48 @@
+// The shape of the streets (src/modules/streets.js) on small made-up junctions.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { joinEnds, outline, halfAt, offAt, gradeStreets } from '../src/modules/streets.js';
+
+const way = (id, hw, p, o = {}) => ({ r: { id, kind: 'residential', name: id, oneway: 0, ...o }, p, hw, rank: 2, link: false, kerb: true, two: !o.oneway, uc: 0, nl: 1, nr: 1, stiff: false, y: () => 0, ...(o.y !== undefined && { y: () => o.y }) });
+const key = (x, z) => `${Math.round(x * 10)},${Math.round(z * 10)}`;
+const shape = (ways, R = 6) => { joinEnds(ways, key); return outline(ways, () => R); };
+
+test('a T junction: two corners of the radius asked for, touching both kerbs, and no kerb across the mouth', () => {
+  const main = way('main', 5, [-60, 0, 0, 0, 60, 0]), side = way('side', 4, [0, 0, 0, 60]), s = shape([main, side]);
+  assert.equal(s.corners.length, 2);
+  for (const c of s.corners) {
+    assert.ok(Math.abs(c.R - 6) < 0.01);
+    assert.ok(Math.abs(c.O[1] - 11) < 0.05 && Math.abs(Math.abs(c.O[0]) - 10) < 0.05, `centre ${c.O}`);   // 6 m inside both kerbs
+  }
+  assert.ok(s.at(0, 8) && s.at(5, 6) && !s.at(10, 11));   // the side street, the rounded corner, the block
+  for (const r of s.runs) if (r.w === main && r.side > 0) assert.ok(r.b <= 50.1 || r.a >= 69.9, 'kerb in the mouth of the side street');
+});
+
+test('ways 5 m over each other do not join', () => {
+  const s = shape([way('low', 4, [-50, 0, 50, 0]), way('high', 4, [0, -50, 0, 50], { y: 5 })]);
+  assert.equal(s.corners.length, 0);
+  assert.equal(s.runs.filter((r) => r.side).length, 4);
+});
+
+test('a narrower way widens towards the wider one it runs on into', () => {
+  const a = way('a', 5, [-80, 0, 0, 0]), b = way('b', 3.5, [0, 0, 80, 0]), c = way('c', 3.5, [0, 0, 0, 60]);
+  joinEnds([a, b, c], key);
+  assert.ok(Math.abs(halfAt(a, a.L) - halfAt(b, 0)) < 1e-9);
+  assert.equal(halfAt(b, 60), 3.5);
+});
+
+test('a street that divides: its halves start side by side, with one nose between them', () => {
+  const two = way('two', 7, [-80, 0, 0, 0]), out = way('out', 3.5, [0, 0, 20, 6, 80, 7], { oneway: 1 }), into = way('in', 3.5, [80, -7, 20, -6, 0, 0], { oneway: 1 });
+  const s = shape([two, out, into]);
+  assert.ok(offAt(out, 0) > 3 && offAt(into, into.L) > 3);
+  assert.equal(s.corners.filter((c) => c.turn > 2.4).length, 1);
+});
+
+test('a street on a slope is cut and filled to 5 per cent of cross fall at most', () => {
+  const nx = 41, t = { H: new Float32Array(nx * nx), x0: -100, z0: -100, dx: 5, nx, nz: nx };
+  const at = (x, z) => t.H[Math.round((z - t.z0) / 5) * nx + Math.round((x - t.x0) / 5)];
+  for (let j = 0; j < nx; j++) for (let i = 0; i < nx; i++) t.H[j * nx + i] = Math.max(-1.2, Math.min(1.2, (t.z0 + j * 5) * 0.2));
+  assert.ok(gradeStreets(t, at, [{ p: [-90, 0, 90, 0], hw: 5 }], [-100, -100, 100, 100], () => true) > 0);
+  for (let x = -60; x <= 60; x += 5) assert.ok(Math.abs(at(x, 5) - at(x, -5)) / 10 < 0.051);
+  assert.equal(at(0, 20), Math.fround(1.2));
+});

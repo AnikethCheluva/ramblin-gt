@@ -94,7 +94,7 @@ export function build(ctx, kit) {
   function flight(x0, z, y0, dir, n, rise, run, w) {
     for (let i = 0; i < n; i++) kit.box(x0 + dir * run * (i + 0.5), y0 + rise * i, z, run, rise, w, TREAD, { ao: [0.85, 1], bottom: false });
     const ang = Math.atan2(rise, run), L = H(run * n, rise * n);
-    kit.add(new THREE.BoxGeometry(L, 0.32, w).rotateZ(ang), CONC, { x: x0 + (dir * run * n) / 2, y: y0 + (rise * n) / 2 - 0.17 / Math.cos(ang), z, yaw: dir > 0 ? 0 : Math.PI, ao: [0.8, 1] });
+    kit.add(new THREE.BoxGeometry(L, 0.32, w - 0.02).rotateZ(ang), CONC, { x: x0 + (dir * run * n) / 2, y: y0 + (rise * n) / 2 - 0.17 / Math.cos(ang), z, yaw: dir > 0 ? 0 : Math.PI, ao: [0.8, 1] });
     for (const s of [-1, 1]) slopeRail(x0, y0, z + (s * w) / 2, x0 + dir * run * n, y0 + rise * n, z + (s * w) / 2);
     kit.box(x0 + (dir * run * n) / 2, y0 + (rise * n) / 2 - 0.4, z + w / 2 + 0.01, run * n * 0.96, 0.05, 0.02, LED, { kind: 'light', ao: [1, 1], top: false, bottom: false });
   }
@@ -102,13 +102,13 @@ export function build(ctx, kit) {
     const ps = Math.sin(yaw), pc = Math.cos(yaw), P = (px, pz) => [x + px * pc - pz * ps, z + px * ps + pz * pc];
     kit.box(x, 0, z, 0.82, 0.42, 0.8, color, { yaw, ao: [0.75, 1] });
     let [px, pz] = P(0, 0.32); kit.box(px, 0, pz, 0.82, 0.82, 0.18, color, { yaw, ao: [0.75, 1] });
-    for (const s of [-1, 1]) { [px, pz] = P(s * 0.37, 0); kit.box(px, 0, pz, 0.1, 0.6, 0.8, color, { yaw, ao: [0.75, 1] }); }
+    for (const s of [-1, 1]) { [px, pz] = P(s * 0.37, 0); kit.box(px, 0, pz, 0.1, 0.6, 0.78, color, { yaw, ao: [0.75, 1] }); }
   }
   function loungeY(x, y, z, yaw, color = LOUNGE) {
     const ps = Math.sin(yaw), pc = Math.cos(yaw), P = (px, pz) => [x + px * pc - pz * ps, z + px * ps + pz * pc];
     kit.box(x, y, z, 0.82, 0.42, 0.8, color, { yaw, ao: [0.75, 1], bottom: false });
     let [px, pz] = P(0, 0.32); kit.box(px, y, pz, 0.82, 0.82, 0.18, color, { yaw, ao: [0.75, 1], bottom: false });
-    for (const s of [-1, 1]) { [px, pz] = P(s * 0.37, 0); kit.box(px, y, pz, 0.1, 0.6, 0.8, color, { yaw, ao: [0.75, 1], bottom: false }); }
+    for (const s of [-1, 1]) { [px, pz] = P(s * 0.37, 0); kit.box(px, y, pz, 0.1, 0.6, 0.78, color, { yaw, ao: [0.75, 1], bottom: false }); }
     kit.collider.box(x, z, 0.85, 0.85, { y, h: 0.45, yaw });
   }
   function studyTable(x, z, y = 0, yaw = 0, chair = '#2B2D30') {
@@ -142,7 +142,7 @@ export function build(ctx, kit) {
   kit.slab(VX1, VZ0, XE, VZ1, slabO(MAPLE));           // L3 stair landing (east)
   kit.slab(XW, ZG, 9, -44, { y: L3, t: SL, color: CONC, under: '#9C988F' });   // gallery ceiling: exposed concrete
   kit.slab(3.5, ZG, 9, -44, { y: 0, t: 0.45, color: FLOOR2, kind: 'stone', under: PLASTER });   // the mezzanine (L2)
-  kit.wall(3.5, -44.1, 9.15, -44.1, { y: L1, h: -L1, t: 0.2, color: VENEER, kind: 'wood' });   // gallery south end, east of the stair
+  kit.wall(3.5, -44.1, 9.15, -44.1, { y: L1, h: -L1 - 0.01, t: 0.2, color: VENEER, kind: 'wood' });   // gallery south end, east of the stair (walls under a floor stop 1 cm short of its top)
   // L4 / L5 rings and the bridges (seen from below, never reached: the stair is gated at L3)
   for (const y of [L4, L5]) {
     kit.slab(XW, SZ0, XE, VZ0, { y, t: SL, color: CARPET, kind: 'carpet', under: MAPLE, underKind: 'wood' });
@@ -169,8 +169,9 @@ export function build(ctx, kit) {
   for (const [z0, z1] of [[SZ0, -26], [-16.2, SZ1]]) {
     const len = Math.abs(z1 - z0), ribbons = [[4.35, 6.1], [8.5, 9.85]];
     curtain(XW, z0, XW, z1, 0, 2.05, { row: 2.1 });
-    kit.wall(XW - 0.15, z0, XW - 0.15, z1, { y: 2.05, h: 10, t: 0.3, color: PLASTER,
-      open: ribbons.map(([a, b]) => ({ at: len / 2, w: len - 0.6, y: a - 2.05, h: b - a })) });
+    // two storeys, a ribbon each: kit.wall takes openings side by side, not one over the other
+    [[2.05, 7.3], [7.3, 12.05]].forEach(([y0, y1], i) => kit.wall(XW - 0.15, z0, XW - 0.15, z1, { y: y0, h: y1 - y0, t: 0.3, color: PLASTER, ao: [0.9, 0.9],
+      open: [{ at: len / 2, w: len - 0.6, y: ribbons[i][0] - y0, h: ribbons[i][1] - ribbons[i][0] }] }));
     for (const [a, b] of ribbons) curtain(XW, z0 + 0.3, XW, z1 - 0.3, a, b, { row: 9 });
     curtain(XW, z0, XW, z1, 12.05, TOP + 0.8, { row: 2.1, solid: false });
   }
@@ -190,7 +191,7 @@ export function build(ctx, kit) {
     const cx = -6.6 + 2.62 * (i + 0.5);
     for (const s of [-1, 1]) kit.box(cx + s * 0.62, 1.0, -0.12, 0.7, 0.04, 0.04, STEEL, { ao: [1, 1] });   // push bars
   }
-  kit.wall(7.5, -1, 7.5, 0, { y: 0, h: L3, t: 0.3, color: '#A9B1B8' });
+  kit.wall(7.5, -1, 7.5, 0, { y: 0, h: L3 - 0.01, t: 0.3, color: '#A9B1B8' });
   // Kaldi's storefront (south) and the north porch glass with its vestibule doors
   curtain(7.5, -1, XE, -1, 0, L3 - SL, { pane: 1.8, row: 3.0 });
   curtain(XW, ZG, 9, ZG, L1, L3 - SL, { pane: 1.52, row: 3.0 });
@@ -198,9 +199,9 @@ export function build(ctx, kit) {
   kit.box(-0.2, L1 + 2.4, ZG + 0.1, 3.2, 0.12, 0.12, MULL, { ao: [1, 1] });
   // east side of the gallery: wood veneer under the mezzanine (auditorium doors), plaster above
   kit.wall(9.15, ZG, 9.15, -44, { y: L1, h: -L1 - 0.45, t: 0.3, color: VENEER, kind: 'wood' });
-  kit.wall(9.15, ZG, 9.15, SZ0, { y: -0.45, h: L3 + 0.45, t: 0.3, color: PLASTER });
+  kit.wall(9.15, ZG, 9.15, SZ0 - 0.3, { y: -0.45, h: L3 + 0.44, t: 0.3, color: PLASTER });
   // north wall of the L2 east rooms; the atrium shaft walls (maple slats above L3)
-  kit.wall(9, SZ0 - 0.15, XE, SZ0 - 0.15, { y: 0, h: L3, t: 0.3, color: VENEER, kind: 'wood' });
+  kit.wall(9, SZ0 - 0.15, XE, SZ0 - 0.15, { y: 0, h: L3 - 0.01, t: 0.3, color: VENEER, kind: 'wood' });
   kit.wall(XW, SZ0 - 0.15, XE, SZ0 - 0.15, { y: L3, h: TOP + 0.8 - L3, t: 0.3, color: MAPLE, kind: 'wood' });
   kit.wall(XW, SZ1 + 0.15, XE, SZ1 + 0.15, { y: L3, h: TOP + 0.8 - L3, t: 0.3, color: MAPLE, kind: 'wood' });
   kit.wall(XE + 0.15, SZ0, XE + 0.15, SZ1, { y: L3, h: TOP + 0.8 - L3, t: 0.3, color: MAPLE, kind: 'wood' });
@@ -384,10 +385,21 @@ function diorama(ctx, kit) {
   const lawn = ['#6E9A44', '#729E47', '#6A9440'];
   for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < xs.length - 1; i++) {
     const x0 = xs[i], x1 = xs[i + 1], z0 = zs[j], z1 = zs[j + 1];
-    if (inside((x0 + x1) / 2, (z0 + z1) / 2)) continue;
+    const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+    if (inside(mx, mz)) {                                 // where the building stands in the ground: the earth's cut edge, seen from in here, and the foundation, seen from bay C
+      const lo = L1 - 1, at = (a, b) => hy[b][a];
+      for (const [p, q, nx, nz] of [[[i, j], [i, j + 1], mx - S, mz], [[i + 1, j + 1], [i + 1, j], mx + S, mz], [[i + 1, j], [i, j], mx, mz - S], [[i, j + 1], [i + 1, j + 1], mx, mz + S]]) {
+        if (inside(nx, nz)) continue;
+        const A = (y) => [xs[p[0]], y, zs[p[1]]], B = (y) => [xs[q[0]], y, zs[q[1]]];
+        quad(A(at(...p)), B(at(...q)), B(lo), A(lo), '#9C988F', 0);
+        if (mz > -44) quad(B(0), A(0), A(lo), B(lo), '#9C988F', 0);
+      }
+      continue;
+    }
     const c = lawn[(i * 7 + j * 3) % 3];
     quad([x0, hy[j + 1][i], z1], [x1, hy[j + 1][i + 1], z1], [x1, hy[j][i + 1], z0], [x0, hy[j][i], z0], c, 0);
   }
+  quad([7.5, 0, 0.05], [46, 0, 0.05], [46, 0, -1], [7.5, 0, -1], '#C2BFB6', 0);   // the strip in front of Kaldi's storefront, 1 m behind the doors' line
   // the plaza in front of the south doors and the porch paving at the north end
   for (const [x0, z0, x1, z1] of [[-14, 0.05, 42, 16], [-8, ZG - 12, 10, ZG - 0.05]]) {
     const n = 4, dx = (x1 - x0) / n, dz = (z1 - z0) / n;
@@ -400,7 +412,7 @@ function diorama(ctx, kit) {
   const R2 = 330 * 330;
   for (const r of ctx.world.roads) {
     if (r.tunnel || r.bridge) continue;
-    const foot = /footway|path|pedestrian|steps|cycleway|living/.test(r.kind), color = foot ? '#CFCAC0' : '#5E6266', hw = Math.max(1, (r.width || (foot ? 3 : 7)) / 2);
+    const foot = /footway|path|pedestrian|steps|cycleway|living/.test(r.kind), color = foot ? '#CFCAC0' : '#5E6266', up = foot ? 0.1 : 0.07, hw = Math.max(1, (r.width || (foot ? 3 : 7)) / 2);
     const p = r.pts;
     for (let i = 0; i + 3 < p.length; i += 2) {
       const [ax, az] = loc(p[i], p[i + 1]), [bx, bz] = loc(p[i + 2], p[i + 3]);
@@ -409,7 +421,7 @@ function diorama(ctx, kit) {
       const len = Math.hypot(bx - ax, bz - az);
       if (len < 0.1) continue;
       const nx = (-(bz - az) / len) * hw, nz = ((bx - ax) / len) * hw;
-      const ya = Math.max(gy(ax, az), gy(ax + nx, az + nz), gy(ax - nx, az - nz)) + 0.07, yb = Math.max(gy(bx, bz), gy(bx + nx, bz + nz), gy(bx - nx, bz - nz)) + 0.07;
+      const ya = Math.max(gy(ax, az), gy(ax + nx, az + nz), gy(ax - nx, az - nz)) + up, yb = Math.max(gy(bx, bz), gy(bx + nx, bz + nz), gy(bx - nx, bz - nz)) + up;
       quad([ax - nx, ya, az - nz], [bx - nx, yb, bz - nz], [bx + nx, yb, bz + nz], [ax + nx, ya, az + nz], color, 0);
     }
   }
@@ -480,8 +492,8 @@ function diorama(ctx, kit) {
   for (let i = 0; i < segs; i++) {
     const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
     const A = [Math.cos(a0) * RS, yb, Math.sin(a0) * RS], B = [Math.cos(a1) * RS, yb, Math.sin(a1) * RS];
-    quad(A, [A[0], yt, A[2]], [B[0], yt, B[2]], B, '#000000', 3);
-    tri([0, yt, 0], [B[0], yt, B[2]], [A[0], yt, A[2]], '#000000', 3);
+    quad(A, B, [B[0], yt, B[2]], [A[0], yt, A[2]], '#000000', 3);
+    tri([0, yt, 0], [A[0], yt, A[2]], [B[0], yt, B[2]], '#000000', 3);
   }
 
   const g = new THREE.BufferGeometry();

@@ -76,19 +76,28 @@ for (const f of pack.files) {
 }
 
 // Assets resolve against the page, so they must load as './assets/...' (never import.meta.url).
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
+const endpoint = process.env.MULTIPLAYER_SERVER || '';
+if (endpoint && !/^https:\/\/[^"<>\s;,]+$/.test(endpoint)) throw new Error('MULTIPLAYER_SERVER must be an HTTPS URL');
+let html = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
   .replace(/<script type="importmap">[\s\S]*?<\/script>\n/, '')
   .replace('./src/main.js', './' + path.relative('dist', entry))
   .replace(/<link rel="preload" href="\.\/data\/.*\n/g, '')
   .replace('</head>', () => {
-    const endpoint = process.env.MULTIPLAYER_SERVER || '';
-    if (endpoint && !/^https:\/\/[^"<>\s]+$/.test(endpoint)) throw new Error('MULTIPLAYER_SERVER must be an HTTPS URL');
     const links = `<script type="application/json" id="pack">${JSON.stringify(pack)}</script>\n`
       + pack.files.map((f) => '<link rel="preload" href="./data/' + f.name + '" as="fetch" crossorigin>\n').join('')
       + [...pre].map((f) => '<link rel="modulepreload" href="./' + path.relative('dist', f) + '">\n').join('');
     return '<meta name="multiplayer-server" content="' + endpoint + '">\n' + links + '</head>';
   });
 if (html.includes('importmap') || html.includes('./src/main.js')) throw new Error('index.html rewrite failed');
+
+// What the page may run and whom it may talk to: its own files, its own inline scripts (by hash, so a changed one needs no
+// care here) and the multiplayer server. Without one the page is for this machine only, where the server has any port.
+const sha = (text) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
+const inline = [...html.matchAll(/<script(?: id="[\w-]+")?>([\s\S]*?)<\/script>/g)].map((m) => sha(m[1])), handlers = [...html.matchAll(/<[^<>]* on\w+="([^"]*)"/g)].map((m) => sha(m[1]));
+const csp = [`default-src 'self'`, `script-src 'self' 'unsafe-hashes' ${[...inline, ...handlers].join(' ')}`, `style-src 'self' 'unsafe-inline'`, `img-src 'self' data: blob:`, `font-src 'self'`,
+  `connect-src 'self' ${endpoint ? `${new URL(endpoint).origin} ${new URL(endpoint).origin.replace('https', 'wss')}` : 'http://localhost:* ws://localhost:*'}`, `object-src 'none'`, `base-uri 'none'`, `form-action 'none'`].join('; ');
+html = html.replace('<meta charset="utf-8">', (tag) => `${tag}\n<meta http-equiv="Content-Security-Policy" content="${csp}">`);
+if (!html.includes('Content-Security-Policy')) throw new Error('index.html has no charset line to put the security policy after');
 fs.writeFileSync(path.join(dist, 'index.html'), html);
 
 const region = /data\/([\w.]+)/.exec(fs.readFileSync(path.join(root, 'src/regions/downtown.data.js'), 'utf8'))[1];   // fetched while you play: not preloaded

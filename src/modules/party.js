@@ -13,7 +13,7 @@
 // Shared worlds (live) also use
 //   send(type, numbers, to = 'all')   type: a-z, up to 8 letters. to: 'all', 'host' or a player id. Up to 45 a second.
 //                                     type 'state' is the host's world: the server keeps the last one for those who join.
-//   on(type, fn(from, numbers))       numbers come from another browser: check them before use.
+//   on(type, fn(from, numbers))       numbers come from another browser: check them before use. Every game hears every type.
 //   isHost changes when the host leaves or hides the tab: whoever has it runs the world.
 //
 //   mine: the party this player is in, as the server sends it, or null.  playing: this player's round is on.
@@ -71,7 +71,7 @@ export async function init(ctx) {
     if (!S.playing || !Array.isArray(msg)) return;
     const [from, type, numbers] = msg;
     if (type === 'prog') { if (numbers[0] >= 0 && numbers[0] <= 1e6) scores.set(from, numbers[0]); return; }
-    handlers.get(type)?.(from, numbers);
+    for (const fn of handlers.get(type) || []) fn(from, numbers);
   });
 
   // ---------------------------------------------------------------- a round
@@ -224,7 +224,7 @@ export async function init(ctx) {
   const smaller = (p) => { const n = [0, 0]; for (const m of p.members) n[m.team]++; return n[1] < n[0] ? 1 : 0; };
   async function leaveGame() {   // joining or leaving in the middle of another game
     const cur = ctx.activity;
-    if (!cur) return true;
+    if (!cur || cur === ctx.interiors?.visit) return true;   // looking round a room: nothing to lose
     if (!(await ui.choose(`Quit ${cur.name}?`, [{ label: `Quit ${cur.name}`, value: true }]))) return false;
     try { cur.stop(); } catch (e) { ctx.report('party', e); }
     return true;
@@ -353,7 +353,7 @@ export async function init(ctx) {
     others: () => (S.playing ? mine()?.members || [] : []).filter((m) => m.id !== net.id && !m.done && !m.wait && !m.off).map((m) => ({ id: m.id, name: net.nameOf(m.id), team: m.team, pos: net.posOf(m.id) })),
     create, join, leave, start, ask, host(id, opts, team) { create(id, opts, team); op({ op: 'start' }); }, finish, setOpen,
     send(type, numbers, to = 'all') { if (S.playing) net.send('pm', [to, type, numbers]); },
-    on(type, fn) { handlers.set(type, fn); },
+    on(type, fn) { handlers.set(type, [...(handlers.get(type) || []), fn]); },
     progress(v) { if (S.playing && Number.isFinite(v)) S.progress = v; },
   };
 
@@ -364,7 +364,7 @@ export async function init(ctx) {
   return {
     update(dt) {
       if (S.playing && !S.starting) {   // the game stopped without a result: quit, or its place in the world is gone
-        S.idle = ctx.activity ? 0 : S.idle + dt;
+        S.idle = ctx.activity && ctx.activity !== ctx.interiors?.visit ? 0 : S.idle + dt;   // only standing in a room (interiors.js) is no game
         if (S.idle > 1) finish(null);
       }
       if ((t += dt) < 0.5) return;

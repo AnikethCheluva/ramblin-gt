@@ -6,7 +6,7 @@
 //   per direction. Every painted lane of a chain becomes a "row": a polyline sampled every STEP metres. Where the lane
 //   count changes, lanes start or end on the side the ramp or branch is on (the outside lanes on the right, the
 //   median-side lanes at a left split, the others shifting across), and a lane that starts or ends there is joined
-//   to that ramp or branch, on to the street it meets. Ramps near campus that keep the lane count get a single-lane
+//   to that ramp or branch, on to the street it meets. Ramps that keep the lane count get a single-lane
 //   row of their own. Lane centres follow the shared motorway cross-section (ctx.ground.MOTORWAY). Heights follow the
 //   road as ground.js draws it: bridge decks for ramps and bridges, the trench floor under street decks and lids.
 // - Rows live in a float texture (x, y, z per sample) and so do the vehicles, so the GPU places every one. Each frame
@@ -19,6 +19,7 @@
 // - Lamps glow at night (white ahead, red behind); brake lights come on in the waves, day and night.
 import * as THREE from 'three';
 import { carGeometries, pickCarType, CAR_PARS, CAR_TYPES } from '../core/cars.js';
+import { b17At } from '../core/trench.js';
 
 const STEP = 4;                 // row sample spacing (m)
 const SLOT = 12;                // slot spacing (m) at rest
@@ -180,7 +181,7 @@ export async function init(ctx) {
   let yOwn = 0;
   const yOf = (q, x, z) => {
     yOwn = 0;
-    if (!/^motorway/.test(q.r.kind)) return surfaceAt ? surfaceAt(x, z) : H(x, z);
+    if (!/^motorway/.test(q.r.kind)) return (q.r.bridge ? b17At(x, z) : null) ?? (surfaceAt ? surfaceAt(x, z) : H(x, z));
     for (const d of decksOf(q.r)) if (inRing(x, z, d.ring)) { yOwn = 1; return d.heightAt(x, z); }   // the drawn point, not the centreline
     const h = H(x, z), v = visibleAt ? visibleAt(x, z) : h;
     return v > h + 1 ? h : v;
@@ -273,14 +274,17 @@ export async function init(ctx) {
   // The ramp or branch at a cut: a way that begins (exit) or ends (entry) within 45 m of the chain point m and leaves
   // or joins in the chain's direction, preferring the one whose lane count matches the change. OSM often splits the
   // ramp off a little past the node where the lane count changes, so a search beats an exact node match.
+  const ids = new Set(ways.map((r) => r.id));
+  const cutHere = (q, exit) => { const [a, n = 0] = q.id.split('~'); return exit ? +n > 0 : ids.has(`${a}~${+n + 1}`); };   // one way cut in two where its bridge starts (tools/bake.py)
   function branchAt(m, exit, ci, d) {
     const ok = joinOk(0, ci, [m.ux, m.uz]);
     let best = null, bs = -1e9;
     for (const q of links) {
       const [px, pz] = exit ? head(q) : tail(q), dist = Math.hypot(px - m.x, pz - m.z);
-      if (dist > 45 || !ok(q)) continue;
+      if (dist > 45 || cutHere(q, exit) || !ok(q)) continue;
       const qd = dirAt(q, !exit);
       if (qd[0] * m.ux + qd[1] * m.uz < 0.5) continue;
+      if (Math.abs(yOf({ r: q }, px, pz) - yOf(m, m.x, m.z)) > 4) continue;   // a flyover beside the split, not its branch
       const s = -10 * Math.abs(lanesOf(q) - d) - dist * 0.2;
       if (s > bs) { bs = s; best = q; }
     }
@@ -387,11 +391,9 @@ export async function init(ctx) {
     const pts = sPre.concat(run.pre, main, run.post, sPost);
     if (pts.length * STEP > 120) raw.push({ pts, nb: run.nb, k: kLong, ramp: false, ci: run.ci, off: (parts[0][0] - run.pre.length - sPre.length) * STEP });
   }
-  // Ramps whose main line keeps its lane count carry no lane row: give each one near campus a single-lane row of its
+  // Ramps whose main line keeps its lane count carry no lane row: give each one a single-lane row of its
   // own (the right-hand lane), at about half the main line's density. It starts on the street or at the diverge and
   // ends on the street or at the merge, kept just right of the main line's last lane there.
-  const RAMP_NEAR = 1500;
-  const nearCampus = (r) => { const p = r.pts; for (let i = 0; i < p.length; i += 2) if (Math.hypot(p[i] - 600, p[i + 1] + 250) < RAMP_NEAR) return true; return false; };
   // Every lane point so far, on an 8 m grid. Two OSM ramps sometimes run side by side or beside a joined lane, and
   // the clamp puts them in the same place, so a ramp row is cut where it comes within 3.3 m of another row.
   const grid = new Map();
@@ -406,7 +408,7 @@ export async function init(ctx) {
   for (const rw of raw) addPts(rw.pts);
   const free = (q) => { for (let kk = 0; kk < lanesOf(q); kk++) if (usedJoin.has(q.id + ':' + kk)) return false; return true; };
   for (const r0 of links) {
-    if (!free(r0) || !nearCampus(r0)) continue;
+    if (!free(r0)) continue;
     // walk back to where the ramp starts and forward to where it ends, stopping at the main line
     const back = walkDir(r0, false, (q) => !mainWays.has(q) && free(q) && !isMain.has(key(...tail(q))), JOIN_MAX);
     const list = [...back.reverse(), r0, ...walkDir(r0, true, (q) => !mainWays.has(q) && free(q) && !isMain.has(key(...head(q))), JOIN_MAX)];
@@ -487,6 +489,7 @@ export async function init(ctx) {
     rows.push({ P, n, Lr, nb: rw.nb, k: rw.k, hov: rw.k === 0, ramp: rw.ramp, K, vf: 0.96 + rnd() * 0.08, D, P0, lap: 0 });
   }
   const NR = rows.length;
+  window.__highway.rows = rows;   // (for the snapshot tool too)
   if (!NR) return;
   const TW = Math.max(...rows.map((r) => r.n));
   const tex = new Float32Array(TW * NR * 4);
@@ -685,6 +688,7 @@ varying float vGlow; varying float vPool;`,
   };
   const nearL = lister(cars.near, 1024, mat), farL = lister(cars.far, NV, mat), heavyL = lister(heavyGeo, NV, mat), poolL = lister(poolGeo(), 1024, poolMat);
   ctx.addLayer('highway', group);
+  ctx.on('quality', () => { group.visible = ctx.quality.traffic; });   // Settings: Traffic off
   let share = 1, nearR = 0, age = 99;   // age: frames since the lists were filled
   const setQuality = () => {
     const d = ctx.quality.detail;
@@ -770,6 +774,7 @@ varying float vGlow; varying float vPool;`,
     for (let i = 0; i < 4; i++) cur[i] = a[i + 1] + (b[i + 1] - a[i + 1]) * t;
   }
   function update(dt) {
+    if (!ctx.quality.traffic) return;
     dt = ctx.state === 'pause' ? 0 : Math.min(dt, 0.1);
     today(ctx.clock.hour);
     for (let j = 0; j < NR; j++) {

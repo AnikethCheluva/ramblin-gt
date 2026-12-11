@@ -270,6 +270,7 @@ export function createNpcs(ctx) {
     return BUSY[1];
   }
   function targetCount() {
+    if (!ctx.quality.people) return 0;
     const q = ctx.quality || {}, scale = q.detail >= 0.9 ? 1 : q.detail >= 0.6 ? 0.8 : 0.6;
     const cap = Math.round(api.max * scale * (ctx.isTouch ? 0.75 : 1));
     let b = busy(((ctx.clock.hour % 24) + 24) % 24);
@@ -395,6 +396,7 @@ export function createNpcs(ctx) {
   }
   function release(r) {
     if (!r || r.mode !== OWNED) return;
+    if (!ctx.quality.people) { retire(r); return; }
     r.mode = LOITER; r.owner = null; r.e = -1; r.life = rnd(6, 16); r.jitT = 1; r.spin = 0;
     r.gx = r.pos.x + Math.sin(r.yaw) * 3; r.gz = r.pos.z - Math.cos(r.yaw) * 3;
   }
@@ -433,10 +435,20 @@ export function createNpcs(ctx) {
     for (const r of recs) if ((r.mode === WALK || r.mode === LOITER) && (r.pos.x - x) ** 2 + (r.pos.z - z) ** 2 > R_GONE * R_GONE) retire(r);
   });
   ctx.on('state', ({ to }) => { if (to === 'play' || to === 'title') { fill = true; tgtT = 0; } });   // the crowd's centre jumps
+  // Settings: People off takes the crowd away at once (students a game has taken stay); on fills the place again, in the
+  // pause menu too (wake: one update that counts as play).
+  let people = ctx.quality.people, wake = false;
+  ctx.on('quality', () => {
+    tgtT = 0;
+    if (people === ctx.quality.people) return;
+    people = fill = wake = ctx.quality.people;
+    if (!people) for (const r of recs) if (r.mode === WALK || r.mode === LOITER) retire(r);
+  });
   function update(dt) {
     camBasis();
     // In play the crowd lives around the player; under the title flyover, around the camera.
-    const play = ctx.state === 'play', live = play || ctx.state === 'title';
+    const play = ctx.state === 'play' || wake, live = play || ctx.state === 'title';
+    wake = false;
     const px = play ? A.pos.x : cb.x, pz = play ? A.pos.z : cb.z;
     if (live) {
       step++;
@@ -669,7 +681,7 @@ function createTraffic(ctx) {
   };
   // Height of the street as drawn (its ribbon lies 5-6 cm over the ground or the deck) at (x, z) for a car near height y;
   // the collision ground where that is clearly higher (decks that landmarks build) or the deck there is one to pass under.
-  const roadAt = ctx.ground?.roadAt || ((id, x, z) => ctx.heightAt(x, z));
+  const roadAt = (id, x, z) => (ctx.ground?.roadAt ? ctx.ground.roadAt(id, x, z) : ctx.heightAt(x, z));   // (looked up each time: outer_roads.js adds its strips later)
   function roadY(w, x, z, y) {
     const r = roadAt(w.id, x, z), g = col.groundAt(x, z, y + 0.3, 0.6);
     return r > y + 3 || g > r + 0.12 ? g : r + (w.bridge ? 0.05 : r === ctx.heightAt(x, z) ? 0.06 : 0);
@@ -753,18 +765,23 @@ function createTraffic(ctx) {
   // The way ahead of each car: AHEAD points, every AHEAD_M metres from its front axle, with headings.
   const AHEAD = 15, AHEAD_M = 2.2, WX = new Float32Array(MAXC * AHEAD), WZ = new Float32Array(MAXC * AHEAD), WUX = new Float32Array(MAXC * AHEAD), WUZ = new Float32Array(MAXC * AHEAD);
   function lookAhead(i, c) {
-    let { e, dir, t, off, k } = c, n = 0;
+    let { e, dir, t, off, k } = c, n = 0, k1 = -1, lane = 0, far = 0, swap = 0, x = 0, z = 0, ux = 0, uz = 0;   // from lane on: lanePoint and laneGoal, worked out once per edge and lane
     const step = AHEAD_M * ease(c.v);
     for (let j = i * AHEAD; j < (i + 1) * AHEAD; j++, t += AHEAD_M) {
       for (let p; (p = c.path[n]) && t > EL[e] - 12; n++) {
         corner(e, dir, off, p);
         if (t < cut.end) break;
-        t += cut.start - cut.end; e = p[0]; dir = p[1]; off = cut.off;
+        t += cut.start - cut.end; e = p[0]; dir = p[1]; off = cut.off; k1 = -1;
         if (p[3] !== 't') k = p[3] === 'r' ? 0 : lanesFor(e, dir) - 1;
       }
-      if (!c.held) off += clamp(laneGoal(e, dir, t, k, c.path, n) - off, -step, step);
-      lanePoint(e, dir, t, off);
-      WX[j] = tp.x; WZ[j] = tp.z; WUX[j] = tp.ux; WUZ[j] = tp.uz;
+      if (k !== k1) {
+        lanePoint(e, dir, 0, 0); x = tp.x; z = tp.z; ux = tp.ux; uz = tp.uz; k1 = k;
+        lane = far = laneOff(e, dir, k); swap = 0;
+        const p = c.path[n];
+        if (p && p[3] === 't') { far = laneOff(p[0], p[1], k); swap = n === c.path.length - 1 ? 8 : Math.min(40, Math.max(8, 5 * Math.abs(far - lane))); }
+      }
+      if (!c.held) off += clamp((EL[e] - t < swap ? far : lane) - off, -step, step);
+      WX[j] = x + ux * t - uz * off; WZ[j] = z + uz * t + ux * off; WUX[j] = ux; WUZ[j] = uz;
     }
   }
   function spawn(c, px, pz, anywhere) {
@@ -799,6 +816,8 @@ function createTraffic(ctx) {
   let fill = true, spawnT = 0;
   ctx.on('teleport', () => { fill = true; for (const c of list) c.on = false; });
   ctx.on('state', ({ to: s }) => { if (s === 'play' || s === 'title') { fill = true; for (const c of list) c.on = false; } });
+  let wake = false;   // as in the crowd
+  ctx.on('quality', () => { if (ctx.quality.traffic !== group.visible) { group.visible = fill = wake = ctx.quality.traffic; for (const c of list) c.on = false; } });
 
   // Something within `gap` ahead in this lane: target speed brings the car to a stop `keep` short of it.
   function yieldTo(c, fx, fz, ox, oz, gap, keep, tgt) {
@@ -872,8 +891,9 @@ function createTraffic(ctx) {
   }
   function update(dt, px, pz, live) {
     ctx.streetcar?.update(dt);   // from here, as it also runs where downtown is put away
-    if (!NE) return;
+    if (!NE || !group.visible) return;
     clock += dt;
+    if (wake) { wake = false; live = true; px = A.pos.x; pz = A.pos.z; }
     if (live && dt > 0) {
       const q0 = ctx.quality || {}, scale = (q0.detail >= 0.9 ? 1 : q0.detail >= 0.6 ? 0.75 : 0.5) * (ctx.isTouch ? 0.75 : 1);
       const want = Math.round(18 * scale * busyT(((ctx.clock.hour % 24) + 24) % 24));
@@ -912,10 +932,11 @@ function createTraffic(ctx) {
             const dx = o.x - c.x, dz = o.z - c.z, al = dx * fx + dz * fz, side = dz * fx - dx * fz;
             if (change || (Math.abs(al) < c.half + o.half + 1 && Math.abs(side) < 2.5 && side * want > 0)) { beside = true; if (al > 2 && Math.abs(side) < 5 && side * want > 0) ahead = Math.min(ahead, Math.max(1.5, o.v * 0.8)); }
           }
-          const t0 = tgt, s = bodyAhead(i, c, o.x, o.z, Math.sin(o.yaw), -Math.cos(o.yaw), o.half, CAR_TYPES[o.type].W / 2, tgt);
+          const r = c.half + o.half + 12 + c.v * 2;   // farther off it stands on no point of the way bodyAhead looks at
+          const t0 = tgt, s = d2 > r * r ? tgt : bodyAhead(i, c, o.x, o.z, Math.sin(o.yaw), -Math.cos(o.yaw), o.half, CAR_TYPES[o.type].W / 2, tgt);
           const over = s < 0 || Math.sin(o.yaw) * fx - Math.cos(o.yaw) * fz < 0.9;   // not just the car in front in a queue
           if (over && c.jam > 3) continue;   // see below
-          if (s >= 0) tgt = crossAhead(i, c, oi, o, s);
+          if (s >= 0) tgt = d2 > (r + 4 + o.v * 2.4) ** 2 ? s : crossAhead(i, c, oi, o, s);
           else if ((o.x - c.x) * fx + (o.z - c.z) * fz > 0 && (oi < i || (c.x - o.x) * Math.sin(o.yaw) - (c.z - o.z) * Math.cos(o.yaw) < 0)) tgt = 0;   // they touch: the one behind waits
           if (tgt < t0) { by = oi; across = over; }
         }

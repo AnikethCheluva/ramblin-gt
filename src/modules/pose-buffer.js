@@ -10,6 +10,8 @@ export function lateAt(d) {
   return a + (b - a) * Math.max(0, Math.min(1, (d - d0) / (d1 - d0)));
 }
 
+const CAR = /^(wreck|trike|veh:)/;
+
 export class PoseBuffer {
   constructor(delay = 125) {
     this.delay = delay;
@@ -40,7 +42,9 @@ export class PoseBuffer {
     const a = samples[0];
     const b = samples[1] || a;
     const span = b.time - a.time;
-    const fraction = span > 0 ? Math.max(0, Math.min(1, (target - a.time) / span)) : 0;
+    let fraction = span > 0 ? Math.max(0, Math.min(1, (target - a.time) / span)) : 0;
+    // Getting in or out is a step to the side: the car does not slide there, nor does the walker.
+    if (fraction < 1 && (a.mode === 'walk' ? CAR.test(b.mode) : b.mode === 'walk' && CAR.test(a.mode))) fraction = 0;
     out.x = a.x + (b.x - a.x) * fraction;
     out.y = a.y + (b.y - a.y) * fraction;
     out.z = a.z + (b.z - a.z) * fraction;

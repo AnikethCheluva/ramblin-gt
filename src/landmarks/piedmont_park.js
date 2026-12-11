@@ -140,11 +140,11 @@ export async function build(ctx) {
     return false;
   };
   const COLS = [lin('#C2BDB1'), lin('#8A6A48'), lin('#B8A98C'), lin('#B9B4A8')];
-  for (let q = 0; q < PATHS.length;) {
+  for (let q = 0, turn = 0; q < PATHS.length;) {
     const w = PATHS[q], ty = PATHS[q + 1], n = PATHS[q + 2], p = PATHS.slice(q + 3, q + 3 + n * 2);
     q += 3 + n * 2;
     kind = ty; col = COLS[ty];
-    const hw = w / 2, M = w > 3.6 ? 2 : 1, lift = ty === WOOD ? 0.45 : 0.06;
+    const hw = w / 2, M = w > 3.6 ? 2 : 1, lift = (ty === WOOD ? 0.45 : 0.06) + (turn++ % 16) * 0.004;   // where two walks meet, one lies on the other
     let prev = null, s = 0;
     for (let i = 0; i < n - 1; i++) {
       const ax = p[i * 2], az = p[i * 2 + 1], bx = p[i * 2 + 2], bz = p[i * 2 + 3], L = Math.hypot(bx - ax, bz - az);

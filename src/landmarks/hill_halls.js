@@ -162,7 +162,7 @@ function esm(h) {
   const d = side.e(x1, 306.1, 310.1);
   h.slab(...d, 0, 4, LOW, F + 4.7, 0, 0.5, S.lime); h.plate(...d, 0.4, 3.6, F, F + 4.4, S.arch, 0.62);
   h.plate(...d, 0.4, 3.6, F + 5.2, Y - 0.6, S.gug, 0.14);
-  h.solid(rect(x1 + 0.5, x1 + 2.2, 305.9, 310.3), LOW, F, S.grey);
+  h.solid(rect(x1 + 0.5, x1 + 2.2, 305.9, 310.3), LOW, F + 0.04, S.grey);
 }
 
 function guggenheim(ctx, h) {

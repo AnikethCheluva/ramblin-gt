@@ -46,7 +46,8 @@ export function build(ctx, kit) {         // may be async; runs once, on first e
 `ceilingAt(x, z, feet)` (instead of the kit's camera ceilings), `onEnter(door)` (awaited while the screen is black; the visit can
 still be refused after it, so it must only build), `onLeave()` (every way out), `sees(object)` (is this remote player drawn?) and
 `lightRot` (turns the indoor light). One room over many buildings, as `marta.js`: give its `INTERIORS` row `frame: { x: 0, z: 0, rot: 0 }`
-and room-local x/z are world x/z. **Add new rows at the end of the list:** the place in it is the height of the room.
+and room-local x/z are world x/z. A room too big for the kit's boxes, as `stadium.js`, writes its own merged meshes into `group` (kit for
+the frame only) and gives the frame of its own middle. **Add new rows at the end of the list:** the place in it is the height of the room.
 
 - Keep `meta` at the top and build only inside `build()`. The doors are **copied into the `INTERIORS` list** in
   `src/landmarks/interiors.js` (that copy registers the prompt without importing you): send your door line to the

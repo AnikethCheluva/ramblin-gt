@@ -173,10 +173,10 @@ export async function build(ctx) {
   trees.forEach(([x, z], i) => {
     const g = gy(x, z), h = 4.8 + (i % 3) * 0.7, r = 0.95 + (i % 2) * 0.3, c = col.leaf[i % 4];
     G.cyl(x, z, g - 0.2, g + h * 0.55, 0.11, 0.08, 5, col.trunk, PLAIN);
-    G.cone(x, z, g + h * 0.45, g + h * 0.33, r * 0.55, 7, c, PLAIN);   // underside of the lowest blob
     [[0, 0], [0.35, -0.25], [-0.3, 0.3]].forEach(([dx, dz], b) => {    // three offset leafy blobs
       const y0 = g + h * 0.45 + b * 0.5, y1 = y0 + h * 0.28;
       G.cyl(x + dx, z + dz, y0, y1, r * 0.55, r * 0.85, 7, c, PLAIN);
+      G.cone(x + dx, z + dz, y0, y0 - h * 0.12, r * 0.55, 7, c, PLAIN);   // its underside
       G.cone(x + dx, z + dz, y1, y1 + h * 0.14, r * 0.85, 7, c, PLAIN);
     });
   });

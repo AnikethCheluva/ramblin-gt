@@ -3,14 +3,19 @@ import { cleanText, moderate, nameAllowed } from './moderation.js';
 import { packState, Parties } from './party.js';
 import { stats } from './stats.js';
 import { Stream } from './stream.js';
+import { Turns } from './turns.js';
 
 export const PROTOCOL_VERSION = 3;
 const AWAY = 600000;   // ms without a pose (a hidden tab): the seat goes to somebody else. The page comes back when it is looked at
+const START = 60000;   // ms in which a new player has to show a first pose: a seat that nobody plays on is free again
+const BEHIND = 262144;   // bytes waiting for a page that reads too slowly. It is cut off; when it comes back it starts anew
 const LOOK_KEYS = ['skin', 'hairStyle', 'hairColor', 'top', 'topColor', 'bottom', 'bottomColor', 'shoes', 'hat'];
+const lookOk = (key, v) => typeof v === 'string' && (key === 'skin' || key.endsWith('Color') ? /^#[0-9a-f]{6}$/i : /^[\w -]{1,30}$/).test(v);
 // Player names: 1-20 printable characters, no control characters.
 export const cleanName = (value) => cleanText(value, 20);
 // Chat safety. A record belongs to a browser (the random id it joins with), so a page refresh does not lift a mute.
 const MIN = 60000;
+const ERRORS = 100;   // in a minute: the lobby is given up
 export const SAFETY = { strikes: 3, strikeMute: 5 * MIN, reports: 3, reportMute: 10 * MIN, window: 10 * MIN, burst: 6, burstWindow: 10000, repeat: 10000 };
 const records = new Map();   // browser id -> record, kept only for players with a strike or a report; another lobby does not lift a mute
 const newRecord = () => ({ mutedUntil: 0, strikes: [], reports: new Map() });
@@ -31,10 +36,28 @@ export function validPose(pose, previousSequence = -1) {
     validMode(pose.mode) && typeof pose.teleport === 'boolean';
 }
 
+// Faster than anything here flies, and no page said so: shown as a jump, not as a streak across the campus.
+export const leaps = (from, to, ms) => Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) > 100 + ms;   // 1000 m/s
+
 export class CampusRoom extends Room {
   maxMessagesPerSecond = 300;   // beyond this the sender is cut off; play sends up to 60, and a phone's stalled connection delivers seconds of it at once
   autoDispose = false;
   players = new Map();
+  traffic = new Turns(20000, 120000);   // bytes a player may send: a page sends 3 kB a second, the host of a live game 10
+  errors = [];
+
+  _onMessage(client, data) {   // (from Colyseus, which counts messages but not their size)
+    if (this.traffic.take(client.sessionId, data?.length || 1)) super._onMessage(client, data);
+    else client.leave(4002);
+  }
+
+  // Colyseus brings every error in a handler or timer of this lobby here: without it one in a timer ends the whole server.
+  onUncaughtException(error, where) {
+    const now = Date.now();
+    this.errors = [...this.errors.filter((t) => now - t < MIN).slice(-ERRORS), now];
+    if (this.errors.length <= 3) console.error(`[error] ${where}:`, (error.cause || error).stack?.split('\n').slice(0, 4).join(' | '));
+    if (this.errors.length > ERRORS) this.disconnect().catch(() => {});   // it is broken. Its players come back to a new one (index.js, alive)
+  }
 
   recordOf(player) {
     let record = records.get(player.browser);
@@ -93,7 +116,12 @@ export class CampusRoom extends Room {
     this.clock.setInterval(() => this.broadcast('time', this.time()), 30000);
     this.clock.setInterval(() => {
       const now = Date.now();
-      for (const client of this.clients) if (now - this.players.get(client.sessionId)?.lastUpdate > AWAY) client.leave(4000);
+      for (const client of [...this.clients]) {
+        const player = this.players.get(client.sessionId);
+        if (!player) continue;
+        if (now - player.lastUpdate > (player.pose ? AWAY : START) || client._enqueuedMessages?.length > 600) client.leave(4000);   // (the last: it never answered the handshake)
+        else if (client.ref.bufferedAmount > BEHIND) client.ref.terminate();
+      }
     }, 10000);
     this.clock.setInterval(() => {
       const moved = this.stream.step(roundOf);
@@ -106,8 +134,7 @@ export class CampusRoom extends Room {
     this.onMessage('look', (client, value) => {
       const player = this.players.get(client.sessionId);
       const now = Date.now();
-      if (!player || now - player.lastLook < 100 || !value || typeof value !== 'object' ||
-          LOOK_KEYS.some((key) => typeof value[key] !== 'string' || value[key].length > 30)) return;
+      if (!player || now - player.lastLook < 100 || !value || typeof value !== 'object' || !LOOK_KEYS.every((key) => lookOk(key, value[key]))) return;
       player.lastLook = now;
       const look = Object.fromEntries(LOOK_KEYS.map((key) => [key, value[key]]));
       player.look = look;
@@ -151,7 +178,7 @@ export class CampusRoom extends Room {
       for (const [browser, t] of record.reports) if (now - t >= SAFETY.window) record.reports.delete(browser);
       if (record.reports.has(reporter.browser)) return;
       record.reports.set(reporter.browser, now);
-      console.log('[report]', JSON.stringify({ name: player.name, said: player.said, reports: record.reports.size }));
+      console.log('[report]', JSON.stringify({ said: player.said, reports: record.reports.size }));
       if (record.reports.size < SAFETY.reports) return;
       record.reports.clear();
       record.mutedUntil = Math.max(record.mutedUntil, now + SAFETY.reportMute);
@@ -168,8 +195,9 @@ export class CampusRoom extends Room {
       const now = Date.now();
       if (!player || !validPose(pose, player.pose?.seq)) return;   // of those that arrive together the newest goes out
       if (RIDE.test(pose.mode) && !this.seatFree(client.sessionId, pose.mode)) { client.send('unseat', pose.mode); return; }
+      const teleport = pose.teleport || (!!player.pose && leaps(player.pose, pose, now - player.lastUpdate));
       player.lastUpdate = now;
-      player.pose = { seq: pose.seq, x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw, mode: pose.mode, teleport: pose.teleport };
+      player.pose = { seq: pose.seq, x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw, mode: pose.mode, teleport };
       this.stream.add(client.sessionId, player.pose, Number.isSafeInteger(pose.t) ? pose.t : now);   // t: ms on the sender's clock: the receivers space the poses by it
     });
   }
@@ -235,6 +263,7 @@ export class CampusRoom extends Room {
     const player = this.players.get(client.sessionId);
     this.stream.leave(client.sessionId);
     this.parties.forget(client.sessionId);
+    this.traffic.forget(client.sessionId);
     if (this.players.delete(client.sessionId)) {
       stats.leave(this.key, (Date.now() - player.joined) / 1000);
       this.broadcast('left', { id: client.sessionId });

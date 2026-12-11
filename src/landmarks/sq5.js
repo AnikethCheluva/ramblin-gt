@@ -254,7 +254,7 @@ export async function build(ctx) {
 
   // ------------------------------------------------------------------ fins and piers
   style(CONC, CON, [0, 0.2, 0, 0]);
-  for (const x of FINS) boxR(radial(tOf(x), 0.25, -1.6, 0), y0, Y_ROOF, false);
+  for (const x of FINS) boxR(radial(tOf(x), 0.25, -1.6, 0.05), y0, Y_ROOF, false);
   boxR(radial(tOf(730.1), 0.6, -1.6, 0.3), y0, 89.0);                                    // the wide fin by the west bay
   boxR(pos(rect(xE(-372.6) - 1.4, xE(-372.6) + 0.4, -372.6, -371.6)), y0, 90.0);          // Spring St fin, 2 m over the roof
   style(CONC, CON, [1, 0.4, 0, 0]);   // the piers: banded concrete, through the canopy

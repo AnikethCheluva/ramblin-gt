@@ -3,6 +3,7 @@ import { createDecoder } from '../../server/wire.js';
 import { checkLobbies, createSession, pick } from './lobby.js';
 import { createTags } from './name-tags.js';
 import { lateAt, PoseBuffer } from './pose-buffer.js';
+import { ALONE, NEAR } from '../core/reap.js';
 
 const VERSION = 3;
 const INTERVAL = 1 / 15;
@@ -80,7 +81,8 @@ export async function init(ctx) {
     .rb-mp:not(.on) [data-online] { display: none; }
     .rb-mp.on .rb-mp-dot { background: var(--rb-buzz); }
     .rb-mp [data-chat] { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 12px; background: #01203d; max-height: calc(100dvh / var(--ui) - var(--mp-top) - 58px - var(--sat, 0px) - var(--sab, 0px)); box-sizing: border-box; }
-    .rb-mp [data-chat][hidden] { display: none; }
+    .rb-mp [data-chat][hidden], .rb-mp [data-chat] > [hidden] { display: none; }
+    .rb-mp [data-off] p { margin: 0 0 10px; }
     .rb-mp [data-messages] { flex: 0 1 132px; min-height: 40px; height: 132px; overflow: auto; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
     .rb-mp-note { color: var(--rb-t2); }
     .rb-mp [data-messages] button { display: inline; margin: 0; padding: 0; border: 0; background: none; font: inherit; color: var(--rb-buzz); text-align: left; cursor: pointer; }
@@ -176,6 +178,7 @@ export async function init(ctx) {
   panel.innerHTML = `<div class="rb-mp-bar"><button class="rb-btn" type="button" data-toggle aria-expanded="false">Chat</button><button class="rb-btn" type="button" data-lobby title="Lobbies"><i class="rb-mp-dot"></i><span data-status></span><span data-online></span></button></div>
     <div class="rb-panel rb-invite" data-offer role="status" hidden></div>
     <div class="rb-panel" data-chat hidden><div data-messages role="log" aria-live="polite"></div>
+    <div data-off hidden><p></p><button class="rb-btn" type="button">Lobbies</button></div>
     <form><input maxlength="240" aria-label="Message" autocomplete="off" enterkeyhint="send"><button class="rb-btn" type="submit">Send</button></form></div>`;
   (document.querySelector('.rb-root') || document.body).appendChild(panel);
   const status = panel.querySelector('[data-status]');
@@ -185,6 +188,8 @@ export async function init(ctx) {
   const online = panel.querySelector('[data-online]');
   const send = panel.querySelector('form button');
   const toggle = panel.querySelector('[data-toggle]');
+  toggle.title = 'Chat (C)';
+  const off = panel.querySelector('[data-off]'), form = panel.querySelector('form');   // off: in place of the chat while there is no room
   const LINE = { title: '', solo: 'Single player', joining: 'Connecting…', online: 'Online', lost: 'Reconnecting…', alone: 'Single player', old: 'Game updated · Refresh' };
   const session = createSession();
   function show() {   // after every change of state
@@ -193,8 +198,13 @@ export async function init(ctx) {
     panel.classList.toggle('on', state === 'online');
     toggle.hidden = state === 'solo';
     if (state === 'solo') setChat(false);
-    input.disabled = send.disabled = !room;
-    input.placeholder = room ? ctx.isTouch ? 'Message' : 'Message (Enter to send)' : 'You are playing solo.';
+    const was = input.disabled, here = panel.contains(document.activeElement);
+    input.disabled = send.disabled = messages.hidden = form.hidden = !room;
+    off.hidden = !!room;
+    off.firstChild.textContent = state === 'joining' ? 'Looking for a lobby…' : state === 'old' ? 'The game was updated. Refresh the page to play with others.'
+      : `You are playing solo. ${state === 'alone' && session.why === 'away' ? 'Multiplayer is not ready yet.' : 'Join a lobby to chat and play with others.'}`;
+    off.lastChild.textContent = state === 'old' ? 'Refresh' : 'Lobbies';
+    if (here && !chat.hidden && was !== !room) (room ? input : off.lastChild).focus();   // in or out with the panel open
     showOffer();
     ctx.emit('mp:lobby');
   }
@@ -317,7 +327,7 @@ export async function init(ctx) {
       toggle.textContent = 'Chat';
       relock = ctx.input.state.locked;
       toEnd();
-      (input.disabled ? toggle : input).focus();
+      (input.disabled ? off.lastChild : input).focus();
       ctx.input.exitLock();
     } else {
       ctx.canvas.focus();
@@ -333,10 +343,14 @@ export async function init(ctx) {
     if (open || (!locked && panel.contains(document.activeElement))) e.stopImmediatePropagation();
   });
   ctx.canvas.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') setChat(false); });
+  // C or Enter (KEYMAP), in every mode and on your own too: the panel then says how to meet others. Enter on a button presses it.
   addEventListener('keydown', (e) => {
-    if (e.code !== 'Enter' || e.repeat || !room || ctx.state !== 'play' || panel.hidden || !chat.hidden || /^(INPUT|BUTTON|A)$/.test(e.target.tagName)) return;
-    e.preventDefault();
-    setChat(true);
+    if (ctx.input.KEYMAP[e.code] !== 'chat' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || ctx.state !== 'play') return;
+    if ((e.code === 'Enter' ? /^(INPUT|BUTTON|A)$/ : /^(INPUT|TEXTAREA|SELECT)$/).test(e.target.tagName)) return;
+    e.preventDefault();   // the key is not typed into the field that gets the focus
+    if (!endpoint) ctx.ui.toast('You are playing solo. This page has no multiplayer.');
+    else if (chat.hidden) setChat(true);
+    else if (room) input.focus();
   });
   // Text and the keys that work the panel stay here; with the focus on its buttons, the game keeps the rest.
   panel.addEventListener('keydown', (event) => {
@@ -360,6 +374,7 @@ export async function init(ctx) {
     peer.tag.dispose();
     peer.character.dispose();
     if (peer.form) releaseForm(peer.mode, peer.form);
+    peer.gone = true;   // what they left standing goes too
   }
 
   // ---------------------------------------------------------------- passengers: mode 'ride:<driver>:<seat>'
@@ -462,14 +477,48 @@ export async function init(ctx) {
   ctx.interact.add({ id: 'mp:leave', pos: A.pos, r: 4, get label() { return Math.abs(peers.get(ride.driver)?.motion.v || 0) < 1 ? 'Get out' : ''; }, when: () => A.mode === 'ride', use: () => getOut() });
   ctx.on('teleport', () => { if (A.mode === 'ride') { ride.place = false; A.setMode('walk'); } });
 
+  // The car or trike a player gets out of stands there for the others too: until they go away, take something else, or leave.
+  // Then it shrinks away, as a rocket or the rocket bike does at once. Back in the same one: the same form drives on.
+  const STANDS = /^(wreck|trike|veh:(?!marta_|stinger|yjsp_))/, standing = [];   // { peer, mode, form, at (its place), t (s), k (size) }
+  function park(peer, next) {
+    const { form, mode, root } = peer, stands = STANDS.test(mode) && !peer.motion.air;
+    if (!(stands || (next === 'walk' && /^(rocket-bike|veh:yjsp_)/.test(mode))) || root.position.distanceToSquared(ctx.camera.position) > 200 * 200) { releaseForm(mode, form); return; }
+    const at = new THREE.Group(), r = peer.tilt.rotation;
+    at.name = 'left-behind';
+    at.position.copy(root.position);
+    at.rotation.set(r.x, root.rotation.y, r.z, 'YXZ');
+    form.userData.animate?.(0, newMotion(0), peer.character);   // lamps off
+    at.add(form);
+    ctx.scene.add(at);
+    standing.push({ peer, mode, form, at, t: stands ? 0 : Infinity, k: 1 });
+    if (standing.length > 8) standing[standing.length - 9].t = Infinity;
+  }
+  function unpark(i) {
+    const [s] = standing.splice(i, 1);
+    s.at.removeFromParent();
+    return s;
+  }
+  function standTick(dt) {
+    for (let i = standing.length; i--;) {
+      const s = standing[i], p = s.at.position;
+      if ((s.t += dt) > ALONE || s.peer.gone || s.peer.mode !== 'walk' || s.peer.root.position.distanceToSquared(p) > NEAR * NEAR) { s.t = Infinity; s.k -= dt / 0.4; }
+      if (s.k > 0) {
+        s.form.scale.setScalar(s.k);
+        const size = s.form.userData.size;
+        if (size) ctx.contact?.add(p.x, p.y, p.z, -s.at.rotation.y, size[0] * s.k, size[1] * s.k, s.at.rotation.x);
+      } else { unpark(i); s.form.scale.setScalar(1); releaseForm(s.mode, s.form); }
+    }
+  }
+
   const BUS = 'veh:stinger';   // riding a Stinger: every player sees the same bus in the same place, so only the name is drawn
   function setForm(peer, mode) {
-    if (peer.form) releaseForm(peer.mode, peer.form);
+    if (peer.form) park(peer, mode);
+    const back = standing.findIndex((s) => s.peer === peer && s.mode === mode && s.k === 1 && s.at.position.distanceToSquared(peer.root.position) < 64);
     peer.mode = mode;
     const seated = RIDE.exec(mode);
     peer.ride = seated && { driver: seated[1], seat: +seated[2] };
     peer.tag.anchor = 0.5;
-    peer.form = mode === BUS || seated ? null : makeForm(mode);
+    peer.form = mode === BUS || seated ? null : back >= 0 ? unpark(back).form : makeForm(mode);
     if (seated && seated[1] === room?.sessionId) ctx.ui.toast(`${nameOf(peer.root.userData.playerId)} got in`, 2600);
     if (peer.form) peer.tilt.add(peer.form);
     const seat = peer.form?.userData.seat;
@@ -747,7 +796,11 @@ export async function init(ctx) {
     if (!session.offer || e.repeat || e.ctrlKey || e.metaKey || e.altKey || ctx.state !== 'play' || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
     if (e.code === 'KeyY') { e.preventDefault(); accept(); } else if (e.code === 'KeyN') { e.preventDefault(); decline(); }
   });
-  panel.querySelector('[data-lobby]').onclick = () => { if (session.state === 'old') location.reload(); else ctx.emit('mp:open'); };
+  panel.querySelector('[data-lobby]').onclick = off.lastChild.onclick = () => {
+    if (session.state === 'old') { location.reload(); return; }
+    relock = false; setChat(false);   // the list takes over, and brings the mouse back itself
+    ctx.emit('mp:open');
+  };
 
   function lobbyTick(dt) {
     const now = performance.now();
@@ -822,10 +875,10 @@ export async function init(ctx) {
         // How they moved themselves, between two poses: a train carries its riders without their legs moving.
         const dx = sample.x - peer.raw.x, dy = sample.y - peer.raw.y, dz = sample.z - peer.raw.z;
         const distance = Math.hypot(dx, dy, dz);
+        if (sample.mode !== peer.mode) setForm(peer, sample.mode);   // before they move: a car stays where it stood
         object.position.copy(peer.raw.set(sample.x, sample.y, sample.z));
         object.rotation.y = -sample.yaw;
         ctx.marta?.place(object, sample);
-        if (sample.mode !== peer.mode) setForm(peer, sample.mode);
         if (peer.ride) continue;
         if (peer.form?.userData.rocket) {   // poses carry no pitch: point the nose along fast motion, upright when slow or under the chute
           const tilt = !peer.form.userData.chute && distance / Math.max(dt, 0.001) > 12 ? Math.atan2(dy, Math.hypot(dx, dz)) : Math.PI / 2;
@@ -844,6 +897,7 @@ export async function init(ctx) {
       }
       for (const peer of peers.values()) if (peer.ride) { seatPeer(peer); if (peer.character.object.visible) peer.character.update(dt, 0, false); }
       snap = false;
+      standTick(dt);
       followCar();
       tags.update();
       if ((carT -= dt) <= 0) { carT = 0.2; findCar(); }

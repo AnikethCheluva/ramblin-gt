@@ -339,7 +339,7 @@ export async function build(ctx) {
   // ---------------------------------------------------------------- plaza along Beeline Blvd: pavers, turf, shade sails
   {
     pad = LOW;
-    style(ROOF, '#B4ABA0', 0.9); slab(-1305, -1205, -1145, -1120, 0.05);
+    style(ROOF, '#B4ABA0', 0.9); slab(-1305, -1205, -1145, -1120, 0.025);   // under the street and its walks
     style(GREEN, '#5E8A3C', 0.2);
     for (const x of [-1280, -1255, -1230]) slab(x, x + 15, -1140, -1130, 0.15);
     for (const [x0, x1] of [[-1281, -1266], [-1256, -1241], [-1231, -1216]]) {

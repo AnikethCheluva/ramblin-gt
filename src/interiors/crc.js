@@ -89,7 +89,7 @@ export function build(ctx, kit) {
   kit.slab(36, AZ0, AX1, AZ1, { y: 0, t: 0.4, color: C.stone, kind: 'stone', under: C.soffit });
   // walls under the balcony edges (navy, mirrors toward the weights), glass railings on top
   kit.wall(AX0, -15.05, 36, -15.05, { y: DECK, h: 6.2, t: 0.3, color: C.navy2 });
-  kit.wall(36.05, AZ0, 36.05, -15, { y: DECK, h: 6.2, t: 0.3, color: C.navy2 });
+  kit.wall(36.05, AZ0 + 0.004, 36.05, -15, { y: DECK, h: 6.2, t: 0.3, color: C.navy2 });
   for (let x = 15; x < 34; x += 2.4) kit.box(x, DECK + 0.3, -15.25, 2.2, 2.2, 0.04, '#9FB4C2', { ao: [0.9, 1.05] });
   for (let z = -18; z > -47; z -= 2.4) kit.box(35.85, DECK + 0.3, z, 0.04, 2.2, 2.2, '#9FB4C2', { ao: [0.9, 1.05] });
   kit.railing(AX0, -15, 10, -15, { y: 0, glass: true, color: '#9AA3AA' });
@@ -250,14 +250,14 @@ export function build(ctx, kit) {
     for (const [px, pz] of [[-0.3, -0.3], [0.3, -0.3], [0.3, 0.3], [-0.3, 0.3]]) kit.box(x + px, DECK, z + pz, 0.06, 1.9, 0.06, '#F4F3EF');
     kit.box(x, DECK + 1.9, z, 0.7, 0.08, 0.7, '#F4F3EF', { bottom: true }); kit.box(x, DECK + 1.98, z + 0.3, 0.7, 0.6, 0.06, '#C8102E');
   }
-  for (let i = 0; i < 4; i++) kit.box(NX0 + 1 + i * 0.7, DECK, -66, 0.7 * (4 - i) + 0.01, 0.42 * (i + 1), 8, '#2F5C9E', { solid: true, ao: [0.85, 1] });
+  for (let i = 0; i < 4; i++) kit.box(NX0 + 1 + i * 0.7, DECK, -66, 0.7 * (4 - i) + 0.01, 0.42 * (i + 1), 8 - 0.02 * i, '#2F5C9E', { solid: true, ao: [0.85, 1] });
 
   // the stands: 12 concrete rows down from the concourse, teal seats in sections, a front rail and aisle steps
-  const SZ1 = AZ0, SLEN = SZ1 - SZ0;
+  const SZ1 = AZ0 - 0.004, SLEN = SZ1 - SZ0;
   for (let i = 0; i < ROWS; i++) {
     const xb = STAND_X - RUN * i, xf = xb - RUN, top = -RISE * (i + 1);
     kit.box((xf + xb) / 2, DECK, (SZ0 + SZ1) / 2, RUN, top - DECK, SLEN, C.concrete, { solid: true, bottom: false, ao: [0.75, 1] });
-    const bounds = [SZ0, ...AISLES, SZ1];
+    const bounds = [SZ0, ...[...AISLES].reverse(), SZ1];
     for (let s = 0; s < bounds.length - 1; s++) {
       const za = bounds[s] + (s ? 0.65 : 0.2), zb = bounds[s + 1] - (s < bounds.length - 2 ? 0.65 : 0.2), zm = (za + zb) / 2;
       kit.box(xf + 0.32, top, zm, 0.46, 0.42, zb - za, C.seat, { kind: 'tile', ao: [0.8, 1] });
@@ -270,13 +270,13 @@ export function build(ctx, kit) {
     for (let i = 0; i < gaps.length; i += 2) kit.railing(SFX + 0.06, gaps[i], SFX + 0.06, gaps[i + 1], { y: SFY, h: 1.0, color: '#9AA3AA' });
     for (const z of AISLES) kit.stairs(SFX - 7 * 0.32, z, { y: DECK, n: 7, rise: (SFY - DECK) / 7, run: 0.32, w: 1.3, yaw: Math.PI / 2, color: C.concrete });
   }
-  kit.box(40, DECK, (NZ0 + AZ0) / 2, NX1 - STAND_X, -DECK, AZ0 - NZ0, '#CFC9BC', { solid: true, bottom: false, kind: 'tile' });   // concourse
-  kit.wall(SFX, SZ0, STAND_X, SZ0, { y: DECK, h: -DECK + 1.05, t: 0.25, color: C.cream });
+  kit.box(40, DECK, (NZ0 + SZ1) / 2, NX1 - STAND_X, -DECK, SZ1 - NZ0, '#CFC9BC', { solid: true, bottom: false, kind: 'tile' });   // concourse
+  kit.wall(SFX + 0.01, SZ0, STAND_X, SZ0, { y: DECK, h: -DECK + 1.05, t: 0.25, color: C.cream });
   for (let z = -54; z > NZ0; z -= 9) kit.box(43.75, 0, z, 0.2, 2.3, 1.8, '#5A4A3A', { ao: [0.8, 1] });                   // concourse doors
 
   // the east wall: the gold Olympic panel with the scoreboard, square windows of the rooms behind
   kit.box(5.5, DECK, AZ0 - 0.12, 11, NH, 0.2, C.panel, { ao: [0.85, 1] });
-  kit.box(5.5, DECK, AZ0 - 0.25, 11, 3.4, 0.08, C.goldband, { ao: [0.8, 1] });
+  kit.box(5.5, DECK, AZ0 - 0.25, 10.98, 3.4, 0.08, C.goldband, { ao: [0.8, 1] });
   kit.box(5.5, DECK, AZ0 - 0.3, 2.2, 2.6, 0.06, '#5A4A3A', { ao: [0.85, 1] });
   kit.box(5.5, 1.2, AZ0 - 0.3, 7.6, 3.6, 0.3, '#15171B', { ao: [1, 1] });
   for (const y of [5.6, 8.6]) for (let x = NX0 + 1.5; x < NX1 - 1; x += 3.4) {
@@ -297,8 +297,8 @@ export function build(ctx, kit) {
     const tx = (dx0 + dx1) / 2, W = '#EFEFEB';
     kit.box(tx, DECK, -141, 4, 10.4, 2, W, { solid: true, walk: false, ao: [0.8, 1] });
     for (const [x, y, w] of [[tx, 10, 5], [tx - 4.5, 7.5, 3], [tx + 4.5, 5, 3], [tx - 4.5, 3, 3], [tx + 4.5, 1, 3]]) {
-      kit.box(x, DECK + y - 0.5, -139.25, w, 0.5, 5.5, W, { bottom: true, ao: [0.85, 1] });
-      if (x !== tx) kit.box(x, DECK, -141.4, 0.6, y - 0.5, 0.6, W, { solid: true, walk: false, ao: [0.8, 1] });
+      kit.box(x, DECK + y - 0.5, -139.24, w, 0.5, 5.48, W, { bottom: true, ao: [0.85, 1] });
+      if (x !== tx && y > 4) kit.box(x, DECK, -141.4, 0.6, y - 0.5, 0.6, W, { solid: true, walk: false, ao: [0.8, 1] });
       for (const s of [-1, 1]) kit.railing(x + s * (w / 2 - 0.05), -142, x + s * (w / 2 - 0.05), -137.5, { y: DECK + y, h: 1.0, color: '#B9BEC4' });
     }
     for (const [x, y] of [[dx1 - 2.5, 1], [dx1 - 5.5, 3], [dx0 + 2, 1]]) {
@@ -324,7 +324,7 @@ export function build(ctx, kit) {
   S('FITNESS CENTER', 24, DECK + 4.9, -15.23, 0, 5.2, 0.8, C.navy2, '#F1E6C4');
   DIR('GYM  ·  TRACK  4-5', 3, '#C9D6E8');
   S('MAIN ISSUE', 5.5, DECK + 3.2, -15.23, 0, 2.6, 0.5, '#EAAA00', '#0F2A4C');
-  S('RECORDS', -5, DECK + 7.0, NZ0 + 0.18, Math.PI, 3, 0.55, C.navy, '#EAAA00');
+  S('RECORDS', -5, DECK + 7.0, NZ0 + 0.19, Math.PI, 3, 0.55, C.navy, '#EAAA00');
   S('GEORGIA TECH', (DIVE[0] + DIVE[2]) / 2, DECK + 9.75, -136.48, Math.PI, 4.6, 0.5, '#EFEFEB', '#003057');   // the 10 m platform
   S('McAULEY AQUATIC CENTER', 39, 3.6, AZ0 - 0.14, 0, 5.4, 0.5, C.navy, '#F1E6C4');
   S('SITE OF THE 1996 SUMMER OLYMPIC GAMES', 5.5, 0.4, AZ0 - 0.24, 0, 8.4, 0.55, C.panel, '#2A2A2A');

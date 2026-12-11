@@ -25,7 +25,7 @@ export const TRENCH = { z0: -1440, z1: 660, x0: 440, x1: 900 };
 // under the NB lanes: 5.9 at z 340, 6.2 at 380, 6.6 at 440, 7.0 at 500, 7.4 at 560). The old 3.3 m from z 420 sat
 // 1-1.6 m above the road there, so under the North Ave deck (where the DEM is smeared up to the slab) the NB entry
 // ramp was only lowered to that level and had 3.9 m under the girders.
-const split = (z) => (1 + 2.2 * ss(330, 560, z)) * ss(230, 300, z) * (1 - ss(560, 640, z));
+const split = (z) => (1 + 2.2 * ss(330, 560, z)) * ss(230, 300, z);
 const ss = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 // Profile sampled every 5 m, linear between anchors, then box-smoothed (3 passes of +-30 m): no kinks, no bumps.
@@ -51,19 +51,21 @@ export function floorAt(z, nb) {
   return PROF[i] * (1 - u) + PROF[i + 1] * u + (nb ? split(z) : 0);
 }
 
-// The trench's ways in the decoded units (metres). Shared with the connector landmark.
-export function trenchWays(roads, scale = 0.1) {
+// The trench's ways in the decoded units (metres). Shared with the connector landmark, which takes every motorway on the
+// map (all): `far` the ones outside the trench, `br` their bridges.
+export function trenchWays(roads, scale = 0.1, all = false) {
   const { x0, x1, z0, z1 } = TRENCH, out = [];
   for (const r of roads) {
     const k = r.k ?? r.kind;
-    if ((k !== 'motorway' && k !== 'motorway_link') || (r.br ?? r.bridge)) continue;
+    const br = !!(r.br ?? r.bridge);
+    if ((k !== 'motorway' && k !== 'motorway_link') || (br && !all)) continue;
     const raw = r.p ?? r.pts, p = new Float32Array(raw.length);
     for (let i = 0; i < raw.length; i++) p[i] = raw[i] * scale;
     let inside = false;
     for (let i = 0; i < p.length; i += 2) if (p[i] > x0 && p[i] < x1 && p[i + 1] > z0 - 40 && p[i + 1] < z1 + 40) inside = true;
-    if (!inside) continue;
+    if (!inside && !all) continue;
     const n = p.length / 2, main = k === 'motorway', hw = (r.w !== undefined ? r.w * scale : r.width) / 2;
-    out.push({ id: r.id, ids: [r.id], main, nb: p[1] > p[n * 2 - 1], tn: !!(r.tn ?? r.tunnel), p, hw, e: main ? hw + 3 : Math.max(hw, 3) + 2, ha: 0, hb: 0, len: 0, cum: null });
+    out.push({ id: r.id, ids: [r.id], far: !inside, br, main, nb: p[1] > p[n * 2 - 1], tn: !!(r.tn ?? r.tunnel), p, hw, e: main ? hw + 3 : Math.max(hw, 3) + 2, ha: 0, hb: 0, len: 0, cum: null });
   }
   // Chain ramps that continue one another (exit 249D is three ways) so each climbs once, over its whole length.
   const links = out.filter((r) => !r.main);
@@ -72,7 +74,7 @@ export function trenchWays(roads, scale = 0.1) {
     for (const a of links) {
       if (a.gone) continue;
       const n = a.p.length;
-      const b = links.find((q) => q !== a && !q.gone && Math.hypot(q.p[0] - a.p[n - 2], q.p[1] - a.p[n - 1]) < 1);
+      const b = links.find((q) => q !== a && !q.gone && q.far === a.far && !q.br && !a.br && (!a.far || Math.abs(q.hw - a.hw) < 0.3) && Math.hypot(q.p[0] - a.p[n - 2], q.p[1] - a.p[n - 1]) < 1);
       if (!b) continue;
       const p = new Float32Array(n + b.p.length - 2);
       p.set(a.p); p.set(b.p.subarray(2), n);
@@ -95,7 +97,28 @@ const PAD = 1.8;
 // rule below).
 const RIM_ST = new Set(['w62607076', 'w9269253', 'w311764292']);
 
+// Motorway bridges outside the trench: way id -> the deck's height at both ends (m) and whether it is solid to the ground, from tools/bake.py motorways().
+export const DECK_Y = new Map();
+
+// The 17th Street Bridge (built by the connector landmark), west to east: [x, z] of its centre, and [x, top] of its deck
+// from the lidar. It crests over the motorway; a ramp meets it at grade at each end.
+export const B17_LINE = [[330, -1826], [361, -1826], [380, -1828.5], [420, -1839.5], [625, -1902], [655, -1909]], B17_HALF = 20.9;
+const B17_Y = [[330, -7.75], [407, -7.75], [420, -7.5], [434, -7.15], [461, -5.9], [488, -4.6], [516, -3.8], [536, -3.6], [557, -3.8], [584, -4.65], [611, -6], [635, -7.45], [655, -8.95]];
+export const b17Y = (x) => { let i = 0; while (i < B17_Y.length - 2 && x > B17_Y[i + 1][0]) i++; const [a, p] = B17_Y[i], [b, q] = B17_Y[i + 1]; return p + (q - p) * Math.min(1, Math.max(0, (x - a) / (b - a))); };
+// its top at (x, z), null off the deck
+export function b17At(x, z) {
+  if (x < 320 || x > 665 || z < -1935 || z > -1800) return null;
+  let d = Infinity, px = 0;
+  for (let i = 0; i < B17_LINE.length - 1; i++) {
+    const [ax, az] = B17_LINE[i], bx = B17_LINE[i + 1][0] - ax, bz = B17_LINE[i + 1][1] - az;
+    const u = Math.min(1, Math.max(0, ((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz))), e = Math.hypot(ax + bx * u - x, az + bz * u - z);
+    if (e < d) { d = e; px = ax + bx * u; }
+  }
+  return d < B17_HALF ? b17Y(px) : null;
+}
+
 export function carveTrench(w, H) {
+  for (const r of w.roads) if (r.y) DECK_Y.set(r.id, [r.y[0] * 0.1, r.y[1] * 0.1, !!r.y[2]]);
   const { x0, z0, dx, nx, nz } = w.terrain;
   const t0 = performance.now();
   const H0 = H;   // read before any write: hAt runs first, and each vertex below is read once, then written once

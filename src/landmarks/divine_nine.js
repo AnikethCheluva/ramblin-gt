@@ -156,7 +156,7 @@ export async function build(ctx) {
   // plots 6 and 7 sit 2.5 deg further apart so entrance (a) between them is wide enough to walk through
   const plots = ORGS.map((_, i) => (55 + i * 31.25 + (i < 7 ? -2.5 : 2.5)) * deg);
   k.S(K.MULCH, '#7A5A3A');
-  for (let a = 50; a < 310; a += 10) if (a !== 250 && a !== 260) k.drape([P(C, RG - 0.3, a * deg), P(C, 11.8, a * deg), P(C, 11.8, (a + 10) * deg), P(C, RG - 0.3, (a + 10) * deg)], 0.04);
+  for (let a = 50; a < 310; a += 10) if (a !== 250 && a !== 260) k.drape([P(C, RG - 0.3, a * deg), P(C, 11.8, a * deg), P(C, 11.8, (a + 10) * deg), P(C, RG - 0.3, (a + 10) * deg)], 0.02);
   k.S(K.GRAVEL, '#A9A69F');
   k.drape(circle(C[0], C[1], RG, 40), 0.06);
   for (const t of plots) { const p = P(C, RA, t); k.drape(circle(p[0], p[1], 1.65, 14), 0.06); }

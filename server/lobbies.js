@@ -30,9 +30,9 @@ export function overload(limits) {
 }
 
 export class Lobbies {
-  // create(options) -> listing { roomId, clients, maxClients }, close(listing)
-  constructor({ create, close, limits = LIMITS, version }) {
-    Object.assign(this, { create, close, limits, version, list: [], opening: false, shut: null, sentMb: 0, data: limits.mb, spent: false, checked: 0, left: limits.burst, t: 0, answers: null, at: 0, judge: overload(limits) });
+  // create(options) -> listing { roomId, clients, maxClients }, close(listing), alive(listing): false once it has broken down
+  constructor({ create, close, alive = () => true, limits = LIMITS, version }) {
+    Object.assign(this, { create, close, alive, limits, version, list: [], opening: false, shut: null, sentMb: 0, data: limits.mb, spent: false, checked: 0, left: limits.burst, t: 0, answers: null, at: 0, judge: overload(limits) });
   }
 
   get view() { return this.list.map(({ key, name, room }) => ({ key, name, id: room.roomId, n: room.clients, max: room.maxClients })); }
@@ -43,7 +43,9 @@ export class Lobbies {
   /** Opens the next lobby when the others are nearly full, closes an extra one that nobody uses. */
   async adjust(now = Date.now()) {
     if (this.spent) return;
-    const { list, limits } = this, free = list.reduce((sum, { room }) => sum + room.maxClients - room.clients, 0);
+    const { list, limits } = this;
+    for (const lobby of list.filter(({ room }) => !this.alive(room))) { list.splice(list.indexOf(lobby), 1); this.answers = null; }
+    const free = list.reduce((sum, { room }) => sum + room.maxClients - room.clients, 0);
     for (const lobby of list) if (lobby.room.clients) lobby.used = now;
     const idle = list.findLast((lobby, i) => i && now - lobby.used > CLOSE_AFTER && free - lobby.room.maxClients >= limits.size / 2);
     if (idle) { list.splice(list.indexOf(idle), 1); this.answers = null; this.close(idle.room); return; }

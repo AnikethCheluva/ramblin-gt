@@ -3,7 +3,7 @@
 // a black jersey with one gold hexagon, white gloves, sensor antennae, small white wings with honeycomb veins and a
 // banded abdomen whose stinger glows (1.14).
 //   B / touch BUZZ: a honeycomb shell closes, a gold burst, the Buzz Flip (0.8 s). B again lands and changes back.
-//   Flight: camera-relative, banks into turns, pitches with speed (8-16 m/s, sprint 30), Space up, C down.
+//   Flight: camera-relative, banks into turns, pitches with speed (8-16 m/s, sprint 30), Space up, X down.
 //   Low and slow over any walkable top (terrain, roofs, decks) he lands and walks; Space takes off again.
 //   F: stinger dive-dash (streak, 1.2 s cooldown). G: a swarm of 24 small jackets (boids, one instanced call).
 // Main-pass draw calls: body, wings, contrail, swarm, and while changing the transform FX + flash (<= 6). Shadow: body.

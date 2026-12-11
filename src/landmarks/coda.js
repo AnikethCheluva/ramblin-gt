@@ -197,6 +197,7 @@ export async function build(ctx) {
   ringWalls(rBaseE1, BASE, L3, WHITE, STORE, (ax, az, bx, bz, nx) => (nx < -0.7 ? null : { m: 3.2, p: nx > 0.7 ? 0.6 : 0.9 }));
   ringWalls(rBaseE, L3, L5, WHITE, STORE, (ax, az, bx, bz, nx) => (nx < -0.7 ? null : { m: 3.2, p: nx > 0.7 ? 0.6 : 0.4 }));
   flat([NWe[0], NWe[1], NE[0], NE[1], NE[0], NE[1] + PR, NWe[0], NWe[1] + PR], L3, false, WHITE, PLAIN);
+  wall(xIn, NWe[1], xIn, NWe[1] + PR, BASE, L3, DBW, PANEL);   // the portal's west side: DataBank's wall
 
   // ------------------------------------------------------------------ CODA: tower (L5-L21) as three stacked outlines
   // A: L5-L14, the west end projects (middle box). B: L15-L17, the clear atrium band, recessed at the west end.
@@ -474,7 +475,7 @@ export async function build(ctx) {
   }
   {
     const yE = dY[dY.length - 1];
-    wall(DX1, zS, DX1, zN(DX1), BASE, yE, CONC, PLAIN);                                   // curb at W Peachtree
+    wall(DX1, zN(DX1), DX1, zS, BASE, yE, CONC, PLAIN);                                   // curb at W Peachtree
     let sw = 1e9;                                                                         // and two treads down to the sidewalk
     for (let z = zN(DX1); z <= zS; z += 1) sw = Math.min(sw, H(DX1 + 1.0, z));
     const st = (yE - sw) / 3;

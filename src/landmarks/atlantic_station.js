@@ -57,7 +57,7 @@ export async function build(ctx) {
     }
   };
 
-  // Ground: the gate stands on a level paved apron at the highest ground under it (+5 cm), no wider than the gate plus
+  // Ground: the gate stands on a level paved apron at the highest ground under it (+8 cm), no wider than the gate plus
   // its pedestal caps (HD + 1.1) so the OSM ring footway in front of each face stays clear; where the ground falls
   // away its sides show as a stone plinth.
   const loc = (lx, lz) => {   // local (x across, z along the passage, -z = ENE face) -> world x, z
@@ -71,7 +71,7 @@ export async function build(ctx) {
     gMax = Math.max(gMax, h); gMin = Math.min(gMin, h);
   }
   for (const [lx, lz] of [[-AX, -AZ], [AX, -AZ], [AX, AZ], [-AX, AZ]]) gMin = Math.min(gMin, ctx.heightAt(...loc(lx, lz)));
-  const y0 = gMax + 0.05;   // local y is relative to the apron top
+  const y0 = gMax + 0.08;   // local y is relative to the apron top
 
   // paved apron (flagstones in the shader)
   S(K.ASHLAR, STONE2);

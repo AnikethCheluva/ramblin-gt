@@ -367,7 +367,7 @@ export async function build(ctx) {
       const rows = pts.map(([x, z], k) => {
         const [px, pz] = pts[Math.max(0, k - 1)], [qx, qz] = pts[Math.min(pts.length - 1, k + 1)], L = Math.hypot(qx - px, qz - pz);
         const nx = (qz - pz) / L, nz = -(qx - px) / L;   // west of a northbound line
-        return D.map((d) => { const sx = x + nx * d, sz = z + nz * d; return [sx, gHi(sx, sz) + 0.06, sz]; });
+        return D.map((d) => { const sx = x + nx * d, sz = z + nz * d; return [sx, gHi(sx, sz) + 0.08, sz]; });
       });
       style(ROOF, '#BDB7AB', 0.35);
       for (let k = 0; k + 1 < rows.length; k++) for (let j = 0; j + 1 < D.length; j++) {

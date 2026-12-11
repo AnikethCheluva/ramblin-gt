@@ -373,7 +373,7 @@ export async function build(ctx) {
     [-904, -1400, -900, -1394, 2.4, '#A8ADAF'], [-904, -1409, -898, -1401, 2.6, '#B3B6B2'], [-705, -1329, -694, -1302, 6.0, '#C9C3B4']];
   sheds.forEach(([x0, z0, x1, z1, h, hex], i) => {
     k.S(K.METAL, hex);
-    const t = gbox(x0, z0, x1, z1, h);
+    const t = gbox(x0 - 0.04, z0 - 0.04, x1 + 0.04, z1 + 0.04, h + 0.04);   // the map draws a plain box in the same place
     block(`shed${i}`, x0, z0, x1, z1, t + h, true);
   });
   // fence: posts and top rail in k, fabric both ways in G

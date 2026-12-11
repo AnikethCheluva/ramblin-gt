@@ -72,6 +72,7 @@
 //   now() -> signal clock (s); skew: seconds added to it (tests)
 // }
 import * as THREE from 'three';
+import { b17At } from '../core/trench.js';
 
 const NAMES = ["Northside Dr","Deering Rd","Peachtree St","Peachtree Cir","Spring St","SCAD Way","W Peachtree St","18th St","17th St","Bishop St","Market St","State St","16th St","Village St","15th St","Williams St","Hemphill Ave","14th St","Crescent Ave","Techwood Dr","12th St","11th St","10th St","Fowler St","Atlantic Dr","Peachtree Pl","8th St","Marietta St","Howell Mill Rd","Abercrombie Pl","Hampton St","3rd St","6th St","Biltmore Pl","5th St","Ferst Dr","Armstead Pl","4th St","Bobby Dodd Way","Regents Dr","Tech Pkwy","Means St","Bankhead Ave","Donald Lee Hollowell Pkwy","Juniper St","Ponce de Leon Ave","North Ave","Luckie St","Centennial Olympic Park Dr","Courtland St","Linden Ave","Merritts Ave","Cameron Madison Alexander Blvd","Pine St","Ted Turner Dr","13th St","Mecaslin St","Snyder St","Piedmont Ave","7th St","Ivan Allen Jr Blvd","Lambert St","Holly St"];
 const inRing = (r, x, z) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > z) !== (r[j + 1] > z) && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
@@ -247,16 +248,15 @@ const CAND = [];
 for (const l of [0, 0.4, 0.8, 1.2, 1.6, 2, 2.5, 3, 3.6]) for (const a of [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4]) CAND.push([l, a]);
 CAND.sort((p, q) => p[0] + Math.abs(p[1]) * 1.2 - q[0] - Math.abs(q[1]) * 1.2);
 const RING = [];
-for (let i = -12; i <= 12; i++) for (let j = -12; j <= 12; j++) if (i * i + j * j <= 144) RING.push([i, j]);
+for (let i = -18; i <= 18; i++) for (let j = -18; j <= 18; j++) if (i * i + j * j <= 324) RING.push([i, j]);
 RING.sort((p, q) => p[0] ** 2 + p[1] ** 2 - q[0] ** 2 - q[1] ** 2);
 
 // Downtown runs it again (ctx.region: the region's world and ground) on a table of its own, { rows, names }, made by
 // src/downtown/traffic.js; its sites join ctx.signals once the region is in.
 export async function init(ctx, { rows = SITES, names = NAMES } = {}) {
   const REG = !!ctx.region, due = ctx.due || (() => false), rest = async () => { if (due()) await ctx.rest(); };
-  const hurry = (g) => { for (; ;) { const r = g.next(); if (r.done) return r.value; } };                         // a generator's result, in one go
-  const steps = async (g) => { for (; ;) { const r = g.next(); if (r.done) return r.value; await rest(); } };   // or in steps of a few ms
-  const ground = (x, z) => (ctx.ground?.surfaceAt ? ctx.ground.surfaceAt(x, z) : ctx.heightAt(x, z));
+  const steps = async (g) => { for (; ;) { const r = g.next(); if (r.done) return r.value; await rest(); } };   // a generator's result, in steps of a few ms
+  const ground = (x, z) => b17At(x, z) ?? (ctx.ground?.surfaceAt ? ctx.ground.surfaceAt(x, z) : ctx.heightAt(x, z));
   const col = Object.fromEntries(Object.entries(HEX).map(([k, h]) => [k, ctx.look.linV(h)]));
 
   // ---------------------------------------------------------------- sites and legs
@@ -417,6 +417,8 @@ export async function init(ctx, { rows = SITES, names = NAMES } = {}) {
     return [Math.hypot(x - o.ax - ex * tc, z - o.az - ez * tc), t];
   }
   const poles = [];   // every pole and post: { x, z, y, kind ('mast' | 'post' | 'wood'), h (height), site }
+  // The streets as drawn (ground.js): their rounded corners, and the islands paved over.
+  const inStreet = (x, z) => { for (let i = 0; i < 8; i++) if (ctx.ground?.paved?.(x + Math.cos(i * 0.7854) * 0.55, z + Math.sin(i * 0.7854) * 0.55)) return true; return false; };
   // why a pole cannot stand at (x, z): 'tree' (or lamp, bench), 'road', 'crosswalk', 'building', 'pole'; '' if it can
   function blocked(x, z, s) {
     const a = cells.get(ck(Math.floor(x / OC), Math.floor(z / OC)));
@@ -426,6 +428,7 @@ export async function init(ctx, { rows = SITES, names = NAMES } = {}) {
       const [d, t] = segD(o, x, z);
       if (o.t === 0 ? d < o.hw + 0.5 : d < (t > 0 && t < 1 ? 1.7 : 0.8)) return o.t === 0 ? 'road' : 'crosswalk';
     }
+    if (inStreet(x, z)) return 'road';
     const y = ground(x, z);
     if (REG && s && s.y !== undefined && Math.abs(y - s.y) > 2.5) return 'road';   // off the side of a viaduct
     if (!REG) for (const p of ctx.collide.shapesAt(x, z)) if (p.top > y + 1 && p.bottom < y + 2.5) return 'building';
@@ -433,14 +436,15 @@ export async function init(ctx, { rows = SITES, names = NAMES } = {}) {
     return '';
   }
   const free = (x, z, s) => !blocked(x, z, s);
-  const misplaced = [];   // poles with no clear spot nearby (placed at the ideal spot anyway)
+  const misplaced = [];   // poles with no clear spot nearby
   function spot(x, z, ox, oz, ax, az, s) {
     for (const [l, a] of CAND) { const px = x + ox * l + ax * a, pz = z + oz * l + az * a; if (free(px, pz, s)) return [px, pz]; }
-    // crowded corner (slip lanes, driveways): the nearest fully clear spot within 5 m, else the nearest within 12 m that
+    // crowded corner (slip lanes, driveways): the nearest fully clear spot within 5 m, else the nearest within 18 m that
     // is off every road, out of buildings and away from the other poles, trees allowed
     for (const [px, pz] of RING) { if (px * px + pz * pz > 25) break; if (free(x + px, z + pz, s)) return [x + px, z + pz]; }
     for (const [px, pz] of RING) { const why = blocked(x + px, z + pz, s); if (!why || why === 'tree') return [x + px, z + pz]; }
     misplaced.push([s.id, Math.round(x), Math.round(z), blocked(x, z, s)]);
+    for (const [px, pz] of RING) if (blocked(x + px, z + pz, s) !== 'road') return [x + px, z + pz];   // never in a carriageway
     return [x, z];
   }
   // a pole of this site within r of (x, z), else a new one at a free spot near it
@@ -632,8 +636,7 @@ export async function init(ctx, { rows = SITES, names = NAMES } = {}) {
   for (const b of blades) b.row = labels.indexOf(b.label);
 
   // ---------------------------------------------------------------- geometry
-  function* build(detail) {
-    const full = detail >= 0.6;
+  function* build() {
     const P = [], N = [], Cc = [], S = [], I = [];
     const vert = (x, y, z, nx, ny, nz, c, k, s, u, v) => { P.push(x, y, z); N.push(nx, ny, nz); Cc.push(c.x, c.y, c.z); S.push(k, s, u, v); return P.length / 3 - 1; };
     // a triangle wound so its geometric normal agrees with vertex i0's normal (DoubleSide lights the facing side)
@@ -696,7 +699,7 @@ export async function init(ctx, { rows = SITES, names = NAMES } = {}) {
     for (const p of poles) {
       yield;
       const h = p.kind === 'mast' ? Math.max(p.h, p.top || 0) : p.h, r = p.kind === 'post' ? 0.075 : p.kind === 'wood' ? 0.16 : 0.2;
-      if (full && p.kind === 'mast') tube(p.x, p.y - 0.3, p.z, p.x, p.y + 0.12, p.z, 0.55, 0.55, 8, col.base);
+      if (p.kind === 'mast') tube(p.x, p.y - 0.3, p.z, p.x, p.y + 0.12, p.z, 0.55, 0.55, 8, col.base);
       tube(p.x, p.y - 0.2, p.z, p.x, p.y + h, p.z, r, r * 0.72, p.kind === 'post' ? 6 : 8, p.color);
     }
     for (const a of arms) {
@@ -725,7 +728,7 @@ export async function init(ctx, { rows = SITES, names = NAMES } = {}) {
         const x0 = -pw / 2, x1 = pw / 2, y0 = -ph / 2, y1 = ph / 2, code = Math.round(pw * 50) * 1000 + Math.round(ph * 50);
         quadL([[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0]], [0, 0, -1], col.head, 2, code);
       }
-      if (full) {   // visors: a hood over each lens (one over the pedestrian face)
+      {   // visors: a hood over each lens (one over the pedestrian face)
         const ls = LENS[h.t] || [[0, 0.04]], hw = h.t === 'p' ? 0.22 : 0.165, dep = h.t === 'p' ? 0.16 : 0.22, top = h.t === 'p' ? 0.2 : 0.165;
         for (const [lx, ly] of ls) {
           const z0 = -hz, z1 = -hz - dep, yt = ly + top;
@@ -733,10 +736,10 @@ export async function init(ctx, { rows = SITES, names = NAMES } = {}) {
           for (const sx of [-hw, hw]) quadL([[lx + sx, yt, z0], [lx + sx, ly - 0.06, z0], [lx + sx, yt - 0.06, z1], [lx + sx, yt - 0.03, z1]], [Math.sign(sx), 0, 0], body);
         }
       }
-      if (h.hang !== undefined && full) boxL(0, (hy + (h.hang - h.y)) / 2, 0.02, 0.035, Math.max(0.01, (h.hang - h.y - hy) / 2), 0.035, body);
+      if (h.hang !== undefined) boxL(0, (hy + (h.hang - h.y)) / 2, 0.02, 0.035, Math.max(0.01, (h.hang - h.y - hy) / 2), 0.035, body);
       if (h.bracket) tube(h.x, h.y + hy * 0.6, h.z, h.bracket.x, h.y + hy * 0.6, h.bracket.z, 0.035, 0.035, 4, h.bracket.color, false);
     }
-    if (full) {
+    {
       for (const b of buttons) { frame(b.x, b.y, b.z, b.yaw); boxL(0, 0, 0, 0.06, 0.09, 0.045, col.ped); }
       for (const b of blades) {
         frame(b.x, b.y, b.z, b.yaw);
@@ -877,7 +880,6 @@ void lamp(float mk, vec3 c, bool on, inout vec3 A, inout vec3 E, float K) {
   const group = new THREE.Group();
   let tris = 0;
   function place(geo) {
-    for (const m of [...group.children]) { ctx.uncastShadow(m); group.remove(m); m.geometry.dispose(); }   // a quality change
     const idx = geo.index.array, pos = geo.attributes.position.array, cells = new Map();
     for (let t = 0; t < idx.length; t += 3) {
       const v = idx[t] * 3, k = Math.max(-1, Math.floor(pos[v] / CELL)) * 4096 + Math.floor(pos[v + 2] / CELL);
@@ -899,19 +901,13 @@ void lamp(float mk, vec3 c, bool on, inout vec3 A, inout vec3 E, float K) {
       const m = new THREE.Mesh(g, mat);
       m.matrixAutoUpdate = false;
       group.add(m);
-      if (!tris) ctx.castShadow(m);   // baked at boot (shadow.js); the shadow stays when the quality changes
+      ctx.castShadow(m);   // baked at boot (shadow.js)
     }
     tris = idx.length / 3;
   }
-  place(await steps(build(ctx.quality?.detail ?? 1)));
+  place(await steps(build()));   // whole at every quality; `Simple` does not draw the far ones (cells.js)
   await rest();
   ctx.addLayer('signals', group);
-  let tier = (ctx.quality?.detail ?? 1) >= 0.6;
-  ctx.on('quality', () => {
-    const t = (ctx.quality?.detail ?? 1) >= 0.6;
-    if (t === tier) return;
-    tier = t; place(hurry(build(ctx.quality.detail)));
-  });
   for (const p of poles) ctx.collide.addCircle(p.x, p.z, p.kind === 'post' ? 0.1 : 0.22, { top: p.y + (p.top || p.h), bottom: p.y - 1, id: 'signals', walkable: false }, 8);
   for (const q of signs) ctx.collide.addCircle(q.px, q.pz, 0.06, { top: q.y + 2.85, bottom: q.y - 1, id: 'signals:sign', walkable: false }, 6);
 
@@ -957,6 +953,7 @@ void lamp(float mk, vec3 c, bool on, inout vec3 A, inout vec3 E, float K) {
     return best;
   }
   const stats = { sites: sites.length, heads: heads.length, poles: poles.filter((p) => p.kind !== 'post').length, posts: poles.filter((p) => p.kind === 'post').length, arms: arms.length, blades: blades.length, signs: signs.length, misplaced, blocked, tris: () => tris };
+  ctx.ground?.unpave?.();
   const NAMEOF = ['red', 'yellow', 'green', 'dark', 'flashing yellow', 'flashing red', 'red'];
   if (REG) ctx.on('region', () => { ctx.signals.add(sites); ctx.signals.region = stats; });
   else ctx.signals = {

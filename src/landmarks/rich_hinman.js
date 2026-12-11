@@ -100,7 +100,7 @@ function hinman(ctx, h) {
   h.plate(...front, L / 2 - 1.5, L / 2 + 1.5, F, F + 2.7, S.door, 0.47);
   h.collide(h.slab(...front, L / 2 - 2.6, L / 2 + 2.6, F + 2.9, F + 3.15, 0.35, 2.4, S.stone), F + 3.15, F + 2.9);
   h.collide(h.slab(...front, L / 2 - 2.4, L / 2 + 2.4, LOW, F, 0.35, 2.2, S.stone), F, LOW);
-  h.slab(...front, -15.2, L + 9.2, W - 0.1, W + 0.4, 0, 0.2, S.stone);
+  h.slab(...front, -15.2, L + 9.2, W - 0.1, W + 0.4, 0.01, 0.2, S.stone);
 }
 
 export async function build(ctx) {

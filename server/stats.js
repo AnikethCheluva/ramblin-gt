@@ -128,7 +128,6 @@ export function createStats(clock = Date.now, log = console.log) {
         }
         send(request, response, 'application/json', body);
       });
-      app.post('/solo', (_request, response) => { stats.solo(); response.set('Access-Control-Allow-Origin', '*').status(204).end(); });
     },
   };
   return stats;

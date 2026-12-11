@@ -6,8 +6,9 @@
 export const KEYMAP = {
   KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left',
   KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump',
-  KeyC: 'down', KeyQ: 'interact', KeyE: 'inventory', KeyB: 'transform', KeyF: 'fire', KeyM: 'map',
+  KeyX: 'down', KeyQ: 'interact', KeyE: 'inventory', KeyB: 'transform', KeyF: 'fire', KeyM: 'map',
   Tab: 'scan', KeyT: 'scan', Escape: 'menu', KeyH: 'horn', KeyR: 'reset', KeyG: 'ability',
+  KeyC: 'chat', Enter: 'chat', KeyP: 'party',   // multiplayer.js and party.js open them: the text field needs the focus before the key is over
   KeyJ: 'logbook', Digit1: 'slot1', Digit2: 'slot2', Digit3: 'slot3',
 };
 
@@ -133,6 +134,7 @@ export function createInput(canvas) {
       b.className = 'rb-tbtn';
       b.dataset.action = d.action;
       b.textContent = d.label;
+      if (d.name) b.setAttribute('aria-label', d.name);
       b.style.cssText = 'width:64px;height:64px;border-radius:50%;border:2px solid #B3A369;background:rgba(0,48,87,.72);color:#fff;font:600 12px/1 ui-monospace,Menlo,monospace;touch-action:none';
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); pointerAction.set(e.pointerId, d.action); down(d.action); });
       // no compatibility click after a tap: it would land on whatever the button just opened (the map's CLOSE)

@@ -598,6 +598,8 @@ export async function build(ctx) {
     }
     for (const [i, j, k] of earcut(top)) B.tri([top[i][0], ridge, top[i][1]], [top[j][0], ridge, top[j][1]], [top[k][0], ridge, top[k][1]], col.roof,
       [ROOF, top[i][0], 0, 0], [ROOF, top[j][0], 0, 0], [ROOF, top[k][0], 0, 0], UP);
+    // the underside, 5 cm over the soffit: it closes the strip between the walls and the roof's edge
+    for (const t of earcut(roof)) B.tri(...t.map((i) => [roof[i][0], eave - 0.5, roof[i][1]]), col.soffit, [PLAIN, 0, 0, 0], [PLAIN, 0, 0, 0], [PLAIN, 0, 0, 0], DOWN);
     // soffit over the back rows, from the roof's front edge back to the press level
     const f10 = [front10[2], front10[3], sd(30.5, 10.0)], f6 = [roof[0], roof[1], roof[2]];
     for (let i = 0; i < 2; i++) hq([f6[i], f6[i + 1], f10[i + 1], f10[i]], eave - 0.55, col.soffit, SOFFIT, true);

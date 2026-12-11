@@ -210,8 +210,8 @@ export async function build(ctx) {
   // fin screen: thin aluminium blades from a steel beam at ~5 m to staggered pointed tops above the roof
   const FIN0 = FL + 4.9, STAG = [0.0, 0.55, 0.25, 0.8, 0.4];
   style(PLAIN, STEEL);
-  prism(rect(PW - 0.1, PN - 0.1, X_FIN, PN + 0.35), FIN0 - 0.5, FIN0);
-  prism(rect(PW - 0.1, PN, PW + 0.35, Z_FW), FIN0 - 0.5, FIN0);
+  prism(rect(PW - 0.1, PN - 0.1, X_FIN, PN + 0.35), FIN0 - 0.5, FIN0, { bottom: true });
+  prism(rect(PW - 0.1, PN, PW + 0.35, Z_FW), FIN0 - 0.5, FIN0, { bottom: true });
   function fin(x, z, tx, tz, nx, nz, k) {
     const yt = FL + 13.4 + STAG[k % STAG.length] * 1.1, d = 0.65, t = 0.05;
     // outer edge (along n) high, inner edge lower: a pointed, raked top

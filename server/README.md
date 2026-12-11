@@ -16,6 +16,8 @@ The defaults are for Render's free plan: 0.1 CPU, 512 MB of memory and 5 GB of o
 | `CPU_MS` | 4200 | Milliseconds of processor time in a minute before it counts as overloaded. 0.1 CPU is 6000; for 1 CPU set 42000 |
 | `LAG_MS` | 150 | Milliseconds by which the event loop runs late before it counts as overloaded |
 | `JOINS_PER_SECOND`, `JOINS_BURST` | 3, 10 | How fast players are let in, and how many at once after a quiet moment |
+| `ADDRESS_PER_SECOND` | 100 | Requests from one address in a second; twenty times as many at once. A whole campus can share one address, so do not go lower |
+| `MAX_SOCKETS` | 4000 | Open connections of all kinds |
 
 The process forgets how much it has sent when it restarts or sleeps, and it counts what it hands to the network, without encryption and packet headers. With small messages those can be as much again. So look at the data used this month in Render's dashboard now and then, and lower `DATA_MB` when there is little left. `/stats` shows the count, and "data" among the refused joins means that the allowance is used up.
 
@@ -42,9 +44,34 @@ Measured with `tools/load.mjs` on an M1 Pro. The bots walk or drive 70 % of the 
 
 `wire.js` describes the stream of poses, `stream.js` decides who hears of whom and how often.
 
+## More players
+
+Numbers for the service's environment. The processor and memory columns are what Render's plan should have; the data column is for players who are half together and half apart, twice to three times as much when all stand in one place.
+
+| Players at once | `LOBBY_COUNT` x `LOBBY_SIZE` | `DATA_MB` | `CPU_MS` | `JOINS_PER_SECOND`, `JOINS_BURST` | `ADDRESS_PER_SECOND`, `MAX_SOCKETS` | Processor, memory | Data an hour |
+|---|---|---|---|---|---|---|---|
+| 100 | 1 x 100 | 1000 | 4200 | 3, 10 | 100, 4000 | 0.1 CPU (tight), 512 MB | 0.3 to 0.7 GB |
+| 300 | 3 x 100 | what you pay for | 21000 | 10, 50 | 300, 6000 | 0.5 CPU, 512 MB | 1.2 to 2.4 GB |
+| 1,000 | 10 x 100 | what you pay for | 42000 | 20, 100 | 1000, 15000 | 1 CPU, 2 GB | 4 to 8 GB |
+
+On the free plan the data ends first: 100 players for one hour are more than a tenth of the month. A room holds 250 at most, because the stream numbers its players with one byte. 100 players in one room used 42 to 62 ms of processor time a second on an M1 Pro, 240 used 73 to 112 ms, 1,000 in ten rooms 122 ms while that Mac was too busy to play them all properly: take the last line as an estimate and test it on the bigger plan before you rely on it.
+
+Beyond one process (several thousand players, or a machine that may fail) each room has to live in one of several processes, and something in front has to send a page to the right one. Colyseus can do that with Redis as the shared register (`@colyseus/redis-driver`, `@colyseus/redis-presence`) and a public address per process; the limits of `lobbies.js`, the mutes and the counts of `stats.js`, which are in memory now, would have to move to Redis too. Nothing of that is prepared here.
+
+## What a stranger can do
+
+- **Requests.** Only the paths that the page uses are answered, a body ends at 4 kB, a request has 15 s, an address has `ADDRESS_PER_SECOND`. Beyond that the answer is 429, which the page treats like a server that is away. Two headers that could end the process (`Host`, `X-Forwarded-Proto`) never reach the framework.
+- **Sockets.** One opens only for a seat that was given out. A message has 4 kB at most, a player 300 messages and on average 20 kB a second; who sends more, or something that cannot be read, is cut off. A page that does not answer pings is gone after 9 s, one that reads so slowly that 256 kB wait for it within 10 s. A seat without a first pose is free again after 60 s.
+- **Content.** Poses, looks, names, vehicles, seats and party messages are checked for type, length and range; what does not fit is dropped. A pose further away than anything flies is shown as a jump.
+- **Errors.** One in a room stays in it. A room with more than 100 errors in a minute closes, and a new one opens within 5 s. The log gets 30 lines a minute of them at most, without names.
+- **The end.** At SIGTERM and after an error nobody caught, the pages are told (close code 4001) and come back by themselves within 3 to 30 s; the process is gone after 5 s at the latest.
+- **Not stopped:** somebody on one address can take many seats, one after the other. A limit of seats per address would shut out a campus.
+
+`test/harden.test.js` tries these. 30 minutes with 3,092 joins, many of them vanishing without a word, deaf and slow readers, and eight that sent rubbish all the time: the heap stayed between 19.6 and 21.0 MB, the process under 100 MB, and afterwards every list was empty.
+
 ## The rest
 
-Chat safety lives in `moderation.js` (word lists and text rules) and in `SAFETY` in `room.js` (limits). Strong swearing becomes stars, everyday swearing stays; slurs and self-harm taunts are refused, and three within 10 minutes mute the sender for 5 minutes. Words that are a slur in one sentence and harmless in the next only become stars. Links, e-mail addresses, phone numbers and student IDs are hidden. Before you add a word, run it against the names and sentences in `test/moderation.test.js`. Players can send 6 messages in 10 seconds and cannot repeat the same message for 10 seconds. Names with any of these, or that pretend to be staff, are refused, and so is a new name while the player is muted. Reports from three different browsers within 10 minutes mute a player for 10 minutes. Each report is printed to the server log as `[report]` with the player's name and last three messages. Mutes follow a random id that the browser keeps, so neither a page refresh nor another lobby lifts them, but clearing site data does. A server restart clears all of them. A connection that sends more than 300 messages in a second is cut off.
+Chat safety lives in `moderation.js` (word lists and text rules) and in `SAFETY` in `room.js` (limits). Strong swearing becomes stars, everyday swearing stays; slurs and self-harm taunts are refused, and three within 10 minutes mute the sender for 5 minutes. Words that are a slur in one sentence and harmless in the next only become stars. Links, e-mail addresses, phone numbers and student IDs are hidden. Before you add a word, run it against the names and sentences in `test/moderation.test.js`. Players can send 6 messages in 10 seconds and cannot repeat the same message for 10 seconds. Names with any of these, or that pretend to be staff, are refused, and so is a new name while the player is muted. Reports from three different browsers within 10 minutes mute a player for 10 minutes. Each report is printed to the server log as `[report]` with the last three messages, without a name. Mutes follow a random id that the browser keeps, so neither a page refresh nor another lobby lifts them, but clearing site data does. A server restart clears all of them. A connection that sends more than 300 messages in a second is cut off.
 
 Parties live in `party.js`: up to everyone online can play a minigame together. The server keeps who is in, who hosts and whether a round is on, and passes number-only messages between members; the games run in the players' browsers. In a live game (Nav vs Willage) the host's browser runs the world, so when the host leaves, loses the connection or is silent for 4 seconds, the server makes another player the host. Someone who quits a live round can join it again. A player can send one invitation every 20 seconds, whatever party it is for. A round ends when everyone has finished or when the host ends it; a race also ends 2 minutes after the first finisher. A member without a connection at the start of a round waits for the next one, or joins a live one when the connection is back. Passengers are players whose mode is `ride:<driver>:<seat>`; the server refuses a seat that is taken or does not exist (`SEATS` in `room.js`).
 

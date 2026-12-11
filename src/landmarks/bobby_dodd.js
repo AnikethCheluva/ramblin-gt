@@ -188,14 +188,14 @@ export async function build(ctx) {
         G.poly([P3(S[k], pb, ya), P3(S[k + 1], pb, ya), P3(S[k + 1], pb + 0.2, ya), P3(S[k], pb + 0.2, ya)], UP, col.whiteW, PLAIN);
       }
       const ym = Y[p.k1 - 1], yo = Math.min(yf + 2.3, ym - 0.25);
-      G.poly([P3(s1, pa, yo), P3(s1, pb, yo), P3(s1, pb, ym + 0.25), P3(s1, pa, ym + 0.25)], nf, col.whiteW, PLAIN);
+      G.poly([P3(s1, pa, yo), P3(s1, pb, yo), P3(s1, pb, ym), P3(s1, pa, ym)], nf, col.whiteW, PLAIN);
       G.poly([P3(s1, pa, yf), P3(s1, pb, yf), P3(s1, pb, yo), P3(s1, pa, yo)], nf, col.dark, PLAIN);
     }
     // white vomitory boxes on an upper deck: the stair comes up from the concourse below
     for (const bx of o.boxes || []) {
       const s0 = S[bx.k0], s1 = S[bx.k1], top = Y[bx.k1 - 1] + 1.1, yb = Y[bx.k0] - 0.35;
       const a = bx.u - bx.w / 2, b = bx.u + bx.w / 2, yo = Math.min(Y[bx.k0] + 2.15, top - 0.3);
-      G.poly([P3(s0, a, yb), P3(s0, b, yb), P3(s0, b, top), P3(s0, a, top)], nf, col.whiteW, PLAIN);
+      G.poly([P3(s0, a, Y[bx.k0]), P3(s0, b, Y[bx.k0]), P3(s0, b, top), P3(s0, a, top)], nf, col.whiteW, PLAIN);   // from the tread up: the row's own riser is below it
       G.poly([P3(s0 - 0.03, a + 0.3, Y[bx.k0]), P3(s0 - 0.03, b - 0.3, Y[bx.k0]), P3(s0 - 0.03, b - 0.3, yo), P3(s0 - 0.03, a + 0.3, yo)], nf, col.dark, PLAIN);
       G.poly([P3(s1, a, yb), P3(s1, b, yb), P3(s1, b, top), P3(s1, a, top)], nb, col.whiteW, PLAIN);
       G.poly([P3(s0, a, yb), P3(s1, a, yb), P3(s1, a, top), P3(s0, a, top)], nuN, col.white, PLAIN);

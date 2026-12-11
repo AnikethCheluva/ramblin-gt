@@ -34,6 +34,9 @@ const INTERIORS = [
   // New rooms go at the end: the place in this list is the height, and everyone in one room must agree on it. `frame`:
   // room x/z = world x/z turned by rot, for a room that spans many buildings (default: the frame of door 0).
   { key: 'marta', name: 'MARTA', frame: { x: 0, z: 0, rot: 0 }, doors: MARTA_DOORS, load: () => import('../interiors/marta.js') },
+  // The doors are the true gates on the wall under the sill (stadium_plan.js GATES): Gate 1 at the street, 2 to 4 on the plaza.
+  { key: 'stadium', name: 'Mercedes-Benz Stadium', frame: { x: -325.7, z: 2128.1, rot: 0.164 }, load: () => import('../interiors/stadium.js'),
+    doors: [[-425.3, 2048.47, 26.1, -0.4978], [-230.31, 2026.87, 39.2, 0.9931], [-187.51, 2092.51, 39.2, 0.9931], [-200.58, 2175.86, 39.2, 1.8429]].map(([x, z, y, yaw], i) => ({ x, z, y, yaw, label: `Enter the stadium (Gate ${i + 1})` })) },
 ];
 
 export const meta = { key: 'interiors', name: 'Interiors', osmIds: [], minor: true };
@@ -96,7 +99,7 @@ export async function build(ctx) {
     room.exits.forEach((x, i) => {
       ctx.interact.add({
         id: `interiors:${E.key}:exit${i}`, pos: kit.toWorld(x.x, x.y ?? 0, x.z), r: x.r, label: x.label || `Leave ${E.name}`,
-        when: () => S.cur === room && !S.busy && ctx.state === 'play' && A.mode === 'walk',
+        when: () => S.cur === room && ctx.activity === act && !S.busy && ctx.state === 'play' && A.mode === 'walk',
         use: () => leave({ door: x.door }),
       });
     });
@@ -151,7 +154,7 @@ export async function build(ctx) {
     S.cur = room;
     ctx.inside = { key, name: E.name };
     act.name = `exploring ${E.name}`;
-    ctx.activity = act;
+    ctx.activity ||= act;   // a game played in the room has begun already (football)
     const sp = room.spawns[S.door] || room.spawns[0], w = room.kit.toWorld(sp.x, sp.y, sp.z);
     teleport(w.x, w.y, w.z, sp.yaw - room.rot);
     ctx.emit('interiors:enter', { key, name: E.name });
@@ -269,6 +272,10 @@ export async function build(ctx) {
     if (r.update) r.update(dt, ctx);
     if (A.pos.y < r.origin.y + r.y0 - 8) leave({ instant: true });   // fell through a gap: back outside
   }
+
+  // For games in a room: visit is the activity of being inside (games.js gives it back when the game ends), room what build()
+  // of the room returned, door(key) its first door.
+  ctx.interiors = { enter, leave, get busy() { return S.busy; }, get visit() { return S.cur && act; }, get room() { return S.cur; }, door: (key) => byKey(key)?.doors[0] };
 
   // ------------------------------------------------ debug
   Object.assign(window.rb || (window.rb = {}), {
