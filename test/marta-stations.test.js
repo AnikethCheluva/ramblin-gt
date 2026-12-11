@@ -57,7 +57,7 @@ function flood(col, from, jump = 0) {
       p.y = Math.max(y + jump, g);                                 // a real step is short: the feet follow the stairs
       col.resolve(p, R, H, STEP);
       if (Math.hypot(p.x - x, p.z - z) > 0.12) continue;
-      if (g < -0.5) { low.push([+x.toFixed(1), +g.toFixed(1), +z.toFixed(1), +y.toFixed(1)]); continue; }
+      if (g < -0.5 && y - g > 0.8) { low.push([+x.toFixed(1), +g.toFixed(1), +z.toFixed(1), +y.toFixed(1)]); continue; }
       add(i + a, j + b, g);
     }
   }

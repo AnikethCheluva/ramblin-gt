@@ -24,11 +24,12 @@ export default async function build({ p, kit, pause, ...S }) {
     p.platform(min(s * 8.16, s * T), max(s * 8.16, s * T), [s * 8.16], pave);
     for (const [a, b, c, d] of [[T, N, H, D], [H, E, 36, 27.5], [H, 27.5, 34, D], [T, D, 14, D + 2], [T, N - 2, 14, N], [H, -16, 36, J], [H, K, 34, -16]]) g.floor(min(s * a, s * c), b, max(s * a, s * c), d, 0, SLATE);
   }
-  g.specks(-4, -90, 4, 90, 0, 40); for (const s of S2) g.specks(s * 10.6 - 1, -90, s * 10.6 + 1, 90, 0, 16), g.specks(s * 18 - 3.4, -52, s * 18 + 3.4, 32, 0, 26);
+  g.specks(-3.6, -90, 3.6, 89, 0, 70); for (const s of S2) g.specks(s * 10.2 - 0.6, -90, s * 10.2 + 1.2, 89, 0, 30), g.specks(s > 0 ? 15 : -21.6, -52, s > 0 ? 21 : -15.6, 31, 0, 46);
   await pause();
   // the outer wall, seen from inside, from the south tunnel round the halls to the north tunnel: [corners], top of the blue ribs
   const arc = (x, z, r, a, b) => arcPts(x, z, r, a, b, 5);
   for (const s of S2) {
+    p.flat(min(s * H, s * 46), K - 0.4, max(s * H, s * 46), K, 5.3, false, BLACK);   // closes the niche of the blue ribs
     for (const [pts, top] of [
       [[[T, -END], ...arc(14, N - 2, 2, PI, PI / 2), ...arc(20, N + 2, 2, -PI / 2, 0), [H, K]], 5.3],
       [[[H, K], [46, K]], 5.3], [[[36, -15.8], [36, J], [H, J]], 5.44], [[[H, J], [H, E]], 4.1], [[[H, E], [36, E], [36, 27.3]], 5.44],
@@ -48,22 +49,23 @@ export default async function build({ p, kit, pause, ...S }) {
   await pause();
   // ---------------------------------------------------------------- Red and Gold: ceilings
   for (const [a, b] of [[-END, N], [D, END]]) {                                                      // low parts: blue coffers over the tracks
-    for (const s of S2) { p.coffers(min(s * 4.5, s * 8.5), a, max(s * 4.5, s * 8.5), b, 4.95, g.blue(0.5)); g.panel(min(s * 8.5, s * 12.5), a, max(s * 8.5, s * 12.5), b, 4.9); }
-    g.panel(-4.5, a, 4.5, b, 4.9);
+    for (const s of S2) { p.coffers(min(s * 4.5, s * 8.5), b > 0 ? a + 0.02 : a, max(s * 4.5, s * 8.5), b > 0 ? b : b - 0.02, 4.95, g.blue(0.5)); g.panel(min(s * 8.5, s * 12.5), a, max(s * 8.5, s * 12.5), b, 4.9); }
+    g.panel(-4.5, a, 4.5, b, 4.9); kit.ceiling(-T, (b > 0 ? D : N) - 0.1, T, (b > 0 ? D : N) + 0.1, 4.9);
     for (const x of [-9, -4, 4, 9]) g.line(x, a, x, b, 4.88);
     for (const s of S2) g.panel(min(s * 12.5, s * 14.4), b > 0 ? D - 0.2 : N - 2.4, max(s * 12.5, s * 14.4), b > 0 ? D + 2.4 : N + 0.2, 4.9);
     p.wall(b > 0 ? T : -T, b > 0 ? D : N, b > 0 ? -T : T, b > 0 ? D : N, 4.88, 5.46, GRAN, 'slab', { solid: false });
   }
   await pause();
-  for (const [a, b, dep, d = H + 0.4, c = -H - 0.4] of [[J, -2.86, 0.85], [-2.86, 0.46, 0.3], [0.46, 12.14, 0.85], [12.14, 15.46, 0.3], [15.46, E, 0.85, -1.28], [15.46, 17.5, 0.85, 1.28, -1.28], [15.46, E, 0.85, H + 0.4, 1.28]]) p.coffers(c, a, d, b, 4, { depth: dep, pitch: 2.4, bw: 0.4, beam: CONC, panel: '#6F6C65', lamp: 3, r: 0.17, light: LAMP });   // the waffle under the Blue and Green level
+  for (const [a, b, dep, d = H + 0.4, c = -H - 0.4] of [[J + 0.02, -2.86, 0.85], [-2.86, 0.46, 0.3], [0.46, 12.14, 0.85], [12.14, 15.46, 0.3], [15.46, E, 0.85, -1.28], [15.46, 17.5, 0.85, 1.28, -1.28], [15.46, E, 0.85, H + 0.4, 1.28]]) p.coffers(c, a, d, b, 4, { depth: dep, pitch: 2.4, bw: 0.4, beam: CONC, panel: '#6F6C65', lamp: 3, r: 0.17, light: LAMP });   // the waffle under the Blue and Green level
+  kit.ceiling(-H, J - 0.05, H, J + 0.05, 4); for (const z of [J, E]) kit.ceiling(-A, z - 0.05, A, z + 0.05, TOP - 0.8);   // the seams between them
   for (const [z0, z1] of [[K, J], [E, 26.9]]) {                                                       // dark metal under the concourse
     p.soffit(-X, z0, X, z1, 9.85, METAL, 'domes', z0 > 0 ? [[-6, E, 6, 26.9]] : []);
     for (let x = -22; x <= 22; x += 4) for (let z = z0 + 1.4; z < z1; z += 3) if (z0 < 0 || abs(x) > 6) p.disc(x, 9.83, z, 0.1, LAMP);
   }
   const waffle = { depth: 0.75, pitch: 2.6, bw: 0.45, beam: CONC, panel: '#5F5C56', lamp: 1, r: 0.22, light: LAMP };
   p.coffers(-H - 0.4, N, H + 0.4, K, TOP - 0.8, waffle);
-  for (const s of S2) p.coffers(min(s * X, s * A), K, max(s * X, s * A), J, TOP - 0.8, waffle);
-  p.coffers(-A, E, A, D, TOP - 0.8, { ...waffle, nx: 38, nz: 2, bw: 0.5 });
+  for (const s of S2) p.coffers(min(s * X, s * A), K, max(s * X, s * A), J - 0.02, TOP - 0.8, waffle);
+  p.coffers(-A, E + 0.02, A, D, TOP - 0.8, { ...waffle, nx: 38, nz: 2, bw: 0.5 });
   await pause();
   // ---------------------------------------------------------------- pillars, orange bays, the bank front
   const side = [[21.1, 4], [6.3, 4], [-8.5, 4], [-20.85, TOP], [-31, TOP], [-41.7, TOP]], gap = [[6.95, 20.45], [-7.85, 5.65], [-30.35, -21.5], [-41.05, -31.65]];
@@ -105,18 +107,18 @@ export default async function build({ p, kit, pause, ...S }) {
   for (const s of S2) q.tracks(s < 0 ? -9.5 : 5.5, s < 0 ? -5.5 : 9.5, [s * 7.5]);
   q.platform(-5.84, 5.84, [-5.84, 5.84], { ...pave, t: 0.5 });
   q.platform(9.16, W, [9.16], { ...pave, t: 0.5, holes: [toB(well)] }); q.platform(-W, -9.16, [-9.16], { ...pave, t: 0.5 });
-  for (const s of S2) { q.endWall(s, -W, W, [-7.5, 7.5], 4.2, GRAN, 'slab'); g.specks(s > 0 ? 24 : -88, 1.6, s > 0 ? 88 : -24, 11, B, 24); g.specks(-88, s > 0 ? 17 : -8, 88, s > 0 ? 21 : -4.4, B, 22); }
+  for (const s of S2) { q.endWall(s, -W, W, [-7.5, 7.5], 4.2, GRAN, 'slab'); for (const z of [1.8, 8.4]) g.specks(s > 0 ? 24 : -88, z, s > 0 ? 88 : -24, z + 1.8, B, 22); g.specks(-88, s > 0 ? 17.4 : -8.4, 88, s > 0 ? 20.4 : -5.4, B, 40); }
   p.rimWalls(...well, 4, B, PALE, undefined, { solid: false });
   p.guard(...well, B, ['z0', 'z1'], { solid: true, color: PALE });
   await pause();
   for (const s of S2) {                                                                                  // landings of the corner stairs, and the edges over the halls
     for (const [z0, z1, z2] of [[E, 27.2, D], [J, -15.7, K]]) {
       for (const [a, b, c, d] of [[33, z0, A, z1], [45.8, z1, A, z2]]) g.slab(min(s * a, s * c), min(b, d), max(s * a, s * c), max(b, d), B, 0.35, SLATE, 'tile', '#5F5D58');
-      g.curb([[s * 33.1, z0 > 0 ? 26.9 : -14.3], [s * 33.1, z1], [s * 45.8, z1]], 5.45, B + 1.1);
+      g.curb([[s * 33.1, z0 > 0 ? 26.9 : -14.3], [s * 33.1, z1], [s * 45.8, z1]], 5.44, B + 1.1);
     }
     g.curb([[s * 1.3, E], [s * 33, E]], 3.95, B + 1.1);
     const round = arcPts(7.4, J - 2, 2, PI / 2, PI, 5);
-    g.curb([[s * 33, J], [s * 7.4, J]], 3.95, B + 1.1); g.curb([...round, [5.4, N]].map(([x, z]) => [s * x, z]), 4.95, B + 1.1);
+    g.curb([[s * 33, J], [s * 7.4, J]], 3.95, B + 1.1); g.curb([...round, [5.4, N]].map(([x, z]) => [s * x, z]), 4.94, B + 1.1);
     g.fan(round.map(([x, z]) => [s * x, z]), J, B, 0.85, SLATE, 'tile');
     g.run(s > 0 ? [[A, J], [91.2, J]] : [[-91.8, J], [-A, J]], B, 9.6); g.run(s > 0 ? [[91.2, E], [A, E]] : [[-A, E], [-91.8, E]], B, 9.6);
   }
@@ -129,6 +131,7 @@ export default async function build({ p, kit, pause, ...S }) {
   // ceilings: perforated panels over the platforms, blue coffers over the tracks
   const down = [[-4.3, 5.1, 4.8, 7.5], [13.2, 5.5, 21.2, 7.1], [-21.2, 5.5, -13.2, 7.1]], slot = [-1, 17, 1, E];
   for (const s of S2) { const a = 6.3 + min(s * 5.5, s * 9.5), b = 6.3 + max(s * 5.5, s * 9.5); p.coffers(-91.8, a, 91.2, b, 9.6, g.blue(0.38)); for (const z of [a - 0.35, b + 0.35]) g.line(-91.8, z, 91.2, z, 9.53, down); }
+  for (const [a, b] of [[-91.8, -A], [A, 91.2]]) { g.panel(a, J - 0.4, b, J, 9.55); g.panel(a, E, b, E + 0.4, 9.55); }   // out to the ribs of blue light, which stand back
   g.panel(-91.8, 0.8, 91.2, 11.8, 9.55, down); g.panel(-91.8, 15.8, 91.2, E, 9.55, [slot]); g.panel(-91.8, J, 91.2, -3.2, 9.55);
   for (let x = -90; x < 91; x += 3) for (const [a, b] of [[J, -3.2], [0.8, 11.8], [15.8, E]]) if (a < 0 || !down.some((h) => x > h[0] && x < h[2]) && x) p.flat(x - 0.015, a, x + 0.015, b, 9.535, false, '#8D908F');
   for (const h of [...down, slot]) p.rimWalls(...h, 9.55, 10.01, PALE, undefined, { solid: false });
@@ -146,9 +149,9 @@ export default async function build({ p, kit, pause, ...S }) {
   for (const s of S2) g.bank(s * 21.2, 6.3, B, C, -s * R, 8, [[0, 1.3, 1]], [[-0.8, 'steel'], [0.8, 'steel']], B);
   await pause();
   // ---------------------------------------------------------------- concourse
-  g.slab(-38, J, 58.5, E, C, 0.3, BRICK, 'brick', null, [...down, [-1.1, 17, 1.1, E]]);
-  for (const s of S2) { const round = arcPts(6, E, 4.9, PI, PI / 2, 6).map(([x, z]) => [s * x, z]); g.slab(min(s * 6, s * X), E, max(s * 6, s * X), 26.9, C, 0.45, BRICK, 'brick', null); g.fan(round, E, C, 0.45, BRICK, 'brick', METAL); g.curb([[s * 1.1, 17], ...round, [s * X, 26.9]], 9.8, C + 1.1); }
-  g.slab(-X, K, X, J, C, 0.45, BRICK, 'brick', null);
+  g.slab(-38, J, 58.5, E, C, 0.3, BRICK, 'paver', null, [...down, [-1.1, 17, 1.1, E]]);
+  for (const s of S2) { const round = arcPts(6, E, 4.9, PI, PI / 2, 6).map(([x, z]) => [s * x, z]); g.slab(min(s * 6, s * X), E, max(s * 6, s * X), 26.9, C, 0.45, BRICK, 'paver', null); g.fan(round, E, C, 0.45, BRICK, 'paver', METAL); g.curb([[s * 1.1, 17], ...round, [s * X, 26.9]], 9.8, C + 1.1); }
+  g.slab(-X, K, X, J, C, 0.45, BRICK, 'paver', null);
   for (const s of S2) { g.curb([[s * 0.95, K], [s * 15.85, K]], 9.8, C + 1.1); g.curb([[s * 17.75, K], [s * X, K], [s * X, -14.2]], 9.8, C + 1.1); }
   p.guard(...down[0], C, 'x1', { solid: true, color: PALE }); p.guard(...down[1], C, 'x0', { solid: true, color: PALE }); p.guard(...down[2], C, 'x1', { solid: true, color: PALE });
   const w = (x0, z0, x1, z1, y0, y1, c = GRAN, k = 'slab') => p.wall(x0, z0, x1, z1, C + y0, C + y1, c, k);
@@ -167,10 +170,9 @@ export default async function build({ p, kit, pause, ...S }) {
   for (const x of [-9.5, 9.5]) for (const z of [-3.5, 15.5]) g.tower(x, z, C, TOP - 0.2);
   for (const x of [-9.5, 9.5]) for (const z of [-14.5]) g.tower(x, z, C, TOP - 0.3);
   for (const x of [13.3, 24.2, 36.8]) for (const s of S2) for (const z of [21, -8.4]) if (x * s > -37 || x < 30) p.post(s * x, z, 2.2, 1.7, C, TOP - 0.2, PALE, 'slab');
-  for (const s of S2) p.post(s * 13.3, -20.6, 2.6, 1.2, C, TOP - 0.2, PALE, 'slab');
   await pause();
   // the street: two stairs with an escalator beside each, down from Forsyth St
-  g.slab(58.5, J, 66, E, F, 0.4, BRICK, 'brick', null);
+  g.slab(58.5, J, 66, E, F, 0.4, BRICK, 'paver', null);
   p.sign(S.name, 48.03, 15.6, 6.3, R, 6.4, 1.2);
   for (const [z, m] of [[14, 1], [-1.4, -1]]) g.bank(49.5, z, C, F, R, 9, [[-0.95 * m, 1.9], [0.95 * m, 1.3, 1]], [[-2 * m, 'stone'], [0.14 * m, 'steel'], [1.76 * m, 'steel']], C);
   for (const [a, b] of [[J, -3.35], [0.5, 12], [15.9, E]]) kit.railing(58.6, a, 58.6, b, { y: F, h: 1.1, color: '#8D9092', post: 1.5 });
@@ -241,8 +243,8 @@ export function helpers(p, kit) {
     slab(x0, z0, x1, z1, y, t, color, kind, under, holes = []) { p.deck(x0, z0, x1, z1, y, { t, color, kind, under, rim: PALE, holes }); },
     panel: (x0, z0, x1, z1, y, holes) => p.soffit(x0, z0, x1, z1, y, '#AEB2B2', 'domes', holes),
     line(x0, z0, x1, z1, y, holes = []) { const e = 0.045, a = min(x0, x1) - (x0 === x1 ? e : 0), b = max(x0, x1) + (x0 === x1 ? e : 0), c = z0 - (z0 === z1 ? e : 0), d = z1 + (z0 === z1 ? e : 0); p.pieces(a, c, b, d, holes, (...f) => flat2(...f, y, LAMP, 'light')); },
-    // the pale stones scattered in the slate
-    specks(x0, z0, x1, z1, y, n) { for (let i = 0, r = 11; i < n; i++) { const f = () => (r = (r * 16807) % 2147483647) / 2147483647, t = f() < 0.5 ? 1 : 2; f(); const x = Math.round((x0 + f() * (x1 - x0)) / 0.6) * 0.6, z = Math.round((z0 + f() * (z1 - z0)) / 0.6) * 0.6; if (abs(x) > 2.5) p.flat(x, z, x + 0.6 * t, z + 1.8 / t * 0.667, y + 0.012, true, '#B4B8B6', 'stone'); } },
+    // the paler stones scattered in the slate, one slab here and there on its grid
+    specks(x0, z0, x1, z1, y, n) { for (let i = 0, r = 11, seen = new Set(); i < n; i++) { const f = () => (r = (r * 16807) % 2147483647) / 2147483647, x = Math.round((x0 + f() * (x1 - x0)) / 0.6) * 0.6, z = Math.round((z0 + f() * (z1 - z0)) / 1.2) * 1.2, k = `${x.toFixed(1)},${z.toFixed(1)}`; if (abs(x) <= 2.5 || seen.has(k)) continue; seen.add(k); p.flat(x, z, x + 0.6, z + 1.2, y + 0.012, true, f() < 0.6 ? '#7E8788' : '#8A9292', 'stone'); } },
     // outer wall: a black foot, white upright tile under a lip at 2.9 m, above it and set back ribs in blue light
     run(pts, y, top) {
       const back = off(pts, 0.4), lip = off(pts, -0.2);
@@ -330,7 +332,7 @@ export function helpers(p, kit) {
         for (const [u, v] of [[a, a + 0.2], [b - 0.2, b]]) flat2(u, c, v, d, y, beam);
         p.vault(p.arc(m, y, r, 0.6, PI, 0, 6), c, d, [m, y - 3], '#BEB9AE', undefined, 0.9);
         const k = max(1, Math.round((d - c) / 3.1)), e = (d - c) / k;
-        for (let j = 0; j <= k; j++) { const z = min(max(c + j * e, c + 0.15), d - 0.15); kit.box(m, y - 0.02, z, b - a - 0.02, 0.62, 0.3, beam, { shade: false, bottom: true, top: false, ao: [1, 0.6] }); if (j < k && (i + j) % 2 === 0) { const q = c + (j + 0.5) * e; kit.box(m, y + 0.3, q, 0.16, 0.08, 1.25, '#FFF9EC', { kind: 'light', shade: false, bottom: true, top: false }); } }
+        for (let j = 0; j <= k; j++) { const z = min(max(c + j * e, c + 0.17), d - 0.17); kit.box(m, y - 0.02, z, b - a - 0.02, 0.62, 0.3, beam, { shade: false, bottom: true, top: false, ao: [1, 0.6] }); if (j < k && (i + j) % 2 === 0) { const q = c + (j + 0.5) * e; kit.box(m, y + 0.3, q, 0.16, 0.08, 1.25, '#FFF9EC', { kind: 'light', shade: false, bottom: true, top: false }); } }
       });
     },
     // shoring: four steel legs, frames and crossed braces
