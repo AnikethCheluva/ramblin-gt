@@ -10,7 +10,7 @@ export async function init(ctx) {
   const PLACES = [{
     id: 'football_bd', key: 'bd', title: 'Georgia Tech against Georgia', sides: ['Georgia Tech', 'Georgia'], x: 413.95, z: 238.85, y: -4.72, yaw: Math.PI, layer: 0,
     crowd: [[450, 183, 465, 300, 9], [467, 183, 484, 300, 60], [354, 183, 380, 300, 14], [326, 175, 350, 306, 60], [385, 162, 439, 178, 9], [385, 120, 435, 156, 60], [385, 299.5, 446, 314, 9]],
-    at: { x: 413.95, z: 252, y: -4.72 }, pin: NAME, range: 150, hint: 'On foot at midfield, Bobby Dodd Stadium',
+    at: { x: 413.95, z: 238.85, y: -4.72 }, pin: NAME, range: 150, hint: 'On foot in the middle of the field, Bobby Dodd Stadium',
   }];
   if (door) PLACES.push({
     id: 'football_mb', key: 'mb', title: 'Atlanta Falcons at home', sides: ['Falcons', 'Visitors'], x: -326, z: 2128, yaw: 58 * Math.PI / 180, layer: 5, room: ROOM,
@@ -61,11 +61,11 @@ export async function init(ctx) {
       start: ({ seed, team, opts, late }) => begin(P, { seed, team: team === 1 ? 1 : 0, level: options[opts] ? opts : 0, late, party: true }),
     });
     const prompt = (id, pos, r, when) => ctx.interact.add({ id: `${P.id}:${id}`, pos, r, label: `Play football: ${P.title}`, when: () => A.mode === 'walk' && when(), use: () => play(P) });
-    prompt('start', new THREE.Vector3(P.at.x, P.at.y ?? ctx.heightAt(P.at.x, P.at.z), P.at.z), P.room ? 2.4 : 4, () => !ctx.activity);
-    if (P.room) {   // on the field beside the middle of the near sideline
+    prompt('start', new THREE.Vector3(P.at.x, P.at.y ?? ctx.heightAt(P.at.x, P.at.z), P.at.z), P.room ? 2.4 : 24, () => !ctx.activity);
+    if (P.room) {   // the middle of the field, from sideline to sideline
       const pos = new THREE.Vector3(0, -1e4, 0);
-      ctx.on('interiors:enter', ({ key }) => { const f = key === ROOM && ctx.interiors.room.extra.field; if (f) pos.set(f.x - Math.cos(f.yaw) * 22, f.y, f.z - Math.sin(f.yaw) * 22); });
-      prompt('field', pos, 5, () => ctx.inside?.key === ROOM && ctx.activity === ctx.interiors.visit);
+      ctx.on('interiors:enter', ({ key }) => { const f = key === ROOM && ctx.interiors.room.extra.field; if (f) pos.set(f.x, f.y, f.z); });
+      prompt('field', pos, 24, () => ctx.inside?.key === ROOM && ctx.activity === ctx.interiors.visit);
     }
   }
 

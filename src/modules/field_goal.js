@@ -9,7 +9,7 @@
 export async function init(ctx) {
   const { THREE, look, input, ui, audio, games: G } = ctx, A = ctx.avatar;
   const PX = 413.95, PZ = 293.71, BAR = -1.67, HALF = 2.82, YARD = 0.9144, HASH = 6.1;   // south posts: bobby_dodd.js
-  const TEE = { x: 414, z: 239, y: -4.72 };
+  const TEE = { x: 414, z: 239, y: -4.72 }, START = { x: 414, z: 254, y: -4.72 };   // football is offered in the middle of the field
   const g = 9.81, SIN = Math.sin((42 * Math.PI) / 180), COS = Math.cos((42 * Math.PI) / 180);
   const V0 = 14, V1 = 28, OVER = 0.93, HOOK = 4;                    // the bar in m/s; above OVER the kick hooks 4 m left
   const SWEEP = 15, R = Math.PI / 180, RUNUP = 0.42, TRAIL = 14;
@@ -262,11 +262,11 @@ export async function init(ctx) {
   const sweep = (n) => Math.max(1.3, 3 - n * 0.14), fill = (n) => Math.max(1.2, 2.2 - n * 0.08);
 
   G.register({
-    id: 'fg', title: 'Eighteen Straight', x: TEE.x, z: TEE.z, y: TEE.y, range: 150, unit: 'in a row', pin: 'Field goals',
-    medals: { gold: 18, silver: 10, bronze: 5 }, hint: 'On foot at midfield, Bobby Dodd Stadium',
+    id: 'fg', title: 'Eighteen Straight', ...START, range: 150, unit: 'in a row', pin: 'Field goals',
+    medals: { gold: 18, silver: 10, bronze: 5 }, hint: 'On foot beside midfield, Bobby Dodd Stadium',
   });
   G.party({ id: 'fg', title: 'Eighteen Straight', unit: 'in a row', start: () => start() });
-  ctx.interact.add({ id: 'fg:start', pos: new THREE.Vector3(TEE.x, TEE.y, TEE.z), r: 3, label: 'Kick field goals', when: () => A.mode === 'walk' && !ctx.activity, use: start });
+  ctx.interact.add({ id: 'fg:start', pos: new THREE.Vector3(START.x, START.y, START.z), r: 4, label: 'Kick field goals', when: () => A.mode === 'walk' && !ctx.activity, use: start });
   ctx.fieldGoal = { start, state: () => ({ ...S, sweep: sweep(S.n), need: powerFor(S.yd || 20), over: OVER, ball: ball.toArray(), mates: others?.count || 0 }) };
   return { update };
 }
