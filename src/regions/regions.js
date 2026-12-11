@@ -11,6 +11,7 @@
 import downtown from './downtown.js';
 import eastside from './eastside.js';
 import { inside } from './rects.js';
+import { meetCampus } from './seam.js';
 import { makeDecks } from './decks.js';
 import { loadRegion } from '../core/data.js';
 import { shareMaterials, packGeometry, freeCanvases } from '../core/share.js';
@@ -49,7 +50,7 @@ export function start(ctx, host) {
     const D = all.find((q) => q.shown && q.low && inside(q.rect, p.x, p.z)), was = ctx.lowEye;
     ctx.lowEye = !!D && low; ctx.least = !D ? (ctx.downtown.shown ? 0.004 : 0.0025) :   // (downtown's streets have the most to draw)
        p.y > 200 ? 0.014 : 0.0095;
-    if (ctx.lowEye !== was) show(DEEP, !ctx.lowEye);
+    if (ctx.lowEye !== was) { show(DEEP, !ctx.lowEye); if (!ctx.quality.traffic) show(['highway'], false); }
     if (!!D === wide) show(WIDE, (wide = !D));
     const streets = Math.min(...all.map((D) => (D.shown ? D.streets : Infinity))), lows = streets === Infinity || (p.z < ctx.world.core[3] + 450 && p.x < ctx.world.core[2] + 450);
     if (lows !== lowOn) show(LOW, (lowOn = lows));
@@ -94,11 +95,15 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
     world.trees = t;
     // A road across downtown's seam keeps the campus pack's finer line between its ends, or its paint jumps sideways there.
     const fine = new Map(W.roads.map((r) => [r.id, r.pts]));
-    for (const r of world.roads) {
+    if (R.urban) for (const r of world.roads) {
       const a = fine.get(r.id), b = r.pts, n = b.length - 2, zs = b.filter((_, i) => i & 1);
       if (!a || a.length <= b.length || Math.min(...zs) >= RECT[1] || Math.max(...zs) <= RECT[1]) continue;
       if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 1 && Math.hypot(a[a.length - 2] - b[n], a[a.length - 1] - b[n + 1]) < 1) r.pts = a.slice();
     }
+
+    // The east side's outer neighbours are outer_roads.js' strips: seam.js.
+    const { roads, over } = R.urban ? world : meetCampus(world.roads, W.roads, RECT);
+    world.roads = roads;
 
     const landmarks = lms.filter(Boolean);
     for (const { mod } of landmarks) for (const id of mod.meta?.osmIds || []) { ctx.suppress.add(id); if (mod.meta.keepNames) ctx.named.add(id); if (mod.meta.minor) ctx.minorIds.add(id); }
@@ -110,7 +115,7 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
       world, due, rest, terrain: world.terrain, heightAt: world.terrain.heightAt,   // (the tops of the decks; ctx.region.decks.low: the earth)
       region: { n, key: R.key, rect: RECT, urban: R.urban, ground: ctx.ground, buildings: ctx.buildings, decks: world.decks,
         // ground.js calls it when the streets have shaped the 5 m grid (T.H): a landmark may then lower it under what it digs out, well inside RECT (the decks read the same grid)
-        grade() { for (const { mod } of landmarks) mod.grade?.(ctx.terrain); } },
+        async grade() { for (const { mod } of landmarks) if (mod.grade) { mod.grade(ctx.terrain); await rest(); } } },
       collide: Object.assign(Object.create(collide), { addPolygon: later('addPolygon'), addCircle: later('addCircle'), addBox: later('addBox'), remove: later('remove') }),
       addLayer(name, o) { o.name ||= name; group.add(o); return o; },
     });
@@ -180,7 +185,7 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
     // The map: everything there is outside RECT, then the region's.
     const outside = (r) => !inRect(r[0], r[1]) || !inRect(r[r.length - 2], r[r.length - 1]);
     D.merge((W) => ({ ...W,
-      roads: W.roads.filter((r) => outside(r.pts)).concat(world.roads.filter((r) => !outside(r.pts))),
+      roads: W.roads.filter((r) => outside(r.pts)).map((r) => over?.get(r.id) || r).concat(world.roads.filter((r) => !outside(r.pts))),
       areas: W.areas.filter((a) => outside(a.ring)).concat(world.areas.filter((a) => !outside(a.ring))),
       buildings: W.buildings.filter((b) => !gone.has(b.id)).concat(own),
       pois: W.pois.filter((p) => !inRect(p.x, p.z)).concat(world.pois.filter((p) => inRect(p.x, p.z))),
@@ -212,14 +217,20 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
   let wait = R.after ?? Infinity;
   // Its far picture also rests for somebody in a street of the campus, 1.4 km off or more: houses behind houses.
   let farOn = true;
-  const decks = ctx.ground.far[n].filter((m) => R.low && m.name === 'ground:decks');
+  // (from the air 2.8 km, its trail 1.8 km)
+  const decks = ctx.ground.far[n].filter((m) => R.low && m.name === 'ground:decks'), trail = R.low && ctx.landmarks.get('beltline')?.group;
+  let was = 0;
   function tick(dt, p, low) {
     const d = Math.hypot(Math.max(RECT[0] - p.x, 0, p.x - RECT[2]), Math.max(RECT[1] - p.z, 0, p.z - RECT[3]));
-    if (D.state === 'idle') { wait -= dt; if (d < R.walkIn || (!lazy && wait < 0)) D.load(); }
-    if (D.state === 'ready' && D.shown !== d < (D.shown ? R.far : R.near)) show(!D.shown);
-    const far = !D.shown && !(R.low && low && d > 1400);
+    // A low one comes sooner for a fast flyer, by 8 s of his way, and for an eye up in the air, who would see it change.
+    const v = dt > 0 ? (was - d) / dt : 0, air = R.low ? Math.max(0, Math.min(300, p.y - ctx.heightAt(p.x, p.z))) : 0;
+    was = d;
+    if (D.state === 'idle') { wait -= dt; if (d < R.walkIn + (R.low && v > 0 && v < 200 ? Math.min(900, v * 8) : 0) + air || (!lazy && wait < 0)) D.load(); }
+    if (D.state === 'ready' && D.shown !== d < (D.shown ? R.far : R.near) + air) show(!D.shown);
+    const far = !D.shown && !(R.low && d > (low ? 1400 : 2800));
     if (far !== farOn) { farOn = far; for (const m of ctx.buildings.far[n]) m.visible = far; }
     for (const m of decks) m.visible = !D.shown && d < 1400;
+    if (trail) trail.visible = !D.shown && d < 1800;
   }
 
   // For tests and pictures: all of it, now.

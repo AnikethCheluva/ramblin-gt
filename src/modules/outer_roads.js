@@ -666,8 +666,8 @@ export function start(ctx, { cells, updaters }) {
     }
   }
 
-  let was = G.tiles[0].box;   // the tile of the last question
-  const grid = (x, z) => { if (inside(was, x, z)) return 5; const t = G.tiles.find((t) => inside(t.box, x, z)); if (t) was = t.box; return t ? 5 : 20; };
+  let was = G.tiles[0].box;   // the one of the last question (a region adds its own tiles when it comes)
+  const grid = (x, z) => { if (inside(was, x, z)) return 5; const b = G.tiles.find((t) => inside(t.box, x, z))?.box || G.seams.find((b) => inside(b, x, z)); if (b) was = b; return b ? 5 : 20; };
   // near the ground a street a kilometre off is thinner than a pixel, and the paint in the ground cover goes on below it
   const reach = (p) => 900 + 15 * Math.max(0, p.y - ctx.heightAt(p.x, p.z));
   // The pieces of one batch -> its mesh, on the graphics card before anybody sees it.
@@ -733,7 +733,8 @@ export function start(ctx, { cells, updaters }) {
     };
     const { batches, stats } = await layRoads({
       roads: W.roads.filter((r) => !ctx.suppress.has(r.id)), mine, theirs, clear, grid, due, rest, late: (x, z) => inside(RECT, x, z, 60), known: region,
-      style: (r) => roadStyle(r, ctx.heightAt, () => false), ground: (x, z) => G.visibleAt(x, z), decks: G.decks.filter((d) => d.kind === 'bridge' && !d.plank),
+      style: (r) => roadStyle(r, ctx.heightAt, () => false), ground: (x, z) => (inside(EASTSIDE, x, z) ? G.ownAt(x, z) : G.visibleAt(x, z)),   // (the strips at the east side's edge are the same whether it came first or they did)
+      decks: G.decks.filter((d) => d.kind === 'bridge' && !d.plank),
       taper: (id, s, L) => G.taper(id, s, L), lin: ctx.look.lin, lines: ctx.quality.name !== 'low' && !ctx.isTouch, zone: (x, z) => (inside(EASTSIDE, x, z) ? 'east' : x < 400 ? 'west' : 'mid'),
     });
     const now = [];

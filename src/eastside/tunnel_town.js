@@ -1,7 +1,7 @@
 // The streets on both sides of the Krog Street Tunnel. North: Krog Street below Edgewood Avenue, Edgewood, Waddell, Spruce and DeKalb
 // (Inman Park). South: Wylie, Estoria, Pearl, Short and Tye Streets with the mill houses, 97 Estoria, the brick lofts and the cotton mill
 // (Cabbagetown). Outlines: OpenStreetMap, heights: lidar, looks: street photographs of 2019 to 2026; what is only seen from the air is simple.
-import { lerp, orient, offset, rect } from '../downtown/pemberton_kit.js';
+import { at, lerp, orient, offset, rect } from '../downtown/pemberton_kit.js';
 import { K } from './tunnel_paint.js';
 import { HOUSES, RING, IDS } from './tunnel_data.js';
 
@@ -181,7 +181,10 @@ async function north(W, ctx, { sign }) {
   // Krog's east side to DeKalb: bank, low painted wall, worn stairs, three metal sheds at the top
   {
     const L = [[3087.6, 2255], [3092, 2276], [3095.6, 2297.5]], M = [[3096.4, 2300.3], [3099, 2316], [3101.4, 2326.4]];
-    W.sheet([[3084.8, 2254], [3093.75, 2302.8], [3098.6, 2325.5], [3101.1, 2325.5], [3098.8, 2316], [3095.4, 2297.5], [3091.8, 2276], [3087.2, 2254]], '#8A5240', K.BRICK, 0.09, { y: (x, z) => (ctx.ground.drawnAt ? ctx.ground.drawnAt(x, z) + 0.1 : 0) });
+    {   // the walk under it bulges between the corners of the 5 m grid: rows of its own
+      const A = [[2254, 3084.8], [2302.8, 3093.75], [2325.5, 3098.6]], B = [[2254, 3087.2], [2276, 3091.8], [2297.5, 3095.4], [2316, 3098.8], [2325.5, 3101.1]], n = 60, p = (i, f) => { const z = 2254 + (71.5 * i) / n, x = lerp(at(A, z), at(B, z), f); return [x, (ctx.ground.drawnAt?.(x, z) ?? W.H(x, z)) + 0.14, z]; };
+      for (let i = 0; i < n; i++) for (const f of [0, 1 / 3, 2 / 3]) { const Q = [p(i, f), p(i + 1, f), p(i + 1, f + 1 / 3), p(i, f + 1 / 3)]; W.quad(...Q, '#8A5240', K.BRICK, { t: Q.map(([x, , z]) => [x, z]) }); }
+    }
     // behind the wall ivy, leaves and bare earth, steep at first: up to the wall's top, level with the ground 8 m in
     const back = (x, z) => { const q = z < 2276 ? [L[0], L[1]] : z < 2299 ? [L[1], L[2]] : z < 2316 ? [M[0], M[1]] : [M[1], M[2]], t = (z - q[0][1]) / (q[1][1] - q[0][1]); return x - lerp(q[0][0], q[1][0], t); }, bank = (x, z) => H(x, z) + Math.max(0.06, 0.95 * (1 - back(x, z) / 8));
     for (const [R, c, k] of [[[[3087.8, 2255], [3092.2, 2276], [3095.4, 2295.5], [3103.4, 2294], [3100.2, 2274], [3096, 2254.6]], '#4E5A2E', K.LEAF], [[[3096.7, 2301.2], [3099.2, 2316], [3101.6, 2326], [3108, 2325], [3106.6, 2314], [3104.6, 2300]], '#5B5C33', K.LEAF]]) W.sheet(R, c, k, 0.06, { y: bank });

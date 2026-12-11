@@ -425,11 +425,13 @@ export async function place(ctx) {
   const lids = (ctx.ground?.decks || []).filter((d) => d.kind === 'lid');
   const deckY = (x, z) => (region?.decks?.on(x, z) ? region.decks.over(x, z) : NaN);   // downtown's plazas and viaducts
   const lidY = (x, z) => { for (const d of lids) if (inRing(d.ring, x, z)) return d.heightAt(x, z); return NaN; };
+  // Beside a bridge of the east side a trunk stands in its abutment.
+  const bridges = region && !region.urban ? (ctx.ground?.decks || []).filter((d) => d.kind === 'bridge' && !d.plank) : [], atBridge = (x, z) => bridges.some((d) => [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].some(([a, b]) => inRing(d.ring, x + a, z + b)));
   // A tree of the lidar, h metres tall with a crown of radius r: the species whose shape is nearest, stretched to fit.
   const SHAPE = [[7.5, 16.5], [4.6, 14], [3, 6.8], [4, 25]];   // crown radius and height at scale 1, as SPEC
   function grow(x, z, h, r) {
     const o = offRoad(x, z, 0.9, 1.1);   // narrow streets are driven to the kerb
-    if (!o || treeless(o[0], o[1]) || (clsAt(o[0], o[1]) & 15) >= K_WATER || !roomFor(o[0], o[1], Math.min(1.5, r * 0.6))) return;
+    if (!o || atBridge(o[0], o[1]) || treeless(o[0], o[1]) || (clsAt(o[0], o[1]) & 15) >= K_WATER || !roomFor(o[0], o[1], Math.min(1.5, r * 0.6))) return;
     [x, z] = o;
     const off = (k) => Math.abs(Math.log((h / r) / (SHAPE[k][1] / SHAPE[k][0]))) + (k === PINE ? (h > 14 ? 0.8 : 9) : k === MAG ? 0.25 : 0) + (k === CREPE ? h > 9 ? 2 : 0 : h < 5 ? 1 : 0) + 0.3 * hash(x, z, 11 + k);
     const sp = [0, 1, 2, 3].reduce((a, k) => (off(k) < off(a) ? k : a));

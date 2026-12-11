@@ -99,6 +99,7 @@ export async function build(ctx) {
       last = row;
     }
   };
+  const road = (p, u) => { const c = edge(p, u); return !!ctx.ground.paved?.(c[0], c[2]); };   // a street's asphalt there
   const con = G.rgb('#C5C0B5'), gravel = G.rgb('#9B9082'), old = G.rgb('#B3ADA1');
   strip((p) => [[...edge(p, -HW, p.y), -HW, M.TRAIL, con], [...edge(p, HW, p.y), HW, M.TRAIL, con]].map((c) => c), () => true);
   const EDGE = 1.2, way2 = (p) => [[...edge(p, -HW, p.y - 0.012), -HW, M.TRAIL, con], [...edge(p, HW, p.y - 0.012), HW, M.TRAIL, con]];   // a little lower where it leaves the trail
@@ -114,7 +115,7 @@ export async function build(ctx) {
     for (const p of P) { const o = edge(p, sd * (HW + EDGE)), o2 = edge(p, sd * (HW + EDGE + 1.6)), h = Math.min(H(o[0], o[2]), H(o2[0], o2[2])); p[sd] = { drop: !p.span && !under(p.s) && h < p.y - 1.15 && !leaves(o), y: under(p.s) ? p.y - 0.05 : Math.max(p.y - 0.45, Math.min(p.y + 0.3, H(o[0], o[2]) + 0.03)), h }; }
     P.forEach((p, i) => { if (!p.span && P[i - 1]?.[sd].drop && P[i + 1]?.[sd].drop && !leaves(edge(p, sd * (HW + EDGE)))) p[sd].drop = true; });
     const cols = (p) => { const y = p[sd].drop ? p.y - 0.04 : p[sd].y, a = [...edge(p, sd * (HW - 0.06), p.y - 0.015), p.x, M.GRAVEL, gravel], b = [...edge(p, sd * (HW + EDGE), y), p.x + EDGE, M.GRAVEL, gravel]; return sd > 0 ? [a, b] : [b, a]; };
-    strip(cols, (p) => !p.span);
+    strip(cols, (p) => !p.span && (roofed(p.x, p.z) || !road(p, sd * (HW + EDGE))));
     strip((p) => { const w = under(p.s)[2] + 0.15, a = [...edge(p, sd * (HW + 0.6), p.y - 0.05), p.x, M.GRAVEL, gravel], b = [...edge(p, sd * w, p.y - 0.05), p.x + 1, M.GRAVEL, gravel]; return sd > 0 ? [a, b] : [b, a]; }, (p) => under(p.s));
     // a concrete edge wall with a railing where the bank falls away
     let L = [];
@@ -313,10 +314,11 @@ export async function build(ctx) {
   // planted verges (2022 aerial): mulch, switchgrass that is tan in December, low shrubs
   const VERGE = [[300, 415, 1, 4, 6], [440, 700, 1, 4, 7], [720, 960, 1, 4, 5.5], [1060, 1110, 1, 4, 6], [1130, 1262, 1, 4.2, 6.5], [1160, 1260, -1, 4, 5.5], [1335, 1500, 1, 4, 5.5], [1515, 1765, 1, 4, 6.5], [1820, 1895, -1, 4, 6], [1900, 2085, -1, 4, 6.5], [2210, 2500, 1, 4, 6], [2595, 2800, 1, 4, 6], [2820, 3050, 1, 4, 5.5], [3112, 3188, 1, 4, 7], [3250, 3298, 1, 4, 7], [3316, 3380, 1, 4, 7], [3475, 3670, 1, 4, 6]], soil = G.rgb('#6A5238');
   for (const [a, b, sd, u0, u1] of VERGE) {
-    strip((p) => { const n = p.s < a + 4 || p.s > b - 4 ? 0.4 : 1, U = [HW + EDGE - 0.1, HW + EDGE + 0.9 * n, HW + EDGE + 1.9 * n, HW + EDGE + (u1 - u0 + 1.1) * n].map((u) => { const c = edge(p, sd * u), y = Math.max(...[-1.2, 0, 1.2].map((d) => H(c[0] + p.tx * d, c[2] + p.tz * d))) + 0.05; return [c[0], y, c[2], c[0], M.BED, soil]; }), L = [U[0], U[1], U[1], U[2], U[2], U[3]]; U[0][1] = Math.max(p[sd].y, U[0][1]) - 0.01; return sd > 0 ? L : L.reverse(); }, (p) => p.s >= a && p.s <= b && free(p) && !p[sd].drop);
+    const room = (p) => { for (const n of [1, 0.75, 0.5, 0.25]) if (![0.3, 0.65, 1].some((f) => road(p, sd * (HW + EDGE + 0.4 + (u1 - u0 + 1.1) * n * f)))) return n; return 0; };   // up to the kerb of a street beside it
+    strip((p) => { const n = Math.min(room(p), p.s < a + 4 || p.s > b - 4 ? 0.4 : 1), U = [HW + EDGE - 0.1, HW + EDGE + 0.9 * n, HW + EDGE + 1.9 * n, HW + EDGE + (u1 - u0 + 1.1) * n].map((u) => { const c = edge(p, sd * u), y = Math.max(...[-1.2, 0, 1.2].map((d) => H(c[0] + p.tx * d, c[2] + p.tz * d))) + 0.05; return [c[0], y, c[2], c[0], M.BED, soil]; }), L = [U[0], U[1], U[1], U[2], U[2], U[3]]; U[0][1] = Math.max(p[sd].y, U[0][1]) - 0.01; return sd > 0 ? L : L.reverse(); }, (p) => p.s >= a && p.s <= b && free(p) && !p[sd].drop && room(p) > 0);
     for (let s = a, i = 0; s < b; s += 0.65 + hash(i + a) * 1.2, i++) {
       if (hash(i * 7 + a) < 0.25 + 0.5 * (((s / 23) | 0) % 2)) continue;   // in drifts
-      const o = put(s, sd * (u0 + (u1 - u0) * hash(i * 3 + a))); if (!free(o)) continue;
+      const o = put(s, sd * (u0 + (u1 - u0) * hash(i * 3 + a))); if (!free(o) || ctx.ground.paved?.(o.x, o.z)) continue;
       tuft(F, o.x, H(o.x, o.z), o.z, 0.55 + 0.65 * hash(i + 9), i);
     }
   }

@@ -48,10 +48,19 @@ function near(L, x, z) {
 
 // Boulevard goes under Decatur Street in a cut that the 5 m grid makes too wide: its side lanes climb to the crossing on the rims.
 const RIMS = [[[2404, 2521], [2413, 2545], [2418, 2566]], [[2427, 2528], [2436, 2551], [2440, 2560]]];
+// ... and the cut itself is level from wall to wall, one even slope down to the mouth (by x; the survey's grid has every second node on its
+// bank). The side lanes stand level beside it on their outer banks (levelSt in ground.js), their kerbs' faces are the walls.
+const LID = [[2425.2, 2551.6], [2450, 2618]], CUT = [[2374.6, 2414], [2427.2, 2557]], BED = [[2400, 27.9], [2402.5, 27.35], [2408, 26.7], [2413.6, 26], [2419, 25.3], [2425.4, 24.4]];
 
 // The 5 m grid under what is dug out here: the road bed, the street side of the retaining walls. What lies above it again (yard, banks) is built below.
 export function grade(T) {
   for (let z = 2515; z < 2580; z += 5) for (let x = 2395; x < 2450; x += 5) if (RIMS.some((L) => near(L, x, z)[0] < 5)) { const k = Math.round((z - T.z0) / T.dx) * T.nx + Math.round((x - T.x0) / T.dx); T.H[k] = Math.max(T.H[k], 29.4); }
+  for (let z = 2470; z < 2560; z += 5) for (let x = 2405; x < 2445; x += 5) {
+    const [d, , px] = near(CUT, x, z);
+    if (px > 2400 && d < (px > 2420 ? 9.5 : 11)) T.H[Math.round((z - T.z0) / T.dx) * T.nx + Math.round((x - T.x0) / T.dx)] = at(BED, px);
+  }
+  // the yard beside the underpass is level with its lid: the survey's hollow is wider than the road
+  for (let z = 2560; z < 2612; z += 5) for (let x = 2400; x < 2480; x += 5) { const d = near(LID, x, z)[0], k = Math.round((z - T.z0) / T.dx) * T.nx + Math.round((x - T.x0) / T.dx); if (d > 11 && d < 24) T.H[k] = Math.max(T.H[k], 28.9); }
   for (let j = Math.floor((2296 - T.z0) / T.dx); j * T.dx + T.z0 < 2566; j++) for (let i = Math.floor((2862 - T.x0) / T.dx); i * T.dx + T.x0 < 3264; i++) {
     const x = T.x0 + i * T.dx, z = T.z0 + j * T.dx, k = j * T.nx + i, [t, s] = toTS(x, z);
     if (t > -42 && t < 150 && Math.abs(s + 0.7) < (t > -1 && t < 124 ? 14.2 : 6.4)) { T.H[k] = at(ROAD, t); continue; }
@@ -90,7 +99,8 @@ const pipe = (W, L, y, up, r, colour) => { for (let i = 0; i < L.length - 1; i++
 async function tunnel(W, ctx) {
   const road = (t) => at(ROAD, t);
   // the road, from kerb to kerb
-  W.sheet([P(0, PE + 0.25), P(S + 22, PE + 0.25), P(S + 22, PW - 0.25), P(0, PW - 0.25)], '#85807A', K.FLOOR, 0.05);
+  const END = toTS(3140.4, 2459.8)[0] + 0.5;   // where the street goes on
+  W.sheet([P(0, PE + 0.25), P(END, PE + 0.25), P(END, PW - 0.25), P(0, PW - 0.25)], '#85807A', K.FLOOR, 0.05);
   // the trail's crossing of DeKalb Avenue, painted in 2026: pale blue and yellow stones on dark violet between two white lines
   {
     const a = [3104.9, 2343.1], b = [3088.6, 2333.2], g = ctx.ground?.drawnAt ? (x, z) => ctx.ground.drawnAt(x, z) + 0.1 : W.H, L = [a, b];
