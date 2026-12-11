@@ -17,7 +17,6 @@
 import * as THREE from 'three';
 import { RECT } from '../regions/downtown.data.js';
 import { build as signals } from './traffic.js';
-import { TRACK_STREETS } from '../modules/outer_roads.js';
 
 export const meta = { key: 'dt_streetcar', name: 'Atlanta Streetcar', osmIds: [] };
 
@@ -72,7 +71,6 @@ export async function build(ctx) {
   const game = Object.getPrototypeOf(ctx), { ground: G, look, collide, camera } = ctx, A = ctx.avatar, GROUND = game.ground;
   const rest = async () => { if (ctx.due()) await ctx.rest(); };
   lamps = await signals(ctx);
-  await game.outerRoads?.bed;   // the streets east of downtown lie there (src/modules/outer_roads.js): the track goes on top
   const R = timetable(), { N, ds, X, Z, V, T, halt, stops, lap, at } = R;
   const inRect = (x, z) => x > RECT[0] && x < RECT[2] && z > RECT[1] && z < RECT[3];
   const top = (x, z) => (inRect(x, z) ? G : GROUND).drawnAt(x, z);
@@ -185,7 +183,7 @@ export async function build(ctx) {
   const solid = (x, z, y) => { for (const p of game.collide.shapesAt(x, z)) if (p.top > y + 1 && p.bottom < y + 3) return true; return false; };
   const streets = ctx.world.roads.filter((r) => /^(primary|secondary|tertiary|residential|unclassified|living_street|busway)/.test(r.kind) && !r.tunnel);
   const onStreet = (x, z, near) => near.some((r) => { for (let k = 2, p = r.pts; k < p.length; k += 2) { const ex = p[k] - p[k - 2], ez = p[k + 1] - p[k - 1], t = clamp(((x - p[k - 2]) * ex + (z - p[k - 1]) * ez) / (ex * ex + ez * ez || 1), 0, 1); if (Math.hypot(x - p[k - 2] - ex * t, z - p[k - 1] - ez * t) < r.width / 2 + 0.35) return true; } return false; });
-  const outer = game.world.roads.concat(TRACK_STREETS).filter((r) => /^(primary|secondary|tertiary|residential|unclassified)/.test(r.kind) && !r.tunnel && r.pts[0] > 1300 && r.pts[0] < 2300 && r.pts[1] > 1900 && r.pts[1] < 2500);
+  const outer = game.world.roads.filter((r) => /^(primary|secondary|tertiary|residential|unclassified)/.test(r.kind) && !r.tunnel && r.pts[0] > 1300 && r.pts[0] < 2300 && r.pts[1] > 1900 && r.pts[1] < 2500);
   const walls = ctx.world.buildings.filter((b) => b.mh < 4 && Math.hypot(b.cx - 850, b.cz - 1950) < 800);
   const inWall = (x, z) => walls.some((b) => { let c = false; const r = b.ring; if (Math.abs(b.cx - x) > 120 || Math.abs(b.cz - z) > 120) return false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > z) !== (r[j + 1] > z) && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; });
   const poles = [];

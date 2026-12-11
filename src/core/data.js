@@ -261,9 +261,14 @@ function fixTerrain(t, H) {
   //   edge 9.2, 4.6 m under the girders.
   // - The service drive (w467478286, w467478285) under the two short rail bridges by Northside Dr (w874902945/7): the
   //   DEM gully left 1.9 m under their slabs (-2.3); graded -2.9 -> -5.8 -> -5.5 along it, 3.5 m under them.
+  // - The ramp w9234734 and the road below w9236399, both under the two bridges of Freedom Parkway: 10.6 all through (the hump
+  //   was 17.7 and 11.5, so ground.js saw nothing to span).
+  // - Worcester Dr at the north end of Piedmont Park, level from its bridge to the mouth of its tunnel: -22.7 -> -22.2 (the bank: -16.1).
   for (const [P, n, r] of [[[753, 854, 5.2, 789, 856, 6.2], 10, 4], [[828, 879, 7.8, 852, 893, 8.6], 10, 4],
     [[752, 738, 8.2, 786, 783, 8.6, 811, 808, 9.1], 16, 16], [[801, 788, 8.3, 761, 719, 7.3], 4, 4],
-    [[-1035.6, -1525.6, -2.9, -1016.1, -1498.6, -5.8, -1005.5, -1484.1, -5.5], 6, 6]]) for (let q = 0; q + 5 < P.length; q += 3) {
+    [[-1035.6, -1525.6, -2.9, -1016.1, -1498.6, -5.8, -1005.5, -1484.1, -5.5], 6, 6],
+    [[3551, 999, 10.6, 3557, 1024, 10.6, 3563, 1040, 10.6, 3570, 1052, 10.6], 7, 7], [[3477, 1140, 10.6, 3484, 1156, 10.6], 8, 8],
+    [[2407, -1645.5, -22.7, 2379, -1645, -22.2], 7, 7]]) for (let q = 0; q + 5 < P.length; q += 3) {
     const [ax, az, ya, bx, bz, yb] = P.slice(q, q + 6);
     const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, R = L + n + 5;
     for (let j = Math.floor((Math.min(az, bz) - R - z0) / dx); j <= Math.ceil((Math.max(az, bz) + R - z0) / dx); j++) {

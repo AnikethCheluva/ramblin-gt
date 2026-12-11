@@ -10,6 +10,7 @@ python3 tools/bake.py terrain    terrain only: rewrites terrain.bin.gz and world
 python3 tools/bake.py world      world.json only: keeps terrain.bin.gz as it is
 python3 tools/bake.py pack       only repacks world.json and terrain.bin.gz
 python3 tools/bake.py motorway   only the motorways: cuts their bridges out of the ways and levels the ground under the rest (motorways())
+python3 tools/bake.py streets    only the streets round downtown that the campus pull does not have (outer_streets())
 python3 tools/bake.py downtown   the second detailed region (fetch.DOWNTOWN) alone: data/downtown.<hash>.bin.gz and its name
                                  in src/regions/downtown.data.js. world.json and the terrain stay as they are.
 """
@@ -166,6 +167,43 @@ def pack():
 def write(world):
     put("world.json", json.dumps(world, separators=(",", ":"), ensure_ascii=False).encode())
     pack()
+
+
+# The streets the Atlanta Streetcar runs in between the two packs (x 1581 to 2124; its LOOP in src/downtown/streetcar.js keeps
+# 2.8 m right of their middle), and the asphalt under its turn out of Edgewood Ave: id, kind, name, width and line (dm).
+TRACK_STREETS = [
+    ("hand1", "tertiary", "Auburn Avenue Northeast", 110, [14400, 21133, 15808, 21148, 16569, 21151, 17126, 21158, 17919, 21164, 19186, 21182, 20117, 21189, 20738, 21196, 21236, 21196]),
+    ("hand2", "residential", "Jackson Street Northeast", 110, [21236, 21196, 21251, 21462, 21249, 21814, 21246, 22046, 21230, 22447]),
+    ("hand3", "service", "", 46, [21043, 22460, 21100, 22447, 21172, 22408, 21226, 22352, 21252, 22299, 21265, 22248, 21271, 22172]),
+]
+
+
+def outer_streets(world):
+    """The campus pull has the arterials alone in some squares round downtown: the side streets there come from the packs of the
+    detailed regions, which reach past their own rectangle. A region's pack (its json in data/) need not be there: what an
+    earlier run took from it stays. (It can run again.)"""
+    has, n, g = {re.split("[_~]", r["id"])[0] for r in world["roads"]}, 0, world["terrain"]
+    inside = lambda b, x, z: b[0] * 10 < x < b[2] * 10 and b[1] * 10 < z < b[3] * 10
+    land = (g["x0"], g["z0"], g["x0"] + g["dx"] * (g["nx"] - 1), g["z0"] + g["dx"] * (g["nz"] - 1))
+    boxes = {"downtown": DOWNTOWN, "eastside": (2400, -900, 3680, 2640)}
+    for name in boxes:
+        f, new = os.path.join(ROOT, "data", name + ".json"), set()
+        for r in json.load(open(f))["roads"] if os.path.exists(f) else []:
+            key = re.split("[_~]", r["id"])[0]     # ("_1": the region's bake cut the way)
+            p = list(zip(r["p"][::2], r["p"][1::2]))
+            if key in has or r["k"] not in VEHICLE or not any(inside(land, x, z) and not any(inside(b, x, z) for b in boxes.values()) for x, z in p):
+                continue
+            q = {k: v for k, v in r.items() if k != "lo"}
+            if r["id"] == "w1118731507_1":      # Auburn Ave: from here on TRACK_STREETS has it, as wide as the track needs
+                q["p"] = r["p"][:4] + TRACK_STREETS[0][4][:2]
+            world["roads"].append(q)
+            new.add(key)
+            n += 1
+        has |= new
+    for i, k, name, w, p in TRACK_STREETS:
+        if i not in has:
+            world["roads"].append({"id": i, "k": k, "p": p, **({"n": name, "ln": 2} if name else {}), "s": "asphalt", "w": w})
+    print("streets round downtown:", n)
 
 
 if sys.argv[1:] == ["pack"]:
@@ -384,9 +422,9 @@ def level(world):
     put("terrain.bin.gz", gzip.compress(d.tobytes(), 9, mtime=0))
 
 
-if sys.argv[1:] == ["motorway"]:
+if sys.argv[1:] in (["motorway"], ["streets"]):
     w = json.load(open(os.path.join(OUT, "world.json")))
-    level(w)
+    level(w) if sys.argv[1] == "motorway" else outer_streets(w)
     write(w)
     sys.exit()
 
@@ -1364,4 +1402,5 @@ if sys.argv[1:] == ["world"]:
 else:
     bake_terrain()
 level(world)
+outer_streets(world)
 write(world)

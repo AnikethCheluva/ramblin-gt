@@ -549,6 +549,7 @@ export function trafficRows(ctx) {
     }
     return false;
   };
+  grid.clear(); bgrid.clear();   // (hits keeps this function's scope alive)
   return (ctx.trafficRows = { rows, rnd, hits });
 }
 

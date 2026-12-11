@@ -4,16 +4,18 @@
 //   chains meet, one lies over the other (over()): the other is cut at its edge, so no asphalt lies on asphalt.
 //   Corners get a curb return, streets a kerb and a walk, big roads their lines, side streets a stop bar.
 // - A strip lies on the ground as it is drawn (5 m tiles or the 20 m outer mesh): rows where the ground bends, then lifted
-//   wherever a triangle of the ground would still come through. Where the two grids meet, or a bridge's deck begins, the
-//   strip climbs the step in a ramp.
+//   wherever the ground would still come through. Where the two grids meet, or a bridge's deck begins, the strip climbs the
+//   step in a ramp; where it meets another's ribbon it comes up to that. At the end clearGround() compares every triangle
+//   with the ground's own triangles and lets none of these through.
 // - start() builds it a few milliseconds per frame once the game runs, with ground.js's road material, in three meshes that
-//   cells.js cuts into squares. groundAt, drawnAt and roadAt count the strips from then on.
+//   cells.js cuts into squares. groundAt, drawnAt and roadAt count the strips from then on. Streets that run on into
+//   downtown come last, once downtown stands with its own heights; where it comes later still (phones), all is laid again.
 import { roadStyle, ribbonHeights } from './ground.js';
 import { RECT } from '../regions/downtown.data.js';
 
 const CAR = /^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|service|living_street)(_link)?$/;
 const STEP = 2.5, CELL = 24, LIFT = 0.05, KERB = 0.13, FACE = 0.06, WALK = 0.85, EDGE = 0.35;   // m
-const LONG = 24, CLEAR = 0.02;            // longest quad; how far the asphalt stands over the ground at least
+const LONG = 24, CLEAR = 0.02, DECK_WALK = 2.2, CHUNK = 8000;   // longest quad; how far the asphalt stands over the ground at least; the walk on a bridge, out to its parapet; corners in one piece of a batch
 const T_PLAIN = 0, T_ASPHALT = 1, T_WALK = 2, F_CURB = 16;   // as in ground.js
 const lerp = (a, b, f) => a + (b - a) * f, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const keyOf = (x, z) => `${Math.round(x * 10)},${Math.round(z * 10)}`;
@@ -24,12 +26,13 @@ const inRing = (x, z, r) => {
 };
 
 // roads: ways as in ctx.world.roads. style(way) -> roadStyle. ground(x, z): the height drawn there; grid(x, z): which mesh
-// draws it. decks: ctx.ground.decks. mine(x, z): strips are wanted; theirs(x, z): another's ribbon lies there. clear(ring):
-// nothing stands there. taper(id, s, L): how much wider than its
-// style theirs is s metres along a way of length L. zone(x, z) -> number of the batch. Returns { batches, chains, stats }; a batch is what
-// ground.js's ribbonHeights reads.
-export async function layRoads({ roads, style, ground, grid = () => 0, decks = [], mine, theirs = () => false, taper = () => 1, clear = () => true, lines = true, zone = () => 0, lin, due = () => false, rest }) {
-  const stats = { chains: 0, quads: 0, corners: 0, square: 0, bars: 0, steps: 0, lift: 0 };
+// draws it. decks: ctx.ground.decks. mine(x, z): strips are wanted; theirs(x, z): the height of another's ribbon there, or
+// -Infinity. clear(ring): nothing stands there. taper(id, s, L): how much wider than its style theirs is s metres along a
+// way of length L. late(x, z): the ground there is only known after `known()` (chains that come there are laid last).
+// zone(x, z) -> number of the batch. Returns { batches, chains, stats }; a batch is a list of pieces as ground.js's
+// ribbonHeights reads them.
+export async function layRoads({ roads, style, ground, grid = () => 0, decks = [], mine, theirs = () => -Infinity, late = () => false, known = async () => {}, taper = () => 1, clear = () => true, lines = true, zone = () => 0, lin, due = () => false, rest }) {
+  const stats = { chains: 0, quads: 0, corners: 0, square: 0, bars: 0, steps: 0, lift: 0, cut: 0 };
 
   // ---------------------------------------------------------------- chains
   const close = (x, z) => { for (const a of [0, -40, 40]) for (const b of [0, -40, 40]) if (mine(x + a, z + b)) return true; return false; };
@@ -43,14 +46,15 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
     if (st) ways.push({ r, st, p: r.pts, n: r.pts.length / 2 });
   }
   const node = (x, z) => { const k = keyOf(x, z); let e = nodes.get(k); if (!e) nodes.set(k, (e = { ends: [], mids: 0, pass: new Set(), stop: new Set(), at: [] })); return e; };
-  for (const w of ways) for (let i = 0; i < w.n; i++) {
+  for (const w of ways) { if (due()) await rest(); for (let i = 0; i < w.n; i++) {
     const e = node(w.p[i * 2], w.p[i * 2 + 1]);
     if (i && i < w.n - 1) { e.mids++; continue; }
     const j = i ? i - 1 : 1, dx = w.p[j * 2] - w.p[i * 2], dz = w.p[j * 2 + 1] - w.p[i * 2 + 1], l = Math.hypot(dx, dz) || 1;
     e.ends.push({ w, end: i ? 1 : 0, dx: dx / l, dz: dz / l });
-  }
+  } }
   const link = new Map();   // way end -> the way end it runs on into
   for (const e of nodes.values()) {
+    if (due()) await rest();
     const E = e.ends, two = E.length === 2 && !e.mids, pairs = [];
     for (let i = 0; i < E.length; i++) for (let j = i + 1; j < E.length; j++) {
       const a = E[i], b = E[j], dot = a.dx * b.dx + a.dz * b.dz;
@@ -78,6 +82,7 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
   for (const w of ways) if (!used.has(w)) walk(w, 0);
   stats.chains = chains.length;
   for (const c of chains) {
+    if (due()) await rest();
     c.rank = Math.max(...c.parts.map((p) => p.st.rank));
     c.pr = c.rank * 100 + Math.max(...c.parts.map((p) => p.st.hw)) * 2;
     c.wide = c.parts.some((p) => p.st.hw > 5.3);   // needs a vertex in the middle
@@ -126,10 +131,11 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
     }
     // at another's ribbon as wide as that is there
     const out = new Uint8Array(n), home = (i) => vert[c.parts[i].from], lens = c.parts.map((p, i) => (i + 1 < c.parts.length ? S[home(i + 1)] : S[vert[last]]) - S[home(i)]);
-    for (let i = 0; i < n; i++) if (!mine(X[i], Z[i])) { const k = K[i], p = c.parts[k], s = clamp(S[i] - S[home(k)], 0, lens[k]); out[i] = 1; HW[i] = p.st.hw * taper(p.r.id, p.flip ? lens[k] - s : s, lens[k]); }
+    for (let i = 0; i < n; i++) if (due()) await rest(), i--; else if (!mine(X[i], Z[i])) { const k = K[i], p = c.parts[k], s = clamp(S[i] - S[home(k)], 0, lens[k]); out[i] = 1; HW[i] = p.st.hw * taper(p.r.id, p.flip ? lens[k] - s : s, lens[k]); }
     for (let i = 1; i < n; i++) if (out[i] !== out[i - 1]) { const dir = out[i] ? -1 : 1, o = out[i] ? i : i - 1; for (let k = o + dir; k >= 0 && k < n && !out[k] && Math.abs(S[k] - S[o]) < 25; k += dir) HW[k] = lerp(HW[o], HW[k], Math.abs(S[k] - S[o]) / 25); }
     // the deck a bridge rides, and its run on over the approaches
     for (let i = 0; i < n; i++) {
+      if (due()) await rest();
       const r = c.parts[K[i]].r;
       if (r.bridge) c.D[i] = decks.find((d) => d.id === r.id && inRing(X[i], Z[i], d.ring)) || decks.find((d) => d.kind === 'bridge' && inRing(X[i], Z[i], d.ring)) || null;
     }
@@ -143,13 +149,14 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
   };
   const hwAt = (c, s) => { const [i, f] = seat(c, s); return lerp(c.HW[i], c.HW[i + 1], f); };
   const pt = (c, s, u) => { const [i, f] = seat(c, s); return [lerp(c.X[i] + c.NX[i] * u, c.X[i + 1] + c.NX[i + 1] * u, f), lerp(c.Z[i] + c.NZ[i] * u, c.Z[i + 1] + c.NZ[i + 1] * u, f)]; };
-  const deckOf = (c, s) => { const [i] = seat(c, s); return c.D[i] || c.D[i + 1]; };
-  // a street that ends on a bridge comes up to its deck
-  for (const { at } of nodes.values()) for (const [c, , way] of at) if (way && c.on.size) for (const [a, s] of at) {
-    const d = c.on.has(a) && deckOf(a, s);
-    if (d) for (let i = way > 0 ? 0 : c.n - 1; i >= 0 && i < c.n && !c.D[i] && inRing(c.X[i], c.Z[i], d.ring); i += way) c.D[i] = d;
+  const deckOf = (c, s) => { const [i] = seat(c, s), a = c.D[i], b = c.D[i + 1]; return a && b && a !== b && !inRing(...pt(c, s, 0), a.ring) ? b : a || b; };   // (two bridges end to end)
+  // a street that meets one on a bridge comes up to its deck, whether it ends there or crosses
+  for (const { at } of nodes.values()) if (at.length > 1) for (const [c, s, way] of at) if (!deckOf(c, s)) for (const [a, t] of at) {
+    const d = a !== c && deckOf(a, t), [k] = seat(c, s);
+    if (d) for (const dir of way ? [way] : [1, -1]) for (let i = way > 0 ? 0 : way < 0 ? c.n - 1 : dir > 0 ? k + 1 : k; i >= 0 && i < c.n && !c.D[i] && inRing(c.X[i], c.Z[i], d.ring); i += dir) c.D[i] = d;
   }
-  const G = (c, s, u) => { const [x, z] = pt(c, s, u), d = deckOf(c, s); return d && inRing(x, z, d.ring) ? Math.max(d.heightAt(x, z), ground(x, z)) : ground(x, z); };
+  const deckAt = (c, s, x, z) => { const d = deckOf(c, s), [i] = seat(c, s); return d && ((c.D[i] && c.D[i + 1]) || inRing(x, z, d.ring)) ? d : null; };   // (an edge a hand past its side, or in the crack between two, is on it too)
+  const G = (c, s, u) => { const [x, z] = pt(c, s, u), d = deckAt(c, s, x, z); return d ? Math.max(d.heightAt(x, z), ground(x, z)) : ground(x, z); };
 
   // ---------------------------------------------------------------- who lies over whom
   const over = (a, b) => (b.on.has(a) !== a.on.has(b) ? b.on.has(a) : a.pr !== b.pr ? a.pr > b.pr : a.id < b.id);
@@ -165,17 +172,19 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
         }
     }
   }
+  // on one deck, or on two (or the ground) that are one surface there: bridges that join, the ends of one
+  const level = (a, b, x, z) => a === b || Math.abs((a ? a.heightAt(x, z) : ground(x, z)) - (b ? b.heightAt(x, z) : ground(x, z))) < 1;
   // The carriageway of another chain at (x, z) on the same level, `m` metres past its edge counted too: { c, s, u } or null.
   function hit(self, deck, x, z, m, only) {
     const l = cells.get(Math.floor(x / CELL) * 100000 + Math.floor(z / CELL));
     if (l) for (let k = 0; k < l.length; k += 2) {
       const c = l[k], i = l[k + 1];
-      if (c === self || (only && !only(c)) || (c.D[i] || c.D[i + 1]) !== deck) continue;
+      if (c === self || (only && !only(c))) continue;
       // between the mitres of the piece, and no further from its line than it is wide: as it is drawn
       const px = x - c.X[i], pz = z - c.Z[i], a = px * c.NZ[i] - pz * c.NX[i], b = (c.X[i + 1] - x) * c.NZ[i + 1] - (c.Z[i + 1] - z) * c.NX[i + 1];
       if (a < 0 || b < 0) continue;
       const t = a / (a + b || 1), u = (pz * (c.X[i + 1] - c.X[i]) - px * (c.Z[i + 1] - c.Z[i])) / (c.S[i + 1] - c.S[i]);
-      if (Math.abs(u) < lerp(c.HW[i], c.HW[i + 1], t) + m) return { c, s: lerp(c.S[i], c.S[i + 1], t), u };
+      if (Math.abs(u) < lerp(c.HW[i], c.HW[i + 1], t) + m && level(c.D[i] || c.D[i + 1], deck, x, z)) return { c, s: lerp(c.S[i], c.S[i + 1], t), u };
     }
     return null;
   }
@@ -227,23 +236,35 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
     }
     if (lines) for (const l of legs) if (l.ext && l.c.rank > 1 && (l.rk > l.c.rank || (l.ends && l.rk === l.c.rank)) && l.room > l.ext + 4) bars.push(l);
   }
+  for (const c of chains) if (!c.loop) for (const i of [0, c.keys.length - 1]) if (nodes.get(c.keys[i]).at.length === 1) { const s = c.S[c.vert[i]]; c.box.push(i ? [s - 7, s] : [s, s + 7]); (c.ends ??= []).push(s); }   // a dead end
   for (const c of chains) if (due()) await rest(); else c.box = c.box.sort((a, b) => a[0] - b[0]).reduce((o, b) => { const l = o[o.length - 1]; if (l && b[0] < l[1] + 6) l[1] = Math.max(l[1], b[1]); else o.push([...b]); return o; }, []);
 
   // ---------------------------------------------------------------- batches
   const batches = new Map(), colours = new Map();
   const col = (hex) => { let k = colours.get(hex); if (!k) colours.set(hex, (k = lin(hex))); return k; };
-  const batch = (x, z) => { const k = zone(x, z); let b = batches.get(k); if (!b) batches.set(k, (b = { pos: [], col: [], road: [], misc: [], idx: [], n: 0 })); return b; };
+  const batch = (x, z) => {
+    const k = zone(x, z);
+    let l = batches.get(k), b = l?.[l.length - 1];
+    if (!l) batches.set(k, (l = []));
+    if (!b || b.n > CHUNK) l.push((b = { pos: [], col: [], road: [], misc: [], idx: [], n: 0 }));
+    return b;
+  };
   const vert = (b, x, y, z, u, v, hw, code, jf, layer, k) => { b.pos.push(x, y, z); b.col.push(k.r, k.g, k.b); b.road.push(u, v, hw, code); b.misc.push(jf, layer); return b.n++; };
   // m points across, two rows of them from a and b: in the order ribbonHeights reads as quads
   const strip = (b, p, q, m) => { for (let i = 0; i < m - 1; i++) b.idx.push(p + i, p + i + 1, q + i, p + i + 1, q + i + 1, q + i); };
   const codeOf = (st) => (st.conc ? -1 : 1) * (st.T + 8 * (lines ? st.F : st.F & F_CURB) + 512 * (st.lanes || 0) + (lines ? 8192 * (st.bike || 0) + 32768 * (st.park || 0) + 131072 * (st.lb || 0) + 2097152 * (st.cyc || 0) : 0));
   // what runs beside the asphalt: a kerb and a walk, a kerb alone (trunk roads), or a flat concrete edge (ramps, drives)
-  const side = ({ st, r }) => (st.F & F_CURB ? { kerb: true, w: /^trunk/.test(r.kind) ? EDGE : WALK } : { kerb: false, w: EDGE });
+  const side = ({ st, r }, deck) => (st.F & F_CURB ? { kerb: true, w: deck ? DECK_WALK : /^trunk/.test(r.kind) ? EDGE : WALK } : { kerb: false, w: EDGE });
 
   // ---------------------------------------------------------------- the strips, what lies over others first
   const order = [], seen = new Set();
   const visit = (c) => { if (seen.has(c)) return; seen.add(c); for (const a of c.on) visit(a); order.push(c); };
-  for (const c of [...chains].sort((a, b) => b.pr - a.pr)) visit(c);
+  // What reaches the late ground waits, and with it all that one of these lies over.
+  const wait = new Set(), under = [];
+  for (const c of chains) { if (due()) await rest(); for (let i = 0; i < c.n; i++) if (late(c.X[i], c.Z[i])) { wait.add(c); under.push(c); break; } }
+  for (const a of under) for (const k of a.keys) for (const [c] of nodes.get(k).at) if (!wait.has(c) && over(a, c)) { wait.add(c); under.push(c); }
+  for (const c of [...chains].sort((a, b) => wait.has(a) - wait.has(b) || b.pr - a.pr)) visit(c);
+  const first = order.findIndex((c) => wait.has(c));
   // The asphalt of chain c at (s, u), where its rows are there already.
   const surf = (c, s, u) => {
     const R = c.rows;
@@ -255,6 +276,7 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
   };
   for (const c of order) {
     if (due()) await rest();
+    if (c === order[first]) await known();
     // ---- the stretches to lay
     const here = (s) => mine(...pt(c, s, 0)), turn = (f, a, b) => { const v = f(a); for (let i = 0; i < 12; i++) { const m = (a + b) / 2; if (f(m) === v) a = m; else b = m; } return (a + b) / 2; };
     const runs = [];
@@ -269,13 +291,15 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
     for (const r of runs) for (const [k, dir] of [[0, -1], [1, 1]]) {   // on to the other's ribbon, which may begin some way inside its box
       if (r[k] < 0.01 || r[k] > c.L - 0.01) continue;
       let d = 0;
-      while (d < 25 && !theirs(...pt(c, r[k] + dir * d, 0))) d += 0.25;
-      r[k] = clamp(r[k] + dir * (d < 25 ? d + 1 : 8), 0, c.L);
+      while (d < 25 && theirs(...pt(c, r[k] + dir * d, 0)) === -Infinity) d += 0.25;
+      const on = r[k] + dir * (d < 25 ? d + 1 : (dir > 0 ? c.L - r[k] : r[k]) < 40 ? 40 : 8);   // (none there: to its end, if that is near)
+      r[k + 4] = d < 25 ? r[k] + dir * d : null;
+      r[k] = clamp(on, 0, c.L);
     }
     if (!runs.length) continue;
 
     // ---- steps in the ground below it: metres along, height, at the left edge, the middle and the right edge
-    const label = (s, u) => { const [x, z] = pt(c, s, u), d = deckOf(c, s); return d && inRing(x, z, d.ring) ? d : grid(x, z); };
+    const label = (s, u) => { const [x, z] = pt(c, s, u); return deckAt(c, s, x, z) || grid(x, z); };
     const J = [-1, 0, 1].map((k) => {
       const l = [];
       for (let i = 0, p = null; i < c.n; i++) {
@@ -290,10 +314,14 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
     const ramp = (s, k) => { let y = 0; for (const [at, d, L] of J[k]) { const e = d > 0 ? at - s : s - at; if (e >= 0.03 && e < L) y = Math.max(y, Math.abs(d) * (1 - e / L)); } return y; };
     const bent = J.some((l) => l.length), G5 = (s, u) => G(c, s, u);   // (the outer edges go down to the ground beside a ramp)
     const high = (s, k) => { for (const [at, d] of J[k]) if (Math.abs(s - at) < 0.03) return d > 0 ? at + 0.03 : at - 0.03; return s; };   // at the step itself: its upper side
-    const base = (s, u) => { if (!bent) return G(c, s, u); const k = clamp(u / hwAt(c, s), -1, 1), y = G(c, high(s, Math.round(k) + 1), u), m = ramp(s, 1); return y + (k < 0 ? lerp(m, ramp(s, 0), -k) : lerp(m, ramp(s, 2), k)); };
+    const base = (s, u) => { const y = flat(s, u); return meet.length ? y + meets(s, u) : y; };
+    const flat = (s, u) => { if (!bent) return G(c, s, u); const k = clamp(u / hwAt(c, s), -1, 1), y = G(c, high(s, Math.round(k) + 1), u), m = ramp(s, 1); return y + (k < 0 ? lerp(m, ramp(s, 0), -k) : lerp(m, ramp(s, 2), k)); };
+
+    // on a back between two slopes it needs a vertex in the middle as well, or all of it would be lifted over that
+    for (let i = 0; i < c.n && !c.wide; i++) if (due()) await rest(); else c.wide = G(c, c.S[i], 0) - (G(c, c.S[i], -c.HW[i]) + G(c, c.S[i], c.HW[i])) / 2 > 0.25;
 
     // ---- what changes along it: covered by another (left, middle, right), kerb (left, right), nothing else near (32)
-    const edgeW = (s) => side(c.parts[c.K[seat(c, s)[0]]]).w + FACE;
+    const edgeW = (s) => { const i = seat(c, s)[0]; return side(c.parts[c.K[i]], c.D[i] && c.D[i + 1]).w + FACE; };
     const free = new Uint8Array(c.n), lay = (a) => over(a, c);
     for (let i = 0; i < c.n; i++) { if (due()) await rest(); free[i] = [-1, 0, 1].some((k) => hit(c, c.D[i], c.X[i] + c.NX[i] * k * c.HW[i], c.Z[i] + c.NZ[i] * k * c.HW[i], WALK + STEP)) ? 0 : 1; }
     const state = (s) => {
@@ -302,6 +330,7 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
       if (free[i] && free[i + 1]) v = 24;
       else {
         for (const k of [-1, 0, 1]) { const [x, z] = pt(c, s, k * hw); if (hit(c, dk, x, z, -0.005, lay)) v |= 1 << (k + 1); }
+        if ((v & 7) === 7 && [-0.8, -0.6, -0.4, -0.2, 0.2, 0.4, 0.6, 0.8].some((k) => !hit(c, dk, ...pt(c, s, k * hw), -0.005, lay))) v |= 64;   // ... but a gap is left between two of them
         for (const k of [-1, 1]) if (!hit(c, dk, ...pt(c, s, k * (hw + 0.05)), 0) && !hit(c, dk, ...pt(c, s, k * (hw + edgeW(s))), 0)) v |= k < 0 ? 8 : 16;
       }
       for (const k of [-1, 1]) if (c.cut[k].some(([a, b]) => s > a && s < b)) v &= k < 0 ? ~8 : ~16;
@@ -314,6 +343,15 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
       const open = !(v & 2) ? 0 : !(v & 1) ? -h : h;   // (not covered)
       return [v & 1 ? gap(-h, open) : -h, v & 4 ? gap(h, open) : h];
     };
+    // Where it meets another's ribbon that stands higher over the ground than this one would, it comes up to it over some metres.
+    const meet = [];
+    for (const r of runs) for (const [at, dir] of [[r[4], 1], [r[5], -1]]) if (at != null) {   // dir: the way back along this strip
+      const up = [-1, 0, 1].map((k) => { const u = k * (hwAt(c, at) - 0.4), y = theirs(...pt(c, at - dir * 0.3, u)); return y === -Infinity ? null : y - base(at, u) - LIFT; });
+      if (up.every((d) => d === null)) continue;
+      const of = up.map((d) => clamp(d ?? up[1] ?? 0, 0, 0.6)), m = Math.max(...of);
+      if (m > 0.03) meet.push([at, dir, clamp(m * 40, 4, 16), of]);
+    }
+    const meets = (s, u) => { let y = 0; for (const [at, dir, L, d] of meet) { const e = (s - at) * dir; if (e < L && e > -4) { const k = clamp(u / hwAt(c, s), -1, 1); y = Math.max(y, (k < 0 ? lerp(d[1], d[0], -k) : lerp(d[1], d[2], k)) * Math.min(1, 1 - e / L)); } } return y; };
     const memo = new Map(), at5 = (i) => { let v = memo.get(i); if (!v) { const s = c.S[i]; memo.set(i, (v = us(s).map((u, i) => [...pt(c, s, u), (i % 4 ? base : G5)(s, u)]))); } return v; };   // [x, z, y] of the five at sample i
 
     for (const [from, to] of runs) {
@@ -369,15 +407,20 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
       // ---- lift what the ground would still come through
       for (const { a, b, v, part } of quads) {
         if (due()) await rest();
-        const n = Math.max(1, Math.ceil((b.s - a.s) / 1.25)), sd = side(part), A = v & 7 ? cutAt(a.s + 0.004, v) : [a.u[1], a.u[3]], B = v & 7 ? cutAt(b.s - 0.004, v) : [b.u[1], b.u[3]];
+        const sd = side(part), dk = deckOf(c, (a.s + b.s) / 2), A = v & 7 ? cutAt(a.s + 0.004, v) : [a.u[1], a.u[3]], B = v & 7 ? cutAt(b.s - 0.004, v) : [b.u[1], b.u[3]];
         let up = 0, lo = 0, ro = 0;
-        for (let i = 0; i <= n; i++) {
+        const at = (r, u, y) => [...pt(c, r.s, u), y], tri = (p, q, r, f) => critical(p[0], p[1], q[0], q[1], r[0], r[1], [p, q, r].some((e) => grid(e[0], e[1]) !== 20) ? 5 : 20, (x, z, l, m) => f(both(ground, x, z) + CLEAR - l * p[2] - m * q[2] - (1 - l - m) * r[2], l, m));
+        if (!(v & 7) && !dk) {   // whole, on the ground: exactly as far as the ground's triangles need
+          const g = c.wide ? [1, 2, 3] : [1, 3], f = (d) => { if (d > up) up = d; }, p = g.map((g) => at(a, a.u[g], a.y[g])), q = g.map((g) => at(b, b.u[g], b.y[g]));
+          for (let i = 1; i < g.length; i++) { tri(p[i - 1], p[i], q[i - 1], f); tri(p[i], q[i], q[i - 1], f); }
+        } else if ((v & 7) < 7) for (let i = 0, n = Math.max(1, Math.ceil((b.s - a.s) / 1.25)); i <= n; i++) {
           const f = i / n, s = lerp(a.s, b.s, f), hw = lerp(a.u[3], b.u[3], f), ya = (g) => lerp(a.y[g], b.y[g], f);
-          if ((v & 7) < 7) for (let g = 0; g <= 6; g++) { const u = lerp(lerp(A[0], B[0], f), lerp(A[1], B[1], f), g / 6); up = Math.max(up, G(c, s, u) + CLEAR - (u < 0 ? lerp(ya(2), ya(1), -u / hw) : lerp(ya(2), ya(3), u / hw))); }
-          for (const k of [-1, 1]) if (v & (k < 0 ? 8 : 16)) for (const w of [0.4, 0.7, 1]) {
-            const e = k < 0 ? 1 : 3, o = k < 0 ? 0 : 4, d = (G(c, s, k * (hw + sd.w * w)) + CLEAR - lerp(ya(e) + (sd.kerb ? KERB : 0), ya(o), w)) / w;
-            if (k < 0) lo = Math.max(lo, d); else ro = Math.max(ro, d);
-          }
+          for (let g = 0; g <= 6; g++) { const u = lerp(lerp(A[0], B[0], f), lerp(A[1], B[1], f), g / 6); up = Math.max(up, G(c, s, u) + CLEAR - (u < 0 ? lerp(ya(2), ya(1), -u / hw) : lerp(ya(2), ya(3), u / hw))); }
+        }
+        if (!dk) for (const k of [-1, 1]) if (v & (k < 0 ? 8 : 16)) {   // the walk: its outer edge comes up, w is how much of that a point gets
+          const e = k < 0 ? 1 : 3, o = k < 0 ? 0 : 4, h = sd.kerb ? KERB : 0, [p, q, P, Q] = [at(a, a.u[e], a.y[e] + h), at(b, b.u[e], b.y[e] + h), at(a, a.u[o], a.y[o] - 0.01), at(b, b.u[o], b.y[o] - 0.01)];
+          const f = (w) => (d, l, m) => { const of = w(l, m); if (of > 0.2 && d > 0) { if (k < 0) lo = Math.max(lo, d / of); else ro = Math.max(ro, d / of); } };
+          tri(p, q, P, f((l, m) => 1 - l - m)); tri(P, q, Q, f((l, m) => 1 - m));
         }
         for (const r of [a, b]) { r.up = Math.max(r.up, up); r.lo = Math.max(r.lo, lo); r.ro = Math.max(r.ro, ro); }
         stats.lift = Math.max(stats.lift, up);
@@ -389,8 +432,13 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
       for (const q of quads) {
         if (due()) await rest();
         const { a, b, v, jf, part } = q, st = part.st, f = part.flip ? -1 : 1, mid = (a.s + b.s) / 2, B = batch(...pt(c, mid, 0)), dk = deckOf(c, mid), sd = side(part);
-        if ((v & 7) === 7) { last = null; continue; }
-        const k = col(st.col), code = codeOf(st), join = last && last.q.b === a && last.B === B && last.q.part === part ? last : null;
+        const k = col(st.col), code = codeOf(st);
+        if ((v & 7) === 7) {
+          last = null;
+          if (v & 64) strip(B, ...[a, b].map((r) => { const n = B.n; for (const i of [1, 2, 3]) { const [x, z] = pt(c, r.s, r.u[i]); vert(B, x, (i === 2 ? (r.y[1] + r.y[3]) / 2 : r.y[i]) + r.up - 0.03, z, 0, r.s, st.hw, code, 0, st.layer - 0.4, k); } return n; }), 3);   // it runs on under them
+          continue;
+        }
+        const join = last && last.q.b === a && last.B === B && last.q.part === part ? last : null;
         const line = (r, us, y) => us.map((u, i) => [...pt(c, r.s, u), u, y[i]]), hw = (r) => r.u[3];
         const now = { q, B };
         if (!(v & 7)) {
@@ -411,10 +459,10 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
         for (const g of [-1, 1]) if (v & (g < 0 ? 8 : 16)) {
           const e = g < 0 ? 1 : 3, o = g < 0 ? 0 : 4, key = g < 0 ? 'l' : 'r', grey = col('#C8C2B4');
           const emit = (r) => {
-            const n = B.n, h = g * hw(r), top = r.y[e] + r.up + KERB, foot = r.y[o] - 0.01 + (g < 0 ? r.lo : r.ro), out = h + g * (sd.w + FACE), V = (u, y, ua, w, code, layer, jf, k) => { const [x, z] = pt(c, r.s, u); vert(B, x, y, z, ua, r.s, w, code, jf, layer, k); };
+            const n = B.n, h = g * hw(r), top = r.y[e] + r.up + KERB, foot = r.y[o] - 0.01 + (g < 0 ? r.lo : r.ro), wd = r.u[4] - r.u[3], out = h + g * wd, V = (u, y, ua, w, code, layer, jf, k) => { const [x, z] = pt(c, r.s, u); vert(B, x, y, z, ua, r.s, w, code, jf, layer, k); };
             const road = [() => V(h, r.y[e] + r.up, g * st.hw, st.hw, T_ASPHALT + 8 * F_CURB, st.layer, 1, k), () => V(h + g * FACE, top, g * st.hw, st.hw, T_ASPHALT + 8 * F_CURB, st.layer, 1, k)];
-            const walk = [() => V(h + g * FACE, top, (-g * sd.w) / 2, sd.w / 2, T_WALK, 1.1, 1, grey), () => V(out, foot, (g * sd.w) / 2, sd.w / 2, T_WALK, 1.1, 1, grey)];
-            const flat = [() => V(h, r.y[e] + r.up, 0, 1, T_PLAIN, 1.1, 1, grey), () => V(h + g * sd.w, Math.min(foot, r.y[e] + r.up + 0.02), 0, 1, T_PLAIN, 1.1, 1, grey)];
+            const walk = [() => V(h + g * FACE, top, (-g * wd) / 2, wd / 2, T_WALK, 1.1, 1, grey), () => V(out, foot, (g * wd) / 2, wd / 2, T_WALK, 1.1, 1, grey)];
+            const flat = [() => V(h, r.y[e] + r.up, 0, 1, T_PLAIN, 1.1, 1, grey), () => V(h + g * (wd - FACE), Math.min(foot, r.y[e] + r.up + 0.02), 0, 1, T_PLAIN, 1.1, 1, grey)];
             for (const l of sd.kerb ? [road, walk] : [flat]) (g < 0 ? l.reverse() : l).forEach((h) => h());
             return n;
           };
@@ -425,13 +473,22 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
         stats.quads++;
         last = now;
       }
+      // a dead end is closed: kerb and walk across it
+      for (const e of c.ends || []) for (const q of quads) for (const [r, d] of [[q.a, -1], [q.b, 1]]) if (Math.abs(r.s - e) < 0.01 && (d < 0) === (e < c.L / 2) && !(q.v & 7)) {
+        const { st } = q.part, sd = side(q.part);
+        if (!sd.kerb || !here(e) || theirs(...pt(c, e, 0)) > -Infinity) continue;
+        const B = batch(...pt(c, e, 0)), [ax, az] = pt(c, e, r.u[1]), [bx, bz] = pt(c, e, r.u[3]), [mx, mz] = pt(c, e - d * Math.min(1, c.L / 2), 0), [ex, ez] = pt(c, e, 0), l = Math.hypot(ex - mx, ez - mz) || 1, ox = (ex - mx) / l, oz = (ez - mz) / l, n = B.n, w = 2 * r.u[3], grey = col('#C8C2B4'), k = col(st.col);
+        const V = (f, o, y, u, hw, code, layer, k) => vert(B, lerp(ax, bx, f) + ox * o, y, lerp(az, bz, f) + oz * o, u, f * w, hw, code, 1, layer, k), y = (f, o) => Math.max(lerp(r.y[1], r.y[3], f) + r.up + KERB, ground(lerp(ax, bx, f) + ox * o, lerp(az, bz, f) + oz * o) + LIFT);
+        for (const f of [0, 1]) { V(f, 0, lerp(r.y[1], r.y[3], f) + r.up, st.hw, st.hw, T_ASPHALT + 8 * F_CURB, st.layer, k); V(f, FACE, y(f, 0), st.hw, st.hw, T_ASPHALT + 8 * F_CURB, st.layer, k); V(f, FACE, y(f, 0), -WALK / 2, WALK / 2, T_WALK, 1.1, grey); V(f, WALK, y(f, WALK), WALK / 2, WALK / 2, T_WALK, 1.1, grey); }
+        for (const i of [0, 2]) { const [a, b, f, g] = [n + i, n + i + 1, n + i + 4, n + i + 5]; d > 0 ? B.idx.push(a, f, b, f, g, b) : B.idx.push(a, b, f, f, b, g); }
+      }
     }
   }
 
   // ---------------------------------------------------------------- curb returns: a fan from the crossing of the kerb lines to the arc
   for (const f of fillets) {
     if (due()) await rest();
-    const on = (c, s) => c.parts[c.K[seat(c, s)[0]]], pa = on(f.a, f.s1), pb = on(f.b, f.s2), sa = side(pa), sb = side(pb), st = (f.a.pr > f.b.pr ? pa : pb).st, kerb = sa.kerb || sb.kerb;
+    const on = (c, s) => c.parts[c.K[seat(c, s)[0]]], pa = on(f.a, f.s1), pb = on(f.b, f.s2), sa = side(pa, f.dk), sb = side(pb, f.dk), st = (f.a.pr > f.b.pr ? pa : pb).st, kerb = sa.kerb || sb.kerb;
     const gy = (x, z) => (f.dk && inRing(x, z, f.dk.ring) ? Math.max(f.dk.heightAt(x, z), ground(x, z)) : ground(x, z)), { A, B: E, C } = f, N = Math.hypot(A[0] - E[0], A[1] - E[1]) > 7 ? 5 : 3;
     const yA = surf(f.a, f.s1, f.sa * 99) ?? gy(...A) + LIFT, yB = surf(f.b, f.s2, f.sb * 99) ?? gy(...E) + LIFT, b = batch(...C), k = col(st.col), code = codeOf({ ...st, F: st.F & F_CURB });
     const p = [];
@@ -461,6 +518,8 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
     for (let i = 0; i < N; i++) for (let j = 0; j < m; j += 2) { const a = base + i * m + j, c = a + m; b.idx.push(a, a + 1, c, a + 1, c + 1, c); }
   }
 
+  for (const l of batches.values()) for (const b of l) stats.cut += await clearGround(b, ground, grid, { due, rest });
+
   // ---------------------------------------------------------------- stop bars
   for (const l of bars) {
     const c = l.c, s0 = l.s + l.dir * (l.ext + 0.6), s1 = s0 + l.dir * 0.45, part = c.parts[c.K[seat(c, s0)[0]]], st = part.st, hw = hwAt(c, s0), flow = part.flip ? -1 : 1;
@@ -470,30 +529,93 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
     if (P.some(([s, u]) => surf(c, s, u) === null || !mine(...pt(c, s, u)) || hit(c, dk, ...pt(c, s, u), 0.3)) || (u1 - u0) * -l.dir < 1.5) continue;
     if ((l.dir > 0) === (u1 > u0)) { } else P.splice(0, 4, P[1], P[0], P[3], P[2]);
     const b = batch(...pt(c, s0, 0)), n = b.n;
-    for (const [s, u] of P) { const [x, z] = pt(c, s, u); vert(b, x, surf(c, s, u) + 0.015, z, 0, 0, 0, T_PLAIN, 1, 3.1, col('#EDEDE6')); }
+    for (const [s, u] of P) { const [x, z] = pt(c, s, u); vert(b, x, Math.max(surf(c, s, u), ground(x, z) + CLEAR) + 0.015, z, 0, 0, 0, T_PLAIN, 1, 3.1, col('#EDEDE6')); }
     strip(b, n, n + 2, 2);
     stats.bars++;
   }
   return { batches, chains, stats, surf, pt, hwAt, hit };
 }
 
+// Where a triangle a b c and the ground can come closest: f(x, z, l, m) at its corners, where its edges cross the ground's
+// (x = k size, z = k size and x + z = k size) and at the ground's corners inside it. l, m: the weights of a and b there.
+function critical(ax, az, bx, bz, cx, cz, size, f) {
+  f(ax, az, 1, 0); f(bx, bz, 0, 1); f(cx, cz, 0, 0);
+  const edge = (px, pz, qx, qz, l0, m0, l1, m1) => {
+    for (let i = 0; i < 3; i++) {
+      const u = i === 0 ? px : i === 1 ? pz : px + pz, v = i === 0 ? qx : i === 1 ? qz : qx + qz, hi = Math.max(u, v);
+      if (Math.abs(v - u) > 1e-6) for (let k = Math.floor(Math.min(u, v) / size) + 1; k * size < hi; k++) { const t = (k * size - u) / (v - u); f(lerp(px, qx, t), lerp(pz, qz, t), lerp(l0, l1, t), lerp(m0, m1, t)); }
+    }
+  };
+  edge(ax, az, bx, bz, 1, 0, 0, 1); edge(bx, bz, cx, cz, 0, 1, 0, 0); edge(cx, cz, ax, az, 0, 0, 1, 0);
+  const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+  if (Math.abs(det) > 1e-6) for (let x = Math.ceil(Math.min(ax, bx, cx) / size) * size; x < Math.max(ax, bx, cx); x += size) for (let z = Math.ceil(Math.min(az, bz, cz) / size) * size; z < Math.max(az, bz, cz); z += size) {
+    const l = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det, m = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det;
+    if (l > 0 && m > 0 && l + m < 1) f(x, z, l, m);
+  }
+}
+
+// The ground's height, and on a line where the 5 m tiles can meet the 20 m mesh the higher of the two.
+function both(ground, x, z) {
+  const on = (v) => Math.abs(v - Math.round(v / 20) * 20) < 1e-3, e = 0.02;
+  let y = ground(x, z);
+  if (on(x)) y = Math.max(y, ground(x - e, z), ground(x + e, z));
+  if (on(z)) y = Math.max(y, ground(x, z - e), ground(x, z + e));
+  return y;
+}
+
+// No triangle of batch b lies under the ground's own (size m squares, each halved from its near right to its far left corner):
+// where the ground stands higher than one, or touches it, that one is cut along the ground's edges and its corners are lifted.
+// An edge that two share is cut the same way on both sides, so nothing opens between them. Returns how many were cut.
+export async function clearGround(b, ground, grid, { due = () => false, rest } = {}) {
+  const { pos: P, road, misc, idx, col } = b, T = new Float64Array(9);
+  const half = (p, f) => {   // the part of polygon p (corners [x, z, l, m], l and m its weights of the first two corners) where f >= 0
+    const o = [];
+    for (let i = 0; i < p.length; i++) {
+      const a = p[i], c = p[(i + 1) % p.length], d = f(a), e = f(c);
+      if (d >= 0) o.push(a);
+      if ((d > 1e-7 && e < -1e-7) || (d < -1e-7 && e > 1e-7)) { const t = d / (d - e); o.push([0, 1, 2, 3].map((k) => a[k] + (c[k] - a[k]) * t)); }
+    }
+    return o;
+  };
+  const split = (list, at, size) => list.flatMap((p) => {   // along at(corner) = k size
+    const v = p.map(at), lo = Math.floor(Math.min(...v) / size + 1e-6), hi = Math.ceil(Math.max(...v) / size - 1e-6), out = [];
+    for (let k = lo; k < hi; k++) { const q = half(half(p, (a) => at(a) - k * size), (a) => (k + 1) * size - at(a)); if (q.length > 2) out.push(q); }
+    return out;
+  });
+  let cut = 0;
+  for (let i = 0, n = idx.length; i < n; i += 3) {
+    if (due()) await rest();
+    const v = [idx[i], idx[i + 1], idx[i + 2]];
+    for (let k = 0; k < 3; k++) for (let j = 0; j < 3; j++) T[k * 3 + j] = P[v[k] * 3 + j];
+    const [ax, ay, az, bx, by, bz, cx, cy, cz] = T, det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if (Math.abs(det) < 0.08 * Math.max(Math.hypot(bx - ax, bz - az), Math.hypot(cx - bx, cz - bz), Math.hypot(ax - cx, az - cz))) continue;   // a kerb's face
+    const size = [[ax, az], [bx, bz], [cx, cz]].some(([x, z]) => grid(x, z) !== 20) ? 5 : 20;
+    let bad = false;
+    critical(ax, az, bx, bz, cx, cz, size, (x, z, l, m) => { if (!bad && both(ground, x, z) + CLEAR / 4 > l * ay + m * by + (1 - l - m) * cy) bad = true; });
+    if (!bad) continue;
+    cut++;
+    let list = [[[ax, az, 1, 0], [bx, bz, 0, 1], [cx, cz, 0, 0]]];
+    list = split(split(split(list, (a) => a[0], size), (a) => a[1], size), (a) => a[0] + a[1], size);
+    let at = i;   // the first piece takes its place, the others go to the end
+    for (const p of list) {
+      const n0 = b.n;
+      for (const [x, z, l, m] of p) {
+        const w = [l, m, 1 - l - m], mix = (a, n) => { for (let j = 0; j < n; j++) a.push(w[0] * a[v[0] * n + j] + w[1] * a[v[1] * n + j] + w[2] * a[v[2] * n + j]); };
+        P.push(x, Math.max(w[0] * ay + w[1] * by + w[2] * cy, both(ground, x, z) + CLEAR), z); mix(col, 3); mix(misc, 2);
+        mix(road, 4); road[road.length - 1] = road[v[0] * 4 + 3];   // (a code, not a number to mix)
+        b.n++;
+      }
+      for (let k = 2; k < p.length; k++) { if (at >= 0) { idx[at] = n0; idx[at + 1] = n0 + k - 1; idx[at + 2] = n0 + k; at = -1; } else idx.push(n0, n0 + k - 1, n0 + k); }
+    }
+  }
+  return cut;
+}
+
 // ------------------------------------------------------------------ in the game
 const BUDGET = 5;                                // ms of building per frame, less while downtown builds
 const EASTSIDE = [2400, -900, 3680, 2640];       // a region of its own takes over here once it is there (ctx.eastside)
 const REACH = 700;                               // phones and Low: built once you are this near the first of them
-// Streets the streetcar runs in east of downtown that the map data lacks (only secondary roads and up were fetched there):
-// Auburn Ave and Jackson St NE, 2.8 m left of its track (LOOP, src/downtown/streetcar.js) as downtown's part of Auburn is,
-// and the asphalt under its turn out of Edgewood Ave.
-const street = (id, name, kind, width, pts) => ({ id, name, kind, width, pts, lanes: 2, lanesBack: 1, oneway: false, surface: 'asphalt', bike: 0, park: 0, cycle: 0 });
-export const TRACK_STREETS = [
-  street('or_auburn1', 'Auburn Avenue Northeast', 'tertiary', 7.2, [1390, 2112.8, 1440, 2113.4]),
-  street('or_auburn2', 'Auburn Avenue Northeast', 'tertiary', 11, [1440, 2113.4, 1580.9, 2114.8, 1656.9, 2115.1, 1712.6, 2115.8, 1791.9, 2116.4, 1918.6, 2118.2, 2011.7, 2118.9, 2073.8, 2119.6, 2124.8, 2119.6, 2136, 2119.6]),
-  street('or_jackson', 'Jackson Street Northeast', 'residential', 11, [2124.8, 2119.6, 2125.1, 2146.2, 2124.9, 2181.4, 2124.6, 2204.6, 2124.3, 2245.3]),
-  street('or_turn', '', 'service', 4.6, [2104.3, 2246, 2110, 2244.7, 2117.2, 2240.8, 2122.6, 2235.2, 2125.2, 2229.9, 2126.5, 2224.8, 2127.1, 2217.2]),
-];
-
-// host: { cells, updaters } of main.js. ctx.outerRoads: { state: 'idle' | 'building' | 'ready' | 'failed', settle(), bed: a
-// promise, kept once the streets under the streetcar lie there }.
+// host: { cells, updaters } of main.js. ctx.outerRoads: { state: 'idle' | 'building' | 'ready' | 'failed', settle() }.
 export function start(ctx, { cells, updaters }) {
   const { THREE, scene, camera, renderer, world: W, terrain: T, ground: G, collide } = ctx;
   const D = (ctx.outerRoads = { state: 'idle', settle, stats: { tris: 0, calls: 0, ms: 0, longest: 0 } });
@@ -508,73 +630,96 @@ export function start(ctx, { cells, updaters }) {
   const F = G.stats.fine, boxes = [F, RECT, ...G.blocks.map((b) => b.box).filter((b) => !inside(F, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2))];   // laid by others
   const inMap = (x, z) => x > T.x0 + 0.5 && x < T.xMax - 0.5 && z > T.z0 + 0.5 && z < T.zMax - 0.5;
   const mine = (x, z) => inMap(x, z) && !boxes.some((b) => inside(b, x, z));
-  const theirs = (x, z) => boxes.some((b) => inside(b, x, z, -0.1)) && G.feet(x, z, G.visibleAt(x, z) + 0.5) > -Infinity;
-  const group = ctx.addLayer('outer_roads', new THREE.Group()), laid = [];   // { east, m, at }
+  const theirs = (x, z) => (boxes.some((b) => inside(b, x, z, -0.1)) ? G.feet(x, z, G.visibleAt(x, z) + 0.8) : -Infinity);
+  const group = ctx.addLayer('outer_roads', new THREE.Group());
+  let laid = [];   // { east, m, at }
 
   // feet, wheels and traffic stand on them
   const gone = (l) => l.east && ctx.eastside?.state === 'ready';
   const top = (x, z, y) => { let h = -Infinity; for (let i = 0; i < laid.length; i++) if (!gone(laid[i])) h = Math.max(h, laid[i].at(x, z, y)); return h; };
-  const under = collide.groundAt, drawn = G.drawnAt, road = G.roadAt;
+  const under = collide.groundAt, drawn = G.drawnAt, road = G.roadAt, ends = new Map();
   collide.groundAt = (x, z, y = Infinity, up = 0.5) => Math.max(under(x, z, y, up), top(x, z, y + up));
   G.drawnAt = (x, z, base = G.visibleAt(x, z)) => Math.max(drawn.call(G, x, z, base), top(x, z, base + 1));
-  // a deck reaches a few metres past its own way: the street that goes on from it starts up there, not on the ground below
-  const ends = new Map();
-  for (const d of G.decks) if (d.kind === 'bridge' && !d.plank && mine(d.ring[0], d.ring[1])) {
-    const b = W.roads.find((r) => r.id === d.id)?.pts || [];
-    for (const r of W.roads) if (!r.bridge && !r.tunnel) for (const i of [0, r.pts.length - 2]) {
-      const x = r.pts[i], z = r.pts[i + 1];
-      if (Math.abs(x - d.ring[0]) + Math.abs(z - d.ring[1]) > 400 || (ends.get(r.id) || []).includes(d)) continue;
-      for (let k = 0; k < b.length; k += 2) if (Math.hypot(b[k] - x, b[k + 1] - z) < 4) { ends.set(r.id, [...(ends.get(r.id) || []), d]); break; }
-    }
-  }
   G.roadAt = (id, x, z) => {
     let y = road(id, x, z);
     const l = ends.get(id);
     if (l) for (const d of l) if (inRing(x, z, d.ring)) y = Math.max(y, d.heightAt(x, z));
     return Math.max(y, top(x, z, y + 3));   // (a ramp up to a deck is that high over the ground)
   };
+  // A deck reaches a few metres past its own way: the street that goes on from it starts up there, not on the ground below.
+  // ends: way -> the decks it meets with one of its ends.
+  async function findEnds() {
+    const at = new Map(), cell = (x, z) => Math.floor(x / 4) * 100000 + Math.floor(z / 4), byId = new Map();
+    for (const d of G.decks) if (d.kind === 'bridge' && !d.plank && mine(d.ring[0], d.ring[1])) byId.set(d.id, d);
+    for (const r of W.roads) if (byId.has(r.id)) for (let k = 0; k < r.pts.length; k += 2) for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) { const c = cell(r.pts[k] + i * 4, r.pts[k + 1] + j * 4); if (!at.has(c)) at.set(c, []); at.get(c).push(r.pts[k], r.pts[k + 1], byId.get(r.id)); }
+    for (const r of W.roads) if (!r.bridge && !r.tunnel) {
+      if (due()) await rest();
+      for (const i of [0, r.pts.length - 2]) {
+        const x = r.pts[i], z = r.pts[i + 1], l = at.get(cell(x, z)) || [], on = new Set(ends.get(r.id));
+        for (let k = 0; k < l.length; k += 3) if (Math.hypot(l[k] - x, l[k + 1] - z) < 4) on.add(l[k + 2]);
+        if (on.size) ends.set(r.id, [...on]);
+      }
+    }
+  }
 
   let was = G.tiles[0].box;   // the tile of the last question
   const grid = (x, z) => { if (inside(was, x, z)) return 5; const t = G.tiles.find((t) => inside(t.box, x, z)); if (t) was = t.box; return t ? 5 : 20; };
   // near the ground a street a kilometre off is thinner than a pixel, and the paint in the ground cover goes on below it
   const reach = (p) => 900 + 15 * Math.max(0, p.y - ctx.heightAt(p.x, p.z));
-  async function lay(opts) {
-    const s0 = performance.now(), { batches, stats } = await layRoads({
-      style: (r) => roadStyle(r, ctx.heightAt, () => false), ground: (x, z) => G.visibleAt(x, z), grid, decks: G.decks.filter((d) => d.kind === 'bridge' && !d.plank),
-      theirs, taper: (id, s, L) => G.taper(id, s, L), lin: ctx.look.lin, lines: ctx.quality.name !== 'low' && !ctx.isTouch, due, rest, ...opts,
-    });
-    for (const [k, b] of batches) {
-      const box = [Infinity, Infinity, -Infinity, -Infinity];
-      for (let i = 0; i < b.pos.length; i += 3) { box[0] = Math.min(box[0], b.pos[i] - 1); box[1] = Math.min(box[1], b.pos[i + 2] - 1); box[2] = Math.max(box[2], b.pos[i] + 1); box[3] = Math.max(box[3], b.pos[i + 2] + 1); }
-      await rest();
-      const at = await ribbonHeights([b], box, { due, rest }), g = new THREE.BufferGeometry();
-      await rest();
-      for (const [name, a, n] of [['position', b.pos, 3], ['color', b.col, 3], ['aRoad', b.road, 4], ['aMisc', b.misc, 2]]) { g.setAttribute(name, new THREE.Float32BufferAttribute(a, n)); if (due()) await rest(); }
-      g.setIndex(b.idx); g.computeBoundingSphere();
-      const m = new THREE.Mesh(g, G.blocks[0].m.material), tris = b.idx.length / 3;
-      m.name = `outer_roads:${k}`; m.userData.thin = m.userData.late = true; m.userData.reach = reach(camera.position); m.matrixAutoUpdate = false;
-      for (const a of ['pos', 'col', 'road', 'misc', 'idx']) b[a] = null;
-      await rest();
-      cells?.cut([m]);
-      for (const a of [...Object.values(g.attributes), g.index]) a.onUpload(function () { this.array = null; });
-      await rest();
-      // its buffers go to the graphics card now, not in the first frame that shows it
-      renderer.setScissor(-2, -2, 1, 1); renderer.setScissorTest(true); renderer.render(m, camera); renderer.setScissorTest(false);
-      group.add(m); laid.push({ east: k === 'east', m, at });
-      D.stats.tris += tris; D.stats.calls++;
-      await rest();
+  // The pieces of one batch -> its mesh, on the graphics card before anybody sees it.
+  async function mesh(name, list) {
+    const all = [Infinity, Infinity, -Infinity, -Infinity], lo = [Infinity, -Infinity], tops = [];
+    let n = 0, t = 0;
+    for (const b of list) {   // (heights piece by piece: all at once would be one long step)
+      const q = [Infinity, Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < b.pos.length; i += 3) { const x = b.pos[i], y = b.pos[i + 1], z = b.pos[i + 2]; q[0] = Math.min(q[0], x - 1); q[1] = Math.min(q[1], z - 1); q[2] = Math.max(q[2], x + 1); q[3] = Math.max(q[3], z + 1); lo[0] = Math.min(lo[0], y); lo[1] = Math.max(lo[1], y); }
+      for (let i = 0; i < 4; i++) all[i] = Math[i < 2 ? 'min' : 'max'](all[i], q[i]);
+      n += b.n; t += b.idx.length;
+      tops.push({ q, f: await ribbonHeights([b], q, { due, rest, buckets: 4093 }) });
     }
-    D.stats.ms += Math.round(performance.now() - s0);
-    return stats;
+    const at = (x, z, y) => { let h = -Infinity; for (const { q, f } of tops) if (x > q[0] && x < q[2] && z > q[1] && z < q[3]) h = Math.max(h, f(x, z, y)); return h; };
+    const g = new THREE.BufferGeometry(), idx = new Uint32Array(t);
+    for (const [key, a, k] of [['position', 'pos', 3], ['color', 'col', 3], ['aRoad', 'road', 4], ['aMisc', 'misc', 2]]) {
+      const v = new Float32Array(n * k);
+      let o = 0;
+      for (const b of list) { v.set(b[a], o); o += b[a].length; b[a] = null; if (due()) await rest(); }
+      g.setAttribute(key, new THREE.BufferAttribute(v, k));
+    }
+    let o = 0, first = 0;
+    for (const b of list) { for (const i of b.idx) idx[o++] = first + i; first += b.n; b.idx = null; if (due()) await rest(); }
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3((all[0] + all[2]) / 2, (lo[0] + lo[1]) / 2, (all[1] + all[3]) / 2), Math.hypot(all[2] - all[0], lo[1] - lo[0], all[3] - all[1]) / 2);
+    const m = new THREE.Mesh(g, G.blocks[0].m.material);
+    m.name = `outer_roads:${name}`; m.userData.thin = m.userData.late = true; m.userData.reach = reach(camera.position); m.matrixAutoUpdate = false;
+    await rest();
+    cells?.cut([m]);
+    await rest();
+    for (const a of [...Object.values(g.attributes), g.index]) a.onUpload(function () { this.array = null; });
+    const { mask } = m.layers;
+    m.layers.enable(0);   // (cells.js has taken it out where none of it is in view)
+    renderer.setScissor(-2, -2, 1, 1); renderer.setScissorTest(true); renderer.render(m, camera); renderer.setScissorTest(false);
+    m.layers.mask = mask;
+    D.stats.tris += t / 3; D.stats.calls++;
+    await rest();
+    return { east: name === 'east', m, at };
   }
 
+  // Downtown changes the ground in RECT, and what stands there when the streets that run into it are laid must be what stays. It
+  // starts by itself some seconds after us, or never (phones, until one is near): then these streets end as the far picture has them.
+  let alone = false;   // laid without it
+  const region = async () => {
+    for (let n = 0; ctx.downtown?.state === 'loading' || (!hurry && !lazy && !ctx.params.has('nodt') && n < 240 && (ctx.downtown?.state ?? 'idle') === 'idle'); n++) await rest();
+    alone = ctx.downtown?.state !== 'ready';
+  };
   async function build() {
     D.state = 'building';
-    await D.bed;
+    Object.assign(D.stats, { tris: 0, calls: 0 });
+    const s0 = performance.now();
+    if (!ends.size) await findEnds();
     // what stands in a street corner keeps its place: the corner gets smaller
     const posts = new Map(), post = (x, z) => { const k = Math.floor(x / 16) * 100000 + Math.floor(z / 16), l = posts.get(k); if (l) l.push(x, z); else posts.set(k, [x, z]); };
     const R = ctx.trees;
-    if (R) { for (let i = 0; i < R.count; i++) { if (!(i & 1023) && due()) await rest(); if (mine(R.x[i], R.z[i])) post(R.x[i], R.z[i]); } for (const k in R.props) for (let i = 0, l = R.props[k]; i < l.length; i += 4) if (mine(l[i], l[i + 2])) post(l[i], l[i + 2]); }
+    if (R) { for (let i = 0; i < R.count; i++) { if (!(i & 1023) && due()) await rest(); if (mine(R.x[i], R.z[i])) post(R.x[i], R.z[i]); } for (const k in R.props) { if (due()) await rest(); for (let i = 0, l = R.props[k]; i < l.length; i += 4) if (mine(l[i], l[i + 2])) post(l[i], l[i + 2]); } }
     const clear = (r) => {
       for (let i = Math.floor((Math.min(r[0], r[2], r[4]) - 1) / 16); i <= Math.floor((Math.max(r[0], r[2], r[4]) + 1) / 16); i++) for (let j = Math.floor((Math.min(r[1], r[3], r[5]) - 1) / 16); j <= Math.floor((Math.max(r[1], r[3], r[5]) + 1) / 16); j++) {
         const l = posts.get(i * 100000 + j);
@@ -582,19 +727,33 @@ export function start(ctx, { cells, updaters }) {
       }
       return true;
     };
-    Object.assign(D.stats, await lay({ roads: W.roads.filter((r) => !ctx.suppress.has(r.id)), mine, clear, zone: (x, z) => (inside(EASTSIDE, x, z) ? 'east' : 'far') }));
+    const { batches, stats } = await layRoads({
+      roads: W.roads.filter((r) => !ctx.suppress.has(r.id)), mine, theirs, clear, grid, due, rest, late: (x, z) => inside(RECT, x, z, 60), known: region,
+      style: (r) => roadStyle(r, ctx.heightAt, () => false), ground: (x, z) => G.visibleAt(x, z), decks: G.decks.filter((d) => d.kind === 'bridge' && !d.plank),
+      taper: (id, s, L) => G.taper(id, s, L), lin: ctx.look.lin, lines: ctx.quality.name !== 'low' && !ctx.isTouch, zone: (x, z) => (inside(EASTSIDE, x, z) ? 'east' : x < 400 ? 'west' : 'mid'),
+    });
+    const now = [];
+    for (const [k, list] of batches) { now.push(await mesh(k, list)); batches.set(k, null); }
+    for (const { m } of laid) { group.remove(m); cells?.drop(m); m.geometry.dispose(); }
+    laid = now;
+    for (const { m } of laid) group.add(m);
+    Object.assign(D.stats, stats, { ms: Math.round(performance.now() - s0), alone });
     ctx.emit('outerRoads', D.stats);
   }
-  const fail = (e) => { D.state = 'failed'; ctx.report('outer_roads', e); };
-  D.bed = lay({ roads: TRACK_STREETS, mine: (x, z) => x > RECT[2] && x < 2140 && z > 2090 && z < 2250 && !theirs(x, z), zone: () => 'track' }).catch(fail);
   let going = null;
-  const load = () => (going ??= build().then(() => { D.state = 'ready'; }, fail));
+  const load = () => (going ??= build().then(() => { D.state = 'ready'; }, (e) => { D.state = 'failed'; ctx.report('outer_roads', e); }));
   const lazy = ctx.isTouch || ctx.quality.name === 'low';
   updaters.push({ name: 'outer_roads', fn() {
     const p = camera.position;
     if (!going && (!lazy || Math.min(p.x - F[0], F[2] - p.x, p.z - F[1], F[3] - p.z) < REACH)) load();
+    if (alone && D.state === 'ready' && ctx.downtown?.state === 'ready') { going = null; load(); }   // downtown has come after all
     for (const { east, m } of laid) { m.visible = !(east && ctx.eastside?.shown); m.userData.reach = reach(p); }
   } });
-  async function settle() { hurry = true; await load(); hurry = false; }   // for tests and pictures: all of it, now
+  async function settle() {   // for tests and pictures: all of it, now
+    hurry = true;
+    await load();
+    if (alone && ctx.downtown?.state === 'ready') { going = null; await load(); }
+    hurry = false;
+  }
   return D;
 }

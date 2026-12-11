@@ -8,7 +8,6 @@
 // and the whole 17th Street Bridge north of the trench (bridge17). Three draw calls: concrete and metal (kinds painted in the shader), fences (cut out), signs (canvas atlas).
 import { trenchWays, FOOT, B17_LINE, B17_HALF, b17Y } from '../core/trench.js';
 import { trafficRows } from '../modules/highway.js';
-import { TRACK_STREETS } from '../modules/outer_roads.js';   // Auburn Ave and Jackson St, which the map data lacks: the streetcar runs there
 
 export const meta = {
   key: 'connector',
@@ -921,7 +920,7 @@ export async function build(ctx) {
 
   // ---------------------------------------------------------------- the motorways' own bridges (planks): girders under the
   // slab and bents every 28 m, their columns clear of the streets, tracks and roads below.
-  const below = ctx.world.roads.concat(TRACK_STREETS).filter((r) => !FOOT.has(r.kind) && !r.bridge);
+  const below = ctx.world.roads.filter((r) => !FOOT.has(r.kind) && !r.bridge);
   const cols = [];
   for (const r of planks) {
     const d = r.deck;
