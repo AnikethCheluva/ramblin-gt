@@ -55,7 +55,7 @@ export async function build(ctx) {
     column: L('#A8A296'), conc: L('#C4BEB2'), pave: L('#A8705C'), ring: L('#7D766B'), roof: L('#C9CCCD'),
     zroof: L('#8F8E88'), lroof: L('#DCDCD6'), hvac: L('#B8BCBE'), pine: L('#2E4026'), pine2: L('#3B5230'),
     lawn: L('#6B9A45'), rail: L('#B8BCC0'), navy: L('#2A2F36'), band: L('#8E979E'), zpanel: L('#B4BEC9'),
-    cwGlass: L('#3F84B6'), canopyU: L('#9AA3AC'),
+    cwGlass: L('#3F84B6'), door: L('#2C5672'), canopyU: L('#9AA3AC'),
   };
   const G = builder();
 
@@ -306,6 +306,12 @@ export async function build(ctx) {
   G.poly([V3(-8, -PW, Y_T), V3(S0, -PW, Y_T), V3(S0, PW, Y_T), V3(-8, PW, Y_T)], [0, 1, 0], col.conc, [PAVE, 2]);
   for (const [s0, p0, s1, p1, nx, nz] of [[S0, -PW, S0, PW, ax, az], [-8, -PW, S0, -PW, -qx, -qz], [-8, PW, S0, PW, qx, qz]])
     G.poly([V3(s0, p0, yLow), V3(s1, p1, yLow), V3(s1, p1, Y_T), V3(s0, p0, Y_T)], [nx, 0, nz], col.conc, [PLAIN]);
+  // the door you go in by (landmarks/interiors.js): two glass leaves with handles in a dark frame, a hand in front of the painted ones
+  G.box(...F(0.1, 0), qx, qz, 1.95, 0.12, Y_T, Y_T + 2.85, col.navy, [PLAIN]);
+  for (const sd of [-1, 1]) {
+    G.poly([V3(0.23, sd * 0.07, Y_T + 0.14), V3(0.23, sd * 1.78, Y_T + 0.14), V3(0.23, sd * 1.78, Y_T + 2.45), V3(0.23, sd * 0.07, Y_T + 2.45)], [ax, 0, az], col.door, [PLAIN, 0.42]);
+    G.rod(V3(0.3, sd * 0.24, Y_T + 0.8), V3(0.3, sd * 0.24, Y_T + 1.6), 0.03, 4, col.rail, [PLAIN, 0.5]);
+  }
   // steps
   for (let i = 0; i < nStep; i++) {
     const s0 = S0 + i * tread, s1 = s0 + tread, yt = Y_T - (i + 1) * rise, w0 = hw(s0), w1 = hw(s1);

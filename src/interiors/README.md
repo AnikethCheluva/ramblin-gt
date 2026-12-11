@@ -49,6 +49,11 @@ still be refused after it, so it must only build), `onLeave()` (every way out), 
 and room-local x/z are world x/z. A room too big for the kit's boxes, as `stadium.js`, writes its own merged meshes into `group` (kit for
 the frame only) and gives the frame of its own middle. **Add new rows at the end of the list:** the place in it is the height of the room.
 
+Rooms with stands share `stands.js` (writers, rails, signs, rows of seats, people) and the surfaces of `stadium_look.js`. The two
+basketball halls `mccamish` and `arena` are one builder, `bowl.js` (court, hoops, boards, tiers, stairs, lobby), fed by the tables of
+`bowl_plan.js`; `mccamish.js` and `arena.js` hold the colours, the roof and what only one of them has; `court.js` paints the floor and the
+boards. `extra.show(state)`, `net(side, push)`, `field`, `rows` and `bench` of both are for the game (`src/modules/basketball*.js`).
+
 - Keep `meta` at the top and build only inside `build()`. The doors are **copied into the `INTERIORS` list** in
   `src/landmarks/interiors.js` (that copy registers the prompt without importing you): send your door line to the
   lead, e.g. `{ key: 'culc', name: 'Clough Commons', doors: [...], load: () => import('../interiors/culc.js') }`.

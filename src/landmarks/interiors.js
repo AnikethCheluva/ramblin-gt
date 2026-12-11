@@ -37,6 +37,10 @@ const INTERIORS = [
   // The doors are the true gates on the wall under the sill (stadium_plan.js GATES): Gate 1 at the street, 2 to 4 on the plaza.
   { key: 'stadium', name: 'Mercedes-Benz Stadium', frame: { x: -325.7, z: 2128.1, rot: 0.164 }, load: () => import('../interiors/stadium.js'),
     doors: [[-425.3, 2048.47, 26.1, -0.4978], [-230.31, 2026.87, 39.2, 0.9931], [-187.51, 2092.51, 39.2, 0.9931], [-195.83, 2158.82, 39.2, 1.8429]].map(([x, z, y, yaw], i) => ({ x, z, y, yaw, label: `Enter the stadium (Gate ${i + 1})` })) },
+  { key: 'mccamish', name: 'McCamish Pavilion', frame: { x: 421, z: -667, rot: 0 }, load: () => import('../interiors/mccamish.js'),
+    doors: [{ x: 381.06, z: -721.05, y: -7.68, yaw: -0.891, label: 'Enter McCamish Pavilion' }] },   // y: the terrace of landmarks/mccamish.js
+  { key: 'arena', name: 'State Farm Arena', frame: { x: 78.2, z: 1928, rot: -0.8433 }, load: () => import('../interiors/arena.js'),
+    doors: [[131.7, 1984, 41], [155.7, 1972.6, 40.6]].map(([x, z, y]) => ({ x, z, y, yaw: 2.752, label: 'Enter State Farm Arena' })) },
 ];
 
 export const meta = { key: 'interiors', name: 'Interiors', osmIds: [], minor: true };

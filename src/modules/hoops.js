@@ -7,10 +7,12 @@
 // Reward: after a gold medal, hold F (BOUNCE) on either court to dribble a gold ball. The balls (one instanced draw)
 // and the ring are built on first use and hidden after.   ctx.hoops = { start, state } for tests.
 // Party: everyone shoots at once, side by side, round the same drawn order of spots; the others' balls fly here too ('hoop').
+import { BALL_COLOR, BALL_R, ballGeometry, ballMaterial, ballSounds, meterRing } from './ball_parts.js';
+
 export async function init(ctx) {
   const { THREE, look, input, ui, audio, games: G } = ctx, A = ctx.avatar;
   const FLOOR = -2.6, SX = 0.96126, SZ = -0.27564, OX = 350, OZ = -30;   // peters_deck.js: court level; unit vector along the courts; its local origin
-  const RIM = new THREE.Vector3(372.17, 0.45, 2.24), RR = 0.23, BR = 0.12, g = 9.81, TAN = Math.tan((52 * Math.PI) / 180);
+  const RIM = new THREE.Vector3(372.17, 0.45, 2.24), RR = 0.23, BR = BALL_R, g = 9.81, TAN = Math.tan((52 * Math.PI) / 180);
   const SPOTS = [   // at: where on the ring the green sits (further out, later)
     { x: 368.1, z: 3.4, pts: 1, n: 4, at: 0.5, name: 'Free throw' },
     { x: 365.74, z: -1.33, pts: 3, n: 4, at: 0.64, name: 'Left wing' },
@@ -31,36 +33,16 @@ export async function init(ctx) {
   let bi = 0, B = balls[0], spots = SPOTS;
   const cam = { pos: new THREE.Vector3(), look: new THREE.Vector3() }, from = new THREE.Vector3();
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3(), _c = new THREE.Color(), AX = new THREE.Vector3();
-  let mesh = null, el, fill, arcs, txt, dir = { x: 0, z: 0, d: 1 };
+  let mesh = null, ring, el, txt, dir = { x: 0, z: 0, d: 1 };
 
   function build() {
-    mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(BR, 4), look.litMaterial({
-      vertexPars: 'varying vec3 vO;', vertexMain: 'vO = position;', fragmentPars: 'varying vec3 vO;',
-      fragmentMain: `
-        vec3 o = normalize(vO);
-        float seam = min(min(abs(o.x), abs(o.y)), min(abs(length(o - vec3(0.0, 0.0, 1.25)) - 0.95), abs(length(o + vec3(0.0, 0.0, 1.25)) - 0.95)));
-        albedo = mix(vColor, vec3(0.03), 1.0 - smoothstep(0.02, 0.05, seam));`,
-    }), balls.length);
+    mesh = new THREE.InstancedMesh(ballGeometry(THREE), ballMaterial(look), balls.length);
     mesh.frustumCulled = false;
-    for (let i = 0; i < balls.length; i++) mesh.setColorAt(i, _c.set('#C4622A'));
+    for (let i = 0; i < balls.length; i++) mesh.setColorAt(i, _c.set(BALL_COLOR));
     ctx.addLayer('hoops', mesh);
-    const css = document.createElement('style');
-    css.textContent = `.rb-hoop { position: absolute; left: 0; top: 0; width: 96px; height: 96px; margin: -48px 0 0 -48px; pointer-events: none; }
-.rb-hoop[hidden] { display: none; }
-.rb-root:not([data-state="play"]) .rb-hoop { visibility: hidden; }
-.rb-hoop svg { width: 100%; height: 100%; transform: rotate(-90deg); fill: none; stroke-width: 9; }
-.rb-hoop .bg { stroke: rgba(0,32,60,.85); stroke-width: 15; } .rb-hoop .a { stroke: #E0A030; } .rb-hoop .g { stroke: #35C46F; stroke-width: 13; } .rb-hoop .f { stroke: #fff; stroke-width: 5; }
-.rb-hoop div { position: absolute; left: 50%; top: 102px; transform: translateX(-50%); padding: 4px 10px; white-space: nowrap; text-align: center; font: 600 14px/1.3 var(--rb-font, ui-monospace, monospace); color: #fff;
-  background: rgba(0,32,60,.9); border: 1px solid #B3A369; }`;
-    document.head.appendChild(css);
-    el = document.createElement('div');
-    el.className = 'rb-hoop'; el.hidden = true;
-    el.innerHTML = `<svg viewBox="0 0 100 100">${['bg', 'a', 'g', 'f'].map((k) => `<circle class="${k}" cx="50" cy="50" r="41" pathLength="1"/>`).join('')}</svg><div role="status"></div>`;
-    (document.querySelector('.rb-root') || document.body).appendChild(el);
-    arcs = [el.querySelector('.a'), el.querySelector('.g')]; fill = el.querySelector('.f'); txt = el.querySelector('div');
+    ring = meterRing(); el = ring.el; txt = ring.text;
   }
   const win = () => WIN * 0.9 ** S.loop;
-  function arc(c, mid, half) { c.setAttribute('stroke-dasharray', `0 ${mid - half} ${half * 2} 1`); }
 
   // ---------------------------------------------------------------- spots and balls
   function aimFrom(x, z) { const dx = RIM.x - x, dz = RIM.z - z, d = Math.hypot(dx, dz); dir.x = dx / d; dir.z = dz / d; dir.d = d; }
@@ -69,7 +51,7 @@ export async function init(ctx) {
     S.spot = i; S.shot = 0; S.ph = 'slide'; S.t = 0;
     const s = spots[i], w = win();
     aimFrom(s.x, s.z);
-    arc(arcs[0], s.at, w * 2); arc(arcs[1], s.at, w);
+    ring.arcs(s.at, w);
     hud();
   }
   function ready() {
@@ -79,9 +61,9 @@ export async function init(ctx) {
     B.live = true; B.step = 'hand'; B.gold = S.run >= 3; B.dx = dir.x; B.dz = dir.z;
     paint(bi, B.gold);
     txt.textContent = S.shots < 2 ? (touch() ? 'Hold SHOOT, let go on green' : 'Hold Space, let go on green') : `${s.name} · ${s.pts + (B.gold ? 1 : 0)} pt`;
-    fill.setAttribute('stroke-dasharray', '0 1');
+    ring.fill(0);
   }
-  function paint(i, gold) { mesh.setColorAt(i, _c.set(gold ? look.GT.buzz : '#C4622A')); mesh.instanceColor.needsUpdate = true; }
+  function paint(i, gold) { mesh.setColorAt(i, _c.set(gold ? look.GT.buzz : BALL_COLOR)); mesh.instanceColor.needsUpdate = true; }
   // Send ball b from where it is to q, `tan` the launch angle's; or over a hop of T seconds.
   function lob(b, qx, qy, qz, T) {
     const dx = qx - b.p.x, dy = qy - b.p.y, dz = qz - b.p.z;
@@ -101,14 +83,13 @@ export async function init(ctx) {
     audio.noise({ dur: 0.1, gain: 0.05, filter: 'bandpass', f: 900, q: 0.7 });
     txt.textContent = '';
   }
-  const clank = () => { audio.tone({ type: 'triangle', f: 420, f1: 300, dur: 0.18, gain: 0.12, attack: 0.002 }); audio.tone({ type: 'sine', f: 1130, dur: 0.25, gain: 0.03, attack: 0.002 }); };
-  const thud = (k) => audio.tone({ type: 'sine', f: 150, f1: 70, dur: 0.1, gain: 0.16 * k, attack: 0.003 });
+  const { clank, thud, net } = ballSounds(audio);
   function contact(b) {   // the ball got where it was sent
     const k = b.step, dx = b.dx, dz = b.dz;
     b.left = 0; b.step = 'free';
     if (k === 'swish' || k === 'in') {
       b.v.set(dx * 0.5, -2.6, dz * 0.5);
-      audio.noise({ dur: 0.22, gain: 0.13, filter: 'bandpass', f: 3200, f1: 1400, q: 0.8, attack: 0.01 });
+      net();
       score(true, k === 'swish' ? 'Swish' : 'In off the rim');
     } else if (k === 'rattle') {
       clank();
@@ -248,7 +229,7 @@ export async function init(ctx) {
     else if (S.ph === 'charge') {
       const q = (S.t / FILL) % 2;
       S.p = q < 1 ? q : 2 - q;
-      fill.setAttribute('stroke-dasharray', `${S.p.toFixed(3)} 1`);
+      ring.fill(S.p.toFixed(3));
       if (!held) { if (S.t < 0.1) S.ph = 'ready'; else shoot(); }
     } else if (S.ph === 'after' && S.t > 0.35 && S.left > 0) {
       if (S.shot < s.n) ready();

@@ -25,7 +25,7 @@ const IMPORTANT = new Map([
   ['bobby_dodd', ''], ['mccamish', ''], ['russ_chandler', 'Russ Chandler Stadium'], ['ferst_center', 'Ferst Center'], ['kendeda', ''],
   ['scc', ''], ['coda', ''], ['scheller_tower', 'Scheller Tower'], ['brittain', 'Brittain'], ['freshman_hill', ''],
   ['stamps_field', 'Stamps Field'], ['ece', 'Van Leer (ECE)'], ['nav', 'Nav'], ['west_village', 'Willage'],
-  ['exhibition_hall', ''],
+  ['exhibition_hall', ''], ['gtpd_hq', 'GT Police'],
 ]);
 // Where 'Travel' and a waypoint to each of them put you: [x, z, heading in degrees, y to look for the
 // ground from (where a deck or a roof is overhead)]. Open ground with nothing within
@@ -35,10 +35,10 @@ const ARRIVE = {
   campanile: [-79.3, 47.9, 3], wreck_home: [-43.8, 140.4, 293], crc: [-529.3, -88.4, 274, 19.6], klaus: [75.7, -253.5, 0], skiles: [98.7, 85.3, 178],
   bobby_dodd: [502, 238.6, 270], mccamish: [474.8, -645.8, 292], russ_chandler: [333.8, -343.4, 0], ferst_center: [-173.9, -8.7, 8], kendeda: [-182.3, -451.2, 267],
   scc: [-824.2, -1286.6, 358], coda: [851.1, -58, 24], scheller_tower: [878.9, -246.9, 331], brittain: [534.6, 244.5, 92], freshman_hill: [288, 77.5, 90],
-  stamps_field: [-591.1, -195.8, 3], ece: [16.9, -111.2, 342], nav: [540.5, 385.2, 127], west_village: [-675.3, -547.2, 198], exhibition_hall: [-321.5, -35.1, 225],
+  stamps_field: [-591.1, -195.8, 3], ece: [16.9, -111.2, 342], nav: [540.5, 385.2, 127], west_village: [-675.3, -547.2, 198], exhibition_hall: [-321.5, -35.1, 225], gtpd_hq: [-593, -737, 120],
 };
 const OPEN = ['tech_green', 'tech_tower', 'student_center'];   // can be travelled to from the start
-const ROOMS = [['tech_tower', 'Tech Tower'], ['culc', 'Clough Commons'], ['student_center', 'Student Center'], ['library', 'Price Gilbert Library', 'crosland_pg'], ['klaus', 'Klaus Building'], ['crc', 'CRC'], ['stadium', 'Mercedes-Benz Stadium', 'dt_stadium']];   // landmarks/interiors.js
+const ROOMS = [['tech_tower', 'Tech Tower'], ['culc', 'Clough Commons'], ['student_center', 'Student Center'], ['library', 'Price Gilbert Library', 'crosland_pg'], ['klaus', 'Klaus Building'], ['crc', 'CRC'], ['mccamish', 'McCamish Pavilion'], ['stadium', 'Mercedes-Benz Stadium', 'dt_stadium']];   // landmarks/interiors.js
 // Full-map pin colours (Okabe-Ito sky blue and reddish purple: they stay apart for colour-blind players, and each kind
 // also has its own shape).
 const PIN = { collect: '#56B4E9', game: '#CC79A7', station: '#009E73', streetcar: '#A6DCFF' };
@@ -65,7 +65,7 @@ const VEH_SHAPE = {
   kart: (a, b) => `<path d="M3 22.5H29L26.5 18.5H5.5Z" fill="${a}" stroke="${b}" stroke-width="1.6"/><path d="M12.5 18.5V11.5H17.5M21 18.5L24 12.5" stroke="${b}" stroke-width="2.2"/><rect x="21.5" y="8" width="6" height="3.5" fill="#F9F6E5"/>${WHEEL(7, 23.5, 3.6)}${WHEEL(25, 23.5, 3.6)}`,
 };
 const VEH = { wreckracing: ['coupe', '#14284B', '#B3A369'], solar: ['flat', '#F4F4F0', '#14284B'], hytech: ['formula', '#0E0E10', '#C9A85C'],
-  gtm: ['formula', '#1A1A1C', '#C8A24A'], baja: ['buggy', '#8E8068', '#C8582A'], ecocar: ['suv', '#8E9396', '#3BB3AC'], kart: ['kart', '#141414', '#B3A369'] };
+  gtm: ['formula', '#1A1A1C', '#C8A24A'], baja: ['buggy', '#8E8068', '#C8582A'], ecocar: ['suv', '#8E9396', '#3BB3AC'], kart: ['kart', '#141414', '#B3A369'], gtpd: ['suv', '#101114', '#E0B040'] };
 // YJSP rockets (rockets.js): a side view tilted into a climb, in each rocket's livery [body, nose, fins, band].
 const RKT = { goldilox: ['#1A2238', '#3B3E44', '#8E9399', '#EDEDEA'], darcy2: ['#F2F2EE', '#A9ADB2', '#151515', '#151515'],
   vespula: ['#1E1F22', '#17181A', '#1C1D20', '#2FAE4A'], felicette: ['#F4F4F1', '#1C1C1E', '#1C1C1E', '#E2B33C'] };
@@ -290,7 +290,7 @@ export async function init(ctx) {
   });
 
   // ---------------------------------------------------------------- settings (persisted)
-  const S = Object.assign({ speed: 'normal', sens: 1, invertY: false, volume: 0.8, ambience: 1, hud: 'auto', compact: false, keys: true, arrows: 'look', motion: 'system', btn: 'normal', hand: 'right' }, ctx.save.get('settings', null) || {});
+  const S = Object.assign({ speed: 'normal', sens: 1, invertY: false, volume: 0.8, ambience: 1, hud: 'auto', compact: false, keys: true, stops: true, arrows: 'look', motion: 'system', btn: 'normal', hand: 'right' }, ctx.save.get('settings', null) || {});
   function applySettings() {
     input.state.sensitivity = +S.sens || 1;
     input.state.invertY = !!S.invertY;
@@ -622,9 +622,10 @@ export async function init(ctx) {
   function items() {   // id -> { name, icon, group (0 transport, 1 cars, 2 rockets), owned, info, hint }
     const m = new Map(), tv = ctx.teamVehicles, rk = ctx.rockets;
     for (const [id, name] of BASE_SLOTS) m.set(id, { name, icon: ICON[id], group: 0, owned: true, info: BASE_INFO[id] });
-    if (tv) for (const d of tv.list) {
+    if (tv) for (const d of [...tv.list, ...tv.fleet]) {
       const [k, a, b] = VEH[d.key] || ['coupe', '#B3A369', '#F9F6E5'];
-      m.set(`veh:${d.key}`, { name: `${d.team} ${d.short}`, icon: SV(VEH_SHAPE[k](a, b)), group: 1, owned: tv.got.has(d.key), info: d.sub || d.name, hint: 'Collect it at the Student Competition Center on 14th Street' });
+      m.set(`veh:${d.key}`, { name: `${d.team} ${d.short}`, icon: SV(VEH_SHAPE[k](a, b)), group: d.fleet ? 0 : 1, owned: (d.fleet ? tv.fleetGot : tv.got).has(d.key), info: d.sub || d.name,
+        hint: d.fleet ? 'Collect it at the GT Police lot, 10th Street and Hemphill Avenue' : 'Collect it at the Student Competition Center on 14th Street' });
     }
     if (rk) for (const r of rk.list) {
       m.set(`rocket:${r.id}`, { name: `YJSP ${r.name}`, icon: RKT_ICON(RKT[r.id] || RKT.darcy2), group: 2, owned: rk.got.has(r.id),
@@ -912,7 +913,7 @@ export async function init(ctx) {
     const V = ctx.teamVehicles, R = ctx.rockets, T = ctx.traditions, ts = T?.state?.().save, G = ctx.games?.list?.() || [];
     const set = (t, n, of, place) => ({ t, n, of, v: `${n}/${of}`, at: place }), one = (t, done, v, place) => ({ t, n: done ? 1 : 0, of: 1, v, at: place });
     const collect = [];
-    if (V?.list) collect.push(set('SCC team cars', V.got.size, V.list.length, at('scc')));
+    if (V?.list) collect.push(set('SCC team cars', V.got.size, V.list.length, at('scc')), one('GT Police Mach-E', V.fleetGot.has('gtpd'), V.fleetGot.has('gtpd') ? 'Collected' : 'GT Police lot', at('gtpd_hq')));
     if (R?.list) { const p = gamePins().find((q) => q.kind === 'rockets'); collect.push(set('YJSP rockets', R.got.size, R.list.length, p)); }
     if (ts) collect.push(set('Burdell signatures', ts.burdell.length, T.burdell.spots.length, gamePins().find((q) => q.kind === 'burdell')));
     const games = G.map((g) => { const b = [medalName(g.id), gameBest(g)].filter(Boolean).join(' · '); return one(g.title, !!b, b || (ctx.games.get(g.id).plays ? 'Played' : 'Not played'), { x: g.x, z: g.z, name: g.title }); });
@@ -998,7 +999,7 @@ export async function init(ctx) {
     if (act === 'settings' || act === 'controls' || act === 'credits') { if (sheetName === act) return closeSheet(); sfx.select(); return openSheet(act, b.classList.contains('rb-mi') ? b : null); }
     if (act === 'back') return closeSheet();
     if (act === 'customize') { sfx.select(); closeSheet(false); editorFrom = ctx.state === 'pause' ? 'pause' : 'title'; return ctx.setState('editor'); }
-    if (act === 'quit') { sfx.back(); stopActivity(); return ctx.setState('title'); }   // a game ends here, and a visit indoors at the door: the title shows the campus
+    if (act === 'quit') { sfx.back(); stopActivity(); if (ctx.activity === ctx.interiors?.visit) stopActivity(); return ctx.setState('title'); }   // a game ends here, and a visit indoors at the door: the title shows the campus
     if (act === 'done') return editorDone();
     if (act === 'random') return editorRandom();
   });
@@ -1078,6 +1079,7 @@ export async function init(ctx) {
   }
   const panels = new Map();
   Object.defineProperty(ctx.ui, 'reducedMotion', { get: reduced });   // player.js: the pause camera holds still
+  Object.defineProperty(ctx.ui, 'trafficStops', { get: () => !!S.stops });   // gtpd_patrol.js
   Object.assign(ctx.ui, {
     hasMenus: true,
     banner(title, sub = '', ms = 3500) { showBanner(title, sub, ms, '', false); },
@@ -1269,7 +1271,7 @@ export async function init(ctx) {
     for (const list of owners.values()) for (const b of list) if (b && b.action) by.set(b.action, { ...(by.get(b.action) || {}), hidden: false, ...b });
     Object.assign(by.get('interact'), { hidden: !at || !!at.out, label: at?.label || 'USE' });
     let n = 0;
-    for (const a of THUMB) if (by.has(a) && !by.get(a).hidden) by.get(a).slot = n++;
+    for (const late of [false, true]) for (const a of THUMB) if (by.has(a) && !by.get(a).hidden && !!by.get(a).late === late) by.get(a).slot = n++;   // late: after the others
     input.setButtons([...by.values()]);
   }
   ctx.on('ui:buttons', (d) => {
@@ -1512,6 +1514,9 @@ export async function init(ctx) {
         <div class="rb-seg" role="group" aria-label="Buttons under" data-set="hand"><button data-v="left">Left thumb</button><button data-v="right">Right thumb</button></div></section>` : ''}
       <section><div class="rb-k">Motion</div>
         <div class="rb-seg" role="group" aria-label="Motion" data-set="motion"><button data-v="system">System</button><button data-v="reduced">Reduced</button><button data-v="full">Full</button></div></section>
+      <section><div class="rb-k">Driving</div>
+        <label class="rb-check"><input type="checkbox" data-set="stops"> Traffic stops</label>
+        <div class="rb-note">A patrol car may wave you to the side of a campus street when you drive far too fast. It costs nothing but a few seconds.</div></section>
       <section><div class="rb-k">Volume <b class="rb-vol-v"></b></div>
         <input class="rb-range" type="range" aria-label="Volume" data-set="volume" min="0" max="1" step="0.01">
         <div class="rb-k" style="margin-top:14px">Ambience <b class="rb-amb-v"></b></div>
@@ -1525,7 +1530,7 @@ export async function init(ctx) {
       <section><button class="rb-btn" data-act="replay">Replay the field guide</button></section>`;
     bindName(body);
     const set = (k) => body.querySelector(`[data-set="${k}"]`);
-    set('hour').value = ctx.clock.hour; set('sens').value = S.sens; set('volume').value = S.volume; set('ambience').value = S.ambience; set('invertY').checked = !!S.invertY; set('keys').checked = !!S.keys;
+    set('hour').value = ctx.clock.hour; set('sens').value = S.sens; set('volume').value = S.volume; set('ambience').value = S.ambience; set('invertY').checked = !!S.invertY; set('keys').checked = !!S.keys; set('stops').checked = !!S.stops;
     body.querySelectorAll('.rb-range').forEach(fillRange);
     set('hour').addEventListener('pointerdown', () => { hourDrag = true; });
     set('hour').addEventListener('pointerup', () => { hourDrag = false; });
@@ -1552,7 +1557,7 @@ export async function init(ctx) {
     if (k === 'sens') S.sens = +i.value;
     if (k === 'volume') S.volume = +i.value;
     if (k === 'ambience') S.ambience = +i.value;
-    if (k === 'invertY' || k === 'keys') S[k] = i.checked;
+    if (k === 'invertY' || k === 'keys' || k === 'stops') S[k] = i.checked;
     if (k !== 'hour') { applySettings(); saveSettings(); }
     if (i.type === 'range') fillRange(i);
     settingsTick();
@@ -1621,7 +1626,7 @@ export async function init(ctx) {
   const shownAt = new Map();
   function placeLines() {
     if (ctx.inside?.key === 'marta' && !ctx.mapPos) return [null, ctx.inside.name, 'MARTA'];   // its name, not that of what stands above
-    const best = places.best >= 0 ? places.list[places.best] : null, imp = places.imp >= 0 ? places.list[places.imp] : null;
+    const imp = places.imp >= 0 ? places.list[places.imp] : null, best = ctx.inside && imp?.lm === ctx.inside.key ? imp : places.best >= 0 ? places.list[places.best] : null;   // in a landmark's room: the landmark, not a part of it
     const P = here(), st = (!best || best.kind === 'district') && streetAt(P.x, P.z);
     if (st) return [null, st, best ? best.name : 'Atlanta, Georgia'];
     return [best, best ? best.name : 'Atlanta', imp && imp !== best ? imp.name : best ? best.sub || (imp ? '' : 'Atlanta, Georgia') : 'Georgia, USA'];
@@ -1667,7 +1672,7 @@ export async function init(ctx) {
     places.query(P.x, P.z);
     const [best, l1, l2] = placeLines();
     setText(pw.a, `${best && best.letters ? `${best.letters} ` : ''}${l1}${l2 ? ` · ${l2}` : ''}`);
-    if (ctx.activity) setText(row('stop').querySelector('.rb-mi-t'), ctx.inside ? `Leave ${ctx.inside.name}` : `Quit ${ctx.activity.name}`);   // a train takes you to the next station while you pause
+    if (ctx.activity) setText(row('stop').querySelector('.rb-mi-t'), ctx.inside && ctx.activity === ctx.interiors?.visit ? `Leave ${ctx.inside.name}` : `Quit ${ctx.activity.name}`);   // a train takes you to the next station while you pause
     setText(pw.b, `${clockStr()} EDT · ${DATE} · ${coordStr(P.x, P.z)}`);
   }
 
@@ -1855,6 +1860,7 @@ export async function init(ctx) {
     if (V?.list) {
       const left = V.list.filter((d) => !V.got.has(d.key)).map((d) => V.state(d.key)?.pos).filter(Boolean);
       group(left, `SCC cars ${left.length}/${V.list.length}`, 'cars', 'SCC team cars', `${V.got.size}/${V.list.length} found. Walk up to a car to add it to your garage.`);
+      if (!V.fleetGot.has('gtpd')) group([V.state('gtpd').pos], 'Patrol car', 'police', 'GT Police Mustang Mach-E', 'Walk up to it to add it to your garage.');
     }
     const signed = new Set(tState?.save?.burdell || []);
     (T?.burdell?.spots || []).forEach((s, i) => { if (!signed.has(i) && s.pos) P.push({ x: s.pos.x, z: s.pos.z, t: 'Burdell', min: 1.5, cat: 'collect', kind: 'burdell', title: 'Burdell signature', name: 'Burdell signature', text: `Sign the register here. ${signed.size}/${T.burdell.spots.length} found.` }); });
@@ -2338,7 +2344,8 @@ export async function init(ctx) {
     if (input.pressed('inventory') && !modal) { if (overlay === 'inv') closeInv(); else if (ctx.state === 'play' && !overlay) openInv(); }
     if (input.pressed('logbook') && !modal) { if (overlay === 'log') closeLog(); else openLog(); }
     if (input.pressed('map') && !modal) { if (overlay === 'map') closeMap(); else if (ctx.state === 'play' || (ctx.state === 'pause' && !sheetName)) openMap(); }
-    if (ctx.state === 'play' && input.pressed('scan')) setScan(!scan.on);
+    if (ctx.activity?.still) setScan(false);   // a match: the cards would lie over the players
+    else if (ctx.state === 'play' && input.pressed('scan')) setScan(!scan.on);
     if (ctx.state === 'play' && input.pressed('exit')) { const it = ctx.interact.current; if (it?.out) it.use(ctx); else selectTransport('walk'); }
     if (ctx.state === 'play') {
       resetHold(dt);

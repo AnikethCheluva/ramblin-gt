@@ -58,7 +58,7 @@ Plain ES modules + three.js r187 (import map: `three`, `three/addons/`). No buil
 | Frame at 2433x1520 on an M1 Pro | 5 ms on a street, 8 ms anywhere | 3.7 to 5.0 ms; the Fox 6.0 ms |
 | GPU buffers / textures | 220 MB / 340 MB | 201 / 324 MB; 229 / 327 MB after a tour of the whole map. A room's sign textures leave the GPU when you leave it |
 | JS heap after a collection (MiB: CDP HeapProfiler.collectGarbage four times, then Runtime.getHeapUsage usedSize / 1048576) / live canvases | 140 MiB, 165 MiB with downtown / 75 MB | 114 MiB, 146 MiB with downtown / 57 MB |
-| Download, gzipped | JavaScript up to the first frame 1.35 MB (rooms, MARTA, downtown and the outer roads load later and do not count: `AFTER` in tools/build.mjs), data 0.95 MB | 1.344 MB in 15 files (gzip -9) / 0.957 MB; downtown 0.22 MB of data on top |
+| Download, gzipped | JavaScript up to the first frame 1.40 MB (rooms, MARTA, downtown and the outer roads load later and do not count: `AFTER` in tools/build.mjs), data 0.95 MB | 1.344 MB in 15 files (gzip -9) / 0.957 MB; downtown 0.22 MB of data on top |
 
 Standard views: spawn by day and night, Tech Tower, street level at (725,755) and (210,268), the Fox
 `cam=1180,50,300,1105,36,225`, `cam=1150,55,600,1050,40,500`, `cam=1300,110,2000,1100,20,1200`, the far west
@@ -304,6 +304,10 @@ Shared named things. The owner sets them; readers must cope with them missing.
 - `ctx.party` (party.js, described in its header; missing without a server): several players in one minigame. A game joins in
   with `ctx.games.party({...})`, reports with `ctx.games.progress(v)`, and draws random numbers from `ctx.games.rand()` so that
   everyone gets the same round. Numbers that arrive with `on()` come from another browser: check them.
+- Team sports are built alike: a small boot file (`football.js`, `basketball.js`: pins, prompts, the party entry), and behind the first
+  start `_sim` (the whole match in plain numbers, 60 steps a second, no clock and no `Math.random`, so it runs in node and in every
+  browser of a party), `_game` (input, words, messages) and `_stage` (bodies, camera, crowd, sound). The host sends `state`: at most 8
+  a second pass `server/party.js`. `match_parts.js` holds what the stages share, `ball_parts.js` what basketball and Rooftop hoops share.
 - MARTA: the stations are one room (`src/interiors/marta.js`, key `marta`), every street entrance is a door of it. Trains are a
   pure function of `Date.now()` (`src/marta/time.js`, tested by `test/marta.test.js`), so nothing is sent about them. The car you
   ride in stands still: the station slides past and half way you are moved, unseen, to the next station's track (event

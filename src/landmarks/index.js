@@ -75,13 +75,15 @@ export const LANDMARKS = [
   { key: 'engineering_west', load: () => import('./engineering_west.js') },
   { key: 'marta', load: () => import('./marta.js') },
   { key: 'interiors', load: () => import('./interiors.js') },
+  { key: 'gtpd_hq', load: () => import('./gtpd_hq.js') },
+  { key: 'hemphill_14th', load: () => import('./hemphill_14th.js') },   // its shops are built by scc.js
 ];
 
 // Landmarks whose walls, plazas or trim share planes (found by test: the others have nothing to part and skip the search)
 const SHARED = new Set(['tech_tower', 'brittain', 'boa_plaza', 'culc', 'coda', 'crosland_pg', 'campanile', 'wreck_home', 'crc', 'klaus', 'bobby_dodd', 'tech_square', 'tsrb_centergy', 'frat_row', 'west_village',
   'sq5', 'student_apts', 'campus_apts', 'exhibition_hall', 'ferst_center', 'mccamish', 'freshman_hill', 'peters_deck', 'peterson_hall', 'divine_nine', 'academy_of_medicine',
   'biltmore', 'russ_chandler', 'skiles', 'dm_smith', 'publix_block', 'olympic_cauldron', 'energy_plant', 'wm_star_metals', 'wm_interlock', 'wm_king_plow', 'atlantic_station',
-  'scc', 'kendeda', 'sculptures', 'bunger_henry', 'mason', 'computing_quad', 'science_halls', 'rich_hinman', 'architecture', 'hill_halls', 'biotech_quad', 'engineering_west']);
+  'scc', 'kendeda', 'sculptures', 'bunger_henry', 'mason', 'computing_quad', 'science_halls', 'rich_hinman', 'architecture', 'hill_halls', 'biotech_quad', 'engineering_west', 'gtpd_hq']);
 for (const L of LANDMARKS) {
   if (!SHARED.has(L.key)) continue;
   const { load } = L;
