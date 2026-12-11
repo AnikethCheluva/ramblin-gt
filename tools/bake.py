@@ -11,10 +11,11 @@ python3 tools/bake.py world      world.json only: keeps terrain.bin.gz as it is
 python3 tools/bake.py pack       only repacks world.json and terrain.bin.gz
 python3 tools/bake.py motorway   only the motorways: cuts their bridges out of the ways and levels the ground under the rest (motorways())
 python3 tools/bake.py streets    only the streets round downtown that the campus pull does not have (outer_streets())
-python3 tools/bake.py downtown   the second detailed region (fetch.DOWNTOWN) alone: data/downtown.<hash>.bin.gz and its name
+python3 tools/bake.py downtown   a detailed region (fetch.DOWNTOWN) alone: data/downtown.<hash>.bin.gz and its name
                                  in src/regions/downtown.data.js. world.json and the terrain stay as they are.
+python3 tools/bake.py eastside   the other one (fetch.EASTSIDE), with the ground beyond the terrain's east edge
 """
-import gzip, json, math, os, re, sys, zlib
+import gzip, json, math, os, re, sys, time, zlib
 from array import array
 from itertools import accumulate
 
@@ -24,12 +25,13 @@ from shapely.geometry.polygon import orient
 from shapely.ops import polygonize, unary_union
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fetch import CORE, DOWNTOWN, DT_M, GRID, LAT0, LON0, OUTER, bb, dem_covers, overpass  # noqa: E402
+from fetch import CORE, DOWNTOWN, DT_M, EASTSIDE, GRID, LAT0, LON0, OUTER, STRIP, bb, dem_covers, overpass  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, "data", "raw")
 OUT = os.environ.get("BAKE_OUT") or os.path.join(ROOT, "data")
-DT = sys.argv[1:] == ["downtown"]
+RG = (sys.argv[1:2] or [""])[0]     # the region to bake, if it is one
+DT = {"downtown": DOWNTOWN, "eastside": EASTSIDE}.get(RG)     # its rectangle
 KX = 111320 * math.cos(math.radians(LAT0))
 KZ = 110574.0
 CAMPUS_REL = 3341535
@@ -42,16 +44,15 @@ def proj(lat, lon):
 
 
 # ------------------------------------------------------------------ terrain
-dem3 = None
+dem3 = {}
 
 
-def elev(lat, lon):
+def elev(lat, lon, name="dem3dep"):
     """3DEP ground (m, NAVD88) at lat/lon: bilinear, tent-averaged over a 5 m footprint (the grid spacing)."""
-    global dem3
-    if dem3 is None:
-        im = Image.open(os.path.join(RAW, "dem3dep.tif"))
-        dem3 = (im.load(), im.size, json.load(open(os.path.join(RAW, "dem3dep.json"))))
-    px, (w, h), e = dem3
+    if name not in dem3:
+        im = Image.open(os.path.join(RAW, name + ".tif"))
+        dem3[name] = (im.load(), im.size, json.load(open(os.path.join(RAW, name + ".json"))))
+    px, (w, h), e = dem3[name]
 
     def at(la, lo):
         fx = (lo - e["xmin"]) / (e["xmax"] - e["xmin"]) * w - 0.5
@@ -81,9 +82,9 @@ def put(name, data):
     os.replace(p + ".tmp", p)
 
 
-# Downtown's streets as surveyed: kerb to kerb widths, lanes, the middle of the road, the decks and their heights, and the
+# A region's streets as surveyed (downtown's unless the east side is baked): kerb to kerb widths, lanes, the middle of the road, the decks and their heights, and the
 # street over Peachtree Center station, which the 3DEP grid lost (up to 5.3 m too low). Not downloaded by the page.
-STREETS = json.load(open(os.path.join(ROOT, "data", "downtown_streets.json")))
+STREETS = json.load(open(os.path.join(ROOT, "data", "%s_streets.json" % (RG if DT else "downtown"))))
 
 
 def bake_terrain():
@@ -110,10 +111,10 @@ def bake_terrain():
     print("terrain %d x %d, origin ground %+.2f m above the H0 datum" % (g["nx"], g["nz"], elev(LAT0, LON0) - H0))
 
 
-def gz_ints(values, head=b""):
+def gz_ints(values, head=b"", mem=9):
     """gzip of head + values: zigzag (sign in the lowest bit), all low bytes, then all middle, then all high ones."""
     z = [v << 1 if v >= 0 else ~v << 1 | 1 for v in values]
-    c = zlib.compressobj(9, zlib.DEFLATED, 31, 9, zlib.Z_FILTERED)
+    c = zlib.compressobj(9, zlib.DEFLATED, 31, mem, zlib.Z_FILTERED)
     return c.compress(head + b"".join(bytes(v >> s & 255 for v in z) for s in (0, 8, 16))) + c.flush()
 
 
@@ -145,6 +146,69 @@ def pack_world(w):
         w["marks"]["p"] = take(w["marks"]["p"])
     head = json.dumps(w, separators=(",", ":"), ensure_ascii=False).encode()
     return gz_ints([a - b for a, b in zip(pts, [0, 0] + pts)], len(head).to_bytes(4, "little") + head)
+
+
+def pack_columns(w):
+    """pack_world() for the east side, 100 kB smaller. Each list field by field: "f" has a field's values, most frequent first, the file
+    which of them an object has (0: none); of the ids the numbers, each less the one before. All lengths in units of `q` dm, trees in metres."""
+    pts, raw, late, q = [], [], [], 2
+
+    def take(ring, u=q):
+        pts.extend(round(v / u) for v in ring)
+        return len(ring)
+
+    def walls(ring):
+        """Most corners are right angles: from the third corner on how far it goes square to the wall before it (the fourth of four: less
+        the first wall's length), and what that misses by."""
+        r = [round(v / q) for v in ring]
+        pts.extend(r[:4])
+        for i in range(4, len(r), 2):
+            ex, ez, dx, dz = r[i - 2] - r[i - 4], r[i - 1] - r[i - 3], r[i] - r[i - 2], r[i + 1] - r[i - 1]
+            L = math.sqrt(ex * ex + ez * ez)
+            a = math.floor((ex * dz - ez * dx) / L + 0.5)
+            first = math.floor(math.sqrt((r[2] - r[0]) ** 2 + (r[3] - r[1]) ** 2) + 0.5) if len(r) == 8 and i == 6 else 0
+            late.extend((a - first, dx - math.floor(-ez * a / L + 0.5), dz - math.floor(ex * a / L + 0.5)))
+        return len(ring)
+
+    def cols(k, f=None):
+        L = w[k]
+        num, last, rows = [], 0, []
+        for o in L:
+            o = dict(o)
+            if f:
+                o[f] = (walls if k == "buildings" else take)(o[f])
+            if "hl" in o:
+                o["hl"] = [take(h) for h in o["hl"]]
+            if "id" in o:
+                a, n, z = re.match(r"([a-z])(\d+)(.*)", o.pop("id")).groups()
+                num.append(int(n) - last)
+                last, o["id"] = int(n), a + "|" + z
+            if "x" in o:
+                take([o.pop("x"), o.pop("z")])
+            rows.append({k: json.dumps(v, ensure_ascii=False) for k, v in o.items()})
+        out = {}
+        for k in sorted({k for o in rows for k in o}):
+            c = {}
+            for o in rows:
+                if k in o:
+                    c[o[k]] = c.get(o[k], 0) + 1
+            D = sorted(c, key=lambda v: (-c[v], v))
+            at = {v: i + 1 for i, v in enumerate(D)}
+            raw.extend(at.get(o.get(k), 0) for o in rows)
+            out[k] = [json.loads(v) for v in D]
+        raw.extend(late)
+        late.clear()
+        return {"n": len(L), "id": num, "f": out}
+    for k, f in (("buildings", "r"), ("roads", "p"), ("areas", "r"), ("barriers", "p"), ("pois", None), ("props", None), ("stops", None), ("busstops", None)):
+        w[k] = cols(k, f)
+    w["trees"], w["bars"], w["marks"]["p"] = take(w["trees"], 10), take(w["bars"]), take(w["marks"]["p"])
+    raw.extend(w["grown"])
+    w["grown"] = len(w["grown"])
+    n, h = w["strip"]["nx"], w["strip"]["h"]     # less left + up - up-left
+    raw.extend(a - b - c + d for a, b, c, d in zip(h, [0] * n + h, [0] + h, [0] * (n + 1) + h))
+    w["q"], w["pts"] = q, len(pts)
+    head = json.dumps(w | {"strip": w["strip"] | {"h": len(h)}}, separators=(",", ":"), ensure_ascii=False).encode()
+    return gz_ints([a - b for a, b in zip(pts, [0, 0] + pts)] + raw, len(head).to_bytes(4, "little") + head, 6)   # (6: shorter blocks, 7 kB smaller than 9 here)
 
 
 def pack():
@@ -219,7 +283,7 @@ if sys.argv[1:] == ["terrain"]:
 
 
 def dm(v):
-    return int(round(v * 10))
+    return int(round(v * 5)) * 2 if RG == "eastside" else int(round(v * 10))    # the east side lies on a 2 dm grid: half the detail, 25 kB less
 
 
 def num(v):
@@ -469,7 +533,7 @@ for name, q in DETAIL.items():    # fetched only when missing (no .q beside them
 
 els = load("osm_core.json") + detail_els
 if DT:
-    els += load("osm_downtown.json")
+    els += load("osm_%s.json" % RG)
 outer_els = load("osm_outer.json")
 nodes, ways, rels = {}, {}, {}
 outer_ids = set()
@@ -505,7 +569,8 @@ cx0, cz1 = proj(cS, cW)
 cx1, cz0 = proj(cN, cE)
 core_z1 = cz1
 if DT:      # the same rules, with the region's rectangle in the core's place
-    cx0, cz0, cx1, cz1 = DOWNTOWN
+    cx0, cz0, cx1, cz1 = DT
+    core_z1 = max(core_z1, cz0) if RG == "downtown" else cz0
 
 
 def way_coords(w):
@@ -897,7 +962,7 @@ for key, e in ways.items():
         continue
     t = e.get("tags") or {}
     hw = t.get("highway")
-    if t.get("railway") == "rail" and not hw:    # main lines and sidings: ground.js lays a 6 m ballast bed per track
+    if (t.get("railway") == "rail" or RG == "eastside" and t.get("railway") == "subway" and not t.get("tunnel")) and not hw:    # (MARTA runs in the open there) main lines and sidings: ground.js lays a 6 m ballast bed per track
         c = way_coords(e)
         if len(c) >= 2:
             ls = LineString(c).simplify(0.3)
@@ -1004,7 +1069,7 @@ for key, e in ways.items():
             rd[dst] = t[src]
     if t.get("bridge") and t["bridge"] != "no":
         rd["br"] = 1
-    if t.get("tunnel") and t["tunnel"] != "no":
+    if t.get("tunnel") and t["tunnel"] != "no" and key != 662899138:     # (Krog Street in its tunnel: data.js cuts the bed, ground.js puts the lid on)
         rd["tn"] = 1
     if num(t.get("layer")):
         rd["ly"] = int(num(t["layer"])) * (-1 if str(t["layer"]).startswith("-") else 1)
@@ -1014,7 +1079,7 @@ for key, e in ways.items():
         rd["ow"] = 1
     if key in PATH_ID:
         line, w = PATH_ID[key]
-        assert rd["p"][-2:] == [dm(v) for v in line[0]], key     # it still starts at the crossing
+        assert rd["p"][-2:] == [dm(v) for v in line[0]] or RG == "eastside", key     # it still starts at the crossing
         rd.update(p=[dm(v) for xy in line for v in xy], k="cycleway", s="concrete", _wt=w)
         rd.pop("fw", None)
     pieces = [rd]
@@ -1067,7 +1132,7 @@ for key, e in ways.items():
             if n < len(joined) - 1:
                 q.pop("tl", None)
             pieces.append(q)
-    if DT and (t.get("covered") == "yes" or rd.get("tn") or rd.get("ly", 0) < 0 or key in STREETS["low"]):
+    if RG == "downtown" and (t.get("covered") == "yes" or rd.get("tn") or rd.get("ly", 0) < 0 or key in STREETS["low"]):
         for q in pieces:
             q["lo"] = 1
     for q in pieces:
@@ -1299,7 +1364,7 @@ for key, e in ways.items():
     if not isinstance(key, tuple) and t.get("highway") in VEHICLE:
         for i, n in enumerate(e["nodes"]):
             on_way.setdefault(n, []).append((e, i, t))
-for e in [e for e in load("osm_downtown.json") if e["type"] == "node" and (e.get("tags") or {}).get("highway") in ("stop", "give_way", "bus_stop")] if DT else load("osm_street.json"):
+for e in [e for e in load("osm_%s.json" % RG) if e["type"] == "node" and (e.get("tags") or {}).get("highway") in ("stop", "give_way", "bus_stop")] if DT else load("osm_street.json"):
     t, (x, z) = e["tags"], proj(e["lat"], e["lon"])
     if t["highway"] == "bus_stop":
         bus_stops.append({"x": dm(x), "z": dm(z), **({"n": t["name"]} if t.get("name") else {}),
@@ -1322,6 +1387,127 @@ for e in [e for e in load("osm_downtown.json") if e["type"] == "node" and (e.get
     stops.append({"x": dm(x), "z": dm(z), "d": round(math.degrees(math.atan2(b[0] - a[0], a[1] - b[1]))) % 360, "w": "w%d" % w["id"],
                   **({"a": 1} if t.get("stop") == "all" else {}), **({"y": 1} if t["highway"] == "give_way" else {})})
 print("stop signs", len(stops), "bus stops", len(bus_stops))
+
+
+def walks_off_road():
+    """A sidewalk drawn in the street (OSM's line, or a street measured wider than it was drawn) goes to 1 m behind the kerb, with the
+    crossings that start on it: people walk along that line. Not into a house, and not further than 3 m."""
+    drive = [(LineString(list(zip(r["p"][::2], r["p"][1::2]))), r) for r in world["roads"] if r["k"] not in ("footway", "path", "steps", "cycleway", "pedestrian", "corridor", "service", "rail") and not r.get("tn")]
+    tree, houses = STRtree([g for g, _ in drive]), [Polygon(list(zip(b["r"][::2], b["r"][1::2]))).buffer(8) for b in world["buildings"] if not b.get("mh")]
+    htree = STRtree(houses)
+    walks = [r for r in world["roads"] if r["k"] == "footway" and r.get("fw") in (None, "sidewalk") and not r.get("tn") and not r.get("br")]
+    for r in walks:     # a point every 8 m, so a walk can follow a bend (simplified again afterwards)
+        q, o = list(zip(r["p"][::2], r["p"][1::2])), []
+        for a, b in zip(q, q[1:]):
+            n = max(1, int(math.dist(a, b) // 80))
+            o += [a] + [(dm((a[0] + (b[0] - a[0]) * j / n) / 10), dm((a[1] + (b[1] - a[1]) * j / n) / 10)) for j in range(1, n)]
+        r["p"] = [v for c in o + q[-1:] for v in c]
+    at, moved = {}, {}
+    for r in walks:
+        q = list(zip(r["p"][::2], r["p"][1::2]))
+        for a, b in zip(q, q[1:]):
+            if a != b:
+                at.setdefault(a, []).append((b[0] - a[0], b[1] - a[1], r.get("ly", 0)))
+                at.setdefault(b, []).append((b[0] - a[0], b[1] - a[1], r.get("ly", 0)))
+    for c, dirs in at.items():
+        x, z = c
+        for _ in range(2):
+            for i in tree.query(Point(x, z).buffer(160)):
+                g, r = drive[i]
+                s = g.project(Point(x, z))
+                f, h0, h1 = g.interpolate(s), g.interpolate(max(0, s - 10)), g.interpolate(s + 10)
+                d, want, L = math.hypot(x - f.x, z - f.y), r["w"] / 2 + 10, math.dist(h0.coords[0], h1.coords[0]) or 1
+                if d < want and d > 1 and 0 < s < g.length and any(ly == r.get("ly", 0) and abs((u * (h1.x - h0.x) + v * (h1.y - h0.y)) / math.hypot(u, v) / L) > 0.9 for u, v, ly in dirs):
+                    x, z = f.x + (x - f.x) / d * want, f.y + (z - f.y) / d * want
+        if (x, z) != c and math.dist((x, z), c) < 30 and not any(houses[i].contains(Point(x, z)) for i in htree.query(Point(x, z))):
+            moved[c] = (dm(x / 10), dm(z / 10))
+    for r in world["roads"]:
+        if r["k"] in ("footway", "path", "steps", "cycleway"):
+            r["p"] = [v for c in zip(r["p"][::2], r["p"][1::2]) for v in moved.get(c, c)]
+    print("walks moved off the road:", len(moved), "of", len(at), "points")
+
+
+def mend():
+    """What OSM or the lidar has that the built east side cannot use: ways that are gone, bridges without a drop, one lane each way through the
+    Krog Street Tunnel (between its columns, as surveyed), walks through houses, "trees" that are a roof's edge, and trunks in the roadway."""
+    gone = {"w9236399",     # Freedom Parkway's ramp: no level for it between the trail's cutting and the bridge beside it
+            "w431443668", "w431795701",     # Ponce City Market's old footbridges, under its courtyard since 2014
+            "w1396654849"}  # stairs inside the building beside them
+    world["roads"] = [r for r in world["roads"] if r["id"] not in gone]
+    by = {r["id"]: r for r in world["roads"]}
+    for i in ("w498700067", "w79374474"):
+        by[i].pop("br", 0), by[i].pop("ly", 0)
+    u = (42 / math.hypot(42, 116), 116 / math.hypot(42, 116))
+    for i, s, ts in (("w44062162", 2.75, (3, 126)), ("w662899138", -2.35, (126, 3))):   # tunnel.js: metres along it from its north mouth, and across
+        by[i].update(w=44, ln=1, p=by[i]["p"][:2] + [dm(v) for t in ts for v in (3099 + u[0] * t - u[1] * s, 2344 + u[1] * t + u[0] * s)] + by[i]["p"][-2:])
+    houses = [(Polygon(list(zip(b["r"][::2], b["r"][1::2]))).buffer(0), b) for b in world["buildings"] if not b.get("mh") and not b.get("part")]
+    tree = STRtree([g for g, _ in houses])
+    for i in ("w282324122", "w741059553", "w1388425340", "w1386577688", "w881635243", "w1384816631", "w1384427662", "w824056151", "w218549752_1"):
+        r = by[i]
+        line = LineString(list(zip(r["p"][::2], r["p"][1::2])))
+        cut = line.difference(unary_union([houses[i][0].buffer(8) for i in tree.query(line)]))
+        parts = [g for g in getattr(cut, "geoms", [cut]) if g.length > 100]
+        world["roads"].remove(r)
+        world["roads"] += [{**r, "id": r["id"] + ("_%d" % n if n else ""), "p": [2 * int(round(v / 2)) for c in g.coords for v in c]} for n, g in enumerate(parts)]
+    for r in world["roads"]:        # the mapped width runs into the houses: no wider than the gap between them
+        if r["k"] == "residential" and not r.get("tn"):
+            line = LineString(list(zip(r["p"][::2], r["p"][1::2])))
+            d = min([line.distance(houses[i][0]) for i in tree.query(line.buffer(r["w"] / 2))] or [99])
+            if 15 < d < r["w"] / 2 - 2:
+                r["w"] = max(50, int(2 * d) - 6)
+    T, G = STREETS["trees"]
+    walks = [LineString(list(zip(r["p"][::2], r["p"][1::2]))) for r in world["roads"] if r["k"] in ("footway", "path", "cycleway") and not r.get("br")]
+    paths = STRtree(walks)
+    drive = [(LineString(list(zip(r["p"][::2], r["p"][1::2]))), r["w"] / 2) for r in world["roads"] if r["k"] not in ("footway", "path", "steps", "cycleway", "pedestrian", "corridor", "service", "rail") and not r.get("tn")]
+    streets, t2, g2, moved = STRtree([g for g, _ in drive]), [], [], 0
+    for n in range(0, len(T), 2):
+        x, z, h = T[n], T[n + 1], G[n]
+        if 30840 < x < 31080 and 22500 < z < 23320:     # the bank on Krog Street: tunnel_town.js has its trees
+            continue
+        if any(math.dist((x, z), p) < 60 for p in ((30500, 18840), (30370, 1300))):     # (before 124 Krog Street's signs; the trail's bridge over Ponce, measured as a tree)
+            continue
+        if any(b.get("h", 0) >= 50 and abs(h * 5 - b["h"]) < b["h"] / 4 and g.distance(Point(x, z)) < 15 for g, b in (houses[i] for i in tree.query(Point(x, z).buffer(15)))):
+            continue
+        for i in streets.query(Point(x, z).buffer(160)):      # out of the lanes to 0.8 m behind the kerb: a crown leans over the street, its trunk does not stand there
+            g, hw = drive[i]
+            d = g.distance(Point(x, z))
+            if 0.1 < d < hw + 6:
+                f = g.interpolate(g.project(Point(x, z)))
+                x, z, moved = f.x + (x - f.x) / d * (hw + 8), f.y + (z - f.y) / d * (hw + 8), moved + 1
+        for i in paths.query(Point(x, z).buffer(17)):        # and beside the walks, 1.7 m from their middle
+            d = walks[i].distance(Point(x, z))
+            if d < 17:
+                f = walks[i].interpolate(walks[i].project(Point(x, z)))
+                a = walks[i].interpolate(max(0, walks[i].project(f) - 10))
+                ux, uz = ((x - f.x) / d, (z - f.y) / d) if d > 1 else (-(f.y - a.y) / max(1, math.dist((f.x, f.y), (a.x, a.y))), (f.x - a.x) / max(1, math.dist((f.x, f.y), (a.x, a.y))))
+                x, z, moved = f.x + ux * 19, f.y + uz * 19, moved + 1
+        if any(walks[i].distance(Point(x, z)) < 12 for i in paths.query(Point(x, z).buffer(12))):
+            continue
+        if math.dist((x, z), (T[n], T[n + 1])) < 45 and all(drive[i][0].distance(Point(x, z)) > drive[i][1] + 5 for i in streets.query(Point(x, z).buffer(160))):
+            t2 += [round(x / 10) * 10, round(z / 10) * 10]
+            g2 += G[n:n + 2]
+    print("trees:", (len(T) - len(t2)) // 2, "left out,", moved, "moved")
+    STREETS["trees"] = [t2, g2]
+
+
+def strip():
+    """The ground of the east side beyond GRID's east edge (dm), and the heights along the new edge every 20 m. It runs into the plain slope
+    the game starts with (data.js) over the last 60 m at the region's north and south edges."""
+    g, nx = STRIP, STRIP["nx"]
+    at = lambda i, j: round(10 * (elev(LAT0 - (g["z0"] + j * 5) / KZ, LON0 + (g["x0"] + i * 5) / KX, "dem3dep_east") - H0))
+    e = [at(nx - 1, j) for j in range(0, g["nz"], 4)]
+    j0, j1 = int((DT[1] - g["z0"]) / 5), int((DT[3] - g["z0"]) / 5)
+    h = []
+    for j in range(j0, j1 + 1):
+        a, q = at(0, j), j // 4
+        b = e[q] + (e[min(q + 1, len(e) - 1)] - e[q]) * (j % 4) / 4
+        k = min(1, (j - j0) / 12, (j1 - j) / 12)
+        for i in range(1, nx - 1):
+            s = a + (b - a) * i / (nx - 1)
+            h.append(round(s + (at(i, j) - s) * k))
+    m = nx - 2              # every second row and column; data.js lays the ones between them half way
+    return {"x": g["x0"] + 5, "z": DT[1], "nx": (m + 1) // 2, "h": [h[j * m + i] for j in range(0, len(h) // m, 2) for i in range(0, m, 2)]}, e
+
 
 # ------------------------------------------------------------------ write
 world = {
@@ -1354,7 +1540,7 @@ if DT:
     world["barriers"] = [o for o in world["barriers"] if inside(o["p"][0], o["p"][1])]
     world["buildings"] = [b for b in world["buildings"] if mid(b["r"], 40)]
     # Ordinary buildings as measured: roof heights, the higher roofs as parts of their own, facade types and colours.
-    M = json.load(open(os.path.join(ROOT, "data", "downtown_buildings.json")))
+    M = json.load(open(os.path.join(ROOT, "data", "%s_buildings.json" % RG)))
     world["buildings"] = [b for b in world["buildings"] if b["id"] not in M["drop"]]
     for b in list(world["buildings"]):
         e = dict(M["b"].get(b["id"], {}))
@@ -1365,8 +1551,19 @@ if DT:
         b.update(e)
     for k in ("pois", "props", "stops", "busstops"):
         world[k] = [o for o in world[k] if inside(o["x"], o["z"])]
+    if RG == "eastside":
+        walks_off_road()
+        mend()
+        # lines nobody can tell from finer ones
+        for o, f, t in [(o, "p", 5) for o in world["roads"] if o["k"] in ("footway", "path", "service")] + [(o, "r", 50) for o in world["areas"] if o["k"].startswith("lu_")]:
+            c = list(zip(o[f][::2], o[f][1::2]))
+            o[f] = [int(v) for p in (LineString(c).simplify(t).coords if f == "p" else Polygon(c).simplify(t).exterior.coords[:-1]) for v in p]
+        for o in world["pois"]:
+            o.pop("src", None)
     # Trees as the lidar saw them; a mapped one counts where no measured tree stands within 5 m (planted since).
     T = list(zip(STREETS["trees"][0][::2], STREETS["trees"][0][1::2]))
+    if RG == "eastside":    # on the metre
+        trees = [round(v, -1) for v in trees]
     new = [p for p in zip(trees[::2], trees[1::2]) if inside(*p) and not any(abs(p[0] - x) < 50 and abs(p[1] - z) < 50 for x, z in T)]
     world["trees"], world["grown"] = [v for p in T + new for v in p], STREETS["trees"][1]
     # Painted arrows, turned the way the lane under them runs.
@@ -1404,22 +1601,27 @@ if DT:
     for n, (t, r) in enumerate([
             ("", [5507, 22405, 5560, 22335, 5690, 22185, 5808, 22082, 6093, 21843, 6170, 21900, 6210, 21990, 5990, 22225, 5755, 22557, 5590, 22815, 5390, 22680, 5440, 22540]),
             ("", [4876, 22372, 5358, 22690, 5590, 22815, 5890, 23210, 5653, 23546, 5490, 23465, 4920, 23110, 4780, 22970, 4870, 22460]),
-            ("paving_stones", [5990, 23890, 6660, 24340, 6580, 24460, 5900, 24020])]):
+            ("paving_stones", [5990, 23890, 6660, 24340, 6580, 24460, 5900, 24020])] if RG == "downtown" else []):
         world["areas"].append({"id": "dt_plaza%d" % n, "k": "plaza", "r": r, **({"tg": t} if t else {})})
-    world.update(region="downtown", core=list(DOWNTOWN), outer=None, terrain=None, campus=[], decks=STREETS["decks"])
-    put("downtown.json", json.dumps(world, separators=(",", ":"), ensure_ascii=False).encode())    # to read and to test; not downloaded
-    print("downtown", {k: len(v) for k, v in world.items() if isinstance(v, list)})
-    b = pack_world(world)
-    name = "downtown.%s.bin.gz" % hashlib.sha256(b).hexdigest()[:8]
+    world.update(region=RG, core=list(DT), outer=None, terrain=None, campus=[], **({"decks": STREETS["decks"]} if STREETS.get("decks") else {}))
+    extra = ""
+    if RG == "eastside":
+        world["strip"], edge = strip()
+        extra = ("// The game's terrain ends at x 3680. It starts with 600 m more of it, a plain slope up to these heights (dm) at the new\n"
+                 "// edge, one every 20 m: the region brings the real ground (data.js).\nexport const EDGE = %s;\n" % json.dumps(edge, separators=(",", ":")))
+    put("%s.json" % RG, json.dumps(world, separators=(",", ":"), ensure_ascii=False).encode())    # to read and to test; not downloaded
+    print(RG, {k: len(v) for k, v in world.items() if isinstance(v, list)})
+    b = pack_columns(world) if RG == "eastside" else pack_world(world)
+    name = "%s.%s.bin.gz" % (RG, hashlib.sha256(b).hexdigest()[:8])
     for f in os.listdir(OUT):
-        if re.match(r"downtown\.[0-9a-f]{8}\.bin\.gz$", f) and f != name:
+        if re.match(RG + r"\.[0-9a-f]{8}\.bin\.gz$", f) and f != name and time.time() - os.path.getmtime(os.path.join(OUT, f)) > 3600:    # a page open now may still want the last one
             os.remove(os.path.join(OUT, f))
     put(name, b)
     if "BAKE_OUT" not in os.environ:
-        with open(os.path.join(ROOT, "src", "regions", "downtown.data.js"), "w") as f:
-            f.write("// Written by tools/bake.py downtown. The name changes with the content, so a page never meets another bake's file.\n"
+        with open(os.path.join(ROOT, "src", "regions", RG + ".data.js"), "w") as f:
+            f.write("// Written by tools/bake.py %s. The name changes with the content, so a page never meets another bake's file.\n"
                     "export const FILE = 'data/%s', BYTES = %d;\n"
-                    "export const RECT = [%d, %d, %d, %d];   // x0, z0, x1, z1 (metres)\n" % (name, len(b), *DOWNTOWN))
+                    "export const RECT = [%d, %d, %d, %d];   // x0, z0, x1, z1 (metres)\n%s" % (RG, name, len(b), *DT, extra))
     print("packed", name, len(b))
     sys.exit()
 if sys.argv[1:] == ["world"]:
