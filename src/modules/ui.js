@@ -6,6 +6,7 @@ import { createMapArt, drawMinimap, hexPath, lineMap, playerArrow, MAP_COL } fro
 import { createPlaces, greekLetters } from '../ui/places.js';
 import { RECT } from '../regions/downtown.data.js';
 import CSS from '../ui/style.js';
+import { hasRoom, pick as bestLobby } from './lobby.js';
 import { STOPS, MAP_LINES, COLORS as LINE_COLORS } from '../marta/doors.js';
 
 const ELEV0 = 284;   // metres above sea level at the origin (Tech Green), from the terrain bake (world.json h0)
@@ -108,6 +109,8 @@ const MARKUP = `
     <div class="rb-t-sub">made by @anikethcheluva</div>
     <div class="rb-menuwrap"><div class="rb-menu rb-panel" data-menu="title">
       <button class="rb-mi" data-act="play"><span class="rb-mi-i"></span><span class="rb-mi-t">Play</span><span class="rb-mi-x"></span></button>
+      <button class="rb-mi half" data-act="solo" hidden><span class="rb-mi-i"></span>Single player</button>
+      <button class="rb-mi half" data-act="lobbies" hidden><span class="rb-mi-i"></span>Lobbies<span class="rb-mi-x"></span></button>
       <button class="rb-mi" data-act="restart" hidden><span class="rb-mi-i"></span>Start at Tech Green</button>
       <button class="rb-mi" data-act="customize"><span class="rb-mi-i"></span>Customize</button>
       <button class="rb-mi" data-act="settings"><span class="rb-mi-i"></span>Settings</button>
@@ -133,6 +136,7 @@ const MARKUP = `
       <i class="rb-perch" style="left:87%"><i class="rb-bee" style="--s:25px;transform:rotate(-172deg);--tt:4.7s;--dt:-2.2s"></i></i>
       <button class="rb-mi" data-act="resume"><span class="rb-mi-i"></span>Resume</button>
       <button class="rb-mi" data-act="log"><span class="rb-mi-i"></span>Logbook<span class="rb-mi-x"></span></button>
+      <button class="rb-mi" data-act="lobbies" hidden><span class="rb-mi-i"></span>Lobbies<span class="rb-mi-x"></span></button>
       <button class="rb-mi" data-act="stop"><span class="rb-mi-i"></span><span class="rb-mi-t"></span></button>
       <button class="rb-mi" data-act="noguide"><span class="rb-mi-i"></span>Skip the field guide</button>
       <button class="rb-mi" data-act="customize"><span class="rb-mi-i"></span>Customize</button>
@@ -398,7 +402,7 @@ export async function init(ctx) {
       miniSized = false;
     } else if (scan.on) setScan(false);
     if (from === 'play') { noteSpot(); saveSpot(); }
-    if (to === 'title') { closeSheet(false); titleMenu(); teleDirty = true; buildOrbit(); focusFirst('[data-menu="title"] .rb-mi'); }
+    if (to === 'title') { closeSheet(false); titleMenu(); teleDirty = true; buildOrbit(); focusFirst(`[data-menu="title"] [data-act="${lobby()?.solo ? 'solo' : 'play'}"]`); }
     if (to === 'pause' && !overlay) { pauseMenu(); pauseTick(); focusFirst('[data-menu="pause"] .rb-mi'); }
     if (to === 'editor') enterEditor(from);
     updateHint();
@@ -416,6 +420,7 @@ export async function init(ctx) {
     row('noguide').hidden = !guideOn();
     const t = logTotal(logRows());
     setText(row('log').querySelector('.rb-mi-x'), `${t[0]}/${t[1]}`);
+    lobbyRows();
     numberMenu('pause');
   }
   function titleMenu() {
@@ -423,8 +428,93 @@ export async function init(ctx) {
     setText($('[data-act="play"] .rb-mi-t'), at ? 'Continue' : 'Play');
     setText($('[data-act="play"] .rb-mi-x'), at || '');
     row('restart').hidden = !at;
+    lobbyRows();
     numberMenu('title');
   }
+
+  // ---------------------------------------------------------------- multiplayer or single player (ctx.multiplayer.lobby;
+  // its states are in lobby.js). Missing where there is no server: then these rows stay hidden.
+  const lobby = () => ctx.multiplayer?.lobby;
+  const online = (l) => (l && Number.isFinite(l.max) ? `${l.n} of ${l.max}` : '');
+  function lobbyRows() {
+    const mp = lobby();
+    if (!mp) return;
+    const [t, p] = root.querySelectorAll('.rb-mi[data-act="lobbies"]'), n = mp.list?.lobbies.reduce((sum, l) => sum + l.n, 0);
+    t.hidden = p.hidden = row('solo').hidden = false;
+    row('solo').classList.toggle('last', mp.solo);
+    setText(t.querySelector('.rb-mi-x'), n ? String(n) : '');
+    t.setAttribute('aria-label', n ? `Lobbies, ${n} online` : 'Lobbies');
+    setText(p.querySelector('.rb-mi-x'), { online: mp.name, lost: 'Reconnecting…', joining: 'Connecting…' }[mp.state] || 'Single player');
+  }
+  const inviteOff = (mp) => !!mp.invite && !!mp.list && !(mp.list.open && mp.list.lobbies.some((l) => l.key === mp.invite && hasRoom(l)));   // the invite link's lobby is full or gone
+  let lobbyAt = 0, lobbyBack = null, copied = 0;   // lobbyBack: 'play' when the list was opened out of the game
+  function lobbyNote(mp) {
+    const list = mp.list, best = list?.open && bestLobby(list.lobbies);
+    if (mp.state === 'old') return 'The game was updated. Refresh the page to play with others.';
+    if (!list) return mp.failed ? 'Multiplayer is out of reach right now. You can play single player and come back later.'
+      : ctx.time - lobbyAt > 4 ? 'Still looking. After a quiet time this can take a minute.' : 'Looking for lobbies…';
+    const asked = list.lobbies.find((l) => l.key === mp.invite);
+    if (inviteOff(mp)) return `${asked ? `${asked.name} is full right now.` : 'The lobby of your invite link is closed.'}${best ? ` ${best.name} has room.` : ' You can play single player.'}`;
+    if (!best && mp.state !== 'online') return 'All lobbies are full right now. You can play single player and come back later.';
+    return 'A lobby shares one campus, one clock and one chat.';
+  }
+  function buildLobbies(body) {
+    el('div', 'rb-note rb-lob-n', body).setAttribute('role', 'status');
+    el('div', 'rb-menu rb-lob', body);
+    el('div', 'rb-lob-a', body);
+    lobbyAt = ctx.time;
+    lobby().ask();
+    renderLobbies();
+  }
+  function renderLobbies() {
+    const mp = lobby(), box = $('.rb-lob'), rows = [];
+    setText($('.rb-lob-n'), lobbyNote(mp));
+    const best = mp.list?.open ? bestLobby(mp.list.lobbies, mp.invite) : null, here = mp.state === 'online';
+    for (const l of mp.list?.lobbies || []) {
+      const me = here && l.key === mp.key;
+      rows.push({ k: l.key, t: l.name, x: [me ? 'You are here' : hasRoom(l) ? '' : 'Full', online(me ? { ...l, n: mp.online || l.n } : l)].filter(Boolean).join(' · '), on: me, best: l === best, off: me || !mp.list.open || !hasRoom(l), go: { key: l.key } });
+    }
+    rows.push({ k: '-solo', t: 'Single player', x: mp.state === 'solo' ? 'You are here' : 'Just you', on: mp.state === 'solo', off: mp.state === 'solo', go: { solo: true } });
+    const key = JSON.stringify(rows);
+    if (box.dataset.key !== key) {
+      const had = box.contains(document.activeElement) && document.activeElement.dataset.k;
+      box.dataset.key = key;
+      box.textContent = '';
+      rows.forEach((o, i) => {
+        const b = el('button', `rb-mi${o.on ? ' sel' : ''}`, box);
+        b.dataset.k = o.k; b.toggleAttribute('data-best', !!o.best); b.disabled = o.off;
+        el('span', 'rb-mi-i', b, pad2(i + 1)); b.append(o.t); el('span', 'rb-mi-x', b, o.x);
+        b.onclick = () => goLobby(o.go);
+        if (had === o.k) b.focus({ preventScroll: true });
+      });
+    }
+    const a = $('.rb-lob-a'), link = mp.link;
+    if (mp.state === 'old') { if (!a.firstChild) el('button', 'rb-btn rb-btn-p', a, 'Refresh').onclick = () => location.reload(); return; }
+    if (!link) { a.textContent = ''; return; }
+    if (a.dataset.link === link && a.firstChild) return;
+    a.dataset.link = link; a.textContent = '';
+    const b = el('button', 'rb-btn', a, 'Copy invite link'), note = el('div', 'rb-note', a, `Friends who open it land in ${mp.name}.`);
+    b.onclick = async () => {
+      sfx.select();
+      try { await navigator.clipboard.writeText(link); setText(b, 'Copied'); setText(live, 'Invite link copied'); clearTimeout(copied); copied = setTimeout(() => setText(b, 'Copy invite link'), 2000); }
+      catch { const f = el('input', 'rb-text'); f.readOnly = true; f.value = link; f.setAttribute('aria-label', 'Invite link'); note.replaceWith(f); f.select(); }   // no clipboard here: the link itself, to copy by hand
+    };
+  }
+  function goLobby(go) {
+    const mp = lobby();
+    mp.choose(go);
+    if (ctx.state === 'title') { closeSheet(false); return wipeToPlay(); }
+    closeSheet(false);
+    startPlay();
+  }
+  ctx.on('mp:open', () => { if (ctx.state !== 'play' || modal || overlay) return; ctx.setState('pause'); openSheet('lobbies', null); lobbyBack = 'play'; });
+  ctx.on('mp:lobby', () => {
+    const mp = lobby();
+    if (!mp) return;   // it is still loading
+    lobbyRows();
+    if (sheetName === 'lobbies') renderLobbies();
+    else if (ctx.state === 'title' && !sheetName && !wipe && inviteOff(mp)) openSheet('lobbies', null);   // says so, and offers the best other one
+  });
 
   // ---------------------------------------------------------------- the player's place: travel with a fade, hold R for
   // Tech Green, and the last spot outdoors kept in the save 'pos' for 'Continue' on the title
@@ -545,24 +635,27 @@ export async function init(ctx) {
     root.dataset.sheet = name;
     const body = $('.rb-sheet-body');
     body.textContent = '';
-    const [k, t] = { settings: ['System', 'Settings'], controls: ['Reference', 'Controls'], credits: ['About', 'Credits'] }[name];
+    root.querySelectorAll('.rb-mi.sel').forEach((b) => b.classList.remove('sel'));
+    if (from) from.classList.add('sel');
+    const [k, t] = { settings: ['System', 'Settings'], controls: ['Reference', 'Controls'], credits: ['About', 'Credits'], lobbies: ['Multiplayer', 'Lobbies'] }[name];
     setText($('.rb-sheet-k'), k); setText($('.rb-sheet-t'), t);
     if (name === 'settings') buildSettings(body);
     else if (name === 'controls') buildControls(body);
+    else if (name === 'lobbies') buildLobbies(body);
     else buildCredits(body);
-    root.querySelectorAll('.rb-mi.sel').forEach((b) => b.classList.remove('sel'));
-    if (from) from.classList.add('sel');
     body.scrollTop = 0;
-    focusFirst('.rb-sheet [data-act="back"]');
+    focusFirst(name === 'lobbies' && $('.rb-lob [data-best]') ? '.rb-lob [data-best]' : '.rb-sheet [data-act="back"]');
   }
   function closeSheet(sound = true) {
     if (!sheetName) return;
+    if (sheetName === 'lobbies' && inviteOff(lobby())) lobby().invite = '';   // they have been told: Play goes to the best one
     sheetName = null;
     delete root.dataset.sheet;
     root.querySelectorAll('.rb-mi.sel').forEach((b) => b.classList.remove('sel'));
     if (sound) sfx.back();
     if (sheetFrom && !touch()) sheetFrom.focus({ preventScroll: true });
     sheetFrom = null;
+    if (lobbyBack) { lobbyBack = null; if (sound) startPlay(); }   // Back: to the game it was opened from
   }
 
   // ---------------------------------------------------------------- transport hotbar (bottom centre; 1-9, 0 pick a slot)
@@ -950,12 +1043,13 @@ export async function init(ctx) {
       if (ctx.state === 'pause') pauseMenu();   // its Skip row is back
       return;
     }
-    if (act === 'play' && ctx.state === 'title') return wipeToPlay();
+    if (act === 'play' && ctx.state === 'title') { lobby()?.choose(); return wipeToPlay(); }
+    if (act === 'solo') { lobby().choose({ solo: true }); return wipeToPlay(); }
     if (act === 'restart') { if (!canTravel()) ctx.avatar.setMode('walk'); teleport(GREEN.x, GREEN.z, GREEN.yaw); return wipeToPlay(); }   // a car stays where it was
     if (act === 'stop') { stopActivity(); return startPlay(); }
     if (act === 'unstuck') { startPlay(); return toGreen(); }
     if (act === 'play' || act === 'resume') return startPlay();
-    if (act === 'settings' || act === 'controls' || act === 'credits') { if (sheetName === act) return closeSheet(); sfx.select(); return openSheet(act, b.classList.contains('rb-mi') ? b : null); }
+    if (act === 'settings' || act === 'controls' || act === 'credits' || act === 'lobbies') { if (sheetName === act) return closeSheet(); sfx.select(); return openSheet(act, b.classList.contains('rb-mi') ? b : null); }
     if (act === 'back') return closeSheet();
     if (act === 'customize') { sfx.select(); closeSheet(false); editorFrom = ctx.state === 'pause' ? 'pause' : 'title'; return ctx.setState('editor'); }
     if (act === 'quit') { sfx.back(); stopActivity(); return ctx.setState('title'); }   // a game ends here, and a visit indoors at the door: the title shows the campus
@@ -2275,6 +2369,7 @@ export async function init(ctx) {
       const st = ctx.state;
       if (st === 'play') { noteSpot(); placeTick(); readoutTick(); wpSelect(); guideTick(); if (scan.on) scanSelect(); if (res) resultsTick(el4); } else if (st === 'title') teleTick(); else if (st === 'pause' && ctx.mapPos) pauseTick();   // you ride on
       if (sheetName === 'settings') settingsTick();
+      if (sheetName === 'lobbies') { renderLobbies(); if (ctx.time - lobbyAt > 30) { lobbyAt = ctx.time; lobby().ask(); } }
     }
   }
   return { update };

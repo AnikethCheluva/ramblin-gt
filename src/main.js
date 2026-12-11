@@ -6,6 +6,9 @@ import { U, updateLook, litMaterial, unlitMaterial, depthMaterial, lin, linV, GT
 import { createSky } from './core/sky.js';
 import { shareMaterials, packGeometry, freeCanvases } from './core/share.js';
 import { createShadow, SHADOW_LAYER } from './core/shadow.js';
+import { createCells } from './core/cells.js';
+import { createWarm } from './core/warm.js';
+import { breathe } from './core/breathe.js';
 import { createCollide } from './core/collide.js';
 import { createInput } from './core/input.js';
 import { createAudio } from './core/audio.js';
@@ -83,7 +86,6 @@ const boot = {
 };
 
 window.rb = { ready: false, fatal: null };
-sessionStorage.removeItem('ramblin:retry');   // the script loaded: index.html may retry again after a later deploy
 const slow = setTimeout(() => { const s = $('boot-slow'); if (s) s.hidden = false; }, 12000);
 
 main().catch((e) => boot.fail(e));
@@ -117,6 +119,9 @@ async function main() {
   for (const p of pre.values()) p.catch(() => {});   // reported where awaited
   const lmPre = enabled('landmarks') ? LANDMARKS.filter((L) => !lmOnly || lmOnly.has(L.key)).map((L) => [L, L.load()]) : [];
   for (const [, p] of lmPre) p.catch(() => {});
+  // A file that did not arrive (a release went out in between, or the connection broke): load the page afresh, once.
+  Promise.all([...pre.values(), ...lmPre.map(([, p]) => p)]).then(() => sessionStorage.removeItem('ramblin:retry'),
+    () => { if (!sessionStorage.getItem('ramblin:retry')) window.rbBootRetry?.(); });
 
   boot.set(0.02, 'Downloading campus');
   const world = await loadData('./data/', (p) => boot.set(0.02 + p * 0.68));
@@ -229,6 +234,9 @@ async function main() {
   const sky = createSky();
   scene.add(sky);
   shadow.configure(ctx.quality);
+  shadow.update(ctx.avatar.pos, camera);   // an empty map: draws fail while there is none
+  const warm = createWarm(renderer, scene);
+  const worn = (root) => { const l = []; root.traverseVisible((o) => { if (o.material && o.layers.mask !== 1 << SHADOW_LAYER) l.push([o, o.material]); }); return l; };
 
   // --------------------------------------------------------------- modules
   // Landmark metas first: they decide which OSM buildings the procedural pass skips.
@@ -254,9 +262,8 @@ async function main() {
 
   const updaters = [];
   const collideIds = () => { const ids = []; collide.forEach((p) => ids.push(p.id)); return ids; };
-  const compiling = [];   // compileAsync promises, awaited before the first frame
-  let step = 0, lastYield = performance.now();
-  const maybeYield = async () => { if (performance.now() - lastYield > 50) { await new Promise((r) => setTimeout(r, 0)); lastYield = performance.now(); } };
+  let landmarksWarm;   // promise
+  let step = 0;
   for (const [name] of MODULES) {
     step++;
     boot.set(0.76 + (0.2 * step) / MODULES.length, boot.say[name] || `Building ${name.replaceAll('_', ' ')}`);
@@ -270,13 +277,15 @@ async function main() {
           ctx.landmarks.set(key, { meta: mod.meta, group: g || null, update: mod.update || null, colliders: had && collideIds().filter((id) => !had.has(id)) });
           if (mod.update) updaters.push({ name: `landmark:${key}`, fn: mod.update });
         } catch (e) { report(`landmark ${key}`, e); }
-        await maybeYield();
+        await breathe();
       }
       const groups = [...ctx.landmarks.values()].map((L) => L.group).filter(Boolean), mats = [];
       for (const g of groups) g.traverse((o) => { if (o.isMesh) mats.push(o.material); });
       if (!params.has('noshare')) shareMaterials(mats);
+      await breathe();
       try { ctx.ground?.pave(groups); } catch (e) { report('paving', e); }   // feet and wheels stand on their plazas
-      for (const g of groups) compiling.push(renderer.compileAsync(g, camera, scene));
+      for (const g of groups) { await breathe(); packGeometry(g); }
+      landmarksWarm = warm(groups.flatMap(worn), camera).catch((e) => report('warm', e));   // while the next modules build
       continue;
     }
     try {
@@ -284,9 +293,9 @@ async function main() {
       const n0 = scene.children.length;
       const inst = await mod.init(ctx);
       if (inst && inst.update) updaters.push({ name, fn: inst.update });
-      for (const o of scene.children.slice(n0)) compiling.push(renderer.compileAsync(o, camera, scene));   // link shaders in the background while the next modules build
+      for (const o of scene.children.slice(n0)) renderer.compile(o, camera, scene);   // the browser compiles while the next modules build
     } catch (e) { report(`module ${name}`, e); }
-    await maybeYield();
+    await breathe();
   }
 
   // --------------------------------------------------------------- what the main pass may skip
@@ -294,7 +303,8 @@ async function main() {
   // Landmarks and props that would cover only a few pixels (radius under 0.25% of their distance) leave the main pass
   // and come back at 0.3%, so nothing flickers at the limit. Only layer 0 changes: `visible` belongs to the modules and
   // shadows are cast on layer 1.
-  const small = [], ball = new THREE.Sphere();
+  let small = [], cells = null;   // cells: the wide meshes, cut into squares (after the first frame)
+  const ball = new THREE.Sphere();
   scene.traverse((o) => {
     if (!o.isMesh || o.isInstancedMesh || !o.frustumCulled || !(o.layers.mask & 1)) return;
     if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
@@ -376,8 +386,9 @@ async function main() {
     else { U.uCamPos.value.copy(camera.position); U.uTime.value = ctx.time; }
     if (ctx.state === 'play' || ctx.state === 'pause') focus.copy(ctx.avatar.pos);
     else { camera.getWorldDirection(fwd); focus.copy(camera.position).addScaledVector(fwd, 120); focus.y = t.heightAt(focus.x, focus.z); }
-    shadow.update(focus);
+    shadow.update(focus, camera);
     skipSmall();
+    cells?.look(camera);
     renderer.render(scene, camera);
     input.endFrame();
   }
@@ -463,23 +474,28 @@ async function main() {
   ctx.setState(startPlay ? 'play' : 'title');
   if (params.get('mode')) ctx.avatar.setMode(params.get('mode'));
   boot.set(0.97, 'Slow on first visit only');
-  await Promise.all(compiling.map((p) => p.catch((e) => report('compile', e))));
-  await new Promise((r) => setTimeout(r, 50));   // let the line above show: with cold shaders the next frame blocks for seconds
+  await new Promise((r) => setTimeout(r, 50));   // let the line above show
+  await landmarksWarm;
   const still = [...ctx.landmarks.values()].map((L) => L.group).concat(ctx.layers.get('signals')).filter(Boolean);
   still.forEach(packGeometry);
   scene.updateMatrixWorld();
   const farSet = { on: true };   // what downtown replaces casts from squares of its own
   shadow.bake([...(ctx.ground?.far || []), ...(ctx.buildings?.far || []), ...[...ctx.landmarks.values()].filter((L) => L.meta?.far && L.group).map((L) => L.group)], farSet);
   shadow.bake([...still, ctx.layers.get('buildings'), ctx.layers.get('ground')].filter(Boolean));
-  // The first frame draws everything there is, whatever the view, into one pixel: all geometry and textures are on the
-  // GPU before the player turns round.
-  const culled = [];
-  scene.traverse((o) => { if (o.isMesh && o.frustumCulled) { o.frustumCulled = false; culled.push(o); } });
-  renderer.setScissor(0, 0, 1, 1); renderer.setScissorTest(true);
+  await breathe();
+  const squares = createCells(gl), wide = squares.cut([ctx.layers.get('signals'), ctx.layers.get('buildings'), ...(ctx.layers.get('ground')?.children || []).filter((o) => !/:tile:/.test(o.name))].filter(Boolean));   // (a tile changes its geometry with the distance)
+  small = small.filter((o) => !wide.has(o));
+  // One frame of the game that draws nothing, so that everything stands where it belongs; then all there is, whatever
+  // the view, goes to the graphics card a little at a time (warm.js) before the player looks round.
+  const eyes = [camera, shadow.camera], masks = eyes.map((c) => c.layers.mask);
+  for (const c of eyes) c.layers.mask = 0;
   frame(1 / 60);
-  renderer.setScissorTest(false);
-  for (const o of culled) o.frustumCulled = true;
+  eyes.forEach((c, i) => { c.layers.mask = masks[i]; });
+  await warm(worn(scene), camera, null, (k) => boot.set(0.97 + 0.02 * k)).catch((e) => report('warm', e));
+  if (shadow.target) await warm(shadow.worn(), shadow.camera, shadow.target).catch((e) => report('warm shadows', e));
+  cells = squares;
   freeCanvases(renderer, still);
+  shadow.redraw();
   frame(1 / 60);
   boot.set(1, 'Hive ready');
   clearTimeout(slow);

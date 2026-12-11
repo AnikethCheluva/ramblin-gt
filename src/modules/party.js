@@ -141,7 +141,7 @@ export async function init(ctx) {
   // ---------------------------------------------------------------- the panel
   const css = el('style');
   css.textContent = `
-    .rb-mp [data-party] { position: relative; border-left: 1px solid rgba(179,163,105,.45) !important; margin: 0 -12px 0 12px; }
+    .rb-mp [data-party] { position: relative; border-left: 1px solid rgba(179,163,105,.45) !important; }
     .rb-mp [data-party].new::after { content: ''; position: absolute; right: 5px; top: 6px; width: 7px; height: 7px; background: var(--rb-buzz); clip-path: var(--rb-hexclip); }
     .rb-party { pointer-events: auto; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 12px; background: #01203d; box-sizing: border-box; overflow: auto;
       max-height: calc(100dvh / var(--ui) - var(--mp-top) - 58px - var(--sat, 0px) - var(--sab, 0px)); }
@@ -358,6 +358,7 @@ export async function init(ctx) {
   };
 
   ctx.on('state', ({ to }) => { if (to !== 'play') setOpen(false); if (to === 'title') S.list = []; });   // the title screen: multiplayer.js has hung up
+  ctx.on('mp:leave', () => { S.list = []; });   // off to another lobby, or to single player: the party stays behind
   ctx.on('mp:chat', () => setOpen(false));
   let t = 0;
   return {
