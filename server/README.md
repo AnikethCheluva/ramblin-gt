@@ -11,7 +11,7 @@ The defaults are for Render's free plan: 0.1 CPU, 512 MB of memory and 5 GB of o
 | Variable | Default | What |
 |---|---|---|
 | `MAX_PLAYERS` | 100 | Players in the world (250 at most) |
-| `DATA_MB` | 1000 | Megabytes this process may send. A tenth of it comes back each day, never more than the whole. At 120 % the world closes too, and it opens again about a day later |
+| `DATA_MB` | 1000 | Megabytes this process may send. A tenth of it comes back each day, never more than the whole. With less than half of it left, and again with less than a quarter, players hear about the others less often, except within a party game. At 120 % the world closes too, and it opens again about a day later |
 | `CPU_MS` | 4200 | Milliseconds of processor time in a minute before it counts as overloaded. 0.1 CPU is 6000; for 1 CPU set 42000 |
 | `LAG_MS` | 250 | Milliseconds by which the event loop runs late before it counts as overloaded. Only while the server uses 60 % of `CPU_MS` or more: a late but idle server has a busy neighbour, and turning players away would not help |
 | `JOINS_PER_SECOND`, `JOINS_BURST` | 3, 10 | How fast players are let in, and how many at once after a quiet moment |

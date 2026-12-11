@@ -57,5 +57,7 @@ setInterval(() => {
   sent = all;
   door.check(sent / 1e6, stats.load());
   door.open();
+  const room = door.room && matchMaker.getLocalRoomById(door.room.roomId);
+  if (room) room.stream.saving = door.saving;
 }, 5000);
 await door.open();

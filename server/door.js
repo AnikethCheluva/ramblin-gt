@@ -32,6 +32,9 @@ export class Door {
     Object.assign(this, { create, close, limits, version, room: null, opening: false, shut: null, sentMb: 0, data: limits.mb, grace: 0, spent: false, checked: 0, left: limits.burst, t: 0, answers: null, at: 0, judge: overload(limits) });
   }
 
+  /** How much the stream has to save: 1 with less than half of the data left, 2 with less than a quarter. */
+  get saving() { const part = this.data / this.limits.mb; return part < 0.25 ? 2 : part < 0.5 ? 1 : 0; }
+
   get free() { return !!this.room && this.room.clients < this.room.maxClients; }
 
   /** Opens the world: at the start, and when there is data again. */

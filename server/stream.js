@@ -4,15 +4,15 @@ import { encodeFields, encodeText, put, quantise, JUMP, RANGE } from './wire.js'
 const SIZE = 256;         // player numbers are one byte
 const KEEP = 16;          // the last places of a player, to tell only the difference to those who know one of them
 const EVERY = 2, HALF = 4, MIDDLE = 6, FAR = 36, ASLEEP = 120;   // ticks of 50 ms; multiples of EVERY. ASLEEP: a hidden tab sends no pose and gets only FAR
-// A crowd: of those who move, so many of the nearest are near, half, middle. The rest is far, but within SMOOTH m nobody is.
-const CROWD = [12, 30, 50], SMOOTH2 = 60 ** 2, MOVES = 60;   // MOVES: ticks since the last change of place
+// [plenty of data, less than half left, less than a quarter left (door.js, saving)]. A crowd: of those who move, so many of the nearest are near, half, middle. The rest is far, but within SMOOTH m nobody is.
+const CROWD = [[12, 30, 50], [4, 12, 30], [0, 4, 30]], SMOOTH2 = 60 ** 2, MOVES = 60;   // MOVES: ticks since the last change of place
 const METRO = 3000;       // m: above it lies only the MARTA room, where trains and platforms stand at other places than they show
 const NEAR2 = RANGE[0] ** 2, MIDDLE2 = RANGE[1] ** 2, D = new Float64Array(SIZE);
 
 export class Stream {
   // send(id, bytes): to one player with a page that reads them. The bytes are only valid during the call.
   constructor(send) {
-    Object.assign(this, { send, players: [], of: new Map(), tick: 0, riders: 0, buf: new Uint8Array(SIZE * 700) });
+    Object.assign(this, { send, players: [], of: new Map(), tick: 0, riders: 0, saving: 0, buf: new Uint8Array(SIZE * 700) });
   }
 
   // lite: this player reads the stream from now on. Others are only told about.
@@ -104,10 +104,11 @@ export class Stream {
 
   // How far this player's near, half and middle reach: less far in a crowd.
   #look(v) {
+    const crowd = CROWD[this.saving];
     let n = 0;
     for (const p of this.players) if (p !== v && this.tick - p.moved < MOVES) D[n++] = distance2(v, p);
-    const reach = (i, most) => (n > CROWD[i] ? Math.min(most, D[CROWD[i]]) : most);
-    if (n > CROWD[0]) D.subarray(0, n).sort();
+    const reach = (i, most) => (n > crowd[i] ? Math.min(most, D[crowd[i]]) : most);
+    if (n > crowd[0]) D.subarray(0, n).sort();
     v.reach[0] = reach(0, NEAR2); v.reach[1] = reach(1, NEAR2); v.reach[2] = Math.max(SMOOTH2, reach(2, MIDDLE2));
   }
 
@@ -115,9 +116,10 @@ export class Stream {
   #rate(v, p) {
     if (!v.index) return 3;
     if (v.driver === p.id) return 0;
-    if (v.y > METRO && p.y > METRO) return this.riders <= CROWD[0] ? 0 : this.riders <= CROWD[1] ? 1 : 2;
-    const d = distance2(v, p), [near, half, middle] = v.reach;
-    return d < near ? 0 : d < half ? 1 : d < middle || (v.party && v.party === p.party) ? 2 : 3;
+    if (v.y > METRO && p.y > METRO) return this.riders <= CROWD[this.saving][0] ? 0 : this.riders <= CROWD[this.saving][1] ? 1 : 2;
+    const d = distance2(v, p), [near, half, middle] = v.reach, mate = v.party && v.party === p.party;
+    if (mate && this.saving && d < NEAR2) return 0;   // a game stays as exact as ever
+    return d < near ? 0 : d < half ? 1 : d < middle || mate ? 2 : 3;
   }
 }
 

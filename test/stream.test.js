@@ -103,3 +103,18 @@ test('a crowd: the nearest as near ones, everybody within 60 m at least 3 times 
   const mine = l.got.get('me').filter((p) => p.at >= 5000).length / 5;
   assert.ok(mine < 450, `${mine} poses a second of 99 people`);
 });
+
+test('with little data left everybody is told less often, but not about the others in their game', () => {
+  const crowd = (saving) => {
+    const l = room({ me: () => ({ x: 0 }), mate: turning(30, 0, 3), ...Object.fromEntries(Array.from({ length: 80 }, (_, i) => ['p' + i, turning(Math.cos(i * 0.4) * (6 + i * 0.9), Math.sin(i * 0.4) * (6 + i * 0.9), 3)])) },
+      { rounds: (id) => (id === 'me' || id === 'mate' ? 'game' : null) });
+    l.stream.saving = saving;
+    l.run(10000);
+    const gap = (id) => { const p = l.got.get('me').filter((q) => q.id === id && q.at > 2000); return Math.max(...p.map((q, i) => (i ? q.at - p[i - 1].at : 0))); };
+    return { bytes: l.bytes, mate: gap('mate'), near: gap('p0') };
+  };
+  const [full, half, quarter] = [0, 1, 2].map(crowd), show = JSON.stringify([full, half, quarter]);
+  if (process.env.SHOW) console.log(show);
+  assert.ok(half.bytes < full.bytes * 0.9 && quarter.bytes < full.bytes * 0.75, show);
+  assert.ok(half.mate <= 200 && quarter.mate <= 200 && quarter.near <= 420, show);
+});

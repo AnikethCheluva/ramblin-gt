@@ -53,7 +53,9 @@ test('the data allowance: nobody new, then closed, and open again after a day', 
   const { door, closed } = setup(), day = 86400000, at = (mb, t) => door.check(mb, calm, t);
   await door.open();
   door.room.clients = 5;
-  at(0, 1); at(99, 1);
+  at(0, 1);
+  assert.deepEqual([40, 60, 80].map((mb) => { at(mb, 1); return door.saving; }), [0, 1, 2]);
+  at(99, 1);
   assert.equal(join(door, 'room1'), null);
   at(101, 1);
   assert.equal(join(door, 'room1'), 'data');
