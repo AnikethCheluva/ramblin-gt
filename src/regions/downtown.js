@@ -35,7 +35,6 @@ const WALK_IN = 750;           // phones: the download starts here
 const BUDGET = 5;              // ms of building per frame
 
 const STATIONS = [   // [box x0 z0 x1 z1, the door x z, towards the street]
-  [910, 850, 940, 972, 915.7, 928.9, -2, 0], [880, 850, 907.5, 962, 904.9, 905, 2, 0],      // Civic Center, east and west of West Peachtree St
   [20, 1968, 80, 2030, 54.1, 1998, -1.5, -1.5], [-158, 2022, -122, 2060, -140, 2041.1, -2, 0],   // SEC District, by the arena and by the stadium
 ];
 
@@ -78,6 +77,13 @@ export function start(ctx, { shadow, farSet, updaters, small }) {
     const t = Array.from(world.trees);
     for (let i = 0; i < W.trees.length; i += 2) if (inRect(W.trees[i], W.trees[i + 1]) && W.trees[i + 1] <= W.core[3]) t.push(W.trees[i], W.trees[i + 1]);
     world.trees = t;
+    // A road across the seam keeps the campus pack's finer line between its ends, or its paint jumps sideways there.
+    const ours = new Map(W.roads.map((r) => [r.id, r.pts]));
+    for (const r of world.roads) {
+      const a = ours.get(r.id), b = r.pts, n = b.length - 2, zs = b.filter((_, i) => i & 1);
+      if (!a || a.length <= b.length || Math.min(...zs) >= RECT[1] || Math.max(...zs) <= RECT[1]) continue;
+      if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 1 && Math.hypot(a[a.length - 2] - b[n], a[a.length - 1] - b[n + 1]) < 1) r.pts = a.slice();
+    }
 
     const landmarks = lms.filter(Boolean);
     for (const { mod } of landmarks) for (const id of mod.meta?.osmIds || []) { ctx.suppress.add(id); if (mod.meta.keepNames) ctx.named.add(id); if (mod.meta.minor) ctx.minorIds.add(id); }

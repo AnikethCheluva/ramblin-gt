@@ -4,6 +4,7 @@
 // The decoded shapes are the contract every module reads; see AGENTS.md "World data".
 import { makeTerrain } from './terrain.js';
 import { carveTrench } from './trench.js';
+import { levelBeds } from './roadbeds.js';
 import { breathe } from './breathe.js';
 
 // Per-building corrections where OSM is wrong or missing (sources: the landmark research notes and photos).
@@ -90,6 +91,8 @@ const FIX = {
 const ROAD_FIX = {
   // State St's last block before 10th: the bike lane moves in between the turn lanes (green, drawn by ground.js STRIPS).
   w62605955: { bl: 0 },
+  // West Peachtree St over the Connector, between the two halves of Civic Center station: four lanes, not two (aerial).
+  w38976074: { w: 13.4, ln: 4 }, w38976077: { w: 13.4, ln: 4 },
 };
 export const CY_W = [0, 3.6, 3.6, 2.8];   // width of a road's cycle zone by its `cycle` code (bake.py has the same)
 const DROP_AREAS = new Set(['w1429394320', 'w1451249433', 'w1209228407']);
@@ -246,28 +249,15 @@ function fixTerrain(t, H) {
       if (e > 0) H[k] -= e * Math.max(0, H[k] - (10 + 1.8 * Math.min(1, Math.max(0, (t + 15) / 90))));
     }
   }
-  // Roads under bridges near Civic Center: the bare-earth DEM fills the hole under a deck from its abutments, so the
-  // road humped or tilted up into the girders. Each bed [x, z, y, ...] is graded straight between its points (the road's level beyond the hump):
-  // grid vertices from n metres on the left of each piece (seen along it) to r metres on its right, 5 m past its ends.
-  // Only lowers. The right limit keeps the abutment rows behind the ramp, so no pit opens beside a deck's end.
-  // - w953275093, the SB entry from Williams St, under the south ends of the Spring-Techwood Connector and its ramp onto
-  //   the Connector (w9236719): 5.2 -> 10.6 -> 6.2 along it, 2.3 m under the Spring-Techwood deck. The row at z 860
-  //   (the abutments between the two decks) keeps its height.
-  // - w1467383127, the same ramp on east under Ted Turner Dr's south end (w38976112): 7.8 -> 11.1, its right edge
-  //   on the abutment at 13.8, 3.3 m under the deck.
-  // - The NB main line (w337901447) under the Spring-Techwood Connector, its ramp and their sidewalks: its median-side
-  //   lanes rose 0.9 m above the centreline (9.3 vs 8.4), 4.0 m under the girders; graded level across, lanes,
-  //   shoulders and the next grid vertex (16 m each side).
-  // - The NB exit to Spring St (w9235901) under the Spring-Techwood's north end: 8.5 between 8.3 and 7.3, its lanes'
-  //   edge 9.2, 4.6 m under the girders.
+  // Roads under bridges: the bare-earth DEM fills the hole under a deck from its abutments, so the road humps up into the
+  // girders. The bed [x, z, y, ...] is graded straight between its points: grid vertices from n metres on the left of each
+  // piece (seen along it) to r metres on its right, 5 m past its ends. Only lowers. (Round Civic Center: roadbeds.js.)
   // - The service drive (w467478286, w467478285) under the two short rail bridges by Northside Dr (w874902945/7): the
   //   DEM gully left 1.9 m under their slabs (-2.3); graded -2.9 -> -5.8 -> -5.5 along it, 3.5 m under them.
   // - The ramp w9234734 and the road below w9236399, both under the two bridges of Freedom Parkway: 10.6 all through (the hump
   //   was 17.7 and 11.5, so ground.js saw nothing to span).
   // - Worcester Dr at the north end of Piedmont Park, level from its bridge to the mouth of its tunnel: -22.7 -> -22.2 (the bank: -16.1).
-  for (const [P, n, r] of [[[753, 854, 5.2, 789, 856, 6.2], 10, 4], [[828, 879, 7.8, 852, 893, 8.6], 10, 4],
-    [[752, 738, 8.2, 786, 783, 8.6, 811, 808, 9.1], 16, 16], [[801, 788, 8.3, 761, 719, 7.3], 4, 4],
-    [[-1035.6, -1525.6, -2.9, -1016.1, -1498.6, -5.8, -1005.5, -1484.1, -5.5], 6, 6],
+  for (const [P, n, r] of [[[-1035.6, -1525.6, -2.9, -1016.1, -1498.6, -5.8, -1005.5, -1484.1, -5.5], 6, 6],
     [[3551, 999, 10.6, 3557, 1024, 10.6, 3563, 1040, 10.6, 3570, 1052, 10.6], 7, 7], [[3477, 1140, 10.6, 3484, 1156, 10.6], 8, 8],
     [[2407, -1645.5, -22.7, 2379, -1645, -22.2], 7, 7]]) for (let q = 0; q + 5 < P.length; q += 3) {
     const [ax, az, ya, bx, bz, yb] = P.slice(q, q + 6);
@@ -281,9 +271,6 @@ function fixTerrain(t, H) {
       }
     }
   }
-  // The Spring-Techwood Connector's west walk (ground.js carries it on to its rim) ends 0.56 m over the bank at (756, 866):
-  // lift the bank's grid vertex beside the road (13.8) to 14.15, so the walk steps up onto its deck.
-  { const k = Math.round((865 - z0) / dx) * nx + Math.round((755 - x0) / dx); H[k] = Math.max(H[k], 14.15); }
   // Bobby Dodd Stadium: the field is flat at the turf (field top -4.72); the DEM rises up to 1.1 m at both ends.
   for (let z = 180.5; z <= 297.2; z += dx) for (let x = 386; x <= 447.5; x += dx) {
     const k = Math.round((z - z0) / dx) * nx + Math.round((x - x0) / dx);
@@ -388,6 +375,7 @@ export async function loadData(base, onProgress) {
   fixTerrain(w.terrain, H);
   await breathe();
   carveTrench(w, H);
+  levelBeds(w.terrain, H);
   await breathe();
   const terrain = makeTerrain(w.terrain, H);
   await breathe();

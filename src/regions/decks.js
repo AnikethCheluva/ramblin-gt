@@ -13,8 +13,22 @@ const RAIL = 1.07, WALL = 0.25;
 const HEX = { deck: '#BDB7AA', under: '#8E8A82', side: '#B3AEA2', cream: '#CBC5B8', steel: '#8D8F90' };
 
 const GATE_2 = [-226.8, 2024.6];   // Mercedes-Benz Stadium: where the way to its Gate 2 leaves the plaza
+// The lidar's outline goes in steps of its 2 m cells. The lid over the Connector at Courtland St ends in straight walls
+// (aerial): the corners beside these lines [x0, z0, x1, z1] go.
+const STRAIGHT = [[1152.6, 1124, 1208, 1086.6], [1250, 1163.4, 1238.1, 1173.5], [1238.1, 1173.5, 1254, 1194.6]];
+const stray = (x, z) => STRAIGHT.some(([ax, az, bx, bz]) => {
+  const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz), t = ((x - ax) * dx + (z - az) * dz) / l;
+  return t > 0.5 && t < l - 0.5 && Math.abs((x - ax) * dz - (z - az) * dx) / l < 8;
+});
 
 export function makeDecks({ rings, kinds, x0, z0, rows, h }, T) {
+  for (let n = 0; n < rings.length; n++) {
+    const R = rings[n], keep = [];
+    for (let i = 0; i < R.length; i += 2) if (!stray(R[i], R[i + 1])) keep.push(i);
+    if (keep.length * 2 === R.length) continue;
+    rings[n] = new Float32Array(keep.flatMap((i) => [R[i], R[i + 1]]));
+    kinds[n] = keep.map((i) => kinds[n][i / 2]).join('');
+  }
   // heights on the grid, a cell or two past the edges too; NaN further off
   const low = T.heightAt;
   let nx = 0, nz = 0;
@@ -24,6 +38,13 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T) {
   for (const [i, j, n] of rows) for (let k = 0; k < n; k++) {
     const x = x0 + (i + k) * CS, z = z0 + j * CS, g = low(x, z), d = h[q++] / 20 - g;
     U[j * nx + i + k] = g + d * Math.max(0, Math.min(1, (d - 0.6) / 0.7));
+  }
+  // where an edge was straightened the lidar may already see the road below: the deck goes on at its neighbours' height
+  for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) {
+    const k = j * nx + i, up = (q) => U[q] - low(x0 + (q % nx) * CS, z0 + Math.floor(q / nx) * CS) > 4;
+    if (!stray(x0 + i * CS, z0 + j * CS) || up(k)) continue;
+    const near = [-nx - 1, -nx, 1 - nx, -1, 1, nx - 1, nx, nx + 1].filter((o) => up(k + o)).map((o) => U[k + o]);
+    if (near.length) U[k] = Math.max(...near);
   }
   // The deck's surface at (x, z), run on a little past its edges.
   function deckAt(x, z) {
