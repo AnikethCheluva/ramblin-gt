@@ -304,7 +304,7 @@ Shared named things. The owner sets them; readers must cope with them missing.
 - `ctx.party` (party.js, described in its header; missing without a server): several players in one minigame. A game joins in
   with `ctx.games.party({...})`, reports with `ctx.games.progress(v)`, and draws random numbers from `ctx.games.rand()` so that
   everyone gets the same round. Numbers that arrive with `on()` come from another browser: check them.
-- Team sports are built alike: a small boot file (`football.js`, `basketball.js`: pins, prompts, the party entry), and behind the first
+- Team sports are built alike: a small boot file (`football.js`, `basketball.js`, `baseball.js`: pins, prompts, the party entry), and behind the first
   start `_sim` (the whole match in plain numbers, 60 steps a second, no clock and no `Math.random`, so it runs in node and in every
   browser of a party), `_game` (input, words, messages) and `_stage` (bodies, camera, crowd, sound). The host sends `state`: at most 8
   a second pass `server/party.js`. `match_parts.js` holds what the stages share, `ball_parts.js` what basketball and Rooftop hoops share.

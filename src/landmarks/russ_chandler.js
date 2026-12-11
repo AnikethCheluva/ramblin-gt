@@ -9,15 +9,16 @@
 //   (LF pole 98 m = 322 ft, RF pole 103 m = 337 ft, deepest centre about 117 m), all measured from the aerial;
 // - the walls: low red brick around foul ground with dugouts cut in (Georgia Tech on the third-base side, visitors on
 //   the first-base side), the 8 ft slate-navy padded outfield wall with distance numbers, yellow foul poles;
+//   Two ways in and out on foot: the steps by the home dugout (from the stands) and the field gate in right field;
 // - the stands: the green chairback bowl from the third-base side round behind home, the main grandstand behind it
 //   (brick, glass press level, charcoal standing-seam hip roof over the back rows on steel columns), the uncovered
 //   aluminium bleachers on the first-base side over the visitors' dugout with the black GEORGIA TECH fascia;
 // - Champions Hall (2021): two flat-roofed blocks behind the third-base stands, brick below, glass above, with the
 //   taller brick tower (glazed top storey, thin overhanging roof) on the south block straight behind the main gate,
 //   and the black GEORGIA TECH BASEBALL band on the north wing;
-// - the black backstop netting on masts, chain-link on the side walls, six-by-four light racks on five galvanised
-//   27 m poles (lit at night, the field glows under them), the 2018 videoboard in left-centre (plain text only), the
-//   grey-green batter's eye, the main gate on Cherry Street (a slim black beam with gold lettering, one granite pillar
+// - the black backstop netting on masts, chain-link on the side walls, six-by-four light racks on seven galvanised
+//   poles (six of 27 m, one of 16 m; lit at night, the field glows under them), the 2018 videoboard in left-centre (plain
+//   text only), the grey-green batter's eye (nine panels, 9.7 m high, straight behind the centre-field wall), the main gate on Cherry Street (a slim black beam with gold lettering, one granite pillar
 //   and one steel column, iron fence) with a paved forecourt to the sidewalk path and a level terrace from the gate to
 //   the top of the third-base stands, pop-up tents at the right-field corner entrance off Ferst Drive with a field gate
 //   opposite, and the Leyland cypress screen along Fowler Street (modelled here as pointed cones on a grass strip);
@@ -54,7 +55,11 @@ const fw = (a, b) => [H[0] + a * LFD[0] + b * RFD[0], H[1] + a * LFD[1] + b * RF
 const WALL = [[214.6, -285.9], [200.6, -306.6], [209.5, -318.0], [225.7, -400.3], [281.5, -400.3], [292.5, -396.4], [319.0, -363.0], [319.0, -286.2]];
 // Paved forecourt in front of the main gate, from the end of the Cherry Street path (OSM w924973450) to the gate.
 const GATE_PLAZA = [[169.0, -327.0], [172.0, -325.0], [177.3, -333.5], [177.3, -346.6], [174.0, -350.5]];
-const LIGHTS = [[217.0, -381.0], [306.3, -384.0], [322.5, -315.0], [280.0, -283.5], [212.0, -279.5]];
+const LIGHTS = [[219.0, -378.0, 27], [264.5, -405.5, 27], [300.5, -395.5, 27], [320.0, -349.0, 27], [320.0, -312.5, 27], [285.0, -283.3, 27], [221.5, -285.0, 16]];   // x, z, height
+const BOARD = [289.5, -402.0], SHOP = [[328.2, -383.4], [321.5, -377.1], [309.0, -390.8], [315.8, -397.0]];   // the videoboard, and the low building behind centre field (OSM w43332683)
+// For the baseball game (src/modules/baseball*.js). build() adds `board` { x, y, z: the middle of the lit face, yaw: the way it looks, w, h } and
+// `rows` of seats [x0, y of the floor, z0, x1, z1, dx, dz: the way they look].
+export const PARK = { H, FL, WALL, board: null, rows: [] };
 
 // Surface kinds painted by the shader.
 const FIELD = 0, PLAIN = 1, BRICK = 2, TREAD = 3, RISER = 4, CHAIR = 5, PAD = 6, FACADE = 7, ROOF = 8, TEXT = 9,
@@ -67,6 +72,7 @@ const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
 const mul = (a, s) => [a[0] * s, a[1] * s];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
 const len = (a) => Math.hypot(a[0], a[1]);
+const mul3 = (c, s) => c.map((v) => v * s);
 const unit = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l]; };
 const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 const FC = add(H, mul(CFD, 45));
@@ -334,6 +340,7 @@ export async function build(ctx) {
   // ---------------------------------------------------------------- walls round the field and the dugouts
   const u3 = unit(sub(WALL[3], WALL[2]));
   const D3S = add(WALL[2], mul(u3, 0.8)), D3N = add(WALL[2], mul(u3, 19.0)), SN = add(WALL[2], mul(u3, 39.5));
+  const GATE = add(WALL[2], mul(u3, 20.8));   // D3N to here: the way from the stands down to the field
   const onFirst = (x) => { const t = (x - WALL[0][0]) / (WALL[7][0] - WALL[0][0]); return lerp2(WALL[0], WALL[7], t); };
   const BLa = onFirst(217.6), BLb = onFirst(266.0), VDW = onFirst(222.5), VDE = onFirst(244.5);
   const TH = 0.35;
@@ -349,7 +356,7 @@ export async function build(ctx) {
     addC([a, b, b2, a2], top, y0, kind === PAD ? 'wall' : 'brick', false);
     return L0;
   };
-  for (const [a, b, top] of [[WALL[0], WALL[1], FL + 1.1], [WALL[1], WALL[2], FL + 1.1], [WALL[2], D3S, FL + 2.53], [D3N, SN, FL + 1.1],
+  for (const [a, b, top] of [[WALL[0], WALL[1], FL + 1.1], [WALL[1], WALL[2], FL + 1.1], [WALL[2], D3S, FL + 2.53], [GATE, SN, FL + 1.1],
     [WALL[7], onFirst(292), FL + 1.1], [onFirst(288), BLb, FL + 1.1], [BLb, VDE, FL + 2.45], [VDW, BLa, FL + 2.45], [BLa, WALL[0], FL + 1.1]]) wallSeg(a, b, top, BRICK, col.brick, col.brick, col.concD);
   for (const [a, b] of [[SN, WALL[3]], [WALL[3], WALL[4]], [WALL[4], WALL[5]], [WALL[5], WALL[6]], [WALL[6], WALL[7]]]) wallSeg(a, b, FL + 2.4, PAD, col.pad, col.padBack, col.cap);
 
@@ -396,7 +403,7 @@ export async function build(ctx) {
     CL.push([ringF(Array.from({ length: 8 }, (_, i) => [p[0] + Math.cos(i * 0.785) * 0.25, p[1] + Math.sin(i * 0.785) * 0.25])), { top: FL + 12, bottom: g, id: 'russ_chandler:pole', walkable: false }]);
   }
 
-  // Distance numbers on the outfield wall (posted: 328 / 391 / 400 / 353 / 334 ft).
+  // Distance numbers on the outfield wall (posted: 328 / 391 / 400 / 353 / 334 ft): 0.6 m high, close under the cap.
   {
     const segPt = (a, b, t) => lerp2(a, b, t);
     const cfHit = (() => {   // where the centre-field line meets the diagonal wall
@@ -405,10 +412,10 @@ export async function build(ctx) {
       const s = (w[0] * d[1] - w[1] * d[0]) / den;
       return add(H, mul(CFD, s));
     })();
-    for (const [p, a, b, key] of [[segPt(WALL[3], WALL[4], 0.22), WALL[3], WALL[4], 'n328'], [segPt(WALL[3], WALL[4], 0.8), WALL[3], WALL[4], 'n391'],
-      [cfHit, WALL[5], WALL[6], 'n400'], [segPt(WALL[6], WALL[7], 0.38), WALL[6], WALL[7], 'n353'], [segPt(WALL[6], WALL[7], 0.86), WALL[6], WALL[7], 'n334']]) {
+    for (const [p, a, b, key] of [[segPt(WALL[3], WALL[4], 0.22), WALL[3], WALL[4], 'n328'], [segPt(WALL[3], WALL[4], 0.933), WALL[3], WALL[4], 'n391'],
+      [cfHit, WALL[5], WALL[6], 'n400'], [segPt(WALL[6], WALL[7], 0.495), WALL[6], WALL[7], 'n353'], [segPt(WALL[6], WALL[7], 0.965), WALL[6], WALL[7], 'n334']]) {
       const n = outN(a, b);
-      textQ(p, FL + 1.35, [-n[0], -n[1]], 1.25, key, 0, col.pad, 0.02);
+      textQ(p, FL + 1.9, [-n[0], -n[1]], 0.98, key, 0, col.pad, 0.02);
     }
   }
 
@@ -419,7 +426,7 @@ export async function build(ctx) {
     const nSeg = line.length - 1, nrm = [], S = [0];
     for (let i = 0; i < nSeg; i++) { nrm.push(outN(line[i], line[i + 1])); S.push(S[i] + len(sub(line[i + 1], line[i]))); }
     const off = (d) => offsetOpen(line, nrm, d);
-    const skipped = (i, r) => o.skip && o.skip.seg === i && r < o.skip.rows;
+    const skip = o.skip || [], skipped = (i, r) => skip.some((k) => k.seg === i && r < k.rows);
     let dA = o.d0;
     const ends = [];
     for (let r = 0; r < o.rows; r++) {
@@ -431,7 +438,8 @@ export async function build(ctx) {
         const n = nrm[i], toF = [-n[0], -n[1]];
         B.quad([[la[i][0], y, la[i][1]], [la[i + 1][0], y, la[i + 1][1]], [lb[i + 1][0], y, lb[i + 1][1]], [lb[i][0], y, lb[i][1]]], o.treadC, TREAD,
           [[S[i], 0], [S[i + 1], 0], [S[i + 1], tb], [S[i], tb]], o.style, UP);
-        const y0 = o.skip && o.skip.seg === i && r === o.skip.rows ? o.skip.deckY : yPrev;
+        const y0 = skip.find((k) => k.seg === i && r === k.rows)?.deckY ?? yPrev;
+        if (r < o.seats) { const p = off(dA + 0.5); PARK.rows.push([p[i][0], y, p[i][1], p[i + 1][0], p[i + 1][1], ...toF]); }
         if (y - y0 > 0.01) vq(la[i], la[i + 1], y0, y0, y, y, o.riserC, RISER, toF, S[i], o.style);
         if (o.chairs) {
           B.quad([[lc[i][0], y, lc[i][1]], [lc[i + 1][0], y, lc[i + 1][1]], [lc[i + 1][0], y + 0.46, lc[i + 1][1]], [lc[i][0], y + 0.46, lc[i][1]]], o.seatC, CHAIR,
@@ -454,10 +462,10 @@ export async function build(ctx) {
         if (sgn < 0) vq(b, a, yb0, yb0, y, y, o.capC, o.capK, [-d[0], -d[1]], 0, 0); else vq(a, b, yb0, yb0, y, y, o.capC, o.capK, d, 0, 0);
       }
       // caps where a skipped stretch (over a dugout) meets the full rows
-      if (o.skip && r < o.skip.rows) for (const [k, sgn] of [[o.skip.seg, -1], [o.skip.seg + 1, 1]]) {
-        const d = unit(sub(line[o.skip.seg + 1], line[o.skip.seg]));
-        if (sgn < 0) vq(la[k], lb[k], y, y, o.skip.deckY, o.skip.deckY, o.capC, o.capK, [d[0], d[1]]);
-        else vq(lb[k], la[k], y, y, o.skip.deckY, o.skip.deckY, o.capC, o.capK, [-d[0], -d[1]]);
+      for (const { seg, rows, deckY } of skip) if (deckY && r < rows) for (const [k, sgn] of [[seg, -1], [seg + 1, 1]]) {
+        const d = unit(sub(line[seg + 1], line[seg]));
+        if (sgn < 0) vq(la[k], lb[k], y, y, deckY, deckY, o.capC, o.capK, [d[0], d[1]]);
+        else vq(lb[k], la[k], y, y, deckY, deckY, o.capC, o.capK, [-d[0], -d[1]]);
       }
       dA = dB;
       ends.push(lb);
@@ -483,11 +491,28 @@ export async function build(ctx) {
 
   // The chairback bowl: from the north end of the third-base stands, past the Georgia Tech dugout, round the
   // angled wing and along the backstop. 11 rows; the top row is a 2.35 m concourse walk on the third-base side.
-  const bowlLine = [SN, D3N, WALL[2], WALL[1], WALL[0]];
+  const bowlLine = [SN, GATE, D3N, WALL[2], WALL[1], WALL[0]];
   const BOWL = { rows: 11, d0: TH, depth: 0.85, lastDepth: 2.35, y0: FL + 1.3, rise: 0.42, yFront: FL + 1.1, style: 0, chairs: detail > 0.5,
     treadC: col.conc, riserC: col.conc, seatC: col.chair, capC: col.brick, capK: BRICK, backC: col.brick, backK: BRICK, id: 'bowl',
-    skip: { seg: 1, rows: 4, deckY: FL + 2.55 } };
-  const bowl = stand(bowlLine, BOWL);
+    seats: 10, skip: [{ seg: 2, rows: 4, deckY: FL + 2.55 }, { seg: 1, rows: 2 }] };
+  const bowl = stand(bowlLine, BOWL), allOff = bowl.off;
+  bowl.off = (d) => allOff(d).filter((_, i) => i !== 1);   // GATE lies on a straight stretch: what follows needs the corners only
+  {
+    // Four steps from the field up to the third row, between the dugout and the rows north of it, a handrail, and the gate standing open.
+    const n = outN(D3N, SN), rise = (BOWL.y0 + 2 * BOWL.rise - FL) / 5, end = TH + 2 * BOWL.depth, at = (p, d) => add(p, mul(n, d)), south = [-u3[0], -u3[1]];
+    for (let i = 0; i < 4; i++) {
+      const d0 = (i * end) / 4, p = [at(D3N, d0), at(GATE, d0), at(GATE, end), at(D3N, end)], y = FL + (i + 1) * rise;
+      prism(p, y - rise - (i ? 0 : 0.4), y, col.conc, CONC, col.conc, CONC);
+      addC(p, y, FL - 1, 'steps', true);
+    }
+    vq(at(D3N, 0), at(D3N, end), FL - 0.3, FL - 0.3, FL + 2.55, FL + 2.55, col.brick, BRICK, u3);
+    for (let r = 0; r < 2; r++) vq(at(GATE, TH + r * BOWL.depth), at(GATE, TH + (r + 1) * BOWL.depth), FL - 0.3, FL - 0.3, BOWL.y0 + r * BOWL.rise, BOWL.y0 + r * BOWL.rise, col.brick, BRICK, south);
+    const h = (d, y) => { const q = add(at(GATE, d), mul(u3, -0.08)); return [q[0], FL + y, q[1]]; };
+    beam(h(0.3, 1.4), h(end, 3.1), 0.025, col.galv, PLAIN);
+    for (const [d, y0, y1] of [[0.3, 0, 1.4], [1.2, 1.2, 2.15], [end, 1.7, 3.1]]) beam(h(d, y0), h(d, y1), 0.025, col.galv, PLAIN);
+    const g0 = add(GATE, mul(n, -0.08)), g1 = add(g0, mul(u3, 1.75));
+    NB.quad([[g0[0], FL + 0.1, g0[1]], [g1[0], FL + 0.1, g1[1]], [g1[0], FL + 1.3, g1[1]], [g0[0], FL + 1.3, g0[1]]], L('#3c4044'), 1, [[0, 0], [1.75, 0], [1.75, 1.2], [0, 1.2]], 1.2, null);
+  }
   {
     // deck over the home dugout (the roof the first rows sit behind)
     const o0 = bowl.off(0), o1 = bowl.off(BOWL.d0 + 4 * BOWL.depth);
@@ -528,7 +553,7 @@ export async function build(ctx) {
   // First-base bleachers (aluminium, uncovered, 14 rows) over the visitors' dugout, along Ferst Drive.
   const bLine = [BLa, BLb];
   const BL = { rows: 14, d0: 3.6, depth: 0.85, lastDepth: 1.1, y0: FL + 2.85, rise: 0.4, yFront: FL + 2.45, style: 1, bench: detail > 0.5,
-    treadC: col.alu, riserC: L('#6d7176'), capC: col.alu, capK: TRUSS, backC: col.brick, backK: BRICK, id: 'bleachers', backTop: FL + 3.5, rail: 1.1 };
+    treadC: col.alu, riserC: L('#6d7176'), capC: col.alu, capK: TRUSS, backC: col.brick, backK: BRICK, id: 'bleachers', backTop: FL + 3.5, rail: 1.1, seats: 14 };
   const bl = stand(bLine, BL);
   {
     // Seen from Ferst Drive: a brick plinth, then the open steel frame (see-through) with the dark underside of the
@@ -649,7 +674,7 @@ export async function build(ctx) {
   // ---------------------------------------------------------------- outfield: videoboard, batter's eye, sheds
   {
     // Videoboard (2018): 36 x 31.5 ft on two black posts behind the left-centre wall, facing home.
-    const c = [285.0, -407.5], f = dirB(213), right = [f[1], -f[0]], g = hP(c);
+    const c = BOARD, f = unit(sub(H, c)), right = [f[1], -f[0]], g = hP(c);
     const yb = g + 5.0, yt = yb + 9.6, hw = 5.5;
     const fc = c, bc = add(c, mul(f, -0.9));
     const corners = (cc) => [add(cc, mul(right, -hw)), add(cc, mul(right, hw))];
@@ -664,28 +689,34 @@ export async function build(ctx) {
     const [u0, v0, u1, v1] = uvOf(R.screen), sc = add(fc, mul(f, 0.03));
     const la = add(sc, mul(right, -5.2)), lb = add(sc, mul(right, 5.2)), ly0 = yb + 1.2, ly1 = yb + 9.43;
     B.quad([[la[0], ly0, la[1]], [lb[0], ly0, lb[1]], [lb[0], ly1, lb[1]], [la[0], ly1, la[1]]], col.black, SCREEN, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], 0, [f[0], 0, f[1]]);
+    PARK.board = { x: sc[0], y: (ly0 + ly1) / 2, z: sc[1], yaw: Math.atan2(f[0], -f[1]), w: 10.4, h: ly1 - ly0 };
     textQ(fc, yb + 0.62, f, 0.85, 'park', 0, col.black, 0.03);
     for (const sgn of [-1, 1]) {
       const p = add(add(c, mul(right, sgn * 3.3)), mul(f, -1.4));
       prism(rect(p, right, 0.28, 0.28), g - 0.5, yt - 0.5, col.black, PLAIN, col.black, PLAIN);
       addC(rect(p, right, 0.3, 0.3), yt, g - 1, 'board', false);
     }
-    // Batter's eye (OSM w43332683): a dark green screen block square to home, ~9 m tall.
-    const eye = [[328.2, -383.4], [321.5, -377.1], [309.0, -390.8], [315.8, -397.0]];
-    const ge = Math.min(...eye.map(hP));
-    prism(eye, ge - 0.5, ge + 9.0, col.eye, PLAIN, col.eyeTop, PLAIN);
-    addC(eye, ge + 9, ge - 1, 'eye', true);
-    // Two small grounds sheds beyond the right-centre wall (OSM w43332684, w43332685), low and green.
-    for (const ring of [[[325.1, -372.8], [322.8, -375.1], [326.9, -378.9], [329.3, -376.3]], [[330.9, -406.5], [331.1, -396.9], [326.1, -401.7], [324.8, -401.7], [324.9, -406.6]]]) {
+    // Batter's eye: a flat screen close behind the diagonal wall, four times as high as the wall, nine upright panels
+    // with thin dark joints (the photo from behind home, April 2023).
+    {
+      const u = unit(sub(WALL[6], WALL[5])), n = outN(WALL[5], WALL[6]), at = (s, d) => add(add(WALL[5], mul(u, s)), mul(n, d)), s0 = 19, w = 22.4 / 9;
+      const eye = [at(s0, 0.48), at(s0 + 22.4, 0.48), at(s0 + 22.4, 0.85), at(s0, 0.85)], ge = Math.min(...eye.map(hP));
+      prism(eye, ge - 0.5, FL + 9.7, col.eyeTop, PLAIN, col.eyeTop, PLAIN);
+      for (let i = 0; i < 9; i++) vq(at(s0 + i * w + 0.04, 0.45), at(s0 + (i + 1) * w - 0.04, 0.45), FL + 1, FL + 1, FL + 9.7, FL + 9.7, mul3(col.eye, 0.94 + 0.12 * ((i * 4) % 9) / 8), PLAIN, mul(n, -1));
+      addC(eye, FL + 9.7, ge - 1, 'eye', false);
+    }
+    // The low building behind it, and two small grounds sheds beyond the right-centre wall (OSM w43332684, w43332685), low and green.
+    for (const ring of [SHOP, [[325.1, -372.8], [322.8, -375.1], [326.9, -378.9], [329.3, -376.3]], [[330.9, -406.5], [331.1, -396.9], [326.1, -401.7], [324.8, -401.7], [324.9, -406.6]]]) {
       const gs = Math.min(...ring.map(hP));
-      prism(ring, gs - 0.4, gs + 3.6, col.shed, PLAIN, col.shedRoof, PLAIN);
-      addC(ring, gs + 3.6, gs - 1, 'shed', true);
+      const h = ring === SHOP ? 5 : 3.6;
+      prism(ring, gs - 0.4, gs + h, col.shed, PLAIN, col.shedRoof, PLAIN);
+      addC(ring, gs + h, gs - 1, 'shed', true);
     }
   }
 
   // ---------------------------------------------------------------- Leyland cypress screen along Fowler Street
   // Two staggered rows of tall, dark, pointed cypresses (13-15 m) behind the right- and centre-field wall: each tree
-  // is two stacked eight-sided cones. The first row skips the grounds shed and the batter's eye.
+  // is two stacked eight-sided cones. The first row skips the grounds shed and the low building.
   {
     const rowC = (x, z0, z1, skip) => {
       for (let z = z0; z >= z1; z -= 4.2) {
@@ -745,7 +776,7 @@ export async function build(ctx) {
   const T = add(H, mul(CFD, 52));
   const halos = [];
   for (const p of LIGHTS) {
-    const g = hP(p), topY = g + 27;
+    const g = hP(p), topY = g + p[2];
     cyl(p[0], p[1], g - 0.4, g + 0.9, 0.85, 0.85, 8, col.concD, CONC);
     cyl(p[0], p[1], g + 0.9, topY - 2, 0.42, 0.24, 8, col.galv, PLAIN);
     const f = unit(sub(T, p)), right = [f[1], -f[0]];
@@ -822,7 +853,7 @@ export async function build(ctx) {
   // ---------------------------------------------------------------- netting and chain-link (see-through mesh)
   {
     const netTop = FL + 15.0;
-    const nl = [add(WALL[2], mul(u3, 20.5)), WALL[2], WALL[1], WALL[0], onFirst(247.0)];
+    const nl = [add(WALL[2], mul(u3, 18.85)), WALL[2], WALL[1], WALL[0], onFirst(247.0)];
     const masts = [];
     let s = 0;
     for (let i = 0; i < nl.length - 1; i++) {
@@ -849,7 +880,7 @@ export async function build(ctx) {
       const n = outN(a0, b0), a = add(a0, mul(n, 0.12)), b = add(b0, mul(n, 0.12)), l = len(sub(b, a));
       NB.quad([[a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y0 + h, b[1]], [a[0], y0 + h, a[1]]], L('#3c4044'), 1, [[0, 0], [l, 0], [l, h], [0, h]], h, null);
     };
-    link(add(WALL[2], mul(u3, 20.5)), SN, FL + 1.1, 1.5);
+    link(GATE, SN, FL + 1.1, 1.5);
     link(WALL[7], onFirst(292), FL + 1.1, 1.5);
     link(onFirst(288), BLb, FL + 1.1, 1.5);
   }
@@ -938,8 +969,8 @@ emissive = vec3(1.0, 0.9, 0.74) * gl * uNight;`,
   // Nothing random grows inside the park or on the Brock facility's footprint.
   const area = ctx.world.areas.find((a) => a.id === 'w1353552290');
   if (area) ctx.treeless.push(area.ring);
-  ctx.treeless.push(ringF(offsetRing(WALL, 3)), ringF([[168, -351], [182, -351], [182, -329], [168, -329]]), ringF(offsetRing(GATE_PLAZA, 4)),ringF(rect([285, -407.5], dirB(213), 2.5, 7)),
-    ringF(offsetRing([[328.2, -383.4], [321.5, -377.1], [309.0, -390.8], [315.8, -397.0]], 2)),
+  ctx.treeless.push(ringF(offsetRing(WALL, 3)), ringF([[168, -351], [182, -351], [182, -329], [168, -329]]), ringF(offsetRing(GATE_PLAZA, 4)),ringF(rect(BOARD, dirB(216), 2.5, 7)),
+    ringF(offsetRing(SHOP, 2)),
     ringF([[281.5, -400.6], [292.5, -396.7], [319.3, -363.0], [321.0, -376.0], [309.0, -391.0], [300.0, -401.0]]),
     ringF([[319.0, -286.0], [332.0, -286.0], [332.0, -401.0], [319.0, -401.0]]));
   if (brock) ctx.treeless.push(brock.ring);
@@ -994,22 +1025,24 @@ if (k < 0.5) {
   // Bermuda grass mown in a 15 ft checkerboard square to the foul lines
   float chk = mod(floor(a / 4.572) + floor(b / 4.572), 2.0);
   vec3 c = mix(uGrassA, uGrassB, chk * mix(0.55, 1.0, near)) * (0.93 + 0.1 * vnoise(P.xz * 0.27) + 0.04 * vnoise(P.xz * 3.1) * near);
-  // infield skin: the 95 ft arc from the mound, the grass square inside the bases, the 13 ft home circle
+  // infield skin: the 95 ft arc from the mound, the grass square inside the bases with clay round each of them, the 15 ft home circle
   vec2 ab = vec2(a, b);
   float dm = length(ab - vec2(13.04)), dh = length(ab);
   float arc = 1.0 - smoothstep(28.96 - aa, 28.96 + aa, dm);
   float fairish = inside(a, -0.91, 500.0, aa) * inside(b, -0.91, 500.0, aa);
   float sq = inside(a, 0.91, 26.52, aa) * inside(b, 0.91, 26.52, aa);
-  float homeC = 1.0 - smoothstep(3.96 - aa, 3.96 + aa, dh);
+  sq *= smoothstep(3.96 - aa, 3.96 + aa, min(min(length(ab - vec2(27.43, 0.0)), length(ab - vec2(0.0, 27.43))), length(ab - vec2(27.43))));
+  float homeC = 1.0 - smoothstep(4.57 - aa, 4.57 + aa, dh);
   float skin = max(arc * fairish * (1.0 - sq), homeC);
   vec3 clay = uClay * (0.9 + 0.12 * vnoise(P.xz * 1.7) + 0.05 * vnoise(P.xz * 9.0) * near);
   c = mix(c, clay, skin);
-  // on-deck circles in foul ground by each dugout
-  float od = 1.0 - smoothstep(0.76 - aa, 0.76 + aa, min(length(ab - vec2(15.0, -8.0)), length(ab - vec2(-8.0, 15.0))));
   // warning track all round, and the home bullpen in left-field foul ground
   float trk = 1.0 - smoothstep(4.6 - aa, 4.6 + aa, dw);
   float pen = inside(a, 72.0, 500.0, aa) * inside(b, -30.0, -1.0, aa);
-  c = mix(c, uTrack * (0.9 + 0.14 * vnoise(P.xz * 1.3)), max(max(trk, pen), od));
+  c = mix(c, uTrack * (0.9 + 0.14 * vnoise(P.xz * 1.3)), max(trk, pen));
+  // on-deck circles on the track by each dugout: a pale mat with a ring
+  float od = min(length(ab - vec2(14.5, -7.9)), length(ab - vec2(-12.7, 14.5)));
+  c = mix(c, vec3(0.5, 0.36, 0.27) * (1.0 - 0.45 * thin(abs(od - 0.62), 0.03, aa)), 1.0 - smoothstep(0.76 - aa, 0.76 + aa, od));
   // mounds: the game mound and the two bullpen mounds
   float mound = 1.0 - smoothstep(2.74 - aa, 2.74 + aa, dm);
   float pm = (1.0 - smoothstep(2.2 - aa, 2.2 + aa, min(length(ab - vec2(93.0, -3.2)), length(ab - vec2(93.0, -6.6))))) * pen;
@@ -1033,7 +1066,7 @@ if (k < 0.5) {
   flood = 0.9;
 } else if (k < 1.5) {
   albedo = vColor * (0.93 + 0.1 * vnoise(P.xz * 0.7 + P.y * 1.3));
-  flood = 0.12;
+  flood = length(P.xz - uH - 15.0 * (uLd + uRd)) < 20.0 ? 0.9 : 0.12;   // the bases are lit like the field
 } else if (k < 2.5) {
   albedo = brickTex(vK.yz, vColor);
   flood = 0.18;
