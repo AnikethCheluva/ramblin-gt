@@ -61,9 +61,9 @@ function cut(p, f) {
 }
 
 let shared = null;   // one material for both landmarks
-export function writer(ctx, key) {
+export function writer(ctx, key, mats) {   // mats: { mat, fence } of another place (src/eastside/tunnel_paint.js)
   const { look, collide } = ctx, T = ctx.terrain, H = T.heightAt;
-  shared ||= paint(look);
+  mats ||= shared ||= paint(look);
   const P = [], N = [], C = [], A = [], I = [], cols = new Map(), F = { P: [], N: [], A: [], I: [] };
   const col = (h) => { let c = cols.get(h); if (!c) { c = look.lin(h); cols.set(h, c = [c.r, c.g, c.b]); } return c; };
   let nv = 0, ids = 0;
@@ -81,15 +81,15 @@ export function writer(ctx, key) {
     },
     tri(a, b, c, colour, k = 0, p = 0) { const n = normal(a, b, c); if (!n) return; const q = col(colour), i = vert(a, n, q, a[0], a[2], k, p); vert(b, n, q, b[0], b[2], k, p); vert(c, n, q, c[0], c[2], k, p); I.push(i, i + 1, i + 2); },
     // A wall along the line L, outside on its side (dz, -dx): a ring with positive area has its outside out.
-    // lo, hi: heights (number, list or function(x, z, i)); out / outHi: metres moved outward at the foot / top; top: another line for the top.
+    // lo, hi: heights (number, list or function(x, z, i)); out / outHi: metres moved outward at the foot / top; top: another line for the top; mirror: u grows to the right as seen from outside.
     wall(L, lo, hi, colour, k = 0, o = {}) {
       const n = L.length, no = L.map((_, i) => { const a = L[Math.max(0, i - 1)], b = L[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[1] - a[1]) / l, 0, -(b[0] - a[0]) / l]; });
-      let s = o.u0 || 0; const v0 = o.v0 || 0, e = o.out || 0, f = o.outHi ?? e, M = o.top || L;
+      let s = o.u0 || 0; const m = o.mirror ? -1 : 1, v0 = o.v0 || 0, e = o.out || 0, f = o.outHi ?? e, M = o.top || L;
       for (let i = 0; i < n - 1; i++) {
         const p = L[i], q = L[i + 1], l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l < 1e-4) continue;
         const d = [(q[1] - p[1]) / l, 0, -(q[0] - p[0]) / l], np = o.round ? no[i] : d, nq = o.round ? no[i + 1] : d, y0 = num(lo, p, i), y1 = num(lo, q, i + 1), y2 = num(hi, q, i + 1), y3 = num(hi, p, i), mp = M[i], mq = M[i + 1];
         W.quad([q[0] + nq[0] * e, y1, q[1] + nq[2] * e], [p[0] + np[0] * e, y0, p[1] + np[2] * e], [mp[0] + np[0] * f, y3, mp[1] + np[2] * f], [mq[0] + nq[0] * f, y2, mq[1] + nq[2] * f], colour, k,
-          { p: o.p, t: [[s + l, y1 - v0], [s, y0 - v0], [s, y3 - v0], [s + l, y2 - v0]], nn: o.round && !o.top ? [nq, np, np, nq] : null });
+          { p: o.p, t: [[m * (s + l), y1 - v0], [m * s, y0 - v0], [m * s, y3 - v0], [m * (s + l), y2 - v0]], nn: o.round && !o.top ? [nq, np, np, nq] : null });
         s += l;
       }
     },
@@ -156,26 +156,27 @@ export function writer(ctx, key) {
     hedge(L, w, h, colour, y = H) { const a = offset(L, w / 2), b = offset(L, -w / 2), n = L.length; W.bar(L, w, (x, z) => y(x, z) - .2, (x, z) => y(x, z) + h, colour, K.LEAF, { lidK: K.LEAF }); for (let i = 0; i < n - 1; i++) W.solid([a[i], a[i + 1], b[i + 1], b[i]], y(...L[i]) + h, y(...L[i]) - 1, { walkable: false }); },
     solid(R, top, bottom, o) { collide.addPolygon(Float32Array.from(orient(R).flat()), { top, bottom, id: `${key}:${ids++}`, ...o }); },
     solidBar(L, t, top, bottom, o) { for (let i = 0; i < L.length - 1; i++) { const a = offset([L[i], L[i + 1]], t / 2), b = offset([L[i], L[i + 1]], -t / 2), m = [(L[i][0] + L[i + 1][0]) / 2, (L[i][1] + L[i + 1][1]) / 2]; W.solid([a[0], a[1], b[1], b[0]], num(top, m, i), num(bottom, m, i), { walkable: false, ...o }); } },
-    // black iron fence, h high, seen from both sides
-    fence(L, h, y = H) {
+    // black iron fence, h high, seen from both sides; o: z the number the shader gets instead of h, post their colour (null: none), solid
+    fence(L, h, y = H, o = {}) {
+      const z = o.z ?? h;
       for (let i = 0; i < L.length - 1; i++) {
         const l = Math.hypot(L[i + 1][0] - L[i][0], L[i + 1][1] - L[i][1]), n = Math.ceil(l / 4);
         for (let k = 0; k < n; k++) {
           const a = [lerp(L[i][0], L[i + 1][0], k / n), lerp(L[i][1], L[i + 1][1], k / n)], b = [lerp(L[i][0], L[i + 1][0], (k + 1) / n), lerp(L[i][1], L[i + 1][1], (k + 1) / n)], nx = (b[1] - a[1]) / l * n, nz = -(b[0] - a[0]) / l * n, ya = y(...a), yb = y(...b);
-          for (const s of [1, -1]) { const q = F.P.length / 3; F.P.push(a[0], ya, a[1], b[0], yb, b[1], b[0], yb + h, b[1], a[0], ya + h, a[1]); for (let e = 0; e < 4; e++) F.N.push(nx * s, 0, nz * s); F.A.push(0, 0, h, l / n, 0, h, l / n, h, h, 0, h, h); s > 0 ? F.I.push(q, q + 2, q + 1, q, q + 3, q + 2) : F.I.push(q, q + 1, q + 2, q, q + 2, q + 3); }
-          W.post(a[0], a[1], .07, ya - .3, ya + h + .08, '#15171a');
+          for (const s of [1, -1]) { const q = F.P.length / 3; F.P.push(a[0], ya, a[1], b[0], yb, b[1], b[0], yb + h, b[1], a[0], ya + h, a[1]); for (let e = 0; e < 4; e++) F.N.push(nx * s, 0, nz * s); F.A.push(0, 0, z, l / n, 0, z, l / n, h, z, 0, h, z); s > 0 ? F.I.push(q, q + 2, q + 1, q, q + 3, q + 2) : F.I.push(q, q + 1, q + 2, q, q + 2, q + 3); }
+          if (o.post !== null) W.post(a[0], a[1], .07, ya - .3, ya + h + .08, o.post || '#15171a');
         }
       }
-      W.solidBar(L, .1, (x, z) => y(x, z) + h, (x, z) => y(x, z) - 1.5);
+      if (o.solid !== false) W.solidBar(L, .1, (x, z) => y(x, z) + h, (x, z) => y(x, z) - 1.5);
     },
     async breathe() { if (ctx.due?.()) await ctx.rest(); },
     finish() {
       const g = new THREE.Group(), geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); geo.setAttribute('aT', new THREE.Float32BufferAttribute(A, 4)); geo.setIndex(I);
-      const m = new THREE.Mesh(geo, shared.mat); m.name = key; g.add(m); ctx.castShadow(m);
+      const m = new THREE.Mesh(geo, mats.mat); m.name = key; g.add(m); ctx.castShadow(m);
       if (F.I.length) {
         const f = new THREE.BufferGeometry(); f.setAttribute('position', new THREE.Float32BufferAttribute(F.P, 3)); f.setAttribute('normal', new THREE.Float32BufferAttribute(F.N, 3)); f.setAttribute('aF', new THREE.Float32BufferAttribute(F.A, 3)); f.setIndex(F.I);
-        const q = new THREE.Mesh(f, shared.fence); q.name = `${key}:fence`; g.add(q);
+        const q = new THREE.Mesh(f, mats.fence); q.name = `${key}:fence`; g.add(q);
       }
       return g;
     },

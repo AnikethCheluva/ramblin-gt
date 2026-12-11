@@ -112,7 +112,13 @@ How the frame stays inside them (main.js, `src/core/share.js`, `src/core/shadow.
 - `yaw` is a compass heading in radians: 0 = facing north (-z), pi/2 = east (+x). Facing vector =
   `(sin(yaw), 0, -cos(yaw))`. Models are built facing -z (north) at rest; place them with `object.rotation.y = -yaw`.
 - Ground height: `ctx.heightAt(x, z)` (terrain only) or `ctx.collide.groundAt(x, z, y)` (terrain, roofs, decks).
-- The terrain grid is 5 m and spans x −2400..3680, z −2720..2640 (east and north to Piedmont Park and the BeltLine); read
+- The detailed regions (`RECTS` in `src/regions/rects.js`: 0 downtown, 1 the east side with Krog Street, Ponce, the Fourth Ward
+  Park and the BeltLine) load while you play. The engine is `src/regions/regions.js`, what is special about one is in
+  `downtown.js` and `eastside.js`; `ctx.downtown` and `ctx.eastside` hold their state. ground.js and buildings.js run again for
+  each with `ctx.region` set: a new street rule there holds in every region. Only downtown has `region.decks`.
+  A street that crosses the east side's edge is drawn on both sides of it: `src/regions/seam.js` gives the region the campus' line and
+  width there. outer_roads.js must not read the region's ground (`ground.ownAt`), or the strips depend on what loaded first.
+- The terrain grid is 5 m and spans x −2400..4280, z −2720..2640 (the data ends at x 3680, data.js widens it for the east side); read
   `ctx.terrain.x0 / z0 / xMax / zMax`, never hard-code ±2400. OSM outer data still stops at ±2.4 km.
 - `ctx.terrain.gridGeometry(i0, j0, i1, j1, step)` builds meshes that match
   `heightAt` exactly (vertex (i, j) is at x = x0 + i*dx, z = z0 + j*dx). `ctx.terrain.ringStats(ring)` gives

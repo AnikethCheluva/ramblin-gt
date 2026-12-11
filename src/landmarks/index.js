@@ -59,6 +59,7 @@ export const LANDMARKS = [
   { key: 'wm_king_plow', load: () => import('./wm_king_plow.js') },
   { key: 'atlantic_station', load: () => import('./atlantic_station.js') },
   { key: 'beltline', load: () => import('./beltline.js') },
+  { key: 'beltline_ne', load: () => import('./beltline_ne.js') },
   { key: 'ponce_krog', load: () => import('./ponce_krog.js') },
   { key: 'piedmont_park', load: () => import('./piedmont_park.js') },
   { key: 'scc', load: () => import('./scc.js') },

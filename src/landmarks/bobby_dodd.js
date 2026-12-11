@@ -1204,6 +1204,7 @@ function makeFieldTexture(THREE, aniso) {
   tex.colorSpace = THREE.NoColorSpace;
   tex.anisotropy = aniso;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.userData.fine = true;
   return tex;
 }
 

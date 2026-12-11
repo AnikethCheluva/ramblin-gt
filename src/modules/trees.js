@@ -11,7 +11,7 @@
 //   bike racks. Every lamp goes into the lamp map (U.uLampMap), from which look.js lights all that stands near it.
 import * as THREE from 'three';
 import { inRing } from '../ui/places.js';
-import { RECT } from '../regions/downtown.data.js';
+import { inside, regionOf } from '../regions/rects.js';
 import { createView } from '../core/view.js';
 
 const TAU = Math.PI * 2;
@@ -181,13 +181,12 @@ float leafCut() {   // alpha threshold that relaxes on far mips so crowns keep t
   return 0.5 - 0.05 * clamp(log2(max(max(t.x, t.y), 1.0)), 0.0, 5.0);
 }`;
 
-const inRect = (x, z) => x > RECT[0] && x < RECT[2] && z > RECT[1] && z < RECT[3];
 const OAK = 0, MAG = 1, CREPE = 2, PINE = 3;
 const K_LAWN = 2, K_WOOD = 3, K_PATH = 8, K_ROAD = 9, K_PAVED = 10, K_WATER = 11, K_BLDG = 12;
 const F_CAMPUS = 16, F_HOME = 32, F_URBAN = 64, F_OPEN = 128;   // F_OPEN: sports lawns and quads stay open
 
 // Where every tree and piece of street furniture stands, and what lies on the ground there. Run once for the campus and
-// the city, and again for downtown (ctx.region) on its own world, in small steps: `if (due()) await ctx.rest()`.
+// the city, and again for each region (ctx.region) on its own world, in small steps: `if (due()) await ctx.rest()`.
 export async function place(ctx) {
   const { world, region, due = () => false } = ctx;
   // ================================================================ cover rasters and distance fields
@@ -252,7 +251,7 @@ export async function place(ctx) {
     }
   }
   const AREA_K = { wood: K_WOOD, grass: K_LAWN, water: K_WATER, plaza: K_PAVED, parking: K_PAVED, pitch: K_PAVED, track: K_PAVED, stadium: K_PAVED, bridge: K_PAVED, sand: K_PAVED, playground: K_PAVED, sports: K_PAVED, dirt: K_PAVED };
-  const AREA_F = { campus: region ? F_URBAN : F_CAMPUS, lu_residential: F_HOME, lu_commercial: F_URBAN, lu_retail: F_URBAN, lu_industrial: F_URBAN, lu_railway: F_URBAN, lu_garages: F_URBAN };
+  const AREA_F = { campus: region?.urban ? F_URBAN : F_CAMPUS, lu_residential: F_HOME, lu_commercial: F_URBAN, lu_retail: F_URBAN, lu_industrial: F_URBAN, lu_railway: F_URBAN, lu_garages: F_URBAN };
   for (const r of world.campus) fillPoly([r], setF(F_CAMPUS));
   for (const a of world.areas) {
     const rings = a.holes ? [a.ring, ...a.holes] : [a.ring];
@@ -424,13 +423,15 @@ export async function place(ctx) {
   // Highland Ave) a tree stays on the ground, so plain bridge decks do not count.
   const tx = [], tz = [], tsp = [], tsc = [], ty = [], th = [];   // th: the stretch in height, where it was measured
   const lids = (ctx.ground?.decks || []).filter((d) => d.kind === 'lid');
-  const deckY = (x, z) => (region && region.decks.on(x, z) ? region.decks.over(x, z) : NaN);   // downtown's plazas and viaducts
+  const deckY = (x, z) => (region?.decks?.on(x, z) ? region.decks.over(x, z) : NaN);   // downtown's plazas and viaducts
   const lidY = (x, z) => { for (const d of lids) if (inRing(d.ring, x, z)) return d.heightAt(x, z); return NaN; };
+  // Beside a bridge of the east side a trunk stands in its abutment.
+  const bridges = region && !region.urban ? (ctx.ground?.decks || []).filter((d) => d.kind === 'bridge' && !d.plank) : [], atBridge = (x, z) => bridges.some((d) => [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].some(([a, b]) => inRing(d.ring, x + a, z + b)));
   // A tree of the lidar, h metres tall with a crown of radius r: the species whose shape is nearest, stretched to fit.
   const SHAPE = [[7.5, 16.5], [4.6, 14], [3, 6.8], [4, 25]];   // crown radius and height at scale 1, as SPEC
   function grow(x, z, h, r) {
     const o = offRoad(x, z, 0.9, 1.1);   // narrow streets are driven to the kerb
-    if (!o || treeless(o[0], o[1]) || (clsAt(o[0], o[1]) & 15) >= K_WATER || !roomFor(o[0], o[1], Math.min(1.5, r * 0.6))) return;
+    if (!o || atBridge(o[0], o[1]) || treeless(o[0], o[1]) || (clsAt(o[0], o[1]) & 15) >= K_WATER || !roomFor(o[0], o[1], Math.min(1.5, r * 0.6))) return;
     [x, z] = o;
     const off = (k) => Math.abs(Math.log((h / r) / (SHAPE[k][1] / SHAPE[k][0]))) + (k === PINE ? (h > 14 ? 0.8 : 9) : k === MAG ? 0.25 : 0) + (k === CREPE ? h > 9 ? 2 : 0 : h < 5 ? 1 : 0) + 0.3 * hash(x, z, 11 + k);
     const sp = [0, 1, 2, 3].reduce((a, k) => (off(k) < off(a) ? k : a));
@@ -439,7 +440,7 @@ export async function place(ctx) {
     tx.push(x); tz.push(z); tsp.push(sp); tsc.push(s); ty.push(deckY(x, z)); th[tx.length - 1] = clamp(h / SHAPE[sp][1], 0.6 * s, 1.8 * s);
   }
   function plant(x, z, mix, mapped = false, grate = false) {   // grate: a street tree in a paved sidewalk
-    if (world.grown && !mapped && z > 950) return false;   // nothing made up where every tree was measured
+    if (world.grown && !mapped && (z > 950 || !region.urban)) return false;   // nothing made up where every tree was measured
     [x, z] = offStrip(x, z);
     if (treeless(x, z) || !Number.isNaN(lidY(x, z))) return false;   // generic trees would stand under a lid, at the terrain
     let h = hash(x, z, 11), sp = 0;
@@ -573,8 +574,8 @@ export async function place(ctx) {
         const ox = x - uz * s * (hw + 1.0), oz = z + ux * s * (hw + 1.0);
         if (!cityZone(ox, oz) || clsAt(ox, oz) & F_CAMPUS || !furnOk(ox, oz) || treeless(ox, oz) || !lampRoom(ox, oz) || nearLandmarkLamp(ox, oz)) return;
         // Downtown's posts by street, read from photographs of 2024: black lanterns, black teardrops, plain masts on the viaducts.
-        const type = !region || region.decks.on(x, z) ? 'street' : /^(Marietta|Ivan Allen|Peters|Walker|Nelson)/.test(r.name) ? 'lamp' : /^(Peachtree Street|Centennial Olympic|Baker|Edgewood)/.test(r.name) ? 'tear' : 'street';
-        putProp(type, ox, oz, Math.atan2(uz * s, ux * s), region && r.low ? region.decks.low(x, z) : ctx.heightAt(x, z));   // the arm reaches out over the street
+        const type = !region?.urban || region.decks.on(x, z) ? 'street' : /^(Marietta|Ivan Allen|Peters|Walker|Nelson)/.test(r.name) ? 'lamp' : /^(Peachtree Street|Centennial Olympic|Baker|Edgewood)/.test(r.name) ? 'tear' : 'street';
+        putProp(type, ox, oz, Math.atan2(uz * s, ux * s), region?.decks && r.low ? region.decks.low(x, z) : ctx.heightAt(x, z));   // the arm reaches out over the street
       });
     }
   }
@@ -607,7 +608,7 @@ export async function place(ctx) {
     const p = r.pts, hw = r.width / 2;
     // Midtown and Tech Square sidewalks are paved to the building line: street trees stand in grates every 9 m
     // (research/tech_square.md "Street character"), 1.6 m behind the kerb.
-    if (cover && /^(primary|secondary|tertiary)$/.test(r.kind) && (region || Math.min(p[0], p[p.length - 2]) > 640 && Math.max(p[0], p[p.length - 2]) < 1300)) {
+    if (cover && /^(primary|secondary|tertiary)$/.test(r.kind) && (region ? region.urban : Math.min(p[0], p[p.length - 2]) > 640 && Math.max(p[0], p[p.length - 2]) < 1300)) {
       along(p, hash(p[0], p[1], 7) * 9, () => 9, (x, z, ux, uz) => {
         for (const s of [1, -1]) {
           const ox = x - uz * s * (hw + 1.6), oz = z + ux * s * (hw + 1.6);
@@ -654,7 +655,7 @@ export async function place(ctx) {
       const gi = i + oi, gj = j + oj, hi = gi + io, hj = gj + jo, r = hash(hi, hj, 33) / a;
       if (r > 0.25 || r >= pMax(c, kk)) continue;   // the 0.25 cap is the old cut (dense woods); hash / 4 never reaches it
       const x = X0 + (gi + hash(hi, hj, 31)) * G.c, z = Z0 + (gj + hash(hi, hj, 32)) * G.c;
-      if ((G === FINE) !== (gridAt(x, z) === FINE)) continue;
+      if ((G === FINE) !== (gridAt(x, z) === FINE) || (world.outer && x > world.outer[2])) continue;   // (the last 600 m in the east are blank until the region is in)
       let p, mix;
       if (kk === K_WOOD) { p = 0.165 * (0.4 + 1.2 * noise(x / 30, z / 30)); mix = MIX.wood; }
       else if (kk === K_LAWN) {
@@ -677,8 +678,8 @@ export async function init(ctx) {
   const { look, camera } = ctx;
   const lin = look.lin;
   const P0 = await place(ctx), { PROPS, cover, cellOf } = P0;
-  let P1 = null;   // downtown's, once it is there (extend)
-  const on = (x, z) => (P1 && inRect(x, z) ? P1 : P0);
+  const own = [];   // the regions', once they are there (extend)
+  const on = (x, z) => own[regionOf(x, z)] || P0;
   const clsAt = (x, z) => on(x, z).clsAt(x, z), onHard = (x, z, m, car) => on(x, z).onHard(x, z, m, car), ringsAt = (x, z) => on(x, z).ringsAt(x, z), gridAt = (x, z) => on(x, z).gridAt(x, z);
   const treeless = (x, z) => ringsAt(x, z).length > 0;
 
@@ -1496,14 +1497,14 @@ export async function init(ctx) {
     }
     return false;
   }
-  // Read-only positions for other modules. extend(rctx): downtown's trees and furniture take the place of the far ones
+  // Read-only positions for other modules. extend(rctx): a region's trees and furniture take the place of the far ones
   // that stood there (the same meshes draw them: no more calls), in small steps; show() puts them in the picture.
   ctx.trees = { count: n, x: TX, y: TY, z: TZ, species: TS, props: PROPS, pushOut, async extend(rctx) {
-    const P = await place(rctx), keep = P.tx.map((x, i) => inRect(x, P.tz[i]));
+    const { n: rn, rect } = rctx.region, inRect = (x, z) => inside(rect, x, z), P = await place(rctx), keep = P.tx.map((x, i) => inRect(x, P.tz[i]));
     P.th.length = P.tx.length;
     for (const k of ['tx', 'tz', 'tsp', 'tsc', 'ty', 'th']) { const a = P[k].filter((_, i) => keep[i]); P[k].length = 0; for (const v of a) P[k].push(v); }
     return async () => {
-      P1 = P;
+      own[rn] = P;
       addTrees(P, inRect);
       if (rctx.due()) await rctx.rest();
       const g = farGeo();
@@ -1512,7 +1513,7 @@ export async function init(ctx) {
       if (rctx.due()) await rctx.rest();
       for (const k in PROPS) {
         const l = PROPS[k], a = [];
-        for (const [L, inside] of [[l, false], [P.PROPS[k], true]]) for (let i = 0; i < L.length; i += 4) if (inRect(L[i], L[i + 2]) === inside) a.push(L[i], L[i + 1], L[i + 2], L[i + 3]);
+        for (const [L, its] of [[l, false], [P.PROPS[k], true]]) for (let i = 0; i < L.length; i += 4) if (inRect(L[i], L[i + 2]) === its) a.push(L[i], L[i + 1], L[i + 2], L[i + 3]);
         l.length = 0; for (const v of a) l.push(v);
         propMat(k);
       }

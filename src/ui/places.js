@@ -21,12 +21,18 @@ const SORORITIES = new Set(['Alpha Chi Omega', 'Alpha Delta Chi', 'Alpha Delta P
 // Districts from the real streets, local metres [x0, z0, x1, z1].
 const TECH_SQUARE = [640, -400, 935, -50];   // Spring St to West Peachtree St, 4th St to 6th St
 const MIDTOWN = [650, -2720, 2760, 372];     // east of the Downtown Connector, north of North Avenue, to Monroe Dr
-// East-side neighbourhoods along the BeltLine (approximate boxes; the smallest box under a point wins).
+// East-side neighbourhoods (the city's, outlines simplified; the smallest place under a point wins). The Eastside Trail parts Midtown
+// and the Old Fourth Ward from the rest.
+const TRAIL = [2666, -813, 2764, -670, 2891, -454, 2957, -233, 3019, 100, 3046, 224, 3086, 360, 3125, 458, 3257, 652, 3389, 806, 3478, 970, 3489, 1157, 3450, 1292, 3350, 1430, 3101, 1658, 3002, 1884, 2967, 2095, 2946, 2242, 2979, 2340];
+const trail = (a, b) => TRAIL.slice(a * 2, b * 2 + 2), back = (a, b) => trail(a, b).reduce((o, v, i, t) => (i & 1 ? o : [v, t[i + 1], ...o]), []);
 const EAST_SIDE = [
-  ['Old Fourth Ward', [1400, 150, 3080, 2340]],      // Ponce de Leon Ave to Edgewood/DeKalb, Piedmont Ave to the BeltLine
-  ['Inman Park', [3080, 1530, 3680, 2470]],          // Freedom Pkwy to the rail line, east of the BeltLine and Krog St
-  ['Poncey-Highland', [3080, 150, 3680, 1530]],      // east of the BeltLine, Ponce de Leon Ave to Freedom Pkwy
-  ['Virginia-Highland', [2760, -2720, 3680, 150]],   // east of Monroe Dr, north of Ponce de Leon Ave
+  ['Midtown', [2400, -813, ...trail(0, 4), 3024, 130, 2400, 130]],                                          // to the trail, north of Ponce de Leon Ave
+  ['Old Fourth Ward', [1400, 130, 3024, 130, ...trail(5, 18), 1400, 2340]],                                // Piedmont Ave to the trail, down to DeKalb Ave
+  ['Virginia-Highland', [2760, -2720, 4280, -2720, 4280, 92, 3250, 92, 3110, 118, 3024, 130, ...back(0, 4)]],
+  ['Poncey-Highland', [3024, 130, 3110, 118, 3250, 92, 4280, 92, 4280, 600, 4145, 619, 3600, 900, 3489, 1130, ...back(5, 10)]],   // Ponce to Freedom Parkway
+  ['Inman Park', [3489, 1130, 3600, 900, 4145, 619, 4280, 600, 4280, 2360, 3100, 2360, ...back(11, 18)]],   // Freedom Parkway to the rail line
+  ['Cabbagetown', [2390, 2430, 3230, 2430, 3230, 2640, 2390, 2640]],                                       // south of the rail line, Boulevard to Pearl St
+  ['Reynoldstown', [3230, 2430, 4280, 2430, 4280, 2640, 3230, 2640]],                                      // and on to the east
 ];
 // West-side neighbourhoods (approximate street boxes). The OSM 'Atlantic Station' area is landuse (skipped below) and
 // Home Park has none. Points inside the GT campus polygon stay Georgia Tech (offCampus, see contains).
@@ -110,14 +116,14 @@ export function createPlaces(ctx) {
   const techSquare = boxPlace({ name: 'Tech Square', kind: 'district', important: true, sub: 'Midtown Atlanta', key: 'tech_square' }, TECH_SQUARE);
   const midtown = boxPlace({ name: 'Midtown', kind: 'district', important: true, sub: 'Atlanta, Georgia' }, MIDTOWN);
   list.push(techSquare, midtown);
-  for (const [name, box] of EAST_SIDE) list.push(boxPlace({ name, kind: 'district', important: true, sub: 'Atlanta, Georgia' }, box));
+  for (const [name, ring] of EAST_SIDE) list.push(polyPlace({ name, kind: 'district', important: true, sub: 'Atlanta, Georgia' }, [[Float32Array.from(ring)]]));
   for (const [name, box] of WEST_SIDE) list.push(boxPlace({ name, kind: 'district', important: true, sub: 'Atlanta, Georgia', offCampus: true }, box));
 
   // Named areas (lawns, fields, plazas...). On-campus green spaces and fields are important (banners).
   const areaByName = new Map();
   for (const a of W.areas) {
     if (!a.name || a.kind === 'campus' || a.kind === 'parking' || a.kind.startsWith('lu_')) continue;
-    const p = polyPlace({ name: a.name, kind: 'area' }, [[a.ring, ...(a.holes || [])]]);
+    const p = polyPlace({ name: a.name, kind: 'area', open: true }, [[a.ring, ...(a.holes || [])]]);
     p.important = IMPORTANT_AREAS.has(a.kind) && inCampus(p.cx, p.cz);
     p.sub = p.important ? 'Georgia Tech' : '';
     list.push(p);
@@ -145,11 +151,14 @@ export function createPlaces(ctx) {
   // Landmarks (call once they are built): their replaced OSM footprints, else their group's box, else a circle.
   const _box = new ctx.THREE.Box3();
   function addLandmarks() {
+    const gone = new Set([...ctx.landmarks.values()].flatMap((L) => L.meta?.replaces || []));   // far versions a region has taken the place of
     for (const [key, L] of ctx.landmarks) {
+      if (gone.has(key)) continue;
       const m = L.meta || {};
       const name = m.name || key, facts = Array.isArray(m.facts) && m.facts.length ? m.facts : null;
-      // Named parts without their own OSM ring (meta.names: [{ name, sub, ring: [x, z, ...] }]).
-      for (const n of m.names || []) list.push(polyPlace({ name: n.name, kind: 'building', sub: n.sub || '' }, [[new Float32Array(n.ring)]], 6));
+      // Named parts without their own OSM ring (meta.names: [{ name, sub, ring: [x, z, ...], open }]). open: a trail or a park, which
+      // streets run through: on one of them its name counts (ui.js, placeLines).
+      for (const n of m.names || []) list.push(polyPlace({ name: n.name, kind: 'building', sub: n.sub || '', open: n.open }, [[new Float32Array(n.ring)]], n.open ? 1 : 6));
       // Its buildings keep their own names (see the building loop); showName also labels the landmark itself.
       if (m.keepNames && key !== 'frat_row' && !m.showName) continue;
       if (key === 'tech_square' || key === 'frat_row') {

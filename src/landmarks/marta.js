@@ -20,7 +20,7 @@ const box = (x, z, r) => [x - r, z - r, x + r, z - r, x + r, z + r, x - r, z + r
 export const meta = {
   key: 'marta', name: 'MARTA stations', minor: true, keepNames: true, anchor: [1016, -713],
   osmIds: ['w269637571', 'w269637886', 'w230593407', 'w235006952', 'w235006968', 'w234939895', 'w269550509', 'w270470108', 'w270883921', 'w265352286',
-    'w270884092', 'w54032236', 'w1051522715'],   // Vine City's old platform roof, its posts on the rails; the freight track in the Pryor Street cut (src/marta/open.js has it) and a walk on its rim
+    'w270355840', 'w270884092', 'w54032236', 'w1051522715'],   // Inman Park's hall (src/marta/open.js draws its own over the tracks); Vine City's old platform roof, its posts on the rails; the freight track in the Pryor Street cut (src/marta/open.js has it) and a walk on its rim
   facts: ['Red, Gold, Blue and Green Lines', 'Real trains come every 5 to 6 minutes here, in the game every 2'],
   // places OpenStreetMap has no named building for, and Midtown's stair houses, whose names there are too long
   names: [['midtown', 998, -772.5, 5], ['midtown', 1031, -772.5, 5], ['arts_center', 913, -1602, 14], ['civic_center', 911, 910, 45], ['peachtree_center', 914, 1544, 14], ['peachtree_center', 884, 1612, 14], ['peachtree_center', 922, 1830, 16], ['peachtree_center', 880, 1845, 16],

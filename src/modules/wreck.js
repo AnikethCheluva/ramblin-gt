@@ -558,7 +558,7 @@ export async function init(ctx) {
   }
 
   // Tree trunks and street furniture, gathered from ctx.trees as upright circles [x, z, base y, radius] (benches and bike
-  // racks as two along their length) and bucketed on a grid: at boot, and again when downtown's take their place.
+  // racks as two along their length) and bucketed on a grid: at boot, and again when a region's take their place.
   // ponytail: one trunk radius for every species.
   let O = null, OG = null;
   function gather() {

@@ -805,7 +805,7 @@ if (kind == 1) {
 } else if (kind == 12) {
   // ---- sign panel: lettering from the canvas strip (row in vW.z)
   vec2 st = vec2(u, (1.0 - vW.z) * 0.5 + v * 0.5);
-  float a = textureLod(uSign, st, log2(max(max(au * 1024.0, av * 128.0), 1.0))).a;
+  float a = textureLod(uSign, st, log2(max(max(au, av * 0.125) * float(textureSize(uSign, 0).x), 1.0))).a;
   albedo = mix(vColor * (0.95 + 0.05 * vnoise(vWorld.xz * 3.0)), uInk, smoothstep(0.25, 0.75, a));
 } else if (kind == 13) {
   // ---- roof membrane with seams and stains

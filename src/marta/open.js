@@ -273,11 +273,15 @@ function georgiaState(M) {
     const [p] = M.path(3126, 3127); sign(M, 3128, b(p, 6.65), 35.2, 0.9, 'Georgia State', d < 0);
   }
 }
-function inmanPark(M) {   // 560 m beyond the last street one can stand in: trains stop inside its hall and are never seen to vanish
+function inmanPark(M) {   // the line's east end: trains stop inside its hall and are never seen to vanish
   const c = -gapAt(-325) / 2;
-  M.box(-364, -287, c - 13, c + 13, 35.6, 42.5, C.pale, CONC);
-  for (const d of [-1, 1]) { M.box(-364, -287, c + d * 12 - 0.5, c + d * 12 + 0.5, 2, 35.6, C.deck, CONC); M.box(-415, -235, c + d * 7 - 2.4, c + d * 7 + 2.4, 26, 32.3, C.pale, CONC); }
-  M.box(-326, -325, c - 12, c + 12, 27, 35.6, C.dark, PLAIN);
+  const box = (s0, s1, b0, b1, lo, hi, hex, kind) => {
+    M.box(s0, s1, b0, b1, lo, hi, hex, kind);
+    const P = M.path(s0, s1, 1e3), p = P[0], q = P.at(-1); M.solid?.([[p, b0], [q, b0], [q, b1], [p, b1]].flatMap(([e, v]) => [e.x + e.nx * v, e.z + e.nz * v]), hi, lo);
+  };
+  box(-364, -287, c - 13, c + 13, 35.6, 42.5, C.pale, CONC);
+  for (const d of [-1, 1]) { box(-364, -287, c + d * 12 - 0.5, c + d * 12 + 0.5, 2, 35.6, C.deck, CONC); box(-415, -235, c + d * 7 - 2.4, c + d * 7 + 2.4, 26, 32.3, C.pale, CONC); }
+  box(-364, -325, c - 12, c + 12, 27, 35.6, C.dark, PLAIN);   // solid behind the dark: nobody walks in
   sign(M, -350, c + 13.05, 37, 2.6, 'Inman Park', false);
 }
 

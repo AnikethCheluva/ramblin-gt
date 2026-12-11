@@ -18,7 +18,7 @@ const SHORT = { Street: 'St', Avenue: 'Ave', Drive: 'Dr', Boulevard: 'Blvd', Pla
 export const shortName = (n) => n.replace(/^(North )?Martin Luther King/, 'M L King').replace(/Centennial Olympic Park/, 'Centennial Oly Pk').replace(/[A-Z][a-z]+/g, (w) => SHORT[w] || w);
 
 // The rows signals.js wants ([id, name, x, z, kind, flags, legs], see there) and the names their legs point to.
-export async function signalTable(world, rect, { taken = SITES, rest = () => 0 } = {}) {
+export async function signalTable(world, rect, { taken = SITES, rest = () => 0, city = CITY, id = 'dt' } = {}) {
   const key = (x, z) => Math.round(x * 10) * 1e6 + Math.round(z * 10), at = new Map(), N = [], names = [];
   const node = (x, z) => { const k = key(x, z); let n = at.get(k); if (n === undefined) { at.set(k, n = N.length); N.push({ x, z, out: [] }); } return n; };
   const cross = [];
@@ -40,6 +40,29 @@ export async function signalTable(world, rect, { taken = SITES, rest = () => 0 }
     return [...best].sort((p, q) => p[1] - q[1]);
   };
   const nearest = (x, z, far, ok) => { let b = -1, bd = far; for (let n = 0; n < N.length; n++) { if (Math.abs(N[n].x - x) > far || Math.abs(N[n].z - z) > far) continue; const d = Math.hypot(N[n].x - x, N[n].z - z); if (d < bd && ok(n)) { bd = d; b = n; } } return b; };
+  // a new node where a crosswalk within 25 m of (x, z) meets a street that has none there (crosswalks in two halves, with an island), or null
+  const cut = (x, z) => {
+    let b = null, bd = 25;
+    for (const c of cross) for (let i = 2; i < c.length; i += 2) {
+      const l = Math.hypot(c[i] - c[i - 2], c[i + 1] - c[i - 1]) || 1, ux = (c[i] - c[i - 2]) / l, uz = (c[i + 1] - c[i - 1]) / l;
+      if (Math.hypot(c[i - 2] - x, c[i - 1] - z) > l + 28) continue;
+      for (let a = 0; a < N.length; a++) if (Math.hypot(N[a].x - x, N[a].z - z) < 200) for (const o of N[a].out) {
+        if (o.d < 0 || (RANK[o.r.kind] || 0) < 2) continue;
+        const dx = (N[o.to].x - N[a].x) / o.l, dz = (N[o.to].z - N[a].z) / o.l, det = dx * uz - dz * ux;
+        if (Math.abs(det) < 0.5) continue;
+        const ex = c[i - 2] - N[a].x, ez = c[i - 1] - N[a].z, t = (ex * uz - ez * ux) / det, k = (ex * dz - ez * dx) / det;   // metres along the street, along the crosswalk
+        const px = N[a].x + dx * t, pz = N[a].z + dz * t, d = Math.hypot(px - x, pz - z);
+        if (t > -1 && t < o.l + 1 && k > -3 && k < l + 3 && d < bd) { bd = d; b = { a, o, t, px, pz }; }
+      }
+    }
+    if (!b) return null;
+    const { a, o, t } = b;
+    if (t < 1 || t > o.l - 1) return t < 1 ? a : o.to;
+    const m = N.push({ x: b.px, z: b.pz, out: [] }) - 1, back = N[o.to].out.find((q) => q.to === a && q.r === o.r), l1 = Math.hypot(b.px - N[a].x, b.pz - N[a].z), l2 = o.l - l1;
+    N[m].out.push({ to: a, r: o.r, d: -1, l: l1 }, { to: o.to, r: o.r, d: 1, l: l2 });
+    back.to = m; back.l = l2; o.to = m; o.l = l1;
+    return m;
+  };
   // a signal node stands at its junction or at a stop line before it; one that has no junction near is a crosswalk's
   const seeds = new Map();
   const seed = (n, flags) => seeds.set(n, (seeds.get(n) || 0) | flags);
@@ -48,14 +71,15 @@ export async function signalTable(world, rect, { taken = SITES, rest = () => 0 }
     const n = nearest(p.x, p.z, 4, () => true);
     if (n >= 0) seed((reach(n, 34).find(([m]) => joint(m)) || [n])[0], 0);
   }
-  for (let i = 0; i < CITY.length; i += 3) {
+  for (let i = 0; i < city.length; i += 3) {
     await rest();
-    const hawk = CITY[i + 2] & 32, n = hawk ? -1 : nearest(CITY[i], CITY[i + 1], 32, joint);
-    if (n >= 0) seed(n, CITY[i + 2]);
+    const hawk = city[i + 2] & 32, n = hawk ? -1 : nearest(city[i], city[i + 1], 32, joint);
+    if (n >= 0) seed(n, city[i + 2]);
     else {   // on a crosswalk between two junctions: the middle of the one nearest to the city's point
       let b = null, bd = 16;
-      for (const c of cross) for (let k = 2; k < c.length; k += 2) { const m = at.get(key(c[k], c[k + 1])); if (m === undefined) continue; const d = Math.hypot(c[k] - CITY[i], c[k + 1] - CITY[i + 1]); if (d < bd) { bd = d; b = m; } }
-      if (b !== null) seed(b, CITY[i + 2] | 64);
+      for (const c of cross) for (let k = 2; k < c.length; k += 2) { const m = at.get(key(c[k], c[k + 1])); if (m === undefined) continue; const d = Math.hypot(c[k] - city[i], c[k + 1] - city[i + 1]); if (d < bd) { bd = d; b = m; } }
+      if (b === null && hawk && city !== CITY) b = cut(city[i], city[i + 1]);   // (downtown keeps the table it has)
+      if (b !== null) seed(b, city[i + 2] | 64);
     }
   }
   // one site per junction
@@ -115,13 +139,13 @@ export async function signalTable(world, rect, { taken = SITES, rest = () => 0 }
     const bend = (a, b) => Math.abs(Math.sin((a[0] - b[0]) * Math.PI / 180)) > 0.4, axes = legs.some((a) => bend(a, legs[0]));
     const kind = s.flags & 32 ? 'h' : s.flags & 64 || !axes ? 'p' : 's';
     const label = [...new Set(legs.filter((l) => l[12] >= 0).map((l) => names[l[12]]))].slice(0, 2).join(' & ');
-    rows.push([`dt${rows.length}`, label, Math.round(x * 10) / 10, Math.round(z * 10) / 10, kind, s.flags & 23, legs]);
+    rows.push([id + rows.length, label, Math.round(x * 10) / 10, Math.round(z * 10) / 10, kind, s.flags & 23, legs]);
   }
   return { rows, names };
 }
 
-export async function build(ctx) {
+export async function build(ctx, table) {   // table: the east side's own (src/regions/east_signals.js)
   if (ctx.npcs) ctx.npcs.traffic.approaches = ctx.ground.approaches;   // the cars' stop lines
-  const s = await signals(ctx, await signalTable(ctx.world, ctx.world.core, { rest: async () => { if (ctx.due()) await ctx.rest(); } }));
+  const s = await signals(ctx, await signalTable(ctx.world, ctx.world.core, { ...table, rest: async () => { if (ctx.due()) await ctx.rest(); } }));
   return s.update;
 }
