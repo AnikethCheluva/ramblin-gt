@@ -1,3 +1,3 @@
 // Written by tools/bake.py downtown. The name changes with the content, so a page never meets another bake's file.
-export const FILE = 'data/downtown.18e93836.bin.gz', BYTES = 217691;
+export const FILE = 'data/downtown.35652175.bin.gz', BYTES = 219111;
 export const RECT = [-1000, 900, 1400, 2640];   // x0, z0, x1, z1 (metres)

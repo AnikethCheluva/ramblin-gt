@@ -44,6 +44,15 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T) {
     }
     return o;
   };
+  // without double points and without the walks out and back along a cut that a hollow outline leaves: they upset the triangles
+  const trim = (p) => {
+    const r = p.slice();
+    for (let i = 0; i < r.length && r.length >= 6;) {
+      const n = r.length, a = (i + n - 2) % n, b = (i + 2) % n, ux = r[i] - r[a], uz = r[i + 1] - r[a + 1], vx = r[b] - r[i], vz = r[b + 1] - r[i + 1], l = Math.hypot(ux, uz), m = Math.hypot(vx, vz);
+      if (l < 1e-4 || m < 1e-4 || (Math.abs(ux * vz - uz * vx) < 1e-4 * l * m && ux * vx + uz * vz < 0)) { r.splice(i, 2); i = Math.max(0, i - 2); } else i += 2;
+    }
+    return r;
+  };
   const inRing = (r, x, z) => {
     let s = false;
     for (let i = 0, n = r.length, j = n - 2; i < n; j = i, i += 2) if ((r[i + 1] > z) !== (r[j + 1] > z) && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) s = !s;
@@ -65,7 +74,7 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T) {
         if (!cross.has(c)) { if (inRing(R, x + CS / 2, Z + CS / 2)) cell[c] = -2; continue; }
         strip ??= half(half(R, 0, 1, -Z), 0, -1, Z + CS);
         const box = half(half(strip, 1, 0, -x), -1, 0, x + CS), s = x + Z + CS;   // the diagonal: x + z = s
-        const two = [half(box, -1, -1, s), half(box, 1, 1, -s)].map((r) => r.filter((_, k) => { const e = k & ~1, f = (e + r.length - 2) % r.length; return Math.abs(r[e] - r[f]) + Math.abs(r[e + 1] - r[f + 1]) > 1e-4; }));
+        const two = [half(box, -1, -1, s), half(box, 1, 1, -s)].map(trim);
         if (two[0].length < 6 && two[1].length < 6) continue;
         if (cell[c] < 0) { cell[c] = pieces.length; pieces.push([]); }
         pieces[cell[c]].push(...two.filter((r) => r.length >= 6));
