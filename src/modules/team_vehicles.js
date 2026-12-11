@@ -7,19 +7,22 @@
 // and numbers are plain block letters on one small canvas atlas; liveries are colour blocks, bands and shader patterns
 // (carbon check, solar cells, honeycomb). No GT marks, no sponsor decals.
 //
-//   ctx.teamVehicles = { list (defs), got (Set of keys), pick(key), collect(key), state(key), getOut(),
+//   ctx.teamVehicles = { list (defs), got (Set of keys), fleet, fleetGot (the same for the GT Police cars), pick(key), collect(key), state(key), getOut(),
 //     home(x, z, r): parked cars within r go back to their bays; noExit: true takes 'Get out' off Q (a game owns the key);
 //     gold: true letters all seven in gold (the autocross reward) }
-//   save key 'teamVehicles': { got: [keys] }
+//   save key 'teamVehicles': { got: [keys], fleet: [keys] }
+//
+// `fleet` cars are no team's: the two GT Police patrol cars (npc: nobody drives it) at their lot. They use the same code
+// and shader, but a mesh of their own (gtpd_cars.js, loaded when the first one comes near), and they do not count as SCC vehicles.
 import * as THREE from 'three';
 import { drag, pull } from '../core/motion.js';
 import { leave } from '../core/reap.js';
 
-const NV = 7, G = 14;
+const NV = 7, G = 14;   // NV: cars in one mesh (the police mesh pads its numbers to as many, so the shader is the same)
 // Fallback bays [x, z, yaw] when the sccBays anchor (matched by key) is missing: "Team Row" in the SCC's west front lot (research/scc.md),
 // noses south toward 14th Street, in the order of the October 2024 car-show lineup.
 const BAYS = [[-879, -1300], [-872, -1300], [-867, -1300], [-862, -1300], [-856, -1300], [-849, -1300], [-844, -1300]].map(([x, z]) => [x, z, Math.PI]);
-const PAINT = 0, GLASS = 1, HEAD = 2, TAIL = 3, MATTE = 4, CARBON = 5, SOLAR = 6, HEX = 7, DECAL = 8, BAND = 9, CHROME = 10;
+const PAINT = 0, GLASS = 1, HEAD = 2, TAIL = 3, MATTE = 4, CARBON = 5, SOLAR = 6, HEX = 7, DECAL = 8, BAND = 9, CHROME = 10;   // 11: blue lights (gtpd_cars.js)
 const SCC = { x: -860, z: -1292 };
 const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -63,7 +66,14 @@ const DEFS = [
     wb: 1.05, hx: 0.5, rw: 0.14, len: [0.95, 0.85], hw: 0.62, top: 1.0, cam: [4.2, 1.3],
     h: { vc: 11, vo: 13.4, acc: 4, pw: 40, cd: 0.0018, eb: 0.8, brake: 8, grip: 12, kLat: 14, hand: 3, handYaw: 1.3, lock: 0.8, susp: 200, slope: 0.7, auto: true },
     snd: { wave: 'triangle', f0: 180, f1: 900, gears: 1, lp: 2400, gain: 0.018 } },
+  // 0-60 mph in 3.8 s, 124 mph, 480 hp, 2,240 kg.
+  { key: 'gtpd', fleet: true, team: 'GT Police', name: 'Mustang Mach-E GT', num: '85', short: 'Mach-E', sub: 'Electric patrol car · 480 hp · AWD',
+    wb: 2.984, hx: 0.806, rw: 0.364, len: [2.4, 2.39], hw: 0.94, top: 1.62, cam: [7.8, 2.2],
+    h: { vc: 18, vo: 55.4, acc: 8.2, pw: 135, cd: 0.0002, eb: 0.1, brake: 10, grip: 9, kLat: 14, hand: 3.5, handYaw: 1.25, lock: 0.56, susp: 95, slope: 0.6, regen: 2.5 },
+    snd: { wave: 'sine', f0: 120, f1: 700, gears: 1, lp: 1700, gain: 0.014 } },
+  { key: 'gtpd_suv', fleet: true, npc: true, num: '71', wb: 3.025, hx: 0.85, rw: 0.382, len: [2.72, 2.55], hw: 1.0, top: 1.85, h: {} },
 ];
+const SCC_CARS = DEFS.filter((d) => !d.fleet), FLEET = DEFS.filter((d) => d.fleet);
 
 // ---------------------------------------------------------------- shaders
 const VPARS = /* glsl */ `
@@ -115,7 +125,7 @@ varying vec3 vLocal;
 varying vec3 vNL;
 varying vec2 vT;
 uniform sampler2D uTex;
-uniform float uDrv, uLights, uBrake, uPlate, uMud;
+uniform float uDrv, uLights, uBrake, uPlate, uMud, uBlue, uFlash;
 uniform vec4 uBand[${NV}];    // stripe bottom, top, edge width, slope along z
 uniform vec3 uBandLo[${NV}];
 uniform vec3 uBandMid[${NV}];
@@ -189,6 +199,10 @@ if (m < 0.5) {
   emissive += sky * (0.25 + 0.5 * fres) * (1.0 - uLights * me) + vec3(1.0, 0.92, 0.8) * (0.05 + 2.2 * uLights * me);
 } else if (m < 3.5) {
   emissive += vec3(1.0, 0.1, 0.05) * (0.08 + 0.9 * uLights * me + 1.4 * uBrake * me);
+} else if (m > 10.5) {                             // blue lights: left and right in turn, 1.5 times a second (under 3: WCAG 2.3.1), steady with reduced motion (uFlash 0)
+  float on = uBlue * me * mix(1.0, 0.12 + 0.88 * smoothstep(0.35, 0.65, 0.5 + 0.5 * sin(uTime * 9.42 + step(0.0, vLocal.x) * 3.1416)), uFlash);
+  albedo = mix(albedo * 0.5, vec3(0.01, 0.03, 0.2), on);
+  emissive += sky * 0.15 * (1.0 - on) + vec3(0.12, 0.6, 3.6) * on;
 } else if (m > 9.5) {
   albedo *= 0.45;
   emissive += sky * (0.3 + 0.55 * fres) + uSunColor * glint * 2.0;
@@ -201,15 +215,17 @@ function makeAtlas() {
   const W = 1024, H = 512, cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
   const g = cv.getContext('2d');
-  let x = 0, y = 0;
-  const RH = 64;
-  // spec: { text, fg, bg, panel (colour of a shape behind the text), shape: 'rect' | 'circle' | 'hex', aspect (w / h) }
+  let x = 0, y = 0, RH = 64;
+  // spec: { text, fg, bg, panel (colour of a shape behind the text), shape: 'rect' | 'circle' | 'hex', aspect (w / h) },
+  // or { draw(g, x, y, w, h), bg, aspect, rows: how many rows high }
   return {
     tex: null, cv,
     add(s) {
-      const w = Math.round(RH * s.aspect);
-      if (x + w > W) { x = 0; y += RH; }
+      const h = 64 * (s.rows || 1), w = Math.round(h * s.aspect);
+      if (x + w > W || h !== RH) { x = 0; y += RH; RH = h; }
       g.fillStyle = s.bg; g.fillRect(x, y, w, RH);
+      const r = [(x + 1) / W, 1 - (y + RH - 1) / H, (x + w - 1) / W, 1 - (y + 1) / H];
+      if (s.draw) { s.draw(g, x, y, w, RH); x += w; return r; }
       const cx = x + w / 2, cy = y + RH / 2;
       if (s.panel) {
         g.fillStyle = s.panel;
@@ -226,7 +242,6 @@ function makeAtlas() {
       const tw = g.measureText(s.text).width;
       if (tw > maxW) { px *= maxW / tw; g.font = `900 ${px}px "Arial Black", "Helvetica Neue", Arial, sans-serif`; }
       g.fillText(s.text, cx, cy + px * 0.04);
-      const r = [(x + 1) / W, 1 - (y + RH - 1) / H, (x + w - 1) / W, 1 - (y + 1) / H];
       x += w;
       return r;
     },
@@ -350,6 +365,23 @@ function makeBuilder(lin, atlas) {
     uv = [0, 0]; fin = f0;
   }
   const decalLR = (x, y, z, w, h, rect) => { decal('L', -x, y, z, w, h, rect); decal('R', x, y, z, w, h, rect); };
+  // A piece of the flank at side s (1 right), e outside of it: X(y, z) is how far out the body is there. z: [text left, text
+  // right] from y0 to y1, or four corners [z, y]. rect: a word of the atlas, else the colour and finish that are set.
+  function sheet(s, z, y0, y1, X, rect, n = 10, k = 8) {
+    const f0 = fin, e = rect ? 0.006 : 0.004 + y0, q = rect ? [[z[0], y0], [z[1], y0], [z[1], y1], [z[0], y1]] : z, rows = [];
+    if (rect) fin = DECAL;
+    for (let i = 0; i <= n; i++) {
+      const u = i / n, row = [];
+      for (let j = 0; j <= k; j++) {
+        const t = j / k, at = (c) => (q[0][c] * (1 - u) + q[1][c] * u) * (1 - t) + (q[3][c] * (1 - u) + q[2][c] * u) * t, a = at(0), y = at(1);
+        if (rect) uv = [rect[0] + (rect[2] - rect[0]) * u, rect[1] + (rect[3] - rect[1]) * t];
+        const up = (X(y - 0.02, a) - X(y + 0.02, a)) / 0.04, l = Math.hypot(1, up);   // off the body along its normal: where it bends over to the hood, sideways is not off
+        row.push(v(s * (X(y, a) + e / l), y + e * up / l, a, s, up, 0));
+      }
+      rows.push(row);
+    }
+    grid(rows); uv = [0, 0]; fin = f0;
+  }
   // Four wheels (parts 1-4: FL FR RL RR) with a few spokes so the spin reads.
   function wheels(d, o) {
     const { hx, rw } = d, hz = d.wb / 2, w = o.w, rr = o.rim * rw;
@@ -371,8 +403,8 @@ function makeBuilder(lin, atlas) {
   const sideX = (hw, hh, cy, e, y) => hw * Math.max(0, 1 - Math.abs((y - cy) / hh) ** e) ** (1 / e);
 
   return {
-    S, v, quad, box, boxS, strut, strutS, path, pathS, lathe, loft, decal, decalLR, wheels, sideX,
-    set veh(i) { veh = i; part = 0; },
+    S, v, quad, box, boxS, strut, strutS, path, pathS, lathe, loft, decal, decalLR, sheet, wheels, sideX,
+    set veh(i) { veh = i; part = 0; }, set part(i) { part = i; },
     count: () => I.length / 3,
     atlas,
     finish() {
@@ -601,61 +633,73 @@ export async function init(ctx) {
   const { look, collide, input, avatar: A } = ctx;
   const au = ctx.audio, lin = look.lin;
 
-  // ---- geometry, material, mesh
-  const atlas = makeAtlas();
-  const B = makeBuilder(lin, atlas);
-  const tris = [];
+  // ---- geometry, material, mesh: one set for the SCC cars, one for the patrol cars
   const builders = { wreckracing: wreckRacing, solar, hytech: (b, d) => formula(b, d, false), gtm: (b, d) => formula(b, d, true), baja, ecocar, kart };
-  DEFS.forEach((d, i) => { const t0 = B.count(); B.veh = i; builders[d.key](B, d); tris.push(B.count() - t0); });
-  const geo = B.finish();
-  const tex = new THREE.CanvasTexture(atlas.cv);
-  tex.colorSpace = THREE.NoColorSpace; tex.anisotropy = 4;
-  const uni = {
-    uM: { value: DEFS.map(() => new THREE.Matrix4()) },
-    uA: { value: DEFS.map(() => new THREE.Vector4()) },
-    uG: { value: DEFS.map((d) => new THREE.Vector4(d.hx, -d.wb / 2, d.wb / 2, d.rw)) },
-    uS: { value: DEFS.map(() => new THREE.Vector4()) },
-    uBand: { value: DEFS.map((d) => new THREE.Vector4(...(d.band || [-9, -9, 0, 0]))) },
-    uBandLo: { value: DEFS.map((d) => look.linV(d.lo || '#000000')) },
-    uBandMid: { value: DEFS.map((d) => look.linV(d.mid || '#000000')) },
-    uBandEdge: { value: DEFS.map((d) => look.linV(d.edge || '#000000')) },
-    uGold: { value: look.linV('#C9A85C') }, uNavy: { value: look.linV('#14284B') },
-    uTex: { value: tex }, uDrv: { value: -1 }, uLights: { value: 0 }, uBrake: { value: 0 }, uPlate: { value: 0 }, uMud: { value: 0 },
-  };
-  const vopts = { vertexPars: VPARS, vertexMain: VMAIN, uniforms: uni, side: THREE.DoubleSide };
-  const mesh = new THREE.Mesh(geo, look.litMaterial({ ...vopts, vertexColors: true, fragmentPars: FPARS, fragmentMain: FMAIN }));
-  mesh.name = 'team_vehicles';
-  mesh.frustumCulled = false;   // the vertices are placed in the shader; hidden by distance below instead
-  ctx.castShadow(mesh, look.depthMaterial(vopts));
-  ctx.addLayer('team_vehicles', mesh);
+  function meshOf(cars, name) {
+    const row = (f) => ({ value: Array.from({ length: NV }, (_, i) => f(cars[i] || cars[0])) });
+    const uni = {
+      uM: row(() => new THREE.Matrix4()),
+      uA: row(() => new THREE.Vector4(0, 0, 0, 0)),   // a bare Vector4 has w = 1, here a radian of body roll
+      uG: row((d) => new THREE.Vector4(d.hx, -d.wb / 2, d.wb / 2, d.rw)),
+      uS: row(() => new THREE.Vector4()),
+      uBand: row((d) => new THREE.Vector4(...(d.band || [-9, -9, 0, 0]))),
+      uBandLo: row((d) => look.linV(d.lo || '#000000')),
+      uBandMid: row((d) => look.linV(d.mid || '#000000')),
+      uBandEdge: row((d) => look.linV(d.edge || '#000000')),
+      uGold: { value: look.linV('#C9A85C') }, uNavy: { value: look.linV('#14284B') },
+      uTex: { value: null }, uDrv: { value: -1 }, uLights: { value: 0 }, uBrake: { value: 0 }, uPlate: { value: 0 }, uMud: { value: 0 }, uBlue: { value: 0 }, uFlash: { value: 1 },
+    };
+    const vopts = { vertexPars: VPARS, vertexMain: VMAIN, uniforms: uni, side: THREE.DoubleSide };
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), look.litMaterial({ ...vopts, vertexColors: true, fragmentPars: FPARS, fragmentMain: FMAIN }));
+    mesh.name = name;
+    mesh.frustumCulled = false;   // the vertices are placed in the shader; hidden by distance below instead
+    ctx.castShadow(mesh, look.depthMaterial(vopts));
+    ctx.addLayer(name, mesh);
+    const M = { uni, mesh, cars, at: [0], built: false };   // at: where each car starts in the index
+    M.build = (made) => {
+      const atlas = makeAtlas(), B = makeBuilder(lin, atlas);
+      cars.forEach((d, i) => { B.veh = i; made[d.key](B, d); M.at.push(B.count()); });
+      uni.uTex.value = new THREE.CanvasTexture(atlas.cv);
+      uni.uTex.value.colorSpace = THREE.NoColorSpace; uni.uTex.value.anisotropy = 4;
+      mesh.geometry.copy(B.finish());
+      M.built = true;
+    };
+    return M;
+  }
+  const MAIN = meshOf(SCC_CARS, 'team_vehicles'), POLICE = meshOf(FLEET, 'patrol_cars');
+  MAIN.build(builders);
+  let coming = null;
+  const police = () => (coming ||= import('./gtpd_cars.js').then((m) => POLICE.build(m.builders)).catch((e) => { coming = null; console.warn('[team_vehicles]', e); }));
 
   // ---- per-vehicle state
   const saved = ctx.save.get('teamVehicles', null);
-  const got = new Set((saved && Array.isArray(saved.got) ? saved.got : []).filter((k) => DEFS.some((d) => d.key === k)));
+  const kept = (cars, list) => new Set((Array.isArray(list) ? list : []).filter((k) => cars.some((d) => d.key === k && !d.npc)));
+  const got = kept(SCC_CARS, saved?.got), fleetGot = kept(FLEET, saved?.fleet), has = (d) => (d.fleet ? fleetGot : got).has(d.key);
   const bays = readBays();
   const VS = DEFS.map((d, i) => {
     const ext = [d.len[0], d.len[1]], cr = Math.min(d.hw, 0.95);
     const span = ext[0] + ext[1] - 2 * cr, nc = Math.max(1, Math.ceil(span / (1.3 * cr)) + 1), circles = [];
     for (let k = 0; k < nc; k++) circles.push(nc === 1 ? (ext[0] - ext[1]) / 2 : ext[0] - cr - (span * k) / (nc - 1));
+    const M = d.fleet ? POLICE : MAIN;
     return {
-      d, i, H: d.h, pos: new THREE.Vector3(), x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, vy: 0, vf: 0, w: 0, aLong: 0, slip: 0,
+      d, M, uni: M.uni, i: M.cars.indexOf(d), H: d.h, pos: new THREE.Vector3(), x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, vy: 0, vf: 0, w: 0, aLong: 0, slip: 0,
       pitch: 0, roll: 0, air: false, steer: 0, spin: 0, thr: 0, brake: 0, bp: 0, bpv: 0, br: 0, brv: 0, bb: 0, bbv: 0, odo: 0,
       occupied: false, wantExit: false, settle: 0, still: 0, exitFrame: -1, enterFrame: -1, bay: bays[i], circles, cr,
-      sunT: 0, sunMul: 1, autoT: 12, autoOn: 0, gw: [0, 0, 0, 0], tri: tris[i],
+      sunT: 0, sunMul: 1, autoT: 12, autoOn: 0, gw: [0, 0, 0, 0],
     };
   });
   const tmp = new THREE.Vector3(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ'), one = new THREE.Vector3(1, 1, 1);
   let drv = null;   // the vehicle being driven
 
   function readBays() {
-    const a = ctx.anchors.sccBays, out = [];
+    const a = [...(ctx.anchors.sccBays || []), ...(ctx.anchors.gtpdBays || [])], out = [];
     const ALIAS = { wreckracing: 'wreck_conquest', gtm: 'gt_motorsports', baja: 'offroad', kart: 'robojackets' };
-    for (let i = 0; i < NV; i++) {
+    for (let i = 0; i < DEFS.length; i++) {
       const k = ALIAS[DEFS[i].key] || DEFS[i].key;
-      const b = Array.isArray(a) ? (a.find((e) => e && e.key === k) || null) : null, p = b && (b.pos || b);
+      const b = a.find((e) => e && e.key === k) || null, p = b && (b.pos || b);
       const x = p ? (Array.isArray(p) ? p[0] : p.x) : NaN, z = p ? (Array.isArray(p) ? p[1] : p.z) : NaN;
       const yaw = b ? (Array.isArray(b) ? b[2] : b.yaw) : NaN;
-      out.push(Number.isFinite(x) && Number.isFinite(z) ? [x, z, Number.isFinite(yaw) ? yaw : Math.PI] : BAYS[i]);
+      out.push(Number.isFinite(x) && Number.isFinite(z) ? [x, z, Number.isFinite(yaw) ? yaw : Math.PI] : BAYS[i] || [-556.15 + 2.7 * (i - NV), -706.5, Math.PI]);   // the GT Police lot (landmarks/gtpd_hq.js)
     }
     return out;
   }
@@ -665,9 +709,9 @@ export async function init(ctx) {
     S.pos.set(S.x, S.y, S.z);
     eul.set(S.pitch, -S.yaw, S.roll);
     q.setFromEuler(eul);
-    uni.uM.value[S.i].compose(S.pos, q, one);
-    uni.uA.value[S.i].z = S.bp; uni.uA.value[S.i].w = S.br;
-    uni.uS.value[S.i].x = S.bb;
+    S.uni.uM.value[S.i].compose(S.pos, q, one);
+    S.uni.uA.value[S.i].z = S.bp; S.uni.uA.value[S.i].w = S.br;
+    S.uni.uS.value[S.i].x = S.bb;
   }
   function ground(S, dt) {
     const d = S.d, fx = Math.sin(S.yaw), fz = -Math.cos(S.yaw), y = S.y + 0.1, hz = d.wb / 2, gw = S.gw;
@@ -678,7 +722,7 @@ export async function init(ctx) {
     }
     const p = Math.atan2(gw[0] + gw[1] - gw[2] - gw[3], 2 * d.wb), r = Math.atan2(gw[1] + gw[3] - gw[0] - gw[2], 4 * d.hx);
     if (!dt) { S.pitch = p; S.roll = r; } else if (!S.air) { const k = 1 - Math.exp(-18 * dt); S.pitch += (p - S.pitch) * k; S.roll += (r - S.roll) * k; }
-    uni.uS.value[S.i].y = S.air ? -0.05 * (d.h.off ? 2 : 1) : 0;
+    S.uni.uS.value[S.i].y = S.air ? -0.05 * (d.h.off ? 2 : 1) : 0;
     return (gw[0] + gw[1] + gw[2] + gw[3]) / 4;
   }
   function collider(S) {
@@ -827,7 +871,7 @@ export async function init(ctx) {
     S.bbv += Math.sin(S.odo * 0.6) * Math.sin(S.odo * 0.23 + 2) * Math.min(vv, 14) * (H.off ? 0.5 : 0.1) * dt;
     S.bbv += (-S.bb * k - S.bbv * Math.sqrt(k) * (H.off ? 0.5 : 0.8)) * dt; S.bb += S.bbv * dt;
     S.spin = (S.spin - (S.vf / d.rw) * dt) % (Math.PI * 2);
-    uni.uA.value[S.i].x = S.spin; uni.uA.value[S.i].y = -S.steer;
+    S.uni.uA.value[S.i].x = S.spin; S.uni.uA.value[S.i].y = -S.steer;
     pose(S);
   }
 
@@ -867,7 +911,12 @@ export async function init(ctx) {
     eng.lp.frequency.setTargetAtTime(s.lp * (0.6 + 0.8 * load), t, 0.08);
     eng.g.gain.setTargetAtTime(ctx.state === 'play' ? s.gain * (0.55 + 0.6 * load + 0.3 * fr) : 0, t, 0.08);
   }
-  function horn() {
+  function horn(S) {
+    if (S.d.fleet) {   // a short chirp and 3 s of blue lights, for fun only
+      blueT = 3;
+      for (const [t, f, f1] of [[0, 650, 1300], [0.22, 1300, 700]]) au.tone({ type: 'sawtooth', f, f1, dur: 0.2, gain: 0.03, attack: 0.01, at: t });
+      return;
+    }
     au.tone({ type: 'square', f: 520, dur: 0.22, gain: 0.05, attack: 0.005 });
     au.tone({ type: 'square', f: 420, dur: 0.22, gain: 0.04, attack: 0.005 });
   }
@@ -878,13 +927,13 @@ export async function init(ctx) {
   const door = () => au.noise({ dur: 0.08, gain: 0.08, filter: 'lowpass', f: 700, q: 0.7, attack: 0.003 });
 
   // ---- garage: collect, summon (the hotbar lives in ui.js)
-  const save = () => ctx.save.set('teamVehicles', { got: [...got] });
+  const save = () => ctx.save.set('teamVehicles', { got: [...got], fleet: [...fleetGot] });
   function collect(S) {
     const d = S.d;
-    if (got.has(d.key)) return;
-    got.add(d.key); save();
-    ctx.ui.banner(d.team, `${d.name}${d.num ? ` #${d.num}` : ''} · in your garage (${got.size}/${NV})`, 2600);
-    ctx.ui.toast(got.size === NV ? 'Every SCC vehicle collected!' : 'Summon it any time from the hotbar or inventory', 2600);
+    if (has(d)) return;
+    (d.fleet ? fleetGot : got).add(d.key); save();
+    ctx.ui.banner(d.team, `${d.name}${d.num ? ` #${d.num}` : ''} · in your garage${d.fleet ? '' : ` (${got.size}/${NV})`}`, 2600);
+    ctx.ui.toast(got.size === NV && !d.fleet ? 'Every SCC vehicle collected!' : 'Summon it any time from the hotbar or inventory', 2600);
     au.tone({ type: 'triangle', f: 660, f1: 990, dur: 0.25, gain: 0.05, attack: 0.01 });
     ctx.interact.remove(`tv:${d.key}`); addPrompt(S);    // refresh the prompt's label
     ctx.emit('teamVehicles:collect', { key: d.key, count: got.size });
@@ -897,8 +946,8 @@ export async function init(ctx) {
   }
   function pick(key) {
     const S = VS.find((s) => s.d.key === key);
-    if (!S) return;
-    if (!got.has(key)) { ctx.ui.toast('Collect it at the Student Competition Center on 14th St first.'); return; }
+    if (!S || S.d.npc) return;
+    if (!has(S.d)) { ctx.ui.toast(S.d.fleet ? 'Collect it at the GT Police lot, 10th Street and Hemphill Avenue, first.' : 'Collect it at the Student Competition Center on 14th St first.'); return; }
     if (A.mode === `veh:${key}`) return;
     if (busy(key)) { ctx.ui.toast(`Finish ${ctx.activity.name} first`); return; }
     if (A.mode.startsWith('veh:')) A.setMode('walk');
@@ -915,9 +964,9 @@ export async function init(ctx) {
     const d = S.d;
     ctx.interact.add({
       id: `tv:${d.key}`, pos: S.pos, r: Math.max(3, d.len[0] + 1.6),
-      label: got.has(d.key) ? `Drive the ${d.team} ${d.short}` : `Collect: ${d.team} ${d.name}`,
+      label: has(d) ? `Drive the ${d.team} ${d.short}` : `Collect: ${d.team} ${d.name}`,
       when: () => !S.occupied && (A.mode === 'walk' || A.mode === 'rocket-bike') && ctx.frame !== S.exitFrame,
-      use: () => (got.has(d.key) ? enter(S) : collect(S)),
+      use: () => (has(d) ? enter(S) : collect(S)),
     });
   }
 
@@ -951,9 +1000,11 @@ export async function init(ctx) {
   }
   const BUTTONS = [{ action: 'forward', label: 'GAS' }, { action: 'back', label: 'BRAKE' }, { action: 'horn', label: 'HORN' }, { action: 'jump', label: 'DRIFT' }, { action: 'sprint', label: 'BOOST' }];
   const told = new Set(ctx.save.get('teamVehicles:told', []) || []);
-  let panelT = 0, audioT = 0;
+  let panelT = 0, audioT = 0, blueT = 0;   // blueT: s left of the patrol car's blue lights (its horn)
   for (const S of VS) {
     const d = S.d;
+    park(S, S.bay[0], S.bay[1], S.bay[2]);
+    if (d.npc) continue;
     A.modes.set(`veh:${d.key}`, {
       label: d.short,
       enter() {
@@ -961,7 +1012,8 @@ export async function init(ctx) {
         collide.remove(`tv:${d.key}`);
         A.pos.set(S.x, S.y, S.z); A.yaw = S.yaw; A.camYaw = S.yaw; A.camPitch = -0.18; A.vel.set(0, 0, 0);
         Object.assign(A.cam, { dist: d.cam[0], height: d.cam[1], fov: 58, shoulder: 0, follow: true });
-        uni.uDrv.value = S.i;
+        if (d.fleet) police();
+        S.uni.uDrv.value = S.i;
         ctx.emit('ui:buttons', { owner: 'tv', buttons: BUTTONS });
         door(); engineStart(S);
         if (!told.has(d.key)) { told.add(d.key); ctx.save.set('teamVehicles:told', [...told]); ctx.ui.banner(`${d.team}`, d.sub, 1800); }
@@ -970,7 +1022,7 @@ export async function init(ctx) {
         S.occupied = false; S.wantExit = false; S.exitFrame = ctx.frame; S.settle = 1.5;
         exitSpot(S, A.pos, true);
         A.yaw = S.yaw; A.vel.set(0, 0, 0);
-        uni.uDrv.value = -1; uni.uBrake.value = 0; uni.uLights.value = 0;
+        S.uni.uDrv.value = -1; S.uni.uBrake.value = 0; S.uni.uLights.value = 0;
         ctx.emit('ui:buttons', { owner: 'tv', buttons: [] });
         ctx.ui.panel('tv', null);
         engineStop(); door();
@@ -979,9 +1031,9 @@ export async function init(ctx) {
       update(dt) {
         if (input.pressed('reset')) {
           if (ctx.activity?.reset) ctx.activity.reset();
-          else { park(S, S.bay[0], S.bay[1], S.bay[2]); ctx.ui.toast('Back at the Student Competition Center'); }
+          else { park(S, S.bay[0], S.bay[1], S.bay[2]); ctx.ui.toast(d.fleet ? 'Back at the GT Police lot' : 'Back at the Student Competition Center'); }
         }
-        if (input.pressed('horn')) horn();
+        if (input.pressed('horn')) horn(S);
         if (S.H.sun && (S.sunT -= dt) <= 0) {   // the solar car picks up a little speed in open sun
           S.sunT = 0.5;
           const sd = ctx.U.uSunDirSky.value, lit = sd.y > 0.08 && collide.segmentHit(S.x, S.y + 1.3, S.z, S.x + sd.x * 60, S.y + 1.3 + sd.y * 60, S.z + sd.z * 60) >= 1;
@@ -997,7 +1049,6 @@ export async function init(ctx) {
       },
     });
     addPrompt(S);
-    park(S, S.bay[0], S.bay[1], S.bay[2]);
     leave({ pos: S.pos, home: { x: S.bay[0], z: S.bay[1] }, out: () => !S.occupied && !S.settle && !(S.autoOn > 0) && Math.hypot(S.x - S.bay[0], S.z - S.bay[1]) > 2, back: () => park(S, S.bay[0], S.bay[1], S.bay[2]) });
   }
   // While driving, these are always the nearest prompts (Q never reaches one outside): 'Get out' once stopped, a hidden one
@@ -1009,28 +1060,33 @@ export async function init(ctx) {
   if (!ctx.markers.has('scc')) ctx.markers.set('scc', { x: SCC.x, z: SCC.z, label: 'Student Competition Center', color: '#B3A369', kind: 'pin', range: 600 });
 
   ctx.teamVehicles = {
-    list: DEFS, got, pick, collect: (key) => { const S = VS.find((s) => s.d.key === key); if (S) collect(S); },
-    state: (key) => VS.find((s) => s.d.key === key), tris, noExit: false,
+    list: SCC_CARS, got, fleet: FLEET.filter((d) => !d.npc), fleetGot, pick, collect: (key) => { const S = VS.find((s) => s.d.key === key); if (S && !S.d.npc) collect(S); },
+    state: (key) => VS.find((s) => s.d.key === key), get tris() { return [MAIN, POLICE].flatMap((M) => M.at.slice(1).map((n, i) => n - M.at[i])); }, noExit: false,
+    get blue() { return blueT > 0 && !!drv?.d.fleet; },   // the player's own patrol car has its blue lights on
     home(x, z, r) { for (const S of VS) if (!S.occupied && Math.hypot(S.x - x, S.z - z) < r) { S.autoOn = 0; park(S, ...S.bay); } },
-    set mud(k) { uni.uMud.value = k; },   // 0-1: mud on the Baja
-    set gold(on) { uni.uPlate.value = on ? 1 : 0; },
+    set mud(k) { MAIN.uni.uMud.value = k; },   // 0-1: mud on the Baja
+    set gold(on) { MAIN.uni.uPlate.value = on ? 1 : 0; },
     // One car for other players (multiplayer): its slice of the shared index buffer, placed by its Object3D (uM = identity).
     makeVisual(key) {
-      const i = DEFS.findIndex((d) => d.key === key);
-      if (i < 0) return null;
-      const g = new THREE.BufferGeometry(), m = mesh.material.clone();
-      for (const [name, attr] of Object.entries(geo.attributes)) g.setAttribute(name, attr);
-      g.setIndex(geo.index);
-      g.setDrawRange(tris.slice(0, i).reduce((a, b) => a + b, 0) * 3, tris[i] * 3);
-      m.uniforms = { ...mesh.material.uniforms, uM: { value: DEFS.map(() => new THREE.Matrix4()) }, uA: { value: DEFS.map(() => new THREE.Vector4(0, 0, 0, 0)) },   // a bare Vector4 has w = 1, here a radian of body roll
-        uS: { value: DEFS.map(() => new THREE.Vector4()) }, uDrv: { value: -1 }, uLights: { value: 0 }, uBrake: { value: 0 }, uPlate: { value: 0 } };
+      const d = DEFS.find((e) => e.key === key);
+      if (!d) return null;
+      const M = d.fleet ? POLICE : MAIN, i = M.cars.indexOf(d), g = new THREE.BufferGeometry(), m = M.mesh.material.clone(), all = (w) => ({ value: Array.from({ length: NV }, w) });
+      const fill = () => {
+        for (const [name, attr] of Object.entries(M.mesh.geometry.attributes)) g.setAttribute(name, attr);
+        g.setIndex(M.mesh.geometry.index); g.boundingSphere = null;
+        g.setDrawRange(M.at[i] * 3, (M.at[i + 1] - M.at[i]) * 3);
+      };
+      if (M.built) fill(); else police().then(() => M.built && fill());   // a patrol car stays empty until its body is here
+      m.uniforms = { ...M.mesh.material.uniforms, uM: all(() => new THREE.Matrix4()), uA: all(() => new THREE.Vector4(0, 0, 0, 0)),
+        uS: all(() => new THREE.Vector4()), uDrv: { value: -1 }, uLights: { value: 0 }, uBrake: { value: 0 }, uPlate: { value: 0 }, uBlue: { value: 0 }, uFlash: { value: 1 } };
       const o = new THREE.Mesh(g, m);
-      const d = DEFS[i], u = m.uniforms;
+      const u = m.uniforms;
       u.uDrv.value = i;   // its lamps work
-      Object.assign(o.userData, { tagY: d.top + 0.4, base: [d.wb / 2, d.hx], size: [d.hw, (d.len[0] + d.len[1]) / 2], animate(dt, r) {   // tagY: the shared bounding box spans all seven cars
+      Object.assign(o.userData, { tagY: d.top + 0.4, base: [d.wb / 2, d.hx], size: [d.hw, (d.len[0] + d.len[1]) / 2], animate(dt, r) {   // tagY: the shared bounding box spans all cars of the mesh
         const a = u.uA.value[i];
         a.x = (a.x - (r.v / d.rw) * dt) % (Math.PI * 2); a.y = -r.steer(d.wb);
         u.uLights.value = r.night; u.uBrake.value = r.brake;
+        if (d.fleet) { u.uBlue.value = r.blue ? 1 : 0; u.uFlash.value = ctx.ui.reducedMotion ? 0 : 1; }
       } });
       return o;
     },
@@ -1041,9 +1097,11 @@ export async function init(ctx) {
     update(dt) {
       // hide everything when no car is near the camera (the shader places them, so three cannot cull them)
       const cp = ctx.camera.position;
-      let near = false;
-      for (const S of VS) if ((S.x - cp.x) ** 2 + (S.z - cp.z) ** 2 < 900 * 900) { near = true; break; }
-      mesh.visible = near;
+      const near = (M, r) => VS.some((S) => S.M === M && (S.x - cp.x) ** 2 + (S.z - cp.z) ** 2 < r * r);
+      MAIN.mesh.visible = near(MAIN, 900);
+      const here = near(POLICE, 300);
+      if (here && ctx.state === 'play') police();
+      POLICE.mesh.visible = here && POLICE.built;
       if ((audioT -= dt) <= 0) { audioT = 1 / 15; engineTick(drv); }
       if (ctx.state !== 'play') return;
       for (const S of VS) {
@@ -1067,8 +1125,10 @@ export async function init(ctx) {
       }
       if (drv) {
         const S = drv;
-        uni.uLights.value += ((ctx.U.uNight.value > 0.2 ? 1 : 0) - uni.uLights.value) * (1 - Math.exp(-6 * dt));
-        uni.uBrake.value += ((S.brake ? 1 : 0) - uni.uBrake.value) * (1 - Math.exp(-14 * dt));
+        const u = S.uni;
+        u.uLights.value += ((ctx.U.uNight.value > 0.2 ? 1 : 0) - u.uLights.value) * (1 - Math.exp(-6 * dt));
+        u.uBrake.value += ((S.brake ? 1 : 0) - u.uBrake.value) * (1 - Math.exp(-14 * dt));
+        if (S.d.fleet) { u.uBlue.value = (blueT -= dt) > 0 ? 1 : 0; u.uFlash.value = ctx.ui.reducedMotion ? 0 : 1; }
         if ((panelT -= dt) <= 0) {
           panelT = 0.25;
           ctx.ui.panel('tv', `<div class="rb-k">${S.d.team}</div><b style="font-size:20px">${Math.round(Math.abs(S.vf) * 2.237)}</b> mph · ${S.d.short}${S.sunMul > 1 ? ' · ☀ sun boost' : ''}`, 'rb-veh');
