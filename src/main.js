@@ -560,7 +560,7 @@ async function main() {
   const startPlay = back || params.has('play') || params.has('cam') || !ctx.cameraDrivers.title;
   ctx.avatar.pos.y = collide.groundAt(ctx.avatar.pos.x, ctx.avatar.pos.z, spawn.y);   // (the door of a room lies under its building's roof)
   if (params.has('cam')) { const v = params.get('cam').split(',').map(Number); window.rb.cam(...v); }
-  if (begin && (died || tab.get('lost'))) { const off = ctx.on('state', ({ to }) => { if (to === 'play') { off(); ctx.ui.toast(`${died ? 'The game ran out of memory, so the graphics' : 'The graphics stopped, so they'} are on Low for this visit. You can change that in Settings.`, 7000); } }); }
+  if (begin && (died || tab.get('lost'))) { const off = ctx.on('state', ({ to }) => { if (to === 'play') { off(); ctx.ui.toast('Graphics set to Low. You can change this in Settings.', 7000); } }); }
   ctx.setState(startPlay ? 'play' : 'title');
   if (params.get('mode')) ctx.avatar.setMode(params.get('mode'));
   boot.set(0.97, 'Slow on first visit only');
