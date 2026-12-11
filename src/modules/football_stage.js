@@ -544,8 +544,8 @@ export async function createStage(ctx, place, teams) {
     const down = Math.atan2(h - 1, Math.max(0.5, bu - u)) - Math.atan(tanV) * 0.75;   // the ball close by: look down far enough to keep it in the picture
     if (ph === PHASE.LIVE && down > 0.05) lu = Math.min(lu, u + h / Math.tan(down));
     const ahead = Math.max(6, lu - u); lu = u + ahead; ly = clamp(ly, y - ahead * 0.45, y + ahead * 0.45);   // never more than 25 degrees to the side
-    const far = Math.hypot(u * D - eye.x, y - eye.y), snap = !eye.on || far > 75 || (ph === PHASE.PICK && eye.count !== s.count && far > 30);   // a cut to a new drive far away: no flight over empty grass
-    if (ph === PHASE.PICK) eye.count = s.count;
+    const far = Math.hypot(u * D - eye.x, y - eye.y), snap = !eye.on || far > 75 || ((ph === PHASE.PICK || ph === PHASE.BREAK) && eye.ph !== ph && far > 30);   // a cut to a new drive or half far away: no flight over empty grass
+    eye.ph = ph;
     const k = snap ? 1 : 1 - Math.exp(-(ph === PHASE.LIVE || punt ? 5 : 3) * dt), kl = snap ? 1 : 1 - Math.exp(-5 * dt);
     let dx = (u * D - eye.x) * k, dy = (y - eye.y) * k; const l = Math.hypot(dx, dy), most = 25 * dt;
     if (!snap && l > most) { dx *= most / l; dy *= most / l; }

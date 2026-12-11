@@ -144,7 +144,12 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
   const hwAt = (c, s) => { const [i, f] = seat(c, s); return lerp(c.HW[i], c.HW[i + 1], f); };
   const pt = (c, s, u) => { const [i, f] = seat(c, s); return [lerp(c.X[i] + c.NX[i] * u, c.X[i + 1] + c.NX[i + 1] * u, f), lerp(c.Z[i] + c.NZ[i] * u, c.Z[i + 1] + c.NZ[i + 1] * u, f)]; };
   const deckOf = (c, s) => { const [i] = seat(c, s); return c.D[i] || c.D[i + 1]; };
-  const G = (c, s, u) => { const [x, z] = pt(c, s, u), d = deckOf(c, s); return d && inRing(x, z, d.ring) ? d.heightAt(x, z) : ground(x, z); };
+  // a street that ends on a bridge comes up to its deck
+  for (const { at } of nodes.values()) for (const [c, , way] of at) if (way && c.on.size) for (const [a, s] of at) {
+    const d = c.on.has(a) && deckOf(a, s);
+    if (d) for (let i = way > 0 ? 0 : c.n - 1; i >= 0 && i < c.n && !c.D[i] && inRing(c.X[i], c.Z[i], d.ring); i += way) c.D[i] = d;
+  }
+  const G = (c, s, u) => { const [x, z] = pt(c, s, u), d = deckOf(c, s); return d && inRing(x, z, d.ring) ? Math.max(d.heightAt(x, z), ground(x, z)) : ground(x, z); };
 
   // ---------------------------------------------------------------- who lies over whom
   const over = (a, b) => (b.on.has(a) !== a.on.has(b) ? b.on.has(a) : a.pr !== b.pr ? a.pr > b.pr : a.id < b.id);
@@ -260,11 +265,12 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
       on = m;
       if (on && i === c.n - 1) runs.push([s0, c.L]);
     }
+    for (const r of runs) r.push(r[0], r[1]);   // where it changes hands
     for (const r of runs) for (const [k, dir] of [[0, -1], [1, 1]]) {   // on to the other's ribbon, which may begin some way inside its box
       if (r[k] < 0.01 || r[k] > c.L - 0.01) continue;
       let d = 0;
       while (d < 25 && !theirs(...pt(c, r[k] + dir * d, 0))) d += 0.25;
-      r[k] = clamp(r[k] + dir * (d < 25 ? d + 0.1 : 1.5), 0, c.L);
+      r[k] = clamp(r[k] + dir * (d < 25 ? d + 1 : 8), 0, c.L);
     }
     if (!runs.length) continue;
 
@@ -274,14 +280,17 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
       const l = [];
       for (let i = 0, p = null; i < c.n; i++) {
         const u = (s) => k * hwAt(c, s), f = (s) => label(s, u(s)), q = f(c.S[i]);
-        if (i && q !== p) { const s = turn(f, c.S[i - 1], c.S[i]), d = clamp(G(c, s + 0.02, u(s)) - G(c, s - 0.02, u(s)), -1.5, 1.5); if (Math.abs(d) > 0.03) { l.push([s, d, clamp(Math.abs(d) * 14, 6, 25)]); stats.steps = Math.max(stats.steps, Math.abs(d)); } }
+        if (i && q !== p) { const s = turn(f, c.S[i - 1], c.S[i]), d = clamp(G(c, s + 0.02, u(s)) - G(c, s - 0.02, u(s)), -3.5, 3.5); if (Math.abs(d) > 0.03) { l.push([s, d, clamp(Math.abs(d) * 14, 6, 40)]); stats.steps = Math.max(stats.steps, Math.abs(d)); } }
         p = q;
       }
       return l;
     });
-    const ramp = (s, k) => { let y = 0; for (const [at, d, L] of J[k]) { const e = d > 0 ? at - s : s - at; if (e >= -0.001 && e < L) y = Math.max(y, Math.abs(d) * (1 - e / L)); } return y; };
-    const bent = J.some((l) => l.length);
-    const base = (s, u) => { const y = G(c, s, u); if (!bent) return y; const k = clamp(u / hwAt(c, s), -1, 1), m = ramp(s, 1); return y + (k < 0 ? lerp(m, ramp(s, 0), -k) : lerp(m, ramp(s, 2), k)); };
+    // where another's ribbon lies on the low side of such a step, the ramp goes down over it
+    for (const r of runs) for (const l of J) for (const [at, d, L] of l) if (d > 0 && Math.abs(at - r[2]) < 4) r[0] = Math.max(0, Math.min(r[0], at - L)); else if (d < 0 && Math.abs(at - r[3]) < 4) r[1] = Math.min(c.L, Math.max(r[1], at + L));
+    const ramp = (s, k) => { let y = 0; for (const [at, d, L] of J[k]) { const e = d > 0 ? at - s : s - at; if (e >= 0.03 && e < L) y = Math.max(y, Math.abs(d) * (1 - e / L)); } return y; };
+    const bent = J.some((l) => l.length), G5 = (s, u) => G(c, s, u);   // (the outer edges go down to the ground beside a ramp)
+    const high = (s, k) => { for (const [at, d] of J[k]) if (Math.abs(s - at) < 0.03) return d > 0 ? at + 0.03 : at - 0.03; return s; };   // at the step itself: its upper side
+    const base = (s, u) => { if (!bent) return G(c, s, u); const k = clamp(u / hwAt(c, s), -1, 1), y = G(c, high(s, Math.round(k) + 1), u), m = ramp(s, 1); return y + (k < 0 ? lerp(m, ramp(s, 0), -k) : lerp(m, ramp(s, 2), k)); };
 
     // ---- what changes along it: covered by another (left, middle, right), kerb (left, right), nothing else near (32)
     const edgeW = (s) => side(c.parts[c.K[seat(c, s)[0]]]).w + FACE;
@@ -305,7 +314,7 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
       const open = !(v & 2) ? 0 : !(v & 1) ? -h : h;   // (not covered)
       return [v & 1 ? gap(-h, open) : -h, v & 4 ? gap(h, open) : h];
     };
-    const memo = new Map(), at5 = (i) => { let v = memo.get(i); if (!v) { const s = c.S[i]; memo.set(i, (v = us(s).map((u) => [...pt(c, s, u), base(s, u)]))); } return v; };   // [x, z, y] of the five at sample i
+    const memo = new Map(), at5 = (i) => { let v = memo.get(i); if (!v) { const s = c.S[i]; memo.set(i, (v = us(s).map((u, i) => [...pt(c, s, u), (i % 4 ? base : G5)(s, u)]))); } return v; };   // [x, z, y] of the five at sample i
 
     for (const [from, to] of runs) {
       const stops = [from, to], mark = (s) => { if (s > from + 0.02 && s < to - 0.02) stops.push(s); };
@@ -329,7 +338,7 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
       const M = stops.filter((s, i) => !i || s - stops[i - 1] > 0.02 || i === stops.length - 1);
 
       // ---- rows: at every stop, and between them only where the ground or the street bends
-      const rows = [], quads = [], row = (s) => { const u = us(s), y = u.map((u) => base(s, u) + LIFT); if (!c.wide) y[2] = (y[1] + y[3]) / 2; return { s, u, y, up: 0, lo: 0, ro: 0 }; };
+      const rows = [], quads = [], row = (s) => { const u = us(s), low = here(s) ? 0 : 1, y = u.map((u, i) => (i % 4 ? base : G5)(s, u) + LIFT - low * 0.025); if (!c.wide) y[2] = (y[1] + y[3]) / 2; return { s, u, y, up: 0, lo: 0, ro: 0, low: low * 0.2 }; };   // low: under another's ribbon
       rows.push(row(M[0]));
       for (let i = 0; i + 1 < M.length; i++) {
         if (due()) await rest();
@@ -343,7 +352,7 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
         const put = (s) => { if (!whole && (v & 7) < 7) split(rows[rows.length - 1].s, s, 4); add(s); };
         let k = seat(c, p)[0] + 1;
         while (k < c.n && c.S[k] < p + 0.3) k++;
-        let A = { s: p, at: us(p).map((u) => [...pt(c, p, u), base(p, u)]) };
+        let A = { s: p, at: us(p).map((u, i) => [...pt(c, p, u), (i % 4 ? base : G5)(p, u)]) };
         while (k < c.n && c.S[k] < q - 0.3) {   // the furthest row that a straight piece from A still reaches
           let e = k;
           if (whole) for (let j = k + 1; j < c.n && c.S[j] < q - 0.3 && c.S[j] - A.s < LONG; j++) {
@@ -385,7 +394,7 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
         const line = (r, us, y) => us.map((u, i) => [...pt(c, r.s, u), u, y[i]]), hw = (r) => r.u[3];
         const now = { q, B };
         if (!(v & 7)) {
-          const wide = c.wide, emit = (r) => { const n = B.n; for (const [x, z, u, y] of line(r, wide ? [r.u[1], 0, r.u[3]] : [r.u[1], r.u[3]], wide ? [r.y[1], r.y[2], r.y[3]] : [r.y[1], r.y[3]])) vert(B, x, y + r.up, z, ((f * u) / hw(r)) * st.hw, r.s, st.hw, code, jf, st.layer, k); return n; };
+          const wide = c.wide, emit = (r) => { const n = B.n; for (const [x, z, u, y] of line(r, wide ? [r.u[1], 0, r.u[3]] : [r.u[1], r.u[3]], wide ? [r.y[1], r.y[2], r.y[3]] : [r.y[1], r.y[3]])) vert(B, x, y + r.up, z, ((f * u) / hw(r)) * st.hw, r.s, st.hw, code, jf, st.layer - r.low, k); return n; };
           const p = join?.road !== undefined && join.q.jf === jf ? join.road : emit(a);
           strip(B, p, (now.road = emit(b)), wide ? 3 : 2);
         } else {   // cut at the edge of the one that lies over it
@@ -393,10 +402,10 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
             const h = hwAt(c, s);
             return cutAt(s, v).map((u, i) => {
               const e = Math.abs(u) < h - 0.001 || (v & (i ? 4 : 1)), [x, z] = pt(c, r.s, u), o = e ? hit(c, dk, x, z, 0.1, lay) : null, y = o ? surf(o.c, o.s, o.u) : null;
-              return [x, z, u, y ?? base(r.s, u) + LIFT + r.up];
+              return [x, z, u, y ?? base(r.s, u) + LIFT - r.low / 8 + r.up];
             });
           };
-          const e = Math.min(0.004, (b.s - a.s) / 4), emit = (R, r) => { const n = B.n; for (const [x, z, u, y] of R) vert(B, x, y, z, ((f * u) / hw(r)) * st.hw, r.s, st.hw, code, 0, st.layer, k); return n; };
+          const e = Math.min(0.004, (b.s - a.s) / 4), emit = (R, r) => { const n = B.n; for (const [x, z, u, y] of R) vert(B, x, y, z, ((f * u) / hw(r)) * st.hw, r.s, st.hw, code, 0, st.layer - r.low, k); return n; };
           strip(B, emit(cutRow(a, a.s + e), a), emit(cutRow(b, b.s - e), b), 2);
         }
         for (const g of [-1, 1]) if (v & (g < 0 ? 8 : 16)) {
@@ -423,7 +432,7 @@ export async function layRoads({ roads, style, ground, grid = () => 0, decks = [
   for (const f of fillets) {
     if (due()) await rest();
     const on = (c, s) => c.parts[c.K[seat(c, s)[0]]], pa = on(f.a, f.s1), pb = on(f.b, f.s2), sa = side(pa), sb = side(pb), st = (f.a.pr > f.b.pr ? pa : pb).st, kerb = sa.kerb || sb.kerb;
-    const gy = (x, z) => (f.dk && inRing(x, z, f.dk.ring) ? f.dk.heightAt(x, z) : ground(x, z)), { A, B: E, C } = f, N = Math.hypot(A[0] - E[0], A[1] - E[1]) > 7 ? 5 : 3;
+    const gy = (x, z) => (f.dk && inRing(x, z, f.dk.ring) ? Math.max(f.dk.heightAt(x, z), ground(x, z)) : ground(x, z)), { A, B: E, C } = f, N = Math.hypot(A[0] - E[0], A[1] - E[1]) > 7 ? 5 : 3;
     const yA = surf(f.a, f.s1, f.sa * 99) ?? gy(...A) + LIFT, yB = surf(f.b, f.s2, f.sb * 99) ?? gy(...E) + LIFT, b = batch(...C), k = col(st.col), code = codeOf({ ...st, F: st.F & F_CURB });
     const p = [];
     for (let i = 0; i <= N; i++) { const t = i / N, x = (1 - t) ** 2 * A[0] + 2 * t * (1 - t) * C[0] + t * t * E[0], z = (1 - t) ** 2 * A[1] + 2 * t * (1 - t) * C[1] + t * t * E[1]; p.push([x, z, !i ? yA : i === N ? yB : gy(x, z) + LIFT]); }
@@ -508,7 +517,16 @@ export function start(ctx, { cells, updaters }) {
   const under = collide.groundAt, drawn = G.drawnAt, road = G.roadAt;
   collide.groundAt = (x, z, y = Infinity, up = 0.5) => Math.max(under(x, z, y, up), top(x, z, y + up));
   G.drawnAt = (x, z, base = G.visibleAt(x, z)) => Math.max(drawn.call(G, x, z, base), top(x, z, base + 1));
-  G.roadAt = (id, x, z) => { const y = road(id, x, z); return Math.max(y, top(x, z, y + 1.6)); };
+  // a deck reaches a few metres past its own way: the street that goes on from it starts up there, not on the ground below
+  const ends = new Map(), key = (p, i) => p[i] + ',' + p[i + 1], bridges = G.decks.filter((d) => d.kind === 'bridge' && !d.plank && mine(d.ring[0], d.ring[1])), on = new Map();
+  for (const r of W.roads) for (const d of bridges) if (d.id === r.id) for (let i = 0; i < r.pts.length; i += 2) on.set(key(r.pts, i), d);
+  for (const r of W.roads) if (!r.bridge) for (const i of [0, r.pts.length - 2]) { const d = on.get(key(r.pts, i)); if (d) (ends.get(r.id) || ends.set(r.id, []).get(r.id)).push(d); }
+  G.roadAt = (id, x, z) => {
+    let y = road(id, x, z);
+    const l = ends.get(id);
+    if (l) for (const d of l) if (inRing(x, z, d.ring)) y = Math.max(y, d.heightAt(x, z));
+    return Math.max(y, top(x, z, y + 2.4));   // (a ramp up to a deck is that high over the ground)
+  };
 
   let was = G.tiles[0].box;   // the tile of the last question
   const grid = (x, z) => { if (inside(was, x, z)) return 5; const t = G.tiles.find((t) => inside(t.box, x, z)); if (t) was = t.box; return t ? 5 : 20; };
