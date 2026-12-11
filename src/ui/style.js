@@ -715,6 +715,8 @@ body:has(.rb-touchui[data-state="play"]) #credit { left: auto; right: var(--te);
 .rb-touchui .rb-hp > .rb-k + * ~ .rb-k { display: none; }   /* the record: the pause menu and the card have it */
 .rb-touchui .rb-hp.rb-spd { order: -1; padding: 0 9px; font-size: 13px; background: rgba(0,26,50,.5); border: 0; }
 .rb-touchui .rb-hp.rb-spd b { font-size: 26px !important; line-height: 1.1; }
+.rb-fuel { height: 5px; margin: 1px 0 6px; background: rgba(255,255,255,.2); }
+.rb-fuel i { display: block; height: 100%; background: #EAAA00; }
 .rb-touchui .rb-banner { top: var(--tt); left: calc(var(--te) + 208px); right: calc(var(--te) + 214px); width: auto; transform: none; }
 .rb-touchui .rb-bn-t, .rb-touchui .rb-banner[data-len] .rb-bn-t { padding: 4px 16px 5px; font-size: 17px; letter-spacing: .08em; }
 .rb-touchui .rb-bn-k { padding: 1px 8px; font-size: 11px; letter-spacing: .2em; }
