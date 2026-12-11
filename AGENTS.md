@@ -58,7 +58,7 @@ Plain ES modules + three.js r187 (import map: `three`, `three/addons/`). No buil
 | Frame at 2433x1520 on an M1 Pro | 5 ms on a street, 8 ms anywhere | 3.7 to 5.0 ms; the Fox 6.0 ms |
 | GPU buffers / textures | 220 MB / 340 MB | 201 / 324 MB; 229 / 327 MB after a tour of the whole map. A room's sign textures leave the GPU when you leave it |
 | JS heap after a collection (MiB: CDP HeapProfiler.collectGarbage four times, then Runtime.getHeapUsage usedSize / 1048576) / live canvases | 140 MiB, 165 MiB with downtown / 75 MB | 114 MiB, 146 MiB with downtown / 57 MB |
-| Download, gzipped | JavaScript up to the first frame 1.35 MB (rooms, MARTA, downtown and the outer roads load later and do not count: `AFTER` in tools/build.mjs), data 0.95 MB | 1.344 MB in 15 files (gzip -9) / 0.957 MB; downtown 0.22 MB of data on top |
+| Download, gzipped | JavaScript up to the first frame 1.40 MB (rooms, MARTA, downtown and the outer roads load later and do not count: `AFTER` in tools/build.mjs), data 0.95 MB | 1.344 MB in 15 files (gzip -9) / 0.957 MB; downtown 0.22 MB of data on top |
 
 Standard views: spawn by day and night, Tech Tower, street level at (725,755) and (210,268), the Fox
 `cam=1180,50,300,1105,36,225`, `cam=1150,55,600,1050,40,500`, `cam=1300,110,2000,1100,20,1200`, the far west
