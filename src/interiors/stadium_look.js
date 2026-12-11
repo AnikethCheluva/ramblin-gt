@@ -234,8 +234,8 @@ export function makeBoards() {
 }
 
 // ---------------------------------------------------------------- signs: packed from the top as they are asked for; the bottom row keeps the field's digits
-export function makeAtlas() {
-  const W = 2048, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H;
+export function makeAtlas(W = 2048, H = 1024) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d'), tex = new THREE.CanvasTexture(c), have = new Map();
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   g.fillStyle = '#000'; g.fillRect(0, H - 64, W, 64); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '900 66px Rockwell, Georgia, serif';
