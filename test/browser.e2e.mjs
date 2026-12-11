@@ -167,6 +167,16 @@ try {
   await offline.waitForFunction((x) => Math.abs(window.rb.ctx.avatar.pos.x - x) > 0.2,
     initialX, { timeout: 30000 });
   await offline.keyboard.up('w');
+  // Downtown: the coarse land under it is put away, or it would lie in green patches on the streets.
+  const land = await offline.evaluate(async () => {
+    const { ctx } = window.rb;
+    await ctx.downtown.settle();
+    window.rb.tp(505, 2235); window.rb.frames(3);
+    const l = [];
+    ctx.scene.traverse((o) => { if (o.name === 'ground:outer') l.push(o.visible); });
+    return { shown: ctx.downtown.shown, l };
+  });
+  assert.deepEqual(land, { shown: true, l: [true, false] });
   assert.deepEqual(await offline.evaluate(() => window.rb.ctx.errors), []);
   await offlineContext.close();
   console.log('Two isolated browsers connected, shared movement and rocket bike, and delivered chat.' + (process.env.TEST_LATENCY ? ' WebSocket frames had 40–60 ms delay each way.' : '') + (process.env.TEST_MOBILE ? ' One player used a mobile viewport.' : ''));
