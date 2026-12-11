@@ -58,7 +58,7 @@ export function situation(s, plain = '') {
 // side: the ball lies left or right, so the play is mirrored.
 const at = ([u, v], side, up = 2.4) => [60 + v * side * 2.4, 66 - u * (u < 0 ? 2.4 : up)].map((p) => p.toFixed(1)).join(' ');
 const dots = (spots, side, r, cls) => spots.map((p) => { const [x, y] = at(p, side).split(' '); return `<circle cx="${x}" cy="${y}" r="${r}" class="${cls}"/>`; }).join('');
-function drawing(card, defence, side) {
+function drawing(card, defence, side, tags) {   // tags: the keys that throw to receivers 1 2 3
   const line = '<path d="M0 66H120" class="l"/>';
   if (card === 4) return `${line}<path d="M60 22V12M44 12H76M44 12V0M76 12V0" class="t"/><path d="M60 64Q50 24 58 6" class="r"/>`;
   const O = Sim.OFFENCE[card], keys = Sim.targets({ play: [card], side });
@@ -69,7 +69,7 @@ function drawing(card, defence, side) {
     if (!r.length) return '';
     const pts = [O.spots[k], ...r].map((p) => at([Math.min(p[0], 26), p[1]], side, up));
     const [x, y] = pts.at(-1).split(' ').map(Number);
-    return `<path d="M${pts.join('L')}" class="${n || O.run ? 'r' : 'l'}"/>${n ? `<text x="${Math.min(113, Math.max(7, x))}" y="${Math.max(11, y - 3)}">${n}</text>` : O.run ? `<path d="M${x - 4} ${y + 6}L${x} ${y - 1}L${x + 4} ${y + 6}" class="r"/>` : ''}`;
+    return `<path d="M${pts.join('L')}" class="${n || O.run ? 'r' : 'l'}"/>${n ? `<text x="${Math.min(113, Math.max(7, x))}" y="${Math.max(11, y - 3)}">${tags[n - 1]}</text>` : O.run ? `<path d="M${x - 4} ${y + 6}L${x} ${y - 1}L${x + 4} ${y + 6}" class="r"/>` : ''}`;
   }).join('') + dots(O.spots, side, 2.8, 'd');
 }
 
@@ -270,10 +270,10 @@ export function create(ctx) {
 
   // ---------------------------------------------------------------- keys, mouse, fingers
   const typing = (t) => /^(INPUT|TEXTAREA|SELECT)$/.test(t?.tagName) || t?.isContentEditable || host.dataset.modal;
-  function keys(e) {   // a card: 1 to 5 or J K L ; '; a throw: 1 2 3 or U I O
+  function keys(e) {   // a card: 1 to 5 or J L ; ' H; a throw: 1 2 3 or U I O
     const m = /^(?:Digit|Numpad)([1-5])$/.exec(e.code), n = m ? +m[1] : M.cards ? input.CARDS.indexOf(e.code) + 1 : THROW.indexOf(input.HANDS[e.code]) + 1;
     if (!n || typing(e.target) || ctx.state !== 'play' || e.ctrlKey || e.metaKey || e.altKey) return;
-    e.stopPropagation();
+    e.stopPropagation(); e.preventDefault();   // Firefox: ' would open its quick find
     if (!e.repeat) number(n);
   }
   function number(n) {
@@ -337,7 +337,7 @@ export function create(ctx) {
     M.list = list.map(([name, say], i) => {
       const b = el('button', '', box);
       b.type = 'button'; b.setAttribute('aria-label', `${name}. ${say}`);
-      b.innerHTML = `<kbd>${keyName(input.CARDS[i])}</kbd><svg viewBox="0 0 120 84" aria-hidden="true">${drawing(i, defence, s.side)}</svg>${name}<small>${say}</small>`;
+      b.innerHTML = `<kbd>${keyName(input.CARDS[i])}</kbd><svg viewBox="0 0 120 84" aria-hidden="true">${drawing(i, defence, s.side, touch() ? ['1', '2', '3'] : THROW.map(key))}</svg>${name}<small>${say}</small>`;
       b.onclick = () => choose(i);
       return b;
     });

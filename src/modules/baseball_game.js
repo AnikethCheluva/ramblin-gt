@@ -235,12 +235,12 @@ export function create(ctx) {
   const typing = (t) => /^(INPUT|TEXTAREA|SELECT)$/.test(t?.tagName) || t?.isContentEditable || host.dataset.modal;
   const bats = () => M.s.who[1] === M.me && M.s.phase <= PHASE.PITCH, pitches = () => M.s.who[0] === M.me && M.s.phase === PHASE.PICK;
   const menu = () => ctx.state !== 'play' || document.documentElement.classList.contains('rb-mp-open');
-  // The right hand: J K L ; throw the pitch of their card, and swing and dive like Space. 1 to 4 only pick a pitch.
+  // The right hand: J L ; ' throw the pitch of their card; K throws the chosen one, swings and dives, as Space does. 1 to 4 only pick a pitch.
   const hand = (e) => { const i = input.CARDS.indexOf(e.code); return i < PITCHES.length ? i : -1; };
   function key(e) {
     if (typing(e.target) || ctx.state !== 'play' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-    const m = /^(?:Digit|Numpad)([1-4])$/.exec(e.code), a = input.KEYMAP[e.code], i = hand(e);
-    if (m) { e.stopPropagation(); if (pitches()) choose(m[1] - 1); } else if (i >= 0) { e.stopPropagation(); if (pitches()) choose(i); press(e.timeStamp); } else if ((a === 'jump' || a === 'fire') && !(e.target.tagName === 'BUTTON' && a === 'jump' && !e.target.closest('.rb-bl'))) press(e.timeStamp);
+    const m = /^(?:Digit|Numpad)([1-4])$/.exec(e.code), a = input.state.keys?.[e.code] || input.KEYMAP[e.code], i = hand(e);
+    if (m) { e.stopPropagation(); if (pitches()) choose(m[1] - 1); } else if (i >= 0 && (pitches() || !a)) { e.stopPropagation(); e.preventDefault(); if (pitches()) { choose(i); press(e.timeStamp); } }   // Firefox: ' would open its quick find else if ((a === 'jump' || a === 'fire') && !(e.target.tagName === 'BUTTON' && a === 'jump' && !e.target.closest('.rb-bl'))) press(e.timeStamp);
   }
   // When the button went down counts, not the frame in which it is noticed: the window of a swing is 40 to 62 ms wide.
   function pointer(e) {

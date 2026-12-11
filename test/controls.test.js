@@ -22,14 +22,16 @@ test('every row names real keys, and no key means two things at once', () => {
 test('the team sports show the right hand on the line, and the old keys beside it on the sheet', () => {
   assert.deepEqual(caps('court'), ['WASD', 'Shift', 'K', 'C', 'J', 'L', 'Esc', 'U I']);
   assert.deepEqual(caps('ball'), ['WASD', 'Shift', 'K', 'C', 'U I O', 'J', 'Esc']);
-  assert.deepEqual(caps('bat'), ['WASD', 'K', 'C', 'J K L ;', 'Esc']);
+  assert.deepEqual(caps('bat'), ['WASD', 'K', 'C', "J L ; '", 'Esc']);
   const sheet = (mode, word) => keysOf(CONTROLS[mode][1].find((r) => r[1] === word));
   assert.deepEqual(sheet('court', 'shoot'), ['K', 'Space']);
   assert.deepEqual(sheet('court', 'pass'), ['J', 'Q']);
   assert.deepEqual(sheet('court', 'steal'), ['L', 'F']);
   assert.deepEqual(sheet('court', 'pass to'), ['U', 'I', '1', '2']);
   assert.deepEqual(sheet('ball', 'throw'), ['U', 'I', 'O', '1', '2', '3']);
-  assert.deepEqual(sheet('bat', 'pitch'), ['J', 'K', 'L', ';']);
+  assert.deepEqual(sheet('bat', 'pitch'), ['J', 'L', ';', "'"]);
+  // K throws the chosen pitch and picks the chosen play, as Space does, so no card is on it
+  assert.ok(!CARDS.includes(Object.keys(HANDS).find((c) => HANDS[c] === 'jump')));
   // what a lent key does is what its old key does, and no lent key is a key of the left hand's
   for (const [c, a] of Object.entries(HANDS)) { assert.ok(Object.values(KEYMAP).includes(a), c); assert.ok(!['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'Escape', 'KeyM', 'KeyC', 'KeyP', 'Enter'].includes(c), c); }
 });

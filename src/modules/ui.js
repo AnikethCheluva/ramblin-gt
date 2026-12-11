@@ -1588,7 +1588,7 @@ export async function init(ctx) {
   }
   function buildControls(body) {
     const also = { fire: ['Click'], ability: ['Right click'], forward: S.arrows === 'move' ? ['Arrows'] : [], Mouse: S.arrows === 'move' ? [] : ['Arrows'] }, seen = new Set();
-    const keys = (r) => [...keysOf(r, walkSlot()), ...(also[Array.isArray(r[0]) ? r[0][0] : r[0]] || [])].map((n) => `<span class="rb-cap">${n}</span>`).join('');
+    const keys = (r) => [...keysOf(r, walkSlot()), ...(also[Array.isArray(r[0]) ? (r[3] || r[0])[0] : r[0]] || [])].map((n) => `<span class="rb-cap">${n}</span>`).join('');
     let kb = '';
     for (const [title, rows] of Object.values(CONTROLS)) {
       if (title) kb += `${kb && '</table></section>'}<section><div class="rb-k">${title}</div><table class="rb-keys">`;

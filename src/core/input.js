@@ -14,7 +14,8 @@ export const KEYMAP = {
 // Football, basketball and baseball lend the right hand's keys while they run (games.js: claim with hands, state.keys): K does what
 // Space does, J what Q does, L what F does, U I O what 1 2 3 do. The left hand keeps WASD and Shift, and the old keys still work.
 export const HANDS = { KeyK: 'jump', KeyJ: 'interact', KeyL: 'fire', KeyU: 'slot1', KeyI: 'slot2', KeyO: 'slot3' };
-export const CARDS = ['KeyJ', 'KeyK', 'KeyL', 'Semicolon', 'Quote'];   // the cards of football's plays and baseball's pitches, in order
+// The cards of football's plays and baseball's pitches, in order. Not K: it throws the pitch or picks the play that is chosen, as Space does.
+export const CARDS = ['KeyJ', 'KeyL', 'Semicolon', 'Quote', 'KeyH'];
 
 // With state.arrowLook (ui.js: on foot and as Buzz) the arrows turn the view instead, so the mouse is not needed.
 const ARROWS = { ArrowLeft: 'lookLeft', ArrowRight: 'lookRight', ArrowUp: 'lookUp', ArrowDown: 'lookDown' };
