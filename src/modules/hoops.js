@@ -174,7 +174,7 @@ export async function init(ctx) {
     for (const b of balls) { b.live = false; b.step = 'hand'; }
     mates.clear(); layout(); G.progress(0);
     mesh.visible = true; el.hidden = false; ctx.castShadow(mesh);
-    ctx.emit('ui:buttons', { owner: 'hoops', buttons: [{ action: 'jump', label: 'SHOOT' }, { action: 'slot1', hidden: true }, { action: 'transform', hidden: true }] });
+    ctx.emit('ui:buttons', { owner: 'hoops', buttons: [{ action: 'jump', label: 'SHOOT' }] });
     aimFrom(spots[0].x, spots[0].z);
     G.teleport(spots[0].x, spots[0].z, Math.atan2(dir.x, -dir.z), FLOOR);
     goTo(0); S.t = SLIDE;

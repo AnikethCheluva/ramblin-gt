@@ -1,5 +1,6 @@
 // One arbiter for "press Q" interactions so prompts never fight.
-//   ctx.interact.add({ id, pos: Vector3 (live reference is fine), r: metres, label, when?: (ctx) => bool, use: (ctx) => void })
+//   ctx.interact.add({ id, pos: Vector3 (live reference is fine), r: metres, label, when?: (ctx) => bool, use: (ctx) => void, out? })
+//   out: true = this gets you off what you ride (touch: the EXIT button, no prompt)
 //   ctx.interact.remove(id)
 export function createInteract(ctx) {
   const items = new Map();
@@ -23,7 +24,7 @@ export function createInteract(ctx) {
       if (best !== current) {
         current = best;
         ctx.ui.prompt(best ? best.label : null);
-        ctx.input.showButton('interact', !!best);
+        ctx.input.showButton('interact', !!best && !best.out);
       }
       if (best && ctx.input.pressed('interact')) best.use(ctx);
     },

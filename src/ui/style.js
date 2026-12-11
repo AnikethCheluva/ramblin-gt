@@ -194,7 +194,6 @@ export default String.raw`
 .rb-hb-gar:hover, .rb-hb-gar:focus-visible { background: rgba(0,48,87,.94); border-color: var(--rb-gold) !important; }
 .rb-hb-gar:active { background: rgba(133,116,55,.6); }
 .rb-touchui .rb-gar-key { display: none; }
-.rb-touchui .rb-hb-gar::after { content: ''; position: absolute; inset: -3px 0 -19px; }   /* 44 px to a finger */
 .rb-slot.empty { background-image: ${SLOT('rgba(0,26,51,.42)', 'rgba(179,163,105,.3)', 1.2)}; }
 .rb-hb-gar .rb-k { font-size: 12px; letter-spacing: .06em; }
 .rb-hb-gar b { font-size: 13px; }
@@ -202,8 +201,6 @@ export default String.raw`
   background: rgba(0,26,50,.84); border-bottom: 1px solid var(--rb-gold); opacity: 0; transition: opacity .25s; }
 .rb-hb-name.on { opacity: 1; }
 .rb-touchui .rb-slot i { display: none; }
-/* touch tablets: between the minimap (bottom left) and the button comb (bottom right) */
-.rb-touchui .rb-hotbar { left: calc(196px + var(--sal)); right: calc(270px + var(--sar)); width: auto; max-width: none; transform: none; }
 
 .rb-strip { position: absolute; left: 50%; bottom: calc(98px + var(--sab)); transform: translateX(-50%); padding: 3px 12px; font-size: 12px; white-space: nowrap; color: #fff; background: var(--rb-plate); border-top: 1px solid var(--rb-rule); opacity: 0; transition: opacity .25s; }
 .rb-strip.on { opacity: 1; }
@@ -545,36 +542,17 @@ body:has(.rb-root[data-results]) .rb-touch .rb-tbtns { visibility: hidden; }
 .rb-touch .rb-stick { width: 116px !important; height: 134px !important; margin: -67px 0 0 -58px !important; border: 0 !important; border-radius: 0 !important;
   background: ${u(`<svg ${X} viewBox='0 0 116 134'><path d='M58 2L114.3 34.5V99.5L58 132L1.7 99.5V34.5Z' fill='rgba(0,40,74,.38)' stroke='#B3A369' stroke-opacity='.85' stroke-width='2'/><path d='M58 20L98.7 43.5V90.5L58 114L17.3 90.5V43.5Z' fill='none' stroke='#B3A369' stroke-opacity='.3' stroke-width='1'/></svg>`)} 0 0 / 100% 100% no-repeat !important; }
 .rb-touch .rb-stick > div { left: 34px !important; top: 39.3px !important; width: 48px !important; height: 55.4px !important; border-radius: 0 !important; clip-path: var(--rb-hexclip); background: var(--rb-honey) !important; }
-.rb-touch .rb-tbtns { display: block !important; width: 0; height: 0; max-width: none !important; right: calc(14px + var(--sar)) !important; bottom: calc(14px + var(--sab)) !important; }
-.rb-touch .rb-tbtn { position: absolute; width: 66px !important; height: 76px !important; border: 0 !important; border-radius: 0 !important; color: #fff !important; padding: 0 !important;
-  font: 700 12px/1 'RB Mono', ui-monospace, Menlo, monospace !important; letter-spacing: .08em !important; text-align: center; text-shadow: 0 1px 2px rgba(0,0,0,.6);
+.rb-touch .rb-tbtns { display: block !important; inset: 0 !important; max-width: none !important; pointer-events: none !important; }
+.rb-touch .rb-tbtn { position: absolute; pointer-events: auto; opacity: .86; transition: transform .08s; width: 54px !important; height: 61px !important; border: 0 !important; border-radius: 0 !important; color: #fff !important; padding: 0 !important;
+  font: 700 11px/1 'RB Mono', ui-monospace, Menlo, monospace !important; letter-spacing: .02em !important; text-align: center; text-shadow: 0 1px 2px rgba(0,0,0,.6);
   background: ${BTN('rgba(0,40,74,.8)', '#B3A369')} 0 0 / 100% 100% no-repeat !important; -webkit-user-select: none; user-select: none; }
-.rb-touch .rb-tbtn:active, body:has(.rb-scanning) .rb-touch .rb-tbtn[data-action="scan"] { background-image: ${BTN('rgba(179,163,105,.85)', '#EAAA00')} !important; }
-/* comb slots, anchored bottom-right, in BASE_BUTTONS order (jump, interact, scan, map, menu, then module actions).
-   Children 3-5 (scan, map, menu) live at the top. Hidden buttons keep their slot. */
-.rb-touch .rb-tbtn:nth-child(1) { right: 0; bottom: 0; }
-.rb-touch .rb-tbtn:nth-child(2) { right: 72px; bottom: 0; }
-.rb-touch .rb-tbtn:nth-child(6) { right: 36px; bottom: 62px; }
-.rb-touch .rb-tbtn:nth-child(7) { right: 108px; bottom: 62px; }
-.rb-touch .rb-tbtn:nth-child(8) { right: 144px; bottom: 0; }
-.rb-touch .rb-tbtn:nth-child(9) { right: 0; bottom: 124px; }
-.rb-touch .rb-tbtn:nth-child(10) { right: 72px; bottom: 124px; }
-.rb-touch .rb-tbtn:nth-child(11) { right: 144px; bottom: 124px; }
-.rb-touch .rb-tbtn:nth-child(12) { right: 180px; bottom: 62px; }
-.rb-touch .rb-tbtn[data-action="interact"] { color: #001c36 !important; text-shadow: none; background-image: ${BTN('url(#g)', '#F9F6E5')} !important; }
-.rb-touch .rb-tbtn[data-action="menu"], .rb-touch .rb-tbtn[data-action="map"], .rb-touch .rb-tbtn[data-action="scan"] {
-  position: fixed; top: calc(10px + var(--sat)); bottom: auto; width: 46px !important; height: 53px !important; }
-.rb-touch .rb-tbtn[data-action="menu"] { right: calc(10px + var(--sar)); }
-.rb-touch .rb-tbtn[data-action="map"] { right: calc(60px + var(--sar)); }
-.rb-touch .rb-tbtn[data-action="scan"] { right: calc(110px + var(--sar)); }
-
+.rb-touch .rb-tbtn.on { opacity: 1; transform: scale(1.07); }
+.rb-touch .rb-tbtn.on, body:has(.rb-scanning) .rb-touch .rb-tbtn[data-action="scan"] { background-image: ${BTN('rgba(179,163,105,.85)', '#EAAA00')} !important; }
 /* ------------------------------------------------------------------ touch HUD */
 .rb-touchui .rb-key { display: none; }
-.rb-touchui .rb-prompt { padding-left: 34px; }
-.rb-touchui .rb-prompt::before { display: block; left: 13px; top: 50%; width: 12px; height: 13.9px; margin-top: -6.95px; clip-path: var(--rb-hexclip); background: var(--rb-honey); }
 body:has(.rb-touchui) #credit { right: auto; left: calc(10px + var(--sal)); }
-body:has(.rb-touchui[data-state="play"]) #credit { pointer-events: none; }
-body:has(.rb-root:is([data-sheet], [data-overlay="log"])) #credit { display: none; }
+body:has(.rb-touchui:is([data-state="play"], [data-state="title"])) #credit { pointer-events: none; }
+body:has(.rb-root:is([data-sheet], [data-overlay="log"])) #credit, body:has(.rb-touchui:is([data-state="pause"]:not([data-overlay="map"]), [data-state="editor"])) #credit { display: none; }
 .rb-touchui .rb-hint { display: none !important; }
 .rb-touchui .rb-map-tip { bottom: calc(32px + var(--sab)); }   /* clears the bottom-left OSM credit */
 
@@ -584,7 +562,6 @@ body:has(.rb-root:is([data-sheet], [data-overlay="log"])) #credit { display: non
   .rb-k { font-size: 12px; letter-spacing: .14em; }
   .rb-compass { display: none; }
   .rb-readout { width: min(232px, 56vw); padding: 11px 11px 9px; }
-  .rb-touchui .rb-readout { width: min(236px, calc(100vw - 172px - var(--sal) - var(--sar))); }
   .rb-ro-k, .rb-ro-tele, .rb-ro-grid .rb-k { display: none; }
   .rb-ro-place { margin-top: 0; font-size: 15px; }
   .rb-ro-sub { font-size: 12px; }
@@ -592,15 +569,10 @@ body:has(.rb-root:is([data-sheet], [data-overlay="log"])) #credit { display: non
   .rb-ro-clock { font-size: 20px; }
   .rb-ro-mode { font-size: 12px; letter-spacing: .14em; }
   .rb-ro-coords { font-size: 12px; margin-top: 5px; letter-spacing: 0; }
-  .rb-touchui .rb-mini { left: auto; bottom: auto; right: calc(10px + var(--sar)); top: calc(72px + var(--sat)); width: 112px; height: 118px; }
-  .rb-touchui .rb-mini canvas { left: -2px; top: 0; width: 116px; height: 116px; }
-  .rb-touchui .rb-mini::after { left: -4px; top: -2px; width: 120px; height: 120.6px; }
   .rb-mini { width: 132px; height: 176px; }
   .rb-mini canvas { width: 140px; height: 140px; }
   .rb-mini::after { width: 144px; height: 144.8px; }
   .rb-mini-cap { top: 148px; left: 6px; right: 6px; font-size: 12px; letter-spacing: .08em; }
-  .rb-touchui .rb-mini-cap { display: none; }
-  .rb-touchui .rb-panels { top: calc(270px + var(--sat)); left: calc(var(--rb-pad) + var(--sal)); right: auto; align-items: flex-start; max-width: calc(100vw - 138px - var(--sal)); }
   .rb-hp { font-size: 12px; }
   .rb-ms { width: auto; }
   .rb-ms-time { font-size: 19px; }
@@ -624,18 +596,11 @@ body:has(.rb-root:is([data-sheet], [data-overlay="log"])) #credit { display: non
   .rb-banner[data-len] .rb-bn-t { font-size: 18px; }
   .rb-bn-t { font-size: 22px; letter-spacing: .1em; padding: 5px 20px 6px; }
   .rb-bn-row i { max-width: 46px; }
-  .rb-touchui .rb-prompt { bottom: calc(232px + var(--sab)); font-size: 13px; }
-  .rb-touchui .rb-toasts { bottom: calc(280px + var(--sab)); }
   .rb-hotbar { --slot: 44px; max-width: calc(100vw - 300px - var(--sal) - var(--sar)); }
   .rb-slot { width: 44px; height: 44px; }
   .rb-slot svg { width: 33px; height: 33px; }
   .rb-hb-name, .rb-hb-gar .rb-k, .rb-hb-gar b { font-size: 12px; }
   .rb-hb-gar .rb-k { letter-spacing: .08em; }
-  /* touch: the stick owns the lower left and the button comb grows up the lower right (to ~340 px in Buzz), so the bar
-     moves to the top, under the readout and left of the minimap; its name label hangs below it */
-  .rb-touchui .rb-hotbar { top: calc(128px + var(--sat)); bottom: auto; left: calc(6px + var(--sal)); right: calc(126px + var(--sar)); max-width: none; transform: none;
-    flex-direction: column-reverse; align-items: flex-start; }
-  .rb-touchui .rb-hb-row { padding: 2px 4px 11px; }
   .rb-toast { font-size: 13px; }
 
   .rb-t-main { left: calc(6vw + var(--sal)); right: calc(6vw + var(--sar)); top: calc(5vh + var(--sat)); width: auto; }
@@ -656,7 +621,7 @@ body:has(.rb-root:is([data-sheet], [data-overlay="log"])) #credit { display: non
 
   .rb-pause { align-items: flex-start; background: rgba(0,22,44,.74); overflow-y: auto; }
   .rb-pause-col { margin: calc(24px + var(--sat)) auto 24px; width: min(360px, 88vw); max-height: none; overflow: visible; }   /* the layer scrolls */
-  .rb-sheet { left: 0; right: 0; top: 0; bottom: 0; width: auto; max-height: none; transform: none; padding-top: var(--sat); padding-bottom: var(--sab); background: #01203d; }
+  .rb-sheet { left: 0; right: 0; top: 0; bottom: 0; width: auto; max-height: none; transform: none; padding: var(--sat) var(--sar) var(--sab) var(--sal); background: #01203d; }
   .rb-root[data-sheet] .rb-pause-col, .rb-root[data-sheet] .rb-t-main { visibility: hidden; }
   .rb-sheet::before { display: none; }
   .rb-seg button { min-height: 44px; font-size: 12px; }
@@ -664,6 +629,7 @@ body:has(.rb-root:is([data-sheet], [data-overlay="log"])) #credit { display: non
   .rb-range { height: 44px; margin: 0; }
   .rb-check { min-height: 44px; margin-top: 0; }
   .rb-note, .rb-cap, .rb-pause-where div + div, .rb-keys { font-size: 12px; }
+  .rb-keys td:last-child { white-space: normal; }
   .rb-ed { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 50vh; transform: none; padding-bottom: var(--sab); }
   .rb-ed-hint { display: none; }
   .rb-chip { min-height: 44px; font-size: 12px; }
@@ -698,35 +664,108 @@ body:has(.rb-root:is([data-sheet], [data-overlay="log"])) #credit { display: non
   .rb-title [data-act="play"] { min-height: 48px; }
   .rb-menuwrap, .rb-title .rb-menu { max-width: 300px; }
   .rb-tele { left: auto; width: 280px; }
-  .rb-ed { left: auto; right: 0; top: 0; bottom: 0; width: min(380px, 50vw); max-height: none; }
-  .rb-touchui .rb-mini { width: 96px; height: 100px; top: calc(68px + var(--sat)); }
-  .rb-touchui .rb-mini canvas { width: 100px; height: 100px; }
-  .rb-touchui .rb-mini::after { width: 104px; height: 104.6px; }
-  .rb-touchui .rb-panels { top: calc(176px + var(--sat)); max-width: 300px; }   /* below the Campus chat row */
-  .rb-guide { width: 236px; }   /* left of the prompt */
-  .rb-touchui .rb-prompt { bottom: calc(150px + var(--sab)); }
-  .rb-touchui .rb-hotbar { top: calc(4px + var(--sat)); left: calc(256px + var(--sal)); right: calc(168px + var(--sar)); align-items: center; }
-  .rb-touchui .rb-toasts { bottom: calc(196px + var(--sab)); left: calc(262px + var(--sal)); right: calc(170px + var(--sar)); }
+  .rb-ed { left: auto; right: 0; top: 0; bottom: 0; width: calc(min(380px, 50vw - var(--sar)) + var(--sar)); max-height: none; padding-right: var(--sar); }
   .rb-banner { top: 15%; }
-  .rb-touchui .rb-banner { top: calc(84px + var(--sat)); left: calc(270px + var(--sal)); right: calc(160px + var(--sar)); width: auto; transform: none; }   /* below the hotbar and its name label, between the chat bar and the minimap */
 }
 
-/* portrait phones: the top hotbar has room for about five slots, so the Garage count leaves the scrolling row and sits
-   under the minimap */
-@media (max-width: 760px) and (orientation: portrait) {
-  .rb-touchui .rb-hb-gar { position: fixed; top: calc(194px + var(--sat)); right: calc(10px + var(--sar)); width: 112px; margin: 0; box-sizing: border-box;
-    flex-direction: row; justify-content: center; gap: 6px; padding: 3px 6px; }   /* one line, clear of the chat row at 224 px */
-  .rb-touchui .rb-hb-row { gap: 4px; padding-left: 2px; padding-right: 2px; }   /* five slots fit a 375 px screen */
-}
-
+/* no room beside or under the title menu */
+@media (orientation: landscape) and (max-width: 760px), (orientation: portrait) and (max-height: 700px) { .rb-touchui .rb-tele { display: none; } }
 /* a sheet opened from the title covers the end of the wordmark on narrower windows */
 @media (max-width: 1200px) and (min-width: 761px) { .rb-root[data-sheet] .rb-t-main { opacity: 0; transition: opacity .2s; } }
-/* phones: SWARM / slots 11-12 move up a comb row, out of the stick zone (left 45%) */
-@media (max-width: 500px) {
-  .rb-wp .l b { max-width: 112px; }   /* a label fits on one side of any cell */
-  .rb-touch .rb-tbtn:nth-child(8) { right: 36px; bottom: 186px; }
-  .rb-touch .rb-tbtn:nth-child(11) { right: 108px; bottom: 186px; }
-  .rb-touch .rb-tbtn:nth-child(12) { right: 72px; bottom: 248px; }
+@media (max-width: 500px) { .rb-wp .l b { max-width: 112px; } }   /* a label fits on one side of any cell */
+
+/* ------------------------------------------------------------------ touch play layout, phones and tablets: everything in the
+   corners and along the edges, the middle is free. Top left place, time and speed; top right map, pause, scan, EXIT; bottom
+   edge chat, hotbar, map credit; the buttons in an arc round the right thumb. Upright phones (below) stack the hotbar on the
+   chat row. --te side edge (the same on both, however the phone is turned), --tt top, --tb bottom row, --ab foot of the arc. */
+:root { --bk: 1; --k: var(--bk); --te: max(16px, calc(max(var(--sal), var(--sar)) + 4px)); --tt: max(8px, calc(var(--sat) + 3px)); --tb: max(8px, var(--sab)); --ab: calc(var(--tb) + 32px); }
+body:has(.rb-touchui[data-state="play"]) #credit { left: auto; right: var(--te); bottom: calc(var(--tb) + 4px); width: 104px; font-size: 11px; text-align: right; }
+.rb-mp-open body:has(.rb-touchui) #credit { display: none; }
+.rb-touchui :is(.rb-prompt, .rb-compass, .rb-scanbar, .rb-mini-cap, .rb-ro-k, .rb-ro-sub, .rb-ro-coords, .rb-ro-tele, .rb-ro-grid .rb-k, .rb-ro-grid > div + div, .rb-veh, .rb-hb-log) { display: none; }
+.rb-touchui .rb-readout { top: var(--tt); left: var(--te); width: auto; max-width: 200px; padding: 4px 9px 5px; background: rgba(0,26,50,.5); border: 0; }
+.rb-touchui .rb-readout::before { display: none; }
+.rb-touchui .rb-ro-place { margin: 0; font-size: 14px; }
+.rb-touchui .rb-ro-grid { margin: 1px 0 0; padding: 0; border: 0; }
+.rb-touchui .rb-ro-clock { font-size: 12px; font-weight: 500; line-height: 1.3; color: var(--rb-t2); }
+.rb-touchui .rb-mini { left: auto; right: var(--te); top: var(--tt); bottom: auto; width: 88px; height: 92px; }
+.rb-touchui .rb-mini canvas { left: -2px; width: 92px; height: 92px; }
+.rb-touchui .rb-mini::after { left: -4px; top: -2px; width: 96px; height: 96.5px; }
+.rb-touchui .rb-panels { top: calc(var(--tt) + 50px); left: var(--te); right: auto; align-items: flex-start; gap: 6px; max-width: 200px; }
+.rb-touchui .rb-hp { min-width: 0; max-width: 100%; padding: 6px 9px; line-height: 1.35; background: rgba(0,26,50,.62); }
+.rb-touchui .rb-hp::before { display: none; }
+.rb-touchui .rb-hp:not(.rb-ms) b { font-size: 16px !important; }
+.rb-touchui .rb-hp > .rb-k + * ~ .rb-k { display: none; }   /* the record: the pause menu and the card have it */
+.rb-touchui .rb-hp.rb-spd { order: -1; padding: 0 9px; font-size: 13px; background: rgba(0,26,50,.5); border: 0; }
+.rb-touchui .rb-hp.rb-spd b { font-size: 26px !important; line-height: 1.1; }
+.rb-touchui .rb-banner { top: var(--tt); left: calc(var(--te) + 208px); right: calc(var(--te) + 214px); width: auto; transform: none; }
+.rb-touchui .rb-bn-t, .rb-touchui .rb-banner[data-len] .rb-bn-t { padding: 4px 16px 5px; font-size: 17px; letter-spacing: .08em; }
+.rb-touchui .rb-bn-k { padding: 1px 8px; font-size: 11px; letter-spacing: .2em; }
+.rb-touchui .rb-bn-row i { max-width: 30px; }
+.rb-touchui .rb-toasts { top: calc(var(--tt) + 62px); bottom: auto; left: calc(var(--te) + 208px); right: calc(var(--te) + 150px); }
+.rb-touchui .rb-toast { padding: 5px 10px 5px 24px; font-size: 12px; }
+.rb-touchui .rb-toast::before { left: 8px; }
+.rb-touchui .rb-hotbar { --slot: 44px; left: calc(var(--te) + 180px); right: calc(var(--te) + 172px); bottom: var(--tb); width: auto; max-width: none; transform: none; }
+.rb-touchui .rb-hb-row { gap: 3px; padding: 4px 0 0; touch-action: pan-x; }
+.rb-touchui .rb-slot[aria-pressed="true"]::after { display: none; }
+.rb-touchui .rb-hb-gar { width: 48px; height: 44px; margin-left: 2px; padding: 0; justify-content: center; }
+.rb-touchui :is(.rb-hb-gar .rb-k, .rb-hb-gar b) { font-size: 11px; letter-spacing: 0; }
+.rb-guide .rb-x { pointer-events: auto; width: 28px; height: 28px; }
+.rb-touchui .rb-guide { width: 200px; padding-right: 40px; }
+.rb-touchui .rb-guide .rb-x { width: 44px; height: 44px; right: 0; top: 0; }
+.rb-touchui .rb-guide .rb-k { display: none; }
+.rb-touchui .rb-guide .a { margin: 0; font-size: 12px; line-height: 1.35; }
+.rb-touchui .rb-guide .w { margin: 0; line-height: 1.35; }
+
+.rb-touch .rb-tbtn[data-slot] { right: calc(var(--te) + var(--r, 0) * var(--k) * 1px); bottom: calc(var(--ab) + var(--b, 0) * var(--k) * 1px); width: max(44px, calc(54px * var(--k))) !important; height: max(48px, calc(61px * var(--k))) !important; }
+/* the cells touch like a comb: a thumb hits the hexagon, not its box */
+.rb-touch .rb-tbtn:is([data-slot], [data-action="menu"], [data-action="scan"]) { clip-path: var(--rb-hexclip); }
+.rb-touch .rb-tbtn[data-slot="0"] { width: calc(80px * var(--k)) !important; height: calc(90px * var(--k)) !important; font-size: 13px !important; }
+.rb-tbtn[data-slot="1"] { --r: 86; }
+.rb-tbtn[data-slot="2"] { --r: 64; --b: 69; }
+.rb-tbtn[data-slot="3"] { --r: 3; --b: 96; }
+.rb-tbtn[data-slot="4"] { --r: 62; --b: 136; }
+.rb-tbtn[data-slot="5"] { --r: 122; --b: 67; }
+.rb-tbtn[data-slot="6"] { --r: 1; --b: 160; }
+.rb-touch .rb-tbtn:is([data-action="menu"], [data-action="scan"]) { right: calc(var(--te) + 94px); top: var(--tt); width: 44px !important; height: 49px !important; }
+.rb-touch .rb-tbtn[data-action="scan"] { top: calc(var(--tt) + 53px); }
+.rb-touch .rb-tbtn[data-action="exit"] { right: calc(var(--te) + 144px); top: var(--tt); width: 64px !important; height: 44px !important; background: rgba(0,40,74,.8) !important; border: 1.5px solid #B3A369 !important; }
+.rb-touch .rb-tbtn[data-action="interact"] { right: calc(var(--te) + 92px * var(--k)); bottom: calc(var(--ab) + 22px); width: auto !important; max-width: 180px; height: auto !important; min-height: 46px; padding: 6px 14px !important; font-size: 13px !important; line-height: 1.2 !important;
+  color: #001c36 !important; text-shadow: none; opacity: 1; background: var(--rb-honey) !important; clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 10px 100%, 0 50%); }
+.rb-touch .rb-tbtns:has([data-slot="1"]) [data-action="interact"] { right: calc(var(--te) + 182px * var(--k)); bottom: calc(var(--ab) + 66px * var(--k)); }
+/* in a game or a room: no hotbar or EXIT that would only say no */
+.rb-touchui.rb-nobar .rb-hotbar, body:has(.rb-noexit) .rb-touch .rb-tbtn[data-action="exit"] { display: none; }
+.rb-touchui[data-results] :is(.rb-readout, .rb-panels, .rb-hotbar, .rb-mini, .rb-mp) { visibility: hidden; }
+.rb-stick.lock::before { content: 'RUN'; position: absolute; left: 0; right: 0; top: -32px; text-align: center; font: 700 12px/1 'RB Mono', monospace; letter-spacing: .1em; color: var(--rb-buzz); text-shadow: 0 1px 2px #001; }
+.rb-mp-open :is(.rb-touch .rb-tbtns, .rb-touchui .rb-hotbar) { visibility: hidden; }
+/* buttons under the left thumb: the arc is mirrored, the top corner stays */
+.rb-lefty .rb-touch .rb-tbtn:is([data-slot], [data-action="interact"]) { right: auto; left: calc(var(--te) + var(--r, 0) * var(--k) * 1px); }
+.rb-lefty .rb-touch .rb-tbtn[data-action="interact"] { --r: 92; }
+.rb-lefty .rb-touch .rb-tbtns:has([data-slot="1"]) [data-action="interact"] { --r: 182; }
+.rb-lefty:not(.rb-mp-open) .rb-touchui .rb-mp { left: auto; right: var(--te); }
+.rb-lefty body:has(.rb-touchui[data-state="play"]) #credit { right: auto; left: var(--te); text-align: left; }
+
+@media (orientation: landscape) and (max-height: 520px) { :root { --k: min(var(--bk), 1.08); } }
+@media (orientation: landscape) and (max-height: 365px) {
+  :root { --k: calc(min(var(--bk), 1) * .9); }
+  /* so low that the gold button beside the arc would cover the player: above it */
+  .rb-touch .rb-tbtns:has([data-slot="1"]):not(:has([data-slot="4"])) [data-action="interact"] { --r: 0 !important; right: var(--te); bottom: calc(var(--ab) + 98px * var(--k)); }
+  .rb-touch .rb-tbtns:has([data-slot="2"]):not(:has([data-slot="4"])) [data-action="interact"] { bottom: calc(var(--ab) + 135px * var(--k)); }
+  .rb-touch .rb-tbtns:has([data-slot="3"]):not(:has([data-slot="4"])) [data-action="interact"] { bottom: calc(var(--ab) + 160px * var(--k)); }
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  :root { --ab: calc(var(--tb) + 100px); }
+  .rb-touchui :is(.rb-readout, .rb-panels, .rb-guide) { max-width: calc(100vw - 2 * var(--te) - 146px); }
+  .rb-touchui .rb-hotbar { left: var(--te); right: var(--te); bottom: calc(var(--tb) + 44px); }
+  .rb-touchui .rb-banner { top: calc(var(--tt) + 160px); left: var(--te); right: var(--te); }
+  .rb-touchui .rb-toasts { top: calc(var(--tt) + 160px); left: var(--te); right: var(--te); }
+  .rb-touch .rb-tbtn[data-action="exit"] { right: var(--te); top: calc(var(--tt) + 106px); width: 88px !important; }
+  .rb-touch .rb-tbtn[data-action="interact"] { right: var(--te) !important; max-width: min(200px, 50vw - var(--te)); bottom: calc(var(--ab) + 98px * var(--k)) !important; }
+  .rb-touch .rb-tbtns:has([data-slot="2"]) [data-action="interact"] { bottom: calc(var(--ab) + 135px * var(--k)) !important; }
+  .rb-touch .rb-tbtns:has([data-slot="3"]) [data-action="interact"] { bottom: calc(var(--ab) + 163px * var(--k)) !important; }
+  .rb-touch .rb-tbtns:has([data-slot="4"]) [data-action="interact"] { bottom: calc(var(--ab) + 202px * var(--k)) !important; }
+  .rb-tbtn[data-slot="5"] { --r: 3; --b: 163; }
+  .rb-touch .rb-tbtns:has([data-slot="5"]) [data-action="interact"] { bottom: calc(var(--ab) + 230px * var(--k)) !important; }
+  .rb-lefty .rb-touch .rb-tbtn[data-action="interact"] { right: auto !important; left: var(--te); }
 }
 
 /* reduced motion: bees hold still, the wipe becomes a fade, the Buzz flourish is the ring only */

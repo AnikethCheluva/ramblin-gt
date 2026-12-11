@@ -225,7 +225,6 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- start prompt and frame
   const LINE = new THREE.Vector3(START.x, ctx.collide.groundAt(START.x, START.z, ctx.heightAt(START.x, START.z) + 1), START.z);
-  let wasReady = false;
   const atLine = () => !ctx.activity && Math.hypot(A.pos.x - LINE.x, A.pos.z - LINE.z) < 5;
   ctx.interact.add({
     id: 'ax:start', pos: LINE, r: 5, get label() { const k = carOf(); return k ? `Autocross · ${G.targets(`ax_${k}`)}` : 'Run the SCC autocross'; },
@@ -235,8 +234,7 @@ export async function init(ctx) {
 
   return {
     update(dt) {
-      const ready = !!carOf() && atLine();   // on the start line Q (touch: START) starts the game instead of getting out
-      if (ready !== wasReady) { wasReady = ready; ctx.emit('ui:buttons', { owner: 'ax:line', buttons: ready ? [{ action: 'interact', label: 'START' }] : [] }); }
+      const ready = !!carOf() && atLine();   // on the start line Q (touch: USE) starts the game instead of getting out
       V.noExit = ready || ax.on;
       if (!ax.on) return;
       if (!G.live) return;

@@ -6,9 +6,9 @@
 export const KEYMAP = {
   KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left',
   KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump',
-  KeyC: 'down', KeyQ: 'interact', KeyE: 'inventory', KeyB: 'transform', KeyF: 'fire', KeyM: 'map',
+  KeyC: 'down', KeyQ: 'interact', KeyE: 'inventory', KeyF: 'fire', KeyM: 'map',
   Tab: 'scan', KeyT: 'scan', Escape: 'menu', KeyH: 'horn', KeyR: 'reset', KeyG: 'ability',
-  KeyJ: 'logbook', Digit1: 'slot1', Digit2: 'slot2', Digit3: 'slot3',
+  KeyJ: 'logbook',
 };
 
 // With state.arrowLook (ui.js: on foot and as Buzz) the arrows turn the view instead, so the mouse is not needed.
@@ -25,16 +25,44 @@ export function createInput(canvas) {
     sensitivity: 1,
     invertY: false,
     arrowLook: false,
+    runLock: false,   // the stick pushed far up and let go keeps running (ui.js: on foot)
+    lefty: false, haptics: true,
   };
 
   const down = (a) => { if (!held.has(a)) queued.add(a); held.add(a); };
   const up = (a) => held.delete(a);
   // A touch button's action ends when its own pointer lifts anywhere: setButtons() rebuilds the buttons and
   // showButton()/the UI hide them, and either can take a button out from under a finger before it lifts.
-  const pointerAction = new Map();   // pointerId -> action
-  const releasePointer = (e) => { const a = pointerAction.get(e.pointerId); if (a !== undefined) { pointerAction.delete(e.pointerId); up(a); } };
+  const pointerAction = new Map();   // pointerId -> { a: action, b: button, x, y, look }
+  const thumbOn = (a) => { for (const p of pointerAction.values()) if (p.a === a) return true; return false; };
+  const releasePointer = (e) => {
+    const p = pointerAction.get(e.pointerId);
+    if (!p) return;
+    pointerAction.delete(e.pointerId); p.b.classList.remove('on');
+    if (!thumbOn(p.a)) up(p.a);
+  };
   addEventListener('pointerup', releasePointer, true);
   addEventListener('pointercancel', releasePointer, true);
+  // Browsers make a click only of a lone finger's tap. With a thumb on the stick or on GAS, a tap on any other button (hotbar,
+  // chat, small map, the x of a game) is clicked here; should a browser click it as well, that second click is dropped.
+  const fingers = new Map();   // pointerId -> { el: button under it, x, y, many: not alone }
+  let tapped = null, tappedAt = 0;
+  addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    const many = fingers.size > 0;
+    for (const f of fingers.values()) f.many = true;
+    fingers.set(e.pointerId, { el: e.target.closest?.('button:not(.rb-tbtn), .rb-mini'), x: e.clientX, y: e.clientY, many });
+  }, true);
+  const lift = (e) => {
+    const f = fingers.get(e.pointerId);
+    fingers.delete(e.pointerId);
+    if (e.type !== 'pointerup' || !f?.el || !f.many || Math.hypot(e.clientX - f.x, e.clientY - f.y) > 10) return;
+    tapped = f.el; tappedAt = performance.now();
+    f.el.click();
+  };
+  addEventListener('pointerup', lift, true);
+  addEventListener('pointercancel', lift, true);
+  addEventListener('click', (e) => { if (e.isTrusted && performance.now() - tappedAt < 500 && tapped?.contains(e.target)) { e.preventDefault(); e.stopPropagation(); } }, true);
 
   addEventListener('keydown', (e) => {
     const a = (state.arrowLook && ARROWS[e.code]) || KEYMAP[e.code];
@@ -47,7 +75,20 @@ export function createInput(canvas) {
     down(a);
   });
   addEventListener('keyup', (e) => { const a = held.has(ARROWS[e.code]) ? ARROWS[e.code] : KEYMAP[e.code]; if (a) up(a); });
-  addEventListener('blur', () => held.clear());
+  // A call, a notification or a menu in the middle: fingers that lift then are never reported, so let go of everything.
+  function letGo() {
+    held.clear(); looks.clear(); fingers.clear();
+    for (const p of pointerAction.values()) p.b.classList.remove('on');
+    pointerAction.clear();
+    endStick();
+  }
+  addEventListener('blur', letGo);
+  addEventListener('resize', () => {   // the phone was turned while it keeps running: RUN stays in sight
+    if (!stick.lock) return;
+    stickEl.style.left = Math.max(75, Math.min(innerWidth - 75, stick.ox)) + 'px';
+    stickEl.style.top = Math.max(110, Math.min(innerHeight - 150, stick.oy)) + 'px';
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); });
 
   // Mouse.
   document.addEventListener('pointerlockchange', () => { state.locked = document.pointerLockElement === canvas; });
@@ -82,15 +123,22 @@ export function createInput(canvas) {
   document.body.appendChild(root);
 
   // id null = no stick finger. iOS Safari hands out negative pointerIds, so -1 / >= 0 cannot mean 'none'.
-  const stick = { id: null, ox: 0, oy: 0, x: 0, y: 0, sprint: false };
+  const stick = { id: null, ox: 0, oy: 0, x: 0, y: 0, sprint: false, far: false, lock: false };
+  function endStick(lock = false) {
+    Object.assign(stick, { id: null, x: 0, y: 0, sprint: false, far: false, lock });
+    stickEl.classList.toggle('lock', lock);
+    if (!lock) { stickEl.style.display = 'none'; knob.style.transform = ''; }
+  }
+  const turn = (dx, dy) => { look.dx += dx * 1.5 * state.sensitivity; look.dy += dy * 1.5 * state.sensitivity * (state.invertY ? -1 : 1); };
   const looks = new Map();
   let pinch = 0;
   canvas.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'touch' || !state.enabled) return;
     state.touch = true; root.style.display = '';
     canvas.setPointerCapture(e.pointerId);
-    if (stick.id === null && e.clientX < innerWidth * 0.45) {
-      Object.assign(stick, { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: 0, y: 0, sprint: false });
+    if (stick.id === null && (state.lefty ? innerWidth - e.clientX : e.clientX) < innerWidth * 0.45) {
+      endStick();
+      Object.assign(stick, { id: e.pointerId, ox: e.clientX, oy: e.clientY });
       stickEl.style.display = ''; stickEl.style.left = e.clientX + 'px'; stickEl.style.top = e.clientY + 'px';
     } else looks.set(e.pointerId, { x: e.clientX, y: e.clientY });
   });
@@ -101,6 +149,8 @@ export function createInput(canvas) {
       const k = d > R ? R / d : 1;
       stick.x = (dx * k) / R; stick.y = (-dy * k) / R; stick.sprint = d > R * 1.35;
       knob.style.transform = `translate(${dx * k}px,${dy * k}px)`;
+      stick.far = state.runLock && dy < -96 && Math.abs(dx) < -0.6 * dy;
+      stickEl.classList.toggle('lock', stick.far);
       return;
     }
     const p = looks.get(e.pointerId);
@@ -113,37 +163,46 @@ export function createInput(canvas) {
       pinch += (before - after) * 0.02;
       return;
     }
-    look.dx += (e.clientX - p.x) * 1.5 * state.sensitivity;
-    look.dy += (e.clientY - p.y) * 1.5 * state.sensitivity * (state.invertY ? -1 : 1);
+    turn(e.clientX - p.x, e.clientY - p.y);
     p.x = e.clientX; p.y = e.clientY;
   });
   const end = (e) => {
-    if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; stick.sprint = false; stickEl.style.display = 'none'; knob.style.transform = ''; }
+    if (e.pointerId === stick.id) endStick(stick.far && e.type === 'pointerup');
     looks.delete(e.pointerId);
   };
   canvas.addEventListener('pointerup', end);
   canvas.addEventListener('pointercancel', end);
 
   const buttons = new Map();
+  let shown = '';
   function setButtons(defs) {
+    if (shown === (shown = JSON.stringify(defs))) return;
     btnBox.textContent = '';
     buttons.clear();
     for (const d of defs) {
       const b = document.createElement('button');
       b.className = 'rb-tbtn';
       b.dataset.action = d.action;
+      if (d.slot != null) b.dataset.slot = d.slot;
       b.textContent = d.label;
+      if (d.name) b.setAttribute('aria-label', d.name);
       b.style.cssText = 'width:64px;height:64px;border-radius:50%;border:2px solid #B3A369;background:rgba(0,48,87,.72);color:#fff;font:600 12px/1 ui-monospace,Menlo,monospace;touch-action:none';
-      b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); pointerAction.set(e.pointerId, d.action); down(d.action); });
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); pointerAction.set(e.pointerId, { a: d.action, b, x: e.clientX, y: e.clientY, look: false }); down(d.action); b.classList.add('on'); if (state.haptics) navigator.vibrate?.(8); });
+      // the thumb on a button still turns the view: past 10 px its drag is a look
+      b.addEventListener('pointermove', (e) => {
+        const p = pointerAction.get(e.pointerId);
+        if (!p || (!p.look && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 10)) return;
+        if (p.look) turn(e.clientX - p.x, e.clientY - p.y);
+        p.look = true; p.x = e.clientX; p.y = e.clientY;
+      });
       // no compatibility click after a tap: it would land on whatever the button just opened (the map's CLOSE)
-      b.addEventListener('touchend', (e) => e.preventDefault(), { passive: false });
-      const release = () => up(d.action);
-      b.addEventListener('pointerup', release); b.addEventListener('pointercancel', release); b.addEventListener('pointerleave', release);
+      b.addEventListener('touchend', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
       if (d.hidden) b.style.display = 'none';
       btnBox.appendChild(b);
       buttons.set(d.action, b);
     }
   }
+  const labelButton = (action, text) => { const b = buttons.get(action); if (b && b.textContent !== text) b.textContent = text; };
   const showButton = (action, on) => { const b = buttons.get(action); if (b) b.style.display = on ? '' : 'none'; };
 
   let last = 0;
@@ -159,7 +218,8 @@ export function createInput(canvas) {
     queued.clear();
     let x = (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0);
     let y = (held.has('forward') ? 1 : 0) - (held.has('back') ? 1 : 0);
-    if (stick.id !== null) { x = stick.x; y = stick.y; }
+    if (stick.id !== null) { x = stick.x; y = y || stick.y; } else if (stick.lock && state.runLock) y = y || 1;   // GAS and BRAKE win over the stick
+    if (!y && thumbOn('sprint')) y = 1;   // BOOST alone drives on
     const l = Math.hypot(x, y);
     if (l > 1) { x /= l; y /= l; }
     move.x = state.enabled ? x : 0; move.y = state.enabled ? y : 0;
@@ -168,13 +228,13 @@ export function createInput(canvas) {
   function endFrame() { look.dx = 0; look.dy = 0; }
 
   return {
-    state, move, look, KEYMAP, setButtons, showButton, update, endFrame,
-    held: (a) => state.enabled && (held.has(a) || (a === 'sprint' && stick.sprint)),
+    state, move, look, KEYMAP, setButtons, showButton, labelButton, letGo, update, endFrame,
+    held: (a) => state.enabled && (held.has(a) || (a === 'sprint' && (stick.sprint || (stick.lock && state.runLock)))),
     pressed: (a) => now.has(a),
     press: (a) => queued.add(a),   // as if its key had been tapped (the UI's Walk slot lands Buzz)
     get zoom() { return zoom; },
     requestLock() { if (!state.touch && document.pointerLockElement !== canvas) canvas.requestPointerLock?.()?.catch?.(() => {}); },
     exitLock() { if (document.pointerLockElement) document.exitPointerLock(); },
-    showTouch(on) { root.style.display = on && state.touch ? '' : 'none'; },
+    showTouch(on) { root.style.display = on && state.touch ? '' : 'none'; if (!on) letGo(); },
   };
 }

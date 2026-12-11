@@ -85,7 +85,6 @@ export async function init(ctx) {
     const best = G.get('pi').best;
     if (best) { G.at(P, best, o); ctx.markers.set('pi:best', { x: o.x, z: o.z, label: `Your best, ${best} m`, color: '#BBE6F2', kind: 'pin' }); }
     A.buffs.set('pi', jog);
-    ctx.emit('ui:buttons', { owner: 'pi', buttons: [{ action: 'transform', hidden: true }, { action: 'slot1', hidden: true }] });
     ui.banner('PI MILE 3:14', touch() ? 'Stick past the ring sprints. Ease off to recover.' : 'Shift sprints and drains stamina. Jog to recover.', 3600);
     G.countdown(4.2, null, 'How far in 3:14?');
   }
@@ -99,7 +98,6 @@ export async function init(ctx) {
     ctx.markers.delete('pi:disc'); ctx.markers.delete('pi:best');
     discs.visible = false;
     ui.panel('pi', null);
-    ctx.emit('ui:buttons', { owner: 'pi', buttons: [] });
     G.release();
     if (!why) return;
     const m = Math.floor(S.far), done = why === 'time', lines = [{ k: 'Pi discs', v: `${S.got} of ${S.next - 1}` }];
