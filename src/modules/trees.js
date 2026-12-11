@@ -188,7 +188,7 @@ const F_CAMPUS = 16, F_HOME = 32, F_URBAN = 64, F_OPEN = 128;   // F_OPEN: sport
 
 // Where every tree and piece of street furniture stands, and what lies on the ground there. Run once for the campus and
 // the city, and again for downtown (ctx.region) on its own world, in small steps: `if (due()) await ctx.rest()`.
-async function place(ctx) {
+export async function place(ctx) {
   const { world, region, due = () => false } = ctx;
   // ================================================================ cover rasters and distance fields
   // Two rasters on the terrain's grid lines from (X0, Z0): 2.5 m over world.core plus FM metres (FIN), 5 m over the
@@ -457,13 +457,15 @@ async function place(ctx) {
   // Street furniture first, so trees keep clear of it.
   const PROPS = { lamp: [], banner: [], street: [], tear: [], kiosk: [], bench: [], bin: [], bikes: [] };   // flat [x, y, z, yaw]
   const lamps = new Map(), LG = 18;   // generated lamps keep LG metres from any other lamp
-  function putProp(type, x, z, yaw) {
+  function putProp(type, x, z, yaw, street) {   // street: the height of the street a lamp belongs to
     const o = offRoad(x, z);
     if (!o) return;
     [x, z] = offStrip(o[0], o[1]);
     // not on a bridge or lid deck (or a raised street lane): the prop would stand at the terrain under it
     if (ctx.ground?.surfaceAt && ctx.ground.surfaceAt(x, z) - ctx.heightAt(x, z) > 0.3) return;
-    const y = ctx.collide.groundAt(x, z, ctx.heightAt(x, z) + 0.3, 0);   // on landmark paving too
+    const top = ctx.heightAt(x, z), y = Math.max(top, ctx.collide.groundAt(x, z, top + 0.3, 0));   // on landmark paving too (collide does not know a region's decks yet)
+    // a street lamp whose place lies on another level than its street, beside a viaduct or on the deck over it, or under a deck with its arm: none
+    if (street !== undefined && (Math.abs(top - street) > 2 || ctx.heightAt(x + Math.sin(yaw) * 2.4, z - Math.cos(yaw) * 2.4) - top > 2)) return;
     // not inside a building (landmarks and corrected footprints reach past the class raster); posts are narrower
     if (ctx.collide.shapesAt(x, z).some((s) => s.bottom < y + 1 && s.top > y + 3 && Math.max(s.maxx - s.minx, s.maxz - s.minz) > 1.5)) return;
     PROPS[type].push(x, y, z, yaw); occupy(x, z, 1.2);
@@ -565,7 +567,7 @@ async function place(ctx) {
         if (!cityZone(ox, oz) || clsAt(ox, oz) & F_CAMPUS || !furnOk(ox, oz) || treeless(ox, oz) || !lampRoom(ox, oz) || nearLandmarkLamp(ox, oz)) return;
         // Downtown's posts by street, read from photographs of 2024: black lanterns, black teardrops, plain masts on the viaducts.
         const type = !region || region.decks.on(x, z) ? 'street' : /^(Marietta|Ivan Allen|Peters|Walker|Nelson)/.test(r.name) ? 'lamp' : /^(Peachtree Street|Centennial Olympic|Baker|Edgewood)/.test(r.name) ? 'tear' : 'street';
-        putProp(type, ox, oz, Math.atan2(uz * s, ux * s));   // the arm reaches out over the street
+        putProp(type, ox, oz, Math.atan2(uz * s, ux * s), region && r.low ? region.decks.low(x, z) : ctx.heightAt(x, z));   // the arm reaches out over the street
       });
     }
   }

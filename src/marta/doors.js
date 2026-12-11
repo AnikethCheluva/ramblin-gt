@@ -18,8 +18,8 @@ export const STOPS = [
     { x: 942.2, z: 132.6, yaw: -Math.PI / 2, to: 'West Peachtree St' },
     { x: 973, z: 107.6, yaw: 0, to: '3rd St and Tech Square' }] },
   { key: 'civic_center', name: 'Civic Center', net: 'ns', x: 911, z: 901, doors: [
-    { x: 915.7, z: 928.9, y: 19.7, yaw: -Math.PI / 2, to: 'West Peachtree St, east side' },      // moved onto the deck, in front of its parapet
-    { x: 904.9, z: 905, y: 20.4, yaw: Math.PI / 2, to: 'West Peachtree St, west side' }] },      // the same
+    { x: 919.9, z: 928.9, y: 23.95, yaw: -Math.PI / 2, to: 'West Peachtree St, east side' },      // on the sidewalk beside the deck
+    { x: 901.3, z: 905, y: 23.8, yaw: Math.PI / 2, to: 'West Peachtree St, west side' }] },      // the same
   { key: 'peachtree_center', name: 'Peachtree Center', net: 'ns', x: 901, z: 1674, doors: [
     { x: 914, z: 1543.8, yaw: -Math.PI / 2, to: 'Peachtree St, northeast' },
     { x: 888, z: 1612, yaw: Math.PI / 2, to: 'Peachtree St, northwest' },                        // moved 34 m: the mapped door is inside a generic tower

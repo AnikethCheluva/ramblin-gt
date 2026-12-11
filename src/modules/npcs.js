@@ -580,7 +580,7 @@ function createTraffic(ctx) {
   function* addWays(roads, take) {   // take: which points of a way to take on
     for (const r of roads) {
       const v = Math.min(DRIVE[r.kind], r.mph ? r.mph * 0.447 : 99);
-      if (!v || (r.tunnel && !BIG_TUNNEL.test(r.kind))) continue;
+      if (!v || r.closed || (r.tunnel && !BIG_TUNNEL.test(r.kind))) continue;
       yield;
       const p = r.pts;
       let prev = -1;

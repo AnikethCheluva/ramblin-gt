@@ -1657,8 +1657,8 @@ export async function init(ctx) {
     root.classList.toggle('rb-nobar', !!on && !(may?.length > 1));
     root.classList.toggle('rb-noexit', !!on && !may?.includes('walk'));
     if (touch()) {   // riding: the speed, and the height where it matters
-      const up = A.mode === 'buzz' || A.mode.startsWith('rocket:'), h = up ? Math.max(0, A.pos.y - ctx.heightAt(A.pos.x, A.pos.z)) : 0, fuel = A.mode.startsWith('rocket:') ? ctx.rockets?.state(A.mode.slice(7))?.fuel : null;
-      ctx.ui.panel('speed', up || /^(rocket-bike|wreck|trike|veh:(?!skyview))/.test(A.mode) ? `<b>${Math.round(A.vel.length() * 2.237)}</b> mph${up ? ` · ${h < 2000 ? `${Math.round(h)} m` : `${(h / 1000).toFixed(1)} km`}` : ''}${fuel == null ? '' : fuel ? `<br>Fuel ${fuel.toFixed(1)} s` : '<br>No fuel'}` : null, 'rb-spd');
+      const up = A.mode === 'buzz' || A.mode.startsWith('rocket:'), h = up ? Math.max(0, A.pos.y - ctx.heightAt(A.pos.x, A.pos.z)) : 0, R = A.mode.startsWith('rocket:') && ctx.rockets?.state(A.mode.slice(7)), fuel = R && (100 * R.fuel) / R.st.burn;
+      ctx.ui.panel('speed', up || /^(rocket-bike|wreck|trike|veh:(?!skyview))/.test(A.mode) ? `<b>${Math.round(A.vel.length() * 2.237)}</b> mph${up ? ` · ${h < 2000 ? `${Math.round(h)} m` : `${(h / 1000).toFixed(1)} km`}` : ''}${R ? `<div class="rb-fuel" role="img" aria-label="Fuel ${Math.round(fuel)}%"><i style="width:${fuel.toFixed(1)}%${fuel < 25 ? ';background:#E0573A' : ''}"></i></div>` : ''}` : null, 'rb-spd');
     }
     setText(ro.tele,`ELEV ${Math.round(ELEV0 + (ctx.inside ? ctx.heightAt(P.x, P.z) : A.pos.y))} m · ${A.vel.length().toFixed(1)} m/s · ${CARD[Math.round(deg / 45) % 8]}`);
   }
