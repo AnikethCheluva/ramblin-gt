@@ -23,7 +23,7 @@ const records = new Map();   // browser id -> record, kept only for players with
 const newRecord = () => ({ mutedUntil: 0, strikes: [], reports: new Map() });
 const VALID_MODES = new Set(['walk', 'rocket-bike', 'wreck', 'buzz', 'trike']);
 // A passenger's mode names the driver and the seat. SEATS: free seats beside the driver's, per mode (src/modules/multiplayer.js has the same).
-export const SEATS = { wreck: 3, 'veh:solar': 3, 'veh:ecocar': 4, 'veh:wreckracing': 1 };
+export const SEATS = { wreck: 3, 'veh:solar': 3, 'veh:ecocar': 4, 'veh:wreckracing': 1, 'veh:gtpd': 4 };
 const RIDE = /^ride:([\w-]{1,32}):([1-4])$/;
 const validMode = (mode) => VALID_MODES.has(mode) || (typeof mode === 'string' && (/^veh:[a-z0-9_]{1,24}$/.test(mode) || RIDE.test(mode)));
 // The shared clock: every player sees this hour. Same start and 'Normal' speed as the client (src/main.js, ui.js).

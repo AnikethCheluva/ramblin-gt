@@ -669,7 +669,7 @@ function createTraffic(ctx) {
 
   // ---- vehicles
   const list = [];
-  for (let i = 0; i < MAXC; i++) list.push({ on: false, fresh: false, e: 0, dir: 1, t: 0, v: 0, k: 0, k0: 0, held: false, by: -1, across: false, jam: 0, hit: 0, off: 0, path: [], ap: null, wait: 0, arr: 0, out: 't', turn: 1, x: 0, y: 0, z: 0, fx: 0, fz: 0, yaw: 0, pitch: 0, roll: 0, brake: 0, type: 0, half: 2.25 });
+  for (let i = 0; i < MAXC; i++) list.push({ on: false, fresh: false, e: 0, dir: 1, t: 0, v: 0, k: 0, k0: 0, held: false, by: -1, across: false, jam: 0, hit: 0, off: 0, path: [], ap: null, wait: 0, arr: 0, out: 't', turn: 1, x: 0, y: 0, z: 0, fx: 0, fz: 0, yaw: 0, pitch: 0, roll: 0, brake: 0, type: 0, half: 2.25, cop: 0, own: false });
   // Stinger buses near the player (stingers.js poses; x, z mid-length, dx dz heading), refreshed each update
   const near = [];
   const busesNear = (px, pz) => {
@@ -767,6 +767,11 @@ function createTraffic(ctx) {
   function lookAhead(i, c) {
     let { e, dir, t, off, k } = c, n = 0, k1 = -1, lane = 0, far = 0, swap = 0, x = 0, z = 0, ux = 0, uz = 0;   // from lane on: lanePoint and laneGoal, worked out once per edge and lane
     const step = AHEAD_M * ease(c.v);
+    if (c.own) {   // somebody else drives it: straight on
+      ux = Math.sin(c.yaw); uz = -Math.cos(c.yaw);
+      for (let j = i * AHEAD, d = 0; j < (i + 1) * AHEAD; j++, d += AHEAD_M) { WX[j] = c.x + ux * d; WZ[j] = c.z + uz * d; WUX[j] = ux; WUZ[j] = uz; }
+      return;
+    }
     for (let j = i * AHEAD; j < (i + 1) * AHEAD; j++, t += AHEAD_M) {
       for (let p; (p = c.path[n]) && t > EL[e] - 12; n++) {
         corner(e, dir, off, p);
@@ -784,8 +789,9 @@ function createTraffic(ctx) {
       WX[j] = x + ux * t - uz * off; WZ[j] = z + uz * t + ux * off; WUX[j] = ux; WUZ[j] = uz;
     }
   }
-  function spawn(c, px, pz, anywhere) {
-    c.type = pickCarType(Math.random()); c.half = CAR_TYPES[c.type].L / 2;
+  function spawn(c, px, pz, anywhere, cop) {   // cop: a patrol car, the kind that is not here yet
+    c.cop = !cop ? 0 : list.some((o) => o.on && o.cop === 1) ? 2 : 1; c.own = false;
+    c.type = cop ? 1 : pickCarType(Math.random()); c.half = cop ? [2.37, 2.6][c.cop - 1] : CAR_TYPES[c.type].L / 2;
     for (let tries = 0; tries < 10; tries++) {
       const a = Math.random() * TAU, rr = T_IN + Math.random() * (T_OUT - T_IN), cell = cellOf(px + Math.sin(a) * rr, pz - Math.cos(a) * rr);
       if (cell < 0 || CS[cell + 1] === CS[cell]) continue;
@@ -794,6 +800,7 @@ function createTraffic(ctx) {
       plan(c); c.off = laneOff(e, c.dir, c.k); c.k0 = c.k; c.held = false; c.by = -1; c.jam = c.hit = 0;
       if (c.ap && (c.ap.x - NX[to(c)]) ** 2 + (c.ap.z - NZ[to(c)]) ** 2 > (EL[e] - c.t) ** 2) c.wait = -1;   // it starts past its line
       lanePoint(e, c.dir, c.t, c.off);
+      if (cop && !api.beat(tp.x, tp.z)) continue;
       if (!anywhere && rr < 190 && npcsInView(tp.x, ctx.heightAt(tp.x, tp.z) + 1, tp.z, c.half)) continue;
       let close = false;
       for (const o of list) if (o.on && (o.x - tp.x) ** 2 + (o.z - tp.z) ** 2 < 400) close = true;
@@ -815,7 +822,7 @@ function createTraffic(ctx) {
   const busyT = (h) => { for (let i = 2; i < TBUSY.length; i += 2) if (h <= TBUSY[i]) return TBUSY[i - 1] + ((TBUSY[i + 1] - TBUSY[i - 1]) * (h - TBUSY[i - 2])) / (TBUSY[i] - TBUSY[i - 2]); return TBUSY[1]; };
   let fill = true, spawnT = 0;
   ctx.on('teleport', () => { fill = true; for (const c of list) c.on = false; });
-  ctx.on('state', ({ to: s }) => { if (s === 'play' || s === 'title') { fill = true; for (const c of list) c.on = false; } });
+  ctx.on('state', ({ from, to: s }) => { if (s === 'play' || s === 'title') { fill = true; for (const c of list) if (!c.own || s === 'title' || from === 'title') c.on = false; } });   // a patrol car at work outlives a look at the map
   let wake = false;   // as in the crowd
   ctx.on('quality', () => { if (ctx.quality.traffic !== group.visible) { group.visible = fill = wake = ctx.quality.traffic; for (const c of list) c.on = false; } });
 
@@ -896,16 +903,17 @@ function createTraffic(ctx) {
     if (wake) { wake = false; live = true; px = A.pos.x; pz = A.pos.z; }
     if (live && dt > 0) {
       const q0 = ctx.quality || {}, scale = (q0.detail >= 0.9 ? 1 : q0.detail >= 0.6 ? 0.75 : 0.5) * (ctx.isTouch ? 0.75 : 1);
-      const want = Math.round(18 * scale * busyT(((ctx.clock.hour % 24) + 24) % 24));
-      let nc = 0;
-      for (let i = 0; i < list.length; i++) { const c = list[i]; if (c.on) { const d2 = (c.x - px) ** 2 + (c.z - pz) ** 2; if (d2 > T_GONE * T_GONE && (d2 > T_FAR * T_FAR || !npcsInView(c.x, c.y + 1, c.z, c.half))) c.on = false; else nc++; } }
+      const want = Math.round(18 * scale * busyT(((ctx.clock.hour % 24) + 24) % 24)), cops = api.cops && api.beat(px, pz) ? Math.min(api.cops, Math.ceil(want / 6)) : 0;
+      let nc = 0, np = 0;
+      for (let i = 0; i < list.length; i++) { const c = list[i]; if (c.on && c.own) { nc++; np++; } else if (c.on) { const d2 = (c.x - px) ** 2 + (c.z - pz) ** 2; if ((d2 > T_GONE * T_GONE || (c.cop && !api.beat(c.x, c.z))) && (d2 > T_FAR * T_FAR || !npcsInView(c.x, c.y + 1, c.z, c.half))) c.on = false; else { nc++; if (c.cop) np++; } } }
       busesNear(px, pz);
       spawnT -= dt;
       if (fill || spawnT <= 0) {   // one car try per tick; after a jump, fill up at once
         spawnT = 0.25;
+        if (np < cops && nc >= want) { const o = list.find((c) => c.on && !c.cop && !npcsInView(c.x, c.y + 1, c.z, c.half)); if (o) { o.on = false; nc--; } }   // room for a patrol car
         for (const c of list) {
           if (c.on || nc >= want) continue;
-          if (spawn(c, px, pz, fill)) nc++;
+          if (spawn(c, px, pz, fill, np < cops)) { nc++; if (c.cop) np++; }
           if (!fill) break;
         }
         fill = false;
@@ -914,7 +922,7 @@ function createTraffic(ctx) {
       const wk = ctx.wreck, wOn = wk && !wk.occupied, play = ctx.state === 'play', SG = ctx.signals;
       for (let i = 0; i < list.length; i++) {
         const c = list[i];
-        if (!c.on) continue;
+        if (!c.on || c.own) continue;
         const fx = Math.sin(c.yaw), fz = -Math.cos(c.yaw), rem = EL[c.e] - c.t, fresh = c.fresh;
         c.fresh = false;
         const want = laneGoal(c.e, c.dir, c.t, c.k, c.path, 0) - c.off, change = c.k !== c.k0;
@@ -1003,6 +1011,7 @@ function createTraffic(ctx) {
       eul.set(c.pitch, -c.yaw, -c.roll); q.setFromEuler(eul);
       m4.compose(pv.set(c.x, c.y, c.z), q, s);
       ctx.contact?.add(c.x, c.y, c.z, c.yaw, CAR_TYPES[c.type].W / 2 + 0.2, c.half + 0.3, c.pitch);
+      if (c.cop) continue;   // gtpd_patrol.js draws it
       aCar.array[ic * 2] = c.type; aCar.array[ic * 2 + 1] = c.brake;
       cars.setMatrixAt(ic, m4); const v = CAR_LIN[c.col]; cars.setColorAt(ic++, cl.setRGB(v.x, v.y, v.z));
     }
@@ -1012,10 +1021,31 @@ function createTraffic(ctx) {
     cars.instanceMatrix.needsUpdate = aCar.needsUpdate = true;
     if (cars.instanceColor) cars.instanceColor.needsUpdate = true;
   }
+  // Patrol cars for gtpd_patrol.js: take(c) and it drives the car itself (x, y, z, yaw, pitch, roll, v, brake), rejoin(c) and
+  // the car goes on as traffic, from the street it stands on. Off every street it is gone as soon as nobody looks.
+  function take(c) { c.own = true; c.path.length = 0; c.ap = null; c.wait = c.jam = c.hit = 0; c.by = -1; c.across = false; }
+  function rejoin(c) {
+    const ty = CAR_TYPES[c.type], ux = Math.sin(c.yaw), uz = -Math.cos(c.yaw), x = c.x - ux * ty.zf, z = c.z - uz * ty.zf;
+    let best = 12, e = -1;
+    const see = (k) => {
+      const ex = (NX[EB[k]] - NX[EA[k]]) / EL[k], ez = (NZ[EB[k]] - NZ[EA[k]]) / EL[k], cs = ex * ux + ez * uz;
+      if (Math.abs(cs) < 0.7 || (ow[k] && cs < 0) || dead.has(way[k])) return;
+      const dx = x - NX[EA[k]], dz = z - NZ[EA[k]], t = clamp(dx * ex + dz * ez, 0, EL[k]), d = Math.hypot(dx - ex * t, dz - ez * t);
+      if (d < best) { best = d; e = k; c.dir = cs > 0 ? 1 : -1; c.t = cs > 0 ? t : EL[k] - t; c.off = c.dir * (dz * ex - dx * ez); }
+    };
+    see(c.e);
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { const q = cellOf(x + i * TCELL2, z + j * TCELL2); if (q >= 0) for (let n = CS[q]; n < CS[q + 1]; n++) see(CE[n]); }
+    if (e < 0) { if (!npcsInView(c.x, c.y + 1, c.z, c.half)) c.on = c.own = false; return; }
+    c.e = e; c.k = c.k0 = 0; c.fx = x; c.fz = z; c.held = false; c.own = false;
+    plan(c); c.turn = turnOf(c);
+    if (c.ap && (c.ap.x - NX[to(c)]) ** 2 + (c.ap.z - NZ[to(c)]) ** 2 > (EL[e] - c.t) ** 2) c.wait = -1;   // past its stop line already
+  }
   const api = {
-    update, list,
+    update, list, take, rejoin,
+    cops: 0, beat: null,   // patrol cars wanted (cop 1 Mach-E, 2 Explorer), and beat(x, z): do they drive there?
     approaches: null,   // downtown's stop lines (ground.js's approaches of the region), set by src/downtown/traffic.js
     set inView(f) { npcsInView = f; },
+    seen: (x, y, z) => npcsInView(x, y + 1, z, 2.6),   // a car there could be in the picture
     stats: () => ({ cars: list.filter((c) => c.on).length, edges: NE, downtown: E0 < Infinity ? NE - E0 : 0 }),
   };
   return api;

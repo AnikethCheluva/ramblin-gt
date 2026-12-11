@@ -28,7 +28,11 @@ export function createInput(canvas) {
     arrowLook: false,
     runLock: false,   // the stick pushed far up and let go keeps running (ui.js: on foot)
     lefty: false, haptics: true,
+    auto: null,   // { x, y, hold }: a traffic stop drives this frame, as stick (x null: the player steers) and handbrake (modules/gtpd_patrol.js)
   };
+  // It lasts one frame: whoever wants to go on driving sets it again, so a car can never stay without a driver.
+  let auto = null;
+  const taken = (a) => auto && (a === 'jump' || a === 'sprint' || a === 'reset' || a === 'exit');
 
   const down = (a) => { if (!held.has(a)) queued.add(a); held.add(a); };
   const up = (a) => held.delete(a);
@@ -221,6 +225,8 @@ export function createInput(canvas) {
     let y = (held.has('forward') ? 1 : 0) - (held.has('back') ? 1 : 0);
     if (stick.id !== null) { x = stick.x; y = y || stick.y; } else if (stick.lock && state.runLock) y = y || 1;   // GAS and BRAKE win over the stick
     if (!y && thumbOn('sprint')) y = 1;   // BOOST alone drives on
+    auto = state.auto; state.auto = null;
+    if (auto) { x = auto.x ?? x; y = auto.y; }
     const l = Math.hypot(x, y);
     if (l > 1) { x /= l; y /= l; }
     move.x = state.enabled ? x : 0; move.y = state.enabled ? y : 0;
@@ -230,8 +236,8 @@ export function createInput(canvas) {
 
   return {
     state, move, look, KEYMAP, setButtons, showButton, labelButton, letGo, update, endFrame,
-    held: (a) => state.enabled && (held.has(a) || (a === 'sprint' && (stick.sprint || (stick.lock && state.runLock)))),
-    pressed: (a) => now.has(a),
+    held: (a) => state.enabled && (taken(a) ? a === 'jump' && auto.hold : held.has(a) || (a === 'sprint' && (stick.sprint || (stick.lock && state.runLock)))),
+    pressed: (a) => now.has(a) && !taken(a),
     press: (a) => queued.add(a),   // as if its key had been tapped (the UI's Walk slot lands Buzz)
     get zoom() { return zoom; },
     requestLock() { if (!state.touch && document.pointerLockElement !== canvas) canvas.requestPointerLock?.()?.catch?.(() => {}); },

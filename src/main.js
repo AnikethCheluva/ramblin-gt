@@ -52,6 +52,7 @@ const MODULES = [
   ['ambience', () => import('./modules/ambience.js')],
   ['football', () => import('./modules/football.js')],
   ['basketball', () => import('./modules/basketball.js')],
+  ['gtpd', () => import('./modules/gtpd.js')],   // last: a stop has the last word about 'Get out' (noExit)
 ];
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
