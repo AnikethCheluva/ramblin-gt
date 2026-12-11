@@ -37,6 +37,7 @@ export const CONTROLS = {
   ball: ['', [MOVE, RUN, [['jump'], 'act', 'Football: snap, kick, dive at the runner'], CHAT, ['1 2 3', 'throw', 'Football: throw to a player, pick a play'], [['interact'], 'switch', 'Football: switch player'], PAUSE]],
   court: ['', [MOVE, RUN, [['jump'], 'shoot, jump', 'Basketball: hold, let go on green. Without the ball: jump and block'], CHAT, [['interact'], 'pass, switch', 'Basketball: pass. Without the ball: switch player'],
     ['1 2', 'pass to', 'Basketball: pass to that player'], [['fire'], 'steal', 'Basketball: reach for the ball'], PAUSE]],
+  bat: ['', [[WASD, 'aim', 'Baseball: aim. The mouse does it, too'], [['jump'], 'swing, throw, dive', 'Baseball: swing, throw, dive for the ball. Or click'], CHAT, ['1 to 4', 'pitch', 'Baseball: pick a pitch'], PAUSE]],
   mini: ['', [PEDAL, [['sprint'], 'stand up', 'Mini 500: stand up, 1.5 s at most'], [['interact'], 'pit stop', 'Mini 500: hold in the pit box'], CHAT, [['reset'], 'last gate', 'Mini 500: back to the last gate'], PAUSE]],
   course: ['', [DRIVE, FAST, CHAT, BACK, DRIFT, PAUSE]],
   parade: ['', [DRIVE, [['horn'], 'klaxon', 'Wreck Parade: klaxon at the crowds'], BACK, CHAT, PAUSE]],
@@ -44,7 +45,7 @@ export const CONTROLS = {
 
 // The running game (ctx.activity.name) to its rows, by what it is played in. A game that is not here keeps those of its mode.
 export const GAMES = {
-  walk: { 'Late for Class': 'race', 'Pi Mile': 'race', 'Freshman Cake Race': 'race', 'Dining Wars': 'food', 'Eighteen Straight': 'kick', 'Rooftop hoops': 'shoot', Football: 'ball', Basketball: 'court' },
+  walk: { 'Late for Class': 'race', 'Pi Mile': 'race', 'Freshman Cake Race': 'race', 'Dining Wars': 'food', 'Eighteen Straight': 'kick', 'Rooftop hoops': 'shoot', Football: 'ball', Basketball: 'court', Baseball: 'bat' },
   trike: { 'Mini 500': 'mini' },
   drive: { Autocross: 'course', 'Baja course': 'course', 'Wreck Parade': 'parade' },
 };
