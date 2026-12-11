@@ -116,6 +116,8 @@ How the frame stays inside them (main.js, `src/core/share.js`, `src/core/shadow.
   Park and the BeltLine) load while you play. The engine is `src/regions/regions.js`, what is special about one is in
   `downtown.js` and `eastside.js`; `ctx.downtown` and `ctx.eastside` hold their state. ground.js and buildings.js run again for
   each with `ctx.region` set: a new street rule there holds in every region. Only downtown has `region.decks`.
+  A street that crosses the east side's edge is drawn on both sides of it: `src/regions/seam.js` gives the region the campus' line and
+  width there. outer_roads.js must not read the region's ground (`ground.ownAt`), or the strips depend on what loaded first.
 - The terrain grid is 5 m and spans x −2400..4280, z −2720..2640 (the data ends at x 3680, data.js widens it for the east side); read
   `ctx.terrain.x0 / z0 / xMax / zMax`, never hard-code ±2400. OSM outer data still stops at ±2.4 km.
 - `ctx.terrain.gridGeometry(i0, j0, i1, j1, step)` builds meshes that match

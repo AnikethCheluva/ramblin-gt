@@ -450,6 +450,17 @@ export function outline(ways, radius, { tMax = 14, hole = 18, nose = 0.6 } = {})
   return { at, runs: kept, gone, corners: out.map(({ r, q, ...c }) => c), holes, isles: rings, covers };
 }
 
+// The line p ([x, z, ...]) in two at s metres along it: [before, after], either of them [] past its ends.
+export function cutLine(p, s) {
+  if (s <= 0) return [[], [...p]];
+  for (let i = 2; i < p.length; i += 2) {
+    const l = Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]);
+    if (s < l) { const q = [p[i - 2] + ((p[i] - p[i - 2]) * s) / l, p[i - 1] + ((p[i + 1] - p[i - 1]) * s) / l]; return [[...p.slice(0, i), ...q], [...q, ...p.slice(i)]]; }
+    s -= l;
+  }
+  return [[...p], []];
+}
+
 // Streets in the terrain. The survey's 5 m grid smears walls and banks over the streets beside them, which then lean
 // sideways by up to a half. Each street's ground is cut and filled to its own height along the middle, with at most LEAN of
 // cross fall, running out over the 5 m past its kerbs. t: the terrain's { H, x0, z0, dx, nx, nz }. ways: [{ p, hw, keep }],

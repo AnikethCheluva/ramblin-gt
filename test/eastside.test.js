@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { unpackWorld } from '../src/core/data.js';
 import { FILE, BYTES, RECT } from '../src/regions/eastside.data.js';
+import { meetCampus } from '../src/regions/seam.js';
 import { SITES } from '../src/modules/signals.js';
 import { signalTable } from '../src/downtown/traffic.js';
 import { CITY } from '../src/regions/east_signals.js';
@@ -74,4 +75,22 @@ test('the place names along the trail are the city\'s', () => {
     P.query(x, z);
     assert.equal(P.list[P.imp]?.name, name, `${x}, ${z}`);
   }
+});
+
+test('a street over the edge goes on from the campus\' version of it without a jump', () => {
+  const R = [0, -100, 1000, 100], way = (pts, width) => ({ id: 'w1', kind: 'residential', width, lanes: 2, pts });
+  const { roads, over } = meetCampus([way([-200, 2, 300, 2], 9)], [way([-200, 0, 300, 0], 11)], R), [own, edge] = roads;
+  assert.deepEqual([own.id, own.width, edge.id, edge.width, over.get('w1')], ['w1', 9, 'w1~', 11, edge]);
+  const tips = (p) => [...p.slice(0, 2), ...p.slice(-2)].map((v) => Math.round(v * 100) / 100);
+  assert.deepEqual(tips(edge.pts), [-200, 0, 25, 0]);
+  assert.deepEqual(tips(own.pts), [25, 0, 300, 2]);
+  // the real ones: nothing of the region crosses its edge but as the campus has it, and what was one way still meets
+  const pack = (w) => w.roads.map((r) => ({ id: r.id, kind: r.k, width: r.w / 10, lanes: r.ln || 0, pts: Array.from(r.p, (v) => v / 10) }));
+  const all = meetCampus(pack(w), pack(unpackWorld(gunzipSync(file('data/world.v2.bin.gz')))), RECT).roads, byId = new Map(all.map((r) => [r.id, r]));
+  let n = 0;
+  for (const r of all) if (r.id.endsWith('~') && byId.has(r.id.slice(0, -1))) {
+    const ends = (p) => [p.slice(0, 2), p.slice(-2)], q = byId.get(r.id.slice(0, -1)); n++;
+    assert.ok(ends(r.pts).some((a) => ends(q.pts).some((b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01)), r.id);
+  }
+  assert.ok(n > 10, `${n}`);
 });
