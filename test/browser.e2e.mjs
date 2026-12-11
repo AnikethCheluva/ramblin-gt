@@ -79,6 +79,7 @@ try {
     await second.waitForFunction(() => window.rb.ctx.avatar.pos.x < 7.5, null, { timeout: 20000 });
     await second.keyboard.up('w');
   }
+  await second.waitForFunction(() => window.rb.ctx.avatar.vel.length() < 0.05, null, { timeout: 10000 });
   const movedX = await second.evaluate(() => window.rb.ctx.avatar.pos.x);
   await first.waitForFunction((x) => window.rb.ctx.scene.children.some((child) =>
     child.name === 'remote-player' && Math.abs(child.position.x - x) < 1), movedX, { timeout: 15000 });
@@ -106,7 +107,7 @@ try {
   // Safety: stars for both, a refusal only for the sender, and mute and report from a player's name.
   const say = async (text) => { await sleep(1100); await second.locator('input[aria-label="Message"]').fill(text); await second.locator('input[aria-label="Message"]').press('Enter'); };
   const log = first.getByRole('log'), theirs = first.locator('[data-from]'), tagShown = () => first.evaluate(() =>
-    window.rb.ctx.scene.children.find((child) => child.name === 'remote-player').children.find((part) => part.isSprite).visible);
+    window.rb.ctx.scene.children.find((child) => child.name === 'remote-player').userData.tag.visible);
   await say('well shit');
   await log.getByText('well ****').waitFor({ timeout: 10000 });
   await say('well shit');
@@ -135,13 +136,32 @@ try {
   for (const page of [first, second]) {
     assert.deepEqual(await page.evaluate(() => window.rb.ctx.errors), []);
   }
+  // To single player and back in without a reload: no connection meanwhile, and the other player sees the place empty.
+  const press = async (act) => {
+    await second.evaluate(() => window.rb.ctx.setState('pause'));
+    await second.locator(`[data-menu="pause"] [data-act="${act}"]`).click();
+  };
+  const others = () => window.rb.ctx.scene.children.filter((child) => child.name === 'remote-player').length;
+  await press('single');
+  await second.waitForFunction(() => window.rb.ctx.state === 'play' && window.rb.ctx.multiplayer.mode.state === 'solo');
+  assert.equal(await second.evaluate(others), 0);
+  await first.waitForFunction(() => !window.rb.ctx.scene.children.some((child) => child.name === 'remote-player'), null, { timeout: 10000 });
+  assert.equal(await second.locator('.rb-mp-room').isVisible(), false);   // they chose it while there was room
+  await press('multi');
+  await first.waitForFunction(() => window.rb.ctx.scene.children.some((child) => child.name === 'remote-player'), null, { timeout: 15000 });
+  assert.equal(await second.evaluate(() => window.rb.ctx.multiplayer.mode.state), 'online');
+  // The title offers two ways to play and how many are online.
+  await second.evaluate(() => window.rb.ctx.setState('title'));
+  await second.locator('[data-menu="title"] [data-act="play"]').filter({ hasText: /Multiplayer.*1 online/ }).waitFor({ timeout: 15000 });
+  await second.locator('[data-menu="title"] [data-act="solo"]').click();
+  await second.waitForFunction(() => window.rb.ctx.state === 'play' && window.rb.ctx.multiplayer.mode.state === 'solo', null, { timeout: 15000 });
   await firstContext.close();
   await secondContext.close();
   const offlineContext = await browser.newContext({ viewport: { width: 640, height: 360 } });
   const offline = await offlineContext.newPage();
   await offline.goto('http://localhost:5192/?play&q=low&multiplayerServer=http%3A%2F%2Flocalhost%3A1');
   await offline.waitForFunction(() => window.rb?.ready && window.rb.ctx.state === 'play' &&
-    document.querySelector('[data-status]')?.textContent.includes('Solo'), null, { timeout: 120000 });
+    document.querySelector('[data-status]')?.textContent === 'Single player', null, { timeout: 120000 });
   const initialX = await offline.evaluate(() => window.rb.ctx.avatar.pos.x);
   await offline.keyboard.down('w');
   await offline.waitForFunction((x) => Math.abs(window.rb.ctx.avatar.pos.x - x) > 0.2,

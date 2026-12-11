@@ -10,7 +10,7 @@
 //           { op: 'finish', round, value }                                  value: number, or null for "did not finish"
 //   'pm'    [to, type, numbers]   to: 'all' (the rest of the party), 'host' or a player id. Numbers only: no text to moderate.
 // Server to client
-//   'parties' every party, on each change: [{ id, game, opts, live, state: 'lobby' | 'play', host, round, seed, ending, members: [...] }]
+//   'parties' every party, on each change (to players without a party within 2 s): [{ id, game, opts, live, state: 'lobby' | 'play', host, round, seed, ending, members: [...] }]
 //             member: { id, team, value, done, wait, off }   wait: joined or came back mid-round, plays the next one; off: connection lost
 //   'party:go' { id, round, seed, late }   to each player who takes part, at the start (and on a mid-round join of a live party)
 //   'party:invite' { id, from }      to everyone; the party's own members learn that it went out
@@ -25,23 +25,43 @@ export const PARTY = {
   quiet: 4000,        // a live party's host who sends nothing for this long (a hidden tab) hands over
   invite: 20000,      // one invitation per party, and per browser, in this time
   value: 1e6,         // results are between 0 and this
-  numbers: 240, rate: 45, burst: 90,   // relayed messages: numbers in one, messages per second and player, saved up
+  // Relayed messages. rate, burst: what a player may spend in a second, and save up; a message costs 1, and 1 more for 25
+  // numbers sent on. few: numbers in one (the games use 7 at most); 'state', the world of a live game, has up to 240 (the
+  // games: 192), comes 5 times a second and has a purse of its own.
+  rate: 45, burst: 90, few: 12, numbers: 240, states: 8,
 };
+/** A 'pm' as the bytes of its message, with fractions in 4 bytes where the usual packing takes 8. Only for 'state', which comes
+ *  five times a second with a hundred numbers in it: a round of it costs more data than all walking about. */
+export function packState([from, type, numbers]) {
+  const b = Buffer.allocUnsafe(16 + from.length + type.length + numbers.length * 5);
+  let o = b.writeUInt8(13);   // Protocol.ROOM_DATA
+  const text = (s) => { b[o++] = 0xd9; b[o++] = s.length; o += b.write(s, o, 'latin1'); };
+  b[o++] = 0xa2; o += b.write('pm', o); b[o++] = 0x93;
+  text(from); text(type);
+  b[o++] = 0xdc; o = b.writeUInt16BE(numbers.length, o);
+  for (const n of numbers) {
+    if (!Number.isInteger(n) || n < -32768 || n > 32767) { b[o++] = 0xca; o = b.writeFloatBE(n, o); }
+    else if (n >= -32 && n < 128) b[o++] = n & 255;
+    else { b[o++] = 0xd1; o = b.writeInt16BE(n, o); }
+  }
+  return b.subarray(0, o);
+}
 const GAME = /^[A-Za-z0-9_-]{1,20}$/, TYPE = /^[a-z]{1,8}$/;
 const teamOf = (t) => (t === 1 ? 1 : 0);
 const optsOf = (o) => (Number.isInteger(o) && o >= 0 && o < 1000 ? o : 0);
 
 export class Parties {
   // send(id, type, message), everyone(type, message), active(id, now): is that player's game running,
-  // browserOf(id): what a kick and the limit on invitations remember
-  constructor({ send, everyone, active = () => true, browserOf = (id) => id }) {
-    Object.assign(this, { send, everyone, active, browserOf });
+  // browserOf(id): what a kick and the limit on invitations remember, state(ids, message): the world of a live game, to several
+  constructor({ send, everyone, active = () => true, browserOf = (id) => id, state = (ids, message) => { for (const id of ids) send(id, 'pm', message); } }) {
+    Object.assign(this, { send, everyone, active, browserOf, state });
     this.list = new Map();
     this.of = new Map();       // player id -> party
-    this.budget = new Map();   // player id -> { left, t }
+    this.budget = new Map();   // player id, or a party for its world -> { left, t }
     this.invites = new Map();  // browser -> time of its last invitation
     this.next = 1;
-    this.dirty = false;
+    this.dirty = this.late = false;   // not told yet: those in a party, the rest
+    this.gone = new Set();     // who left one since, and is told with those
   }
 
   view() {
@@ -51,9 +71,16 @@ export class Parties {
     }));
   }
 
-  publish() {
-    if (!this.dirty) return;
-    this.dirty = false;
+  // To those in a party at once; to everybody now and then: the list is long, and each change would go to a hundred people.
+  publish(all = false) {
+    if (this.dirty) {
+      this.dirty = false; this.late = true;
+      const view = this.view();
+      if (!all) for (const id of new Set([...this.of.keys(), ...this.gone])) this.send(id, 'parties', view);
+      this.gone.clear();
+    }
+    if (!all || !this.late) return;
+    this.late = false;
     this.everyone('parties', this.view());
   }
 
@@ -101,6 +128,7 @@ export class Parties {
       if (wait > 0) { this.send(id, 'notice', { text: `You can invite again in ${Math.ceil(wait / 1000)} s.` }); return; }
       mine.invited = now;
       this.invites.set(this.browserOf(id), now);
+      this.late = true; this.publish(true);   // all know the party before they are asked in
       this.everyone('party:invite', { id: mine.id, from: id });
     } else if (host && msg.op === 'game') {   // the party stays together for the next game
       if (mine.state !== 'lobby' || typeof msg.game !== 'string' || !GAME.test(msg.game)) return;
@@ -165,9 +193,10 @@ export class Parties {
     const party = this.of.get(id);
     if (!party) return;
     this.of.delete(id);
+    this.gone.add(id);
     party.members.delete(id);
     this.dirty = true;
-    if (!party.members.size) { this.list.delete(party.id); return; }
+    if (!party.members.size) { this.list.delete(party.id); this.budget.delete(party); return; }
     if (party.host === id) this.handOver(party, now);
     this.settle(party, now);
   }
@@ -203,22 +232,23 @@ export class Parties {
 
   relay(from, msg, now = Date.now()) {
     const party = this.of.get(from);
-    if (!party || party.state !== 'play' || !Array.isArray(msg) || !this.spend(from, 1, now)) return;
-    const [to, type, numbers] = msg;
-    if (typeof type !== 'string' || !TYPE.test(type) || !Array.isArray(numbers) || numbers.length > PARTY.numbers || !numbers.every(Number.isFinite)) return;
-    const out = [from, type, numbers];
-    if (from === party.host) { party.heard = now; if (type === 'state') party.last = out; }
-    else if (type === 'state') return;   // only the host speaks for the world
-    if (to === 'all') { for (const [id, m] of party.members) if (id !== from && !m.wait && !m.off) this.send(id, 'pm', out); return; }
+    if (!party || party.state !== 'play' || !Array.isArray(msg)) return;
+    const [to, type, numbers] = msg, world = type === 'state';
+    if (typeof type !== 'string' || !TYPE.test(type) || !Array.isArray(numbers) || numbers.length > (world ? PARTY.numbers : PARTY.few) || !numbers.every(Number.isFinite)) return;
+    if (world && from !== party.host) return;   // only the host speaks for the world
     const target = to === 'host' ? party.host : to;
-    if (target !== from && party.members.has(target)) this.send(target, 'pm', out);
+    const ids = to === 'all' ? [...party.members].filter(([id, m]) => id !== from && !m.wait && !m.off).map(([id]) => id) : target !== from && party.members.has(target) ? [target] : [];
+    if (!(world ? this.spend(party, 1, now, PARTY.states, PARTY.states) : this.spend(from, 1 + (ids.length * numbers.length) / 25, now))) return;
+    const out = [from, type, numbers];
+    if (from === party.host) { party.heard = now; if (world) party.last = out; }
+    if (world) this.state(ids, out); else for (const id of ids) this.send(id, 'pm', out);
   }
 
-  spend(id, cost, now) {
-    const b = this.budget.get(id) || { left: PARTY.burst, t: now };
-    b.left = Math.min(PARTY.burst, b.left + ((now - b.t) / 1000) * PARTY.rate);
+  spend(who, cost, now, rate = PARTY.rate, burst = PARTY.burst) {
+    const b = this.budget.get(who) || { left: burst, t: now };
+    b.left = Math.min(burst, b.left + ((now - b.t) / 1000) * rate);
     b.t = now;
-    this.budget.set(id, b);
+    this.budget.set(who, b);
     if (b.left < cost) return false;
     b.left -= cost;
     return true;

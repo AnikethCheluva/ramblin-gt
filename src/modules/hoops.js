@@ -309,6 +309,7 @@ export async function init(ctx) {
   });
   G.party({ id: 'hoops', title: 'Rooftop hoops', unit: 'pt', start: () => start() });
   ctx.interact.add({ id: 'hoops:start', pos: new THREE.Vector3(365.1, FLOOR, 4.3), r: 2.5, label: 'Shoot around, 60 seconds', when: () => A.mode === 'walk' && !ctx.activity, use: start });
+  ctx.interact.add({ id: 'hoops:up', pos: new THREE.Vector3(397.1, ctx.heightAt(397.1, 36.2), 36.2), r: 3, label: 'Up to the court', when: () => A.mode === 'walk' && !ctx.activity, use: () => G.teleport(365.1, 4.3, A.yaw, FLOOR) });   // the pin at the stairs
   ctx.hoops = { start, state: () => ({ ...S, at: spots[S.spot].at, spots, mates: [...mates.values()].map((b) => ({ live: b.live, p: b.p.toArray() })), win: win(), fill: FILL, step: B.step, ball: B.p.toArray() }) };
   return { update };
 }

@@ -107,12 +107,14 @@ const MARKUP = `
     <h1 class="rb-wordmark" aria-label="GT Simulator"><b>GT</b> SIMULATOR</h1>
     <div class="rb-t-sub">made by @anikethcheluva</div>
     <div class="rb-menuwrap"><div class="rb-menu rb-panel" data-menu="title">
-      <button class="rb-mi" data-act="play"><span class="rb-mi-i"></span><span class="rb-mi-t">Play</span><span class="rb-mi-x"></span></button>
-      <button class="rb-mi" data-act="restart" hidden><span class="rb-mi-i"></span>Start at Tech Green</button>
+      <button class="rb-mi go" data-act="play"><span class="rb-mi-i"></span><span class="rb-mi-t">Play</span><span class="rb-mi-x"></span></button>
+      <button class="rb-mi" data-act="solo" hidden><span class="rb-mi-i"></span>Single player</button>
+      <button class="rb-mi" data-act="restart" hidden><span class="rb-mi-i"></span><span>Start at Tech Green<small></small></span></button>
       <button class="rb-mi" data-act="customize"><span class="rb-mi-i"></span>Customize</button>
       <button class="rb-mi" data-act="settings"><span class="rb-mi-i"></span>Settings</button>
       <button class="rb-mi" data-act="controls"><span class="rb-mi-i"></span>Controls</button>
       <button class="rb-mi" data-act="credits"><span class="rb-mi-i"></span>Credits</button>
+      <a class="rb-mi" href="https://forms.gle/U9mmymByerStxT8Z6" target="_blank" rel="noopener"><span class="rb-mi-i"></span>Contribute</a>
     </div><div class="rb-orbit" aria-hidden="true"></div></div>
   </div>
   <div class="rb-tele rb-panel">
@@ -133,6 +135,8 @@ const MARKUP = `
       <i class="rb-perch" style="left:87%"><i class="rb-bee" style="--s:25px;transform:rotate(-172deg);--tt:4.7s;--dt:-2.2s"></i></i>
       <button class="rb-mi" data-act="resume"><span class="rb-mi-i"></span>Resume</button>
       <button class="rb-mi" data-act="log"><span class="rb-mi-i"></span>Logbook<span class="rb-mi-x"></span></button>
+      <button class="rb-mi" data-act="multi" hidden><span class="rb-mi-i"></span>Multiplayer<span class="rb-mi-x"></span></button>
+      <button class="rb-mi" data-act="single" hidden><span class="rb-mi-i"></span>Single player<span class="rb-mi-x"></span></button>
       <button class="rb-mi" data-act="stop"><span class="rb-mi-i"></span><span class="rb-mi-t"></span></button>
       <button class="rb-mi" data-act="noguide"><span class="rb-mi-i"></span>Skip the field guide</button>
       <button class="rb-mi" data-act="customize"><span class="rb-mi-i"></span>Customize</button>
@@ -398,7 +402,7 @@ export async function init(ctx) {
       miniSized = false;
     } else if (scan.on) setScan(false);
     if (from === 'play') { noteSpot(); saveSpot(); }
-    if (to === 'title') { closeSheet(false); titleMenu(); teleDirty = true; buildOrbit(); focusFirst('[data-menu="title"] .rb-mi'); }
+    if (to === 'title') { closeSheet(false); titleMenu(); teleDirty = true; buildOrbit(); focusFirst('[data-menu="title"] .go'); }
     if (to === 'pause' && !overlay) { pauseMenu(); pauseTick(); focusFirst('[data-menu="pause"] .rb-mi'); }
     if (to === 'editor') enterEditor(from);
     updateHint();
@@ -416,15 +420,40 @@ export async function init(ctx) {
     row('noguide').hidden = !guideOn();
     const t = logTotal(logRows());
     setText(row('log').querySelector('.rb-mi-x'), `${t[0]}/${t[1]}`);
+    modeRows();
     numberMenu('pause');
   }
   function titleMenu() {
     const at = resumePlace();
-    setText($('[data-act="play"] .rb-mi-t'), at ? 'Continue' : 'Play');
-    setText($('[data-act="play"] .rb-mi-x'), at || '');
+    const mp = !!ctx.multiplayer;
+    setText($('[data-act="play"] .rb-mi-t'), mp ? 'Multiplayer' : at ? 'Continue' : 'Play');
+    setText($('[data-act="play"] .rb-mi-x'), mp ? '' : at || '');
     row('restart').hidden = !at;
+    setText($('[data-act="restart"] small'), mp && at ? `Instead of ${at}` : '');
+    modeRows();
     numberMenu('title');
   }
+
+  // ---------------------------------------------------------------- multiplayer or single player (ctx.multiplayer.mode; its
+  // states are in session.js). Missing where there is no server: then 'Play' is all there is.
+  function modeRows() {
+    const mp = ctx.multiplayer?.mode, play = row('play'), solo = row('solo'), multi = row('multi'), single = row('single');
+    if (!mp) return;
+    const here = /^(joining|online|lost)$/.test(mp.state), n = mp.online ? `${mp.online} online` : '', first = mp.full || mp.solo;
+    solo.hidden = multi.hidden = single.hidden = false;
+    play.classList.toggle('go', !first); solo.classList.toggle('go', first);   // what was played last, or all there is
+    setText(play.querySelector('.rb-mi-x'), mp.full ? 'full' : n);
+    setText(multi.querySelector('.rb-mi-x'), mp.full ? 'full' : { online: n || 'Online', lost: 'Reconnecting…', joining: 'Connecting…', old: 'Refresh the page' }[mp.state] || n);
+    setText(single.querySelector('.rb-mi-x'), here ? '' : 'Playing');
+    multi.classList.toggle('here', here); single.classList.toggle('here', !here);
+    for (const [b, other] of [[play, solo], [multi, single]]) {
+      const held = mp.full && document.activeElement === b;
+      b.disabled = mp.full;
+      if (held) other.focus({ preventScroll: true });
+    }
+  }
+  ctx.on('mp:mode', modeRows);
+  ctx.on('mp:open', () => { if (ctx.state !== 'play' || modal || overlay) return; ctx.setState('pause'); focusFirst('[data-menu="pause"] .rb-mi[data-act="multi"]:enabled, [data-menu="pause"] .rb-mi[data-act="single"]'); });
 
   // ---------------------------------------------------------------- the player's place: travel with a fade, hold R for
   // Tech Green, and the last spot outdoors kept in the save 'pos' for 'Continue' on the title
@@ -520,7 +549,7 @@ export async function init(ctx) {
   let wipe = null;
   function wipeToPlay() {
     if (wipe) return;
-    sfx.select(); input.requestLock();
+    sfx.select(); if (!ctx.welcome?.due) input.requestLock();   // the welcome pages want the mouse
     const n = phoneish() ? 16 : 30;
     let bees = '';
     for (let i = 0; i < n; i++) {
@@ -545,13 +574,13 @@ export async function init(ctx) {
     root.dataset.sheet = name;
     const body = $('.rb-sheet-body');
     body.textContent = '';
+    root.querySelectorAll('.rb-mi.sel').forEach((b) => b.classList.remove('sel'));
+    if (from) from.classList.add('sel');
     const [k, t] = { settings: ['System', 'Settings'], controls: ['Reference', 'Controls'], credits: ['About', 'Credits'] }[name];
     setText($('.rb-sheet-k'), k); setText($('.rb-sheet-t'), t);
     if (name === 'settings') buildSettings(body);
     else if (name === 'controls') buildControls(body);
     else buildCredits(body);
-    root.querySelectorAll('.rb-mi.sel').forEach((b) => b.classList.remove('sel'));
-    if (from) from.classList.add('sel');
     body.scrollTop = 0;
     focusFirst('.rb-sheet [data-act="back"]');
   }
@@ -950,7 +979,9 @@ export async function init(ctx) {
       if (ctx.state === 'pause') pauseMenu();   // its Skip row is back
       return;
     }
-    if (act === 'play' && ctx.state === 'title') return wipeToPlay();
+    if (act === 'play' && ctx.state === 'title') { ctx.multiplayer?.mode.choose(false); return wipeToPlay(); }
+    if (act === 'solo') { ctx.multiplayer.mode.choose(true); return wipeToPlay(); }
+    if (act === 'multi' || act === 'single') { ctx.multiplayer.mode.choose(act === 'single'); return startPlay(); }
     if (act === 'restart') { if (!canTravel()) ctx.avatar.setMode('walk'); teleport(GREEN.x, GREEN.z, GREEN.yaw); return wipeToPlay(); }   // a car stays where it was
     if (act === 'stop') { stopActivity(); return startPlay(); }
     if (act === 'unstuck') { startPlay(); return toGreen(); }
@@ -970,7 +1001,7 @@ export async function init(ctx) {
     const f = document.activeElement;
     if ((e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') && f && f.tagName === 'BUTTON' && root.contains(f)) { e.preventDefault(); f.click(); return; }
     if (!menu) return;
-    const btns = [...menu.querySelectorAll('button')], n = btns.length;
+    const btns = [...menu.querySelectorAll('button:enabled, a[href]')].filter((b) => !b.hidden), n = btns.length;
     if (modal && /^Digit[1-9]$/.test(e.code)) { const b = btns[+e.code.slice(5) - 1]; if (b) b.click(); return; }
     const dir = e.code === 'ArrowDown' || e.code === 'KeyS' ? 1 : e.code === 'ArrowUp' || e.code === 'KeyW' ? -1 : 0;
     if (!dir || !n) return;
@@ -1036,6 +1067,7 @@ export async function init(ctx) {
     hasMenus: true,
     banner(title, sub = '', ms = 3500) { showBanner(title, sub, ms, '', false); },
     toast(text, ms = 2500) {
+      if (ctx.welcome?.hold(text, ms)) return;
       const t = el('div', 'rb-toast rb-panel', toastsBox, String(text ?? ''));
       while (toastsBox.children.length > (vh < 520 ? 2 : 3)) toastsBox.firstChild.remove();
       placeToasts();
@@ -1114,6 +1146,7 @@ export async function init(ctx) {
     sfx.select(); guideTick();
   }
   function guideEnd() { guide.done = true; ctx.save.set('guide', guide); ctx.ui.panel('guide', null); }
+  ctx.on('welcome:read', guideEnd);
   function guideTick() {   // 4 Hz in play
     if (guide.done) return;
     const p = ctx.avatar.pos, d = Math.hypot(p.x - walkX, p.z - walkZ);
@@ -1319,6 +1352,16 @@ export async function init(ctx) {
     tele.bar.style.transform = `scaleX(${clamp(fly.t / (fly.tin + DWELL), 0, 1).toFixed(3)})`;
   }
 
+  // The player's name: a field in Customize and in Settings.
+  const NAME = '<div class="rb-k">Your name</div><input class="rb-text" data-name maxlength="20" autocomplete="off" aria-label="Your name"><div class="rb-note">Other players see it above your head and in the chat.</div>';
+  function bindName(body) {
+    const nm = body.querySelector('[data-name]');
+    if (!nm) return;
+    nm.value = ctx.multiplayer.name;
+    nm.onchange = () => { nm.value = ctx.multiplayer.setName(nm.value); };
+    nm.onkeydown = (e) => { if (/^(Escape|Enter|NumpadEnter)$/.test(e.code)) { e.stopPropagation(); nm.blur(); } };   // saves; the next Esc closes the panel
+  }
+
   // ---------------------------------------------------------------- character editor (cameraDrivers.editor)
   const ed = { t: 1, orbit: 0, s: new THREE.Vector3(), l: new THREE.Vector3(), drag: null, dx: 0 };
   ctx.cameraDrivers.editor = (dt) => {
@@ -1371,6 +1414,7 @@ export async function init(ctx) {
   function buildEditor() {
     const body = $('.rb-ed-body'), A = ctx.avatar;
     body.textContent = '';
+    if (ctx.multiplayer) { el('div', 'rb-ed-row', body).innerHTML = NAME; bindName(body); }
     edCats = normalizeLook(A.LOOK_OPTIONS);
     $('[data-act="random"]').style.display = edCats.length ? '' : 'none';
     if (!edCats.length || typeof A.applyLook !== 'function') {
@@ -1440,14 +1484,9 @@ export async function init(ctx) {
         <div class="rb-seg rb-keyonly" role="group" aria-label="HUD size" data-set="hud"><button data-v="auto">Auto</button><button data-v="1">100 %</button><button data-v="1.25">125 %</button><button data-v="1.5">150 %</button></div>
         <div class="rb-k" style="margin-top:14px">HUD detail</div>
         <div class="rb-seg" role="group" aria-label="HUD detail" data-set="compact"><button data-v="full">Full</button><button data-v="compact">Compact</button></div></section>
-      ${ctx.multiplayer ? '<section><div class="rb-k">Your name</div><input class="rb-text" data-name maxlength="20" autocomplete="off" aria-label="Your name"><div class="rb-note">Other players see it above your head and in the chat.</div></section>' : ''}
+      ${ctx.multiplayer ? `<section>${NAME}</section>` : ''}
       <section><button class="rb-btn" data-act="replay">Replay the field guide</button></section>`;
-    const nm = body.querySelector('[data-name]');
-    if (nm) {
-      nm.value = ctx.multiplayer.name;
-      nm.onchange = () => { nm.value = ctx.multiplayer.setName(nm.value); };
-      nm.onkeydown = (e) => { if (/^(Escape|Enter|NumpadEnter)$/.test(e.code)) { e.stopPropagation(); nm.blur(); } };   // saves; the next Esc closes the sheet
-    }
+    bindName(body);
     const set = (k) => body.querySelector(`[data-set="${k}"]`);
     set('hour').value = ctx.clock.hour; set('sens').value = S.sens; set('volume').value = S.volume; set('ambience').value = S.ambience; set('invertY').checked = !!S.invertY;
     body.querySelectorAll('.rb-range').forEach(fillRange);
@@ -1536,6 +1575,7 @@ export async function init(ctx) {
         <div class="rb-note">Fuel only burns with the engine on. Empty, it coasts and falls; the parachute opens near the ground. It refuels after landing.</div></section>`;
     body.innerHTML = touch() ? tc + mp + kb + rk : kb + mp + rk + tc;
   }
+  ctx.ui.controls = buildControls;   // welcome.js reads the keys of this table
   function buildCredits(body) {
     body.innerHTML = `<div class="rb-credits"><section>
       <p><b>GT Simulator</b>: Georgia Tech at 1:1.</p>
