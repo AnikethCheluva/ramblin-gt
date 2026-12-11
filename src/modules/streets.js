@@ -8,7 +8,9 @@
 // middle), nl, nr (lanes left and right of it), stiff (a bridge: it does not widen), y(x, z) (its height: two ways more
 // than 1.5 m apart do not meet) }.
 // joinEnds adds L and, per end 0 and 1: t (unit tangent of the last row), m (its mitre), h (half width), T (over how many
-// metres it changes), c (shift of the centre line), off ([s, metres right] of the middle, or null).
+// metres it changes), c (shift of the centre line), off ([s, metres right] of the middle, or null). The two halves of a
+// divided street (opp: the other one runs beside it) leave GAP metres of median between them: sq is [s, metres] that each
+// gives up on its left, as far as its lanes allow (min: its least width).
 
 const cross = (a, b) => a[0] * b[1] - a[1] * b[0], dot = (a, b) => a[0] * b[0] + a[1] * b[1];
 const C_FULL = 10, C_END = 36;   // the centre line is shifted in full this near the node, and not at all this far off
@@ -16,9 +18,10 @@ const C_FULL = 10, C_END = 36;   // the centre line is shifted in full this near
 const minus = (a, b) => [a[0] - b[0], a[1] - b[1]];
 export function lengthOf(p) { let s = 0; for (let i = 0; i + 3 < p.length; i += 2) s += Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]); return s; }
 // Half width, shift of the middle and of the centre line s metres along way w.
-export const halfAt = (w, s) => (w.end[0].full ? w.end[0].h : w.hw + (w.end[0].h - w.hw) * Math.max(0, 1 - s / w.end[0].T) + (w.end[1].h - w.hw) * Math.max(0, 1 - (w.L - s) / w.end[1].T));
+const sqAt = (w, s) => { const q = w.sq; if (!q) return 0; let i = 1; while (i < q.length - 1 && s > q[i][0]) i++; return q[i - 1][1] + (q[i][1] - q[i - 1][1]) * Math.max(0, Math.min(1, (s - q[i - 1][0]) / (q[i][0] - q[i - 1][0]))); };
+export const halfAt = (w, s) => (w.end[0].full ? w.end[0].h : w.hw + (w.end[0].h - w.hw) * Math.max(0, 1 - s / w.end[0].T) + (w.end[1].h - w.hw) * Math.max(0, 1 - (w.L - s) / w.end[1].T)) - sqAt(w, s) / 2;
 export function offAt(w, s) {
-  let o = 0;
+  let o = sqAt(w, s) / 2;
   for (const [e, d] of [[w.end[0], s], [w.end[1], w.L - s]]) {
     const q = e.off;
     if (!q || d > q[q.length - 1][0]) continue;
@@ -37,7 +40,8 @@ export function across(w, s, u) {
   return u * k + offAt(w, s);
 }
 
-export function joinEnds(ways, key) {
+// crossings: the painted ones, [x, z, x, z] each.
+export function joinEnds(ways, key, crossings = []) {
   const nodes = new Map();
   for (const w of ways) {
     const p = w.p, n = p.length;
@@ -138,7 +142,76 @@ export function joinEnds(ways, key) {
     if (h < w.hw + 0.05) continue;
     for (const e of w.end) { const o = e.mate[0], f = o.end[e.mate[1]]; e.h = h; e.T = w.L / 2; e.full = true; if (f.h < h) f.h = Math.min(h, o.hw); }
   }
+  median(ways, (w) => openings(w, (i) => nodes.get(key(w.p[i], w.p[i + 1])) || [], crossings));
   return nodes;
+}
+
+const GAP = 0.6, STEP = 4;   // a median's least width: two kerbs back to back
+// Where a street's two halves are one, from 2.5 m before each crosswalk to the junction it belongs to: [s, s] along half w.
+function openings(w, at, crossings) {
+  const X = [], J = [], p = w.p;
+  for (let i = 0, s = 0; i < p.length; i += 2) {
+    if (at(i).some((q) => q.w.rank > 1 && q.w.r.name !== w.r.name)) J.push(s);
+    if (i + 3 >= p.length) break;
+    const a = [p[i], p[i + 1]], d = [p[i + 2] - a[0], p[i + 3] - a[1]], L = Math.hypot(...d);
+    for (const c of crossings) {
+      if (Math.abs(c[0] - a[0]) > L + 40 || Math.abs(c[1] - a[1]) > L + 40) continue;
+      const e = [c[2] - c[0], c[3] - c[1]], o = [c[0] - a[0], c[1] - a[1]], n = cross(d, e), t = cross(o, e) / n, u = cross(o, d) / n;
+      if (Math.abs(n) > 1e-9 && t >= 0 && t <= 1 && u >= -0.2 && u <= 1.2) X.push(s + t * L);
+    }
+    s += L;
+  }
+  return X.map((x) => { const j = J.filter((j) => Math.abs(j - x) < 30).sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0] ?? x; return [Math.min(x - 2.5, j), Math.max(x + 2.5, j)]; });
+}
+function median(ways, openOf) {
+  const by = new Map();
+  for (const w of ways) if (w.r.oneway && w.r.name && w.rank > 1 && !w.link && w.L > 1) { const l = by.get(w.r.name); if (l) l.push(w); else by.set(w.r.name, [w]); }
+  const beside = (o, x, z, t) => {   // [metres left of (x, z) that o's line runs the other way, s there]
+    let b = null;
+    for (let i = 0, s = 0; i + 3 < o.p.length; i += 2) {
+      const dx = o.p[i + 2] - o.p[i], dz = o.p[i + 3] - o.p[i + 1], l = Math.hypot(dx, dz) || 1, k = ((x - o.p[i]) * dx + (z - o.p[i + 1]) * dz) / l;
+      if (k > -0.5 && k < l + 0.5 && dx * t[0] + dz * t[1] < -0.85 * l) { const d = (o.p[i] - x) * t[1] - (o.p[i + 1] - z) * t[0]; if (d > -1 && d < 40 && (!b || d < b[0])) b = [d, s + Math.max(0, Math.min(l, k))]; }
+      s += l;
+    }
+    return b;
+  };
+  for (const l of by.values()) if (l.length > 1) for (const w of l) {
+    const q = [];
+    for (let i = 0, s = 0; i + 3 < w.p.length; i += 2) {
+      const dx = w.p[i + 2] - w.p[i], dz = w.p[i + 3] - w.p[i + 1], L = Math.hypot(dx, dz), n = Math.max(1, Math.ceil(L / STEP));
+      if (L < 0.01) continue;
+      for (let k = 0; k < n + (i + 5 > w.p.length ? 1 : 0); k++) {
+        const f = k / n, x = w.p[i] + dx * f, z = w.p[i + 1] + dz * f, at = s + L * f;
+        let need = 0;
+        for (const o of l) {
+          const b = o !== w && beside(o, x, z, [dx / L, dz / L]);
+          if (!b) continue;
+          const gap = b[0] + offAt(w, at) + offAt(o, b[1]) - halfAt(w, at) - halfAt(o, b[1]);
+          if (gap < 3) (w.opp ??= new Set()).add(o);
+          const most = Math.max(0, 2 * halfAt(w, at) - (w.min ?? 1.6 * w.hw));
+          if (gap < GAP && gap > -4) need = Math.max(need, Math.min((GAP - gap) / 2, most));
+          if (most < -gap / 2 - 0.1) (w.laps ??= new Set()).add(o);   // no room even so
+        }
+        q.push([at, need]);
+      }
+      s += L;
+    }
+    w.want = q;
+  }
+  // it comes and goes by 1 in 20, on through the ways that follow
+  const ease = (q) => { for (let i = 1; i < q.length; i++) q[i][1] = Math.max(q[i][1], q[i - 1][1] - (q[i][0] - q[i - 1][0]) / 20); for (let i = q.length - 2; i >= 0; i--) q[i][1] = Math.max(q[i][1], q[i + 1][1] - (q[i + 1][0] - q[i][0]) / 20); };
+  const had = ways.filter((w) => w.want);
+  for (let k = 0; k < 3; k++) for (const w of had) {
+    ease(w.want);
+    [0, 1].forEach((e) => { const m = w.end[e].mate; if (m?.[0].want) { const a = w.want[e ? w.want.length - 1 : 0], b = m[0].want[m[1] ? m[0].want.length - 1 : 0]; a[1] = b[1] = Math.max(a[1], b[1]); } });
+  }
+  for (const w of had) {
+    const q = w.want;
+    ease(q);
+    for (const [a, b] of openOf(w)) for (const c of q) c[1] = Math.max(0, c[1] - Math.max(0, GAP / 2 + 0.05 - Math.max(0, a - c[0], c[0] - b) / 10));   // (they lap 0.1 m there: their yellow lines part them)
+    if (q.some((a) => a[1] > 0.01)) w.sq = q.filter((a, i) => !i || i === q.length - 1 || Math.abs(a[1] - q[i - 1][1]) + Math.abs(a[1] - q[i + 1][1]) > 0.005);
+    delete w.want;
+  }
 }
 
 // The rows of a way where its edges turn: [x, z, rx, rz (to the right, stretched by the mitre), s, half width].
@@ -156,6 +229,7 @@ function rowsOf(w) {
     if (e.h !== w.hw) at.add(f(e.T));
     if (e.off) for (const q of e.off) if (q[0] < w.L) at.add(f(q[0]));
   }
+  if (w.sq) for (const q of w.sq) at.add(q[0]);
   const out = [];
   S.forEach((q, i) => {
     let t = D[Math.min(i, D.length - 1)], m = 1;
@@ -179,7 +253,7 @@ function rowsOf(w) {
 //   runs: [{ w, side (1 right, -1 left, 0 an end), a, b (s along w, a < b), open (not a kerb) }]  what is left of the edges,
 //   corners: [{ C, A, B (points from the corner out to where the arc touches), arc, O, R, wa, wb, sa, sb (side), ta, tb (s)
 //     , turn }],
-//   at(x, z): whether that is paved, holes: [ring] to be paved over, gone: their edges as runs, covers: way -> [{ side, a, b, q (the way it lies on), x (|sine| of the angle) }] }.
+//   at(x, z): whether that is paved, holes: [ring] to be paved over, isles: [ring] of narrow blocks (medians), gone: their edges as runs, covers: way -> [{ side, a, b, q (the way it lies on), x (|sine| of the angle) }] }.
 export function outline(ways, radius, { tMax = 14, hole = 18, nose = 0.6 } = {}) {
   const CS = 16, grid = new Map(), edges = [];
   const cells = (x0, z0, x1, z1, f) => { for (let i = Math.floor(x0 / CS); i <= Math.floor(x1 / CS); i++) for (let j = Math.floor(z0 / CS); j <= Math.floor(z1 / CS); j++) f(i * 100003 + j); };
@@ -193,9 +267,9 @@ export function outline(ways, radius, { tMax = 14, hole = 18, nose = 0.6 } = {})
     const R = w.rows, P = R.map(([x, z, a, b, , h]) => [[x - a * h, z - b * h], [x + a * h, z + b * h]]);
     if (R.length < 2) continue;
     for (let i = 0; i + 1 < R.length; i++) {
-      const s = (R[i][4] + R[i + 1][4]) / 2, [l0, r0] = P[i], [l1, r1] = P[i + 1], d = [R[i + 1][0] - R[i][0], R[i + 1][1] - R[i][1]], v = [l0, r0, r1, l1];
+      const s = (R[i][4] + R[i + 1][4]) / 2, half = (R[i + 1][4] - R[i][4]) / 2, [l0, r0] = P[i], [l1, r1] = P[i + 1], d = [R[i + 1][0] - R[i][0], R[i + 1][1] - R[i][1]], v = [l0, r0, r1, l1];
       // (a piece that a sharp bend folds over is two triangles, as it is drawn)
-      if (v.every((a, k) => cross(minus(v[(k + 1) & 3], a), minus(v[(k + 2) & 3], v[(k + 1) & 3])) > 0)) put({ w, v, d, s }); else { put({ w, v: [l0, r0, r1], d, s }); put({ w, v: [l0, r1, l1], d, s }); }
+      if (v.every((a, k) => cross(minus(v[(k + 1) & 3], a), minus(v[(k + 2) & 3], v[(k + 1) & 3])) > 0)) put({ w, v, d, s, half }); else { put({ w, v: [l0, r0, r1], d, s, half }); put({ w, v: [l0, r1, l1], d, s, half }); }
       edges.push({ w, d, side: 1, i, a: r0, b: r1, sa: R[i][4], sb: R[i + 1][4] }, { w, d, side: -1, i, a: l1, b: l0, sa: R[i + 1][4], sb: R[i][4] });
     }
     const n = R.length - 1;
@@ -219,7 +293,7 @@ export function outline(ways, radius, { tMax = 14, hole = 18, nose = 0.6 } = {})
   };
   const mw = (w) => w.r.kind === 'motorway', apart = (a, b) => (mw(a) && !b.link) || (mw(b) && !a.link);   // motorways only meet their ramps
   // A way can come back to itself (Atlantic Dr NW): a piece of it much further on counts as another way.
-  const beyond = (w, e, s) => { const d = Math.abs((e.sa + e.sb) / 2 - s) - Math.abs(e.sa - e.sb) / 2; return (w.end[0].mate?.[0] === w ? Math.min(d, w.L - d) : d) > 6 * w.hw; };
+  const beyond = (w, e, q) => { const d = Math.abs((e.sa + e.sb) / 2 - q.s) - Math.abs(e.sa - e.sb) / 2 - q.half; return (w.end[0].mate?.[0] === w ? Math.min(d, w.L - d) : d) > 6 * w.hw; };
   let tick = 0;
   const covers = new Map(), pieces = [];
   for (const e of edges) {
@@ -228,7 +302,7 @@ export function outline(ways, radius, { tMax = 14, hole = 18, nose = 0.6 } = {})
     tick++;
     cells(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1]), (k) => {
       for (const q of grid.get(k) || []) {
-        if (q.seen === tick || (q.w === w ? !beyond(w, e, q.s) : apart(w, q.w))) continue;
+        if (q.seen === tick || (q.w === w ? !beyond(w, e, q) : apart(w, q.w))) continue;
         q.seen = tick;
         if (Math.max(a[0], b[0]) < q.x0 || Math.min(a[0], b[0]) > q.x1 || Math.max(a[1], b[1]) < q.z0 || Math.min(a[1], b[1]) > q.z1) continue;
         const t = e.side ? within(a, b, q.v, 0.03, 0) : within(a, b, q.v, 0, -0.05);
@@ -290,7 +364,7 @@ export function outline(ways, radius, { tMax = 14, hole = 18, nose = 0.6 } = {})
     return [x / l, z / l];
   };
   // Holes: small blocks nobody needs. They are paved over.
-  const holes = [];
+  const holes = [], isles = [];
   for (const r of live) {
     if (r.loop !== undefined) continue;
     const L = [];
@@ -302,7 +376,8 @@ export function outline(ways, radius, { tMax = 14, hole = 18, nose = 0.6 } = {})
     for (let i = 0; i < n; i++) { const a = ring[i], b = ring[(i + 1) % n]; A += a[0] * b[1] - b[0] * a[1]; per += Math.hypot(a[0] - b[0], a[1] - b[1]); }
     A = A / 2;
     // (a block lies on the right of its own line: positive in x right, z down)
-    if (A > 0 && (A < hole || (2 * A < 0.9 * per && per < 24))) { holes.push(ring); for (const o of L) o.gone = true; }
+    const mid = per > 14 && L.some((a) => a.w.opp && L.some((b) => a.w.opp.has(b.w)));   // a median is no block
+    if (A > 0 && !mid && (A < hole || (2 * A < 0.9 * per && per < 24))) { holes.push(ring); for (const o of L) o.gone = true; } else if (A > 0 && 2 * A < 3.5 * per) isles.push(L);
   }
   // Corners: an arc of the radius the two streets ask for, smaller where there is no room.
   const corners = [];
@@ -360,6 +435,9 @@ export function outline(ways, radius, { tMax = 14, hole = 18, nose = 0.6 } = {})
     return { w: r.w, side: r.side, a: Math.min(s0, s1), b: Math.max(s0, s1), P: r.side ? null : r.P, at: r.side ? 0 : r.S[0] };
   });
   const gone = live.filter((r) => r.gone && r.side).map((r) => ({ w: r.w, side: r.side, a: Math.min(sAt(r, 0), sAt(r, r.len)), b: Math.max(sAt(r, 0), sAt(r, r.len)) }));
+  const trim = (r) => back(first(back(first(r.P, r.len - r.cut[1])), Math.max(0.01, r.len - r.cut[0] - r.cut[1])));
+  const arcOf = new Map(out.map((c) => [c.r, c.arc]));
+  const rings = isles.map((L) => L.flatMap((r) => [...trim(r), ...(arcOf.get(r) || [])]));
   for (const { r, q, ...c } of out) { const v = [c.C, ...c.A.slice(1), ...c.arc.slice(1), ...c.B.slice(0, -1).reverse()]; put({ w: c.wa, v }); }
   for (const v of holes) put({ w: null, v });
   // Whether (x, z) is on a street whose way passes `ok`.
@@ -369,7 +447,7 @@ export function outline(ways, radius, { tMax = 14, hole = 18, nose = 0.6 } = {})
     for (let i = 0, j = v.length - 1; i < v.length; j = i++) if ((v[i][1] > z) !== (v[j][1] > z) && x < ((v[j][0] - v[i][0]) * (z - v[i][1])) / (v[j][1] - v[i][1]) + v[i][0]) s = !s;
     return s;
   });
-  return { at, runs: kept, gone, corners: out.map(({ r, q, ...c }) => c), holes, covers };
+  return { at, runs: kept, gone, corners: out.map(({ r, q, ...c }) => c), holes, isles: rings, covers };
 }
 
 // Streets in the terrain. The survey's 5 m grid smears walls and banks over the streets beside them, which then lean

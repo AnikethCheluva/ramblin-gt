@@ -46,3 +46,25 @@ test('a street on a slope is cut and filled to 5 per cent of cross fall at most'
   for (let x = -60; x <= 60; x += 5) assert.ok(Math.abs(at(x, 5) - at(x, -5)) / 10 < 0.051);
   assert.equal(at(0, 20), Math.fround(1.2));
 });
+
+test('the two halves of a divided street leave a median between them, and it is not paved over', () => {
+  const one = { oneway: 1, name: 'Divided' }, out = way('out', 3.5, [-80, 3, 80, 3], one), into = way('in', 3.5, [80, -3, -80, -3], one), s = shape([out, into]);
+  for (const x of [20, 80, 140]) {
+    assert.ok(6 + offAt(out, x) + offAt(into, 160 - x) - halfAt(out, x) - halfAt(into, 160 - x) > 0.59, 'no room for the kerbs');
+    assert.ok(Math.abs(halfAt(out, x) + offAt(out, x) - 3.5) < 1e-9);   // the kerb on the right stays
+  }
+  assert.ok(out.opp.has(into) && into.opp.has(out));
+  assert.ok(!s.at(0, 0) && s.at(0, 1) && s.at(0, -1));
+  assert.equal(s.holes.length, 0);
+});
+
+test('a narrow median ends before the crosswalk', () => {
+  const one = { oneway: 1, name: 'Divided' }, out = way('out', 3.5, [-80, 3, 80, 3], one), into = way('in', 3.5, [80, -3, -80, -3], one);
+  joinEnds([out, into], key, [[0, 8, 0, 0], [0, 0, 0, -8]]);
+  const gap = (x) => 6 + offAt(out, x) + offAt(into, 160 - x) - halfAt(out, x) - halfAt(into, 160 - x);
+  assert.ok(Math.abs(gap(80) + 0.1) < 1e-6 && gap(60) > 0.59);
+});
+
+test('a dead end has a kerb across it, however long its last piece', () => {
+  assert.equal(shape([way('a', 4, [0, 0, 300, 0])]).runs.filter((r) => !r.side).length, 2);
+});
