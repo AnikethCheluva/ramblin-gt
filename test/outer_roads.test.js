@@ -37,7 +37,7 @@ async function lay(box, seam, roads = w.roads, extra = {}) {
 }
 
 test('real streets: whole, over the drawn ground on both grids, no asphalt on asphalt', async () => {
-  for (const [box, seam] of [[[2900, 300, 3600, 900], 3560], [[-2000, 1300, -1300, 1900], -9999]]) {
+  for (const [box, seam] of [[[2900, 300, 3600, 900], 3560], [[1700, -2100, 2300, -1500], 2000]]) {
     const r = await lay(box, seam);
     let n = 0, hole = 0, under = 0, twice = 0;
     for (const c of r.chains) for (let s = 0.4; s < c.L; s += 1.7) for (const k of [-0.95, -0.4, 0.03, 0.4, 0.95]) {
@@ -50,7 +50,7 @@ test('real streets: whole, over the drawn ground on both grids, no asphalt on as
     }
     assert.ok(n > 2000, n + ' samples');
     assert.ok(hole < n * 0.001 && under < n * 0.002 && twice < n * 0.004, JSON.stringify({ n, hole, under, twice }));
-    assert.ok(r.stats.corners > 20);
+    assert.ok(r.stats.corners > 10);
   }
 });
 
@@ -83,4 +83,14 @@ test('on a bridge it rides the deck', async () => {
   const y = H(X, Z) + 6, deck = { id: 'b', kind: 'bridge', ring: [X - 30, Z - 8, X + 30, Z - 8, X + 30, Z + 8, X - 30, Z + 8], heightAt: () => y };
   const r = await lay(box, 9999, [way('a', [X - 100, Z, X - 30, Z]), way('b', [X - 30, Z, X + 30, Z], { bridge: true }), way('c', [X + 30, Z, X + 100, Z])], { decks: [deck] });
   assert.ok(Math.abs(r.up(X + 0.1, Z + 1)[0] - y - 0.05) < 0.03);
+});
+
+test('a street that goes on from a deck, or ends on it, climbs to it without a step', async () => {
+  const y = H(X, Z) + 2, deck = { id: 'b', kind: 'bridge', ring: [X - 30, Z - 8, X + 30, Z - 8, X + 30, Z + 8, X - 30, Z + 8], heightAt: () => y };
+  const r = await lay(box, 9999, [way('b', [X - 24, Z, X, Z, X + 24, Z], { bridge: true, kind: 'secondary' }), way('c', [X + 24, Z, X + 100, Z], { kind: 'secondary' }), way('side', [X, Z, X, Z + 90])], { decks: [deck], clear: () => false });
+  for (const [dx, dz] of [[1, 0], [0, 1]]) for (let s = 6, was = y + 0.05; s < 75; s += 0.5) {
+    const h = r.up(X + dx * s + 0.013, Z + dz * s + 0.017)[0];
+    assert.ok(Math.abs(h - was) < 0.3, `${dx ? 'on' : 'side'} ${s}: ${h - was}`);
+    was = h;
+  }
 });

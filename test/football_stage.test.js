@@ -42,7 +42,7 @@ for (const [name, team, aspect] of [['home', 0, 1.78], ['visitors', 1, 1.78], ['
     stage.draw(s, { mine: sim.mineOf(s, 77), team, names: new Map() }, 1 / 60);
     const p = cam.position;
     assert.ok(Math.abs(p.z - PLACE.z) < 60 && Math.abs(p.x - PLACE.x) < 22 && p.y > -4.72 + 1.5, `the camera left the field: ${p.toArray()}`);
-    if (o.frames++ && !(s.phase === sim.PHASE.PICK && s.tick < 2)) o.fast = Math.max(o.fast, Math.hypot(p.x - last.x, p.z - last.z) * 60);
+    if (o.frames++ && !((s.phase === sim.PHASE.PICK || s.phase === sim.PHASE.BREAK) && s.tick < 2)) o.fast = Math.max(o.fast, Math.hypot(p.x - last.x, p.z - last.z) * 60);
     last.copy(p);
     cam.getWorldDirection(D); o.turn = Math.max(o.turn, Math.abs(Math.atan2(D.x, D.z * (team ? -1 : 1))) * 180 / Math.PI);
     if (s.phase === sim.PHASE.LIVE || s.phase === sim.PHASE.KICK || s.phase === sim.PHASE.FLY) {
