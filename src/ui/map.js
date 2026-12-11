@@ -148,6 +148,15 @@ export function lineMap(g, rows, hex, s, ox, oz) {
   }
 }
 
+// The streetcar's loop: a broken light line, so that nobody takes it for one of MARTA's.
+export function loopMap(g, pts, hex, s, ox, oz) {
+  g.beginPath();
+  for (let i = 0; i < pts.length; i += 2) g.lineTo((pts[i] - ox) * s, (pts[i + 1] - oz) * s);
+  g.closePath();
+  g.lineWidth = 5.5; g.strokeStyle = 'rgba(2,22,42,.85)'; g.stroke();
+  g.lineWidth = 2.5; g.strokeStyle = hex; g.setLineDash([9, 5]); g.stroke(); g.setLineDash([]);
+}
+
 // Another player: a white arrow that points where they face.
 export function playerArrow(g, x, y, a, s) {
   g.save(); g.translate(x, y); g.rotate(a); g.scale(s, s);

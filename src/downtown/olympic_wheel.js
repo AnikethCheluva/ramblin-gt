@@ -115,6 +115,7 @@ export function wheel(ctx) {
   const geo = new THREE.BufferGeometry();
   for (const [k, a, n] of [['position', P, 3], ['normal', Nn, 3], ['color', C, 3], ['aW', A, 4]]) geo.setAttribute(k, new THREE.Float32BufferAttribute(a, n));
   geo.setIndex(nv > 65535 ? new THREE.Uint32BufferAttribute(I, 1) : new THREE.Uint16BufferAttribute(I, 1));
+  P.length = Nn.length = C.length = A.length = I.length = 0;   // copied; the turning wheel keeps this function's scope alive
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(...HUB), 33);
   const uTurn = { value: turnNow() }, f = (v) => v.toFixed(3), move = /* glsl */ `
 const vec3 hub = vec3(${HUB.map(f)}), dir = vec3(${f(D[0])}, 0.0, ${f(D[1])});
@@ -152,36 +153,43 @@ else if (k == 2) {
   ctx.castShadow(mesh, look.depthMaterial({ uniforms: { uTurn }, vertexPars: 'attribute vec4 aW; uniform float uTurn;', vertexMain: move }));
 
   // ------------------------------------------------------------ the ride: one turn in the cabin nearest the platform
-  const V = new THREE.Vector3, A0 = ctx.avatar, gate = pt(0, -2.6), K = 'veh:skyview';
+  const V = new THREE.Vector3(), A0 = ctx.avatar, gate = pt(0, -2.6), K = 'veh:skyview';
   let cab = -1, left = 0, put = true, hudT = 0;
-  const seat = (i, turn, out) => { const a = (i / CABINS) * TAU + turn; return out.set(HUB[0] + D[0] * PIVOT * Math.sin(a), HUB[1] + PIVOT * Math.cos(a) - HANG + 0.22, HUB[2] + D[1] * PIVOT * Math.sin(a)); };
+  const SIDE = 1.75;   // the rider's eye is moved this far out to the park side: in the cabin's middle the rims fill the view
+  const seat = (i, turn, out) => { const a = (i / CABINS) * TAU + turn; return out.set(HUB[0] + D[0] * PIVOT * Math.sin(a) - N[0] * SIDE, HUB[1] + PIVOT * Math.cos(a) - HANG + 0.22, HUB[2] + D[1] * PIVOT * Math.sin(a) - N[1] * SIDE); };
+  // the cabin's window as the rider sees it: sill, header, two posts; drawn only during the ride
+  const win = new THREE.Mesh(new THREE.BufferGeometry(), look.litMaterial({ vertexColors: true }));
+  { const p = [], n = [], c = [], bar = (s0, s1, y0, y1, o0, o1, hex) => { const b = new THREE.BoxGeometry(s1 - s0, y1 - y0, o1 - o0).toNonIndexed(), q = b.attributes.position, m = b.attributes.normal, k = look.lin(hex), w = (a, i, f) => [D[0] * (a.getX(i) + f * (s0 + s1) / 2) - N[0] * (a.getZ(i) + f * (o0 + o1) / 2), a.getY(i) + f * (y0 + y1) / 2, D[1] * (a.getX(i) + f * (s0 + s1) / 2) - N[1] * (a.getZ(i) + f * (o0 + o1) / 2)]; for (let e = 0; e < q.count; e++) { const i = e - e % 3 + [0, 2, 1][e % 3]; p.push(...w(q, i, 1)); n.push(...w(m, i, 0)); c.push(k.r, k.g, k.b); } };
+    bar(-1.1, 1.1, 0.96, 1.04, 0.28, 0.52, '#4A5056'); bar(-1.1, 1.1, 0.2, 0.96, 0.44, 0.5, '#2A2E32'); bar(-1.1, 1.1, 1.98, 2.3, 0.4, 0.5, '#2A2E32'); for (const s of [-1, 1]) bar(s * 0.95 - 0.06, s * 0.95 + 0.06, 1, 2, 0.4, 0.5, '#2A2E32');
+    for (const [k, a] of [['position', p], ['normal', n], ['color', c]]) win.geometry.setAttribute(k, new THREE.Float32BufferAttribute(a, 3)); win.frustumCulled = false; win.visible = false; win.name = 'dt_olympic_park:window'; }
   if (A0?.modes && ctx.interact) {
     A0.modes.set(K, {
       label: 'SkyView',
       enter() {
         cab = nearest(uTurn.value); left = TURN; put = true; hudT = 0;
         seat(cab, uTurn.value, A0.pos); A0.vel.set(0, 0, 0);
-        A0.camYaw = -0.75 * Math.PI / 2 - 0.35; A0.camPitch = -0.08;   // to the fountain
+        A0.camYaw = Math.atan2(-N[0], N[1]); A0.camPitch = -0.08;   // to the fountain
         Object.assign(A0.cam, { dist: 0.35, height: 1.5, fov: 66, shoulder: 0, follow: false, lockY: true });
         ctx.ui.toast('Aboard SkyView', 1800);
       },
       exit() {
-        A0.cam.lockY = false; A0.vel.set(0, 0, 0); cab = -1;
+        A0.cam.lockY = false; A0.vel.set(0, 0, 0); cab = -1; win.visible = false;
         ctx.ui.panel('skyview', null);
         if (put) { A0.pos.set(gate[0], DECK, gate[1]); A0.yaw = A0.camYaw = Math.atan2(D[0], -D[1]); }
       },
       update(dt) {
+        win.visible = cab >= 0;
         if (cab < 0 || (left -= dt) < 0) { A0.setMode('walk'); return; }
-        V.copy(A0.pos); seat(cab, uTurn.value, A0.pos);
+        V.copy(A0.pos); seat(cab, uTurn.value, A0.pos); win.position.copy(A0.pos);
         A0.yaw = A0.camYaw;
         if (dt > 0) A0.vel.copy(A0.pos).sub(V).divideScalar(dt).clampLength(0, 2);
-        if ((hudT -= dt) < 0) { hudT = 1; ctx.ui.panel('skyview', `<div class="rb-k">SkyView Atlanta</div><b>${Math.max(0, Math.round(A0.pos.y + 1.5 - 34.5))} m</b> up<div style="opacity:.7">${ctx.isTouch ? 'USE button' : 'Q'}: get off</div>`); }
+        if ((hudT -= dt) < 0) { hudT = 1; ctx.ui.panel('skyview', `<div class="rb-k">SkyView Atlanta</div><b>${Math.max(0, Math.round(A0.pos.y + 1.5 - 34.5))} m</b> up<div style="opacity:.7">${ctx.isTouch ? 'EXIT' : 'Q'}: get off</div>`); }
       },
     });
     ctx.interact.add({ id: 'dt_olympic_park:skyview', pos: new THREE.Vector3(gate[0], DECK, gate[1]), r: 3.4, label: 'Ride SkyView', when: () => A0.mode === 'walk' && !ctx.activity, use: () => A0.setMode(K) });
-    ctx.interact.add({ id: 'dt_olympic_park:skyview-off', pos: A0.pos, r: 4, label: 'Get off', when: () => A0.mode === K, use: () => A0.setMode('walk') });
+    ctx.interact.add({ id: 'dt_olympic_park:skyview-off', pos: A0.pos, r: 4, out: true, label: 'Get off', when: () => A0.mode === K, use: () => A0.setMode('walk') });
     ctx.on('modeChange', ({ to }) => { if (to === K) document.querySelector('.rb-strip')?.classList.remove('on'); });   // ui.js shows a car's keys for every veh: mode
     ctx.on('teleport', () => { if (A0.mode === K) { put = false; A0.setMode('walk'); } });
   }
-  return { meshes: [mesh], update() { uTurn.value = turnNow(); } };
+  return { meshes: [mesh, win], update() { uTurn.value = turnNow(); } };
 }

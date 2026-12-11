@@ -684,7 +684,7 @@ export async function init(ctx) {
   function hud(b) {
     const R = b.R, nx = b.j + 1, eta = Math.max(0, Math.round(b.eta + (b.lag > 0 && b.v0 > 1 && b.j === b.tj ? b.lag / b.v0 : 0)));   // timetable + time held back
     const at = b.dwell ? `At <b>${esc(stopName(b, b.j))}</b><br>` : '';
-    const key = ctx.isTouch ? 'USE button' : 'Q';
+    const key = ctx.isTouch ? 'EXIT' : 'Q';
     ctx.ui.panel('stingers', `<div class="rb-k"><span style="display:inline-block;width:9px;height:9px;margin-right:6px;background:${R.col}"></span>Stinger · ${esc(R.name)}</div>`
       + `${at}Next stop <b>${esc(stopName(b, nx))}</b>${b.dwell ? '' : ` · ${eta} s`}`
       + `<div style="opacity:.7">${b.dwell ? `${key}: get off here` : ride.want ? 'Stop requested' : `${key}: get off at the next stop`}</div>`);
@@ -730,8 +730,8 @@ export async function init(ctx) {
   });
   const riding = () => A.mode === 'stinger' && ride.slot;
   const getOff = () => { if (ride.slot?.dwell) A.setMode('walk'); else { ride.want = !ride.want; hudT = 0; } };
-  ctx.interact.add({ id: 'stingers:off', pos: A.pos, r: 4, label: 'Get off', when: () => riding() && ride.slot.dwell, use: getOff });
-  ctx.interact.add({ id: 'stingers:cord', pos: A.pos, r: 4, label: '', when: () => riding() && !ride.slot.dwell, use: getOff });
+  ctx.interact.add({ id: 'stingers:off', pos: A.pos, r: 4, out: true, label: 'Get off', when: () => riding() && ride.slot.dwell, use: getOff });
+  ctx.interact.add({ id: 'stingers:cord', pos: A.pos, r: 4, out: true, label: '', when: () => riding() && !ride.slot.dwell, use: getOff });
   const boardItem = { id: 'stingers:board', pos: board.pos, r: 3.2, label: 'Board the Stinger', when: () => A.mode === 'walk' && !!board.slot, use: () => { if (board.slot) A.setMode('stinger'); } };
   ctx.interact.add(boardItem);
   ctx.on('teleport', () => { if (A.mode === 'stinger') { ride.place = false; A.setMode('walk'); } });

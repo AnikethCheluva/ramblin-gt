@@ -9,6 +9,7 @@ import { kit, ccw, circle } from '../landmarks/skyline.js';
 export const meta = {
   key: 'dt_arena_district',
   name: 'State Farm Arena and Centennial Yards',
+  replaces: ['signia_cosm'],
   osmIds: ['w25312494', 'w41439893', 'w40741532', 'w1522340326', 'w1522340327', 'w1458151701', 'w1458151700', 'w1522475631',
     'w1522475630', 'w1524352298', 'w1524352299'],
   keepNames: true,
@@ -400,8 +401,8 @@ async function arena(B) {
   { const [x, z] = mid(15 + w1 / 2, 1.1), [x2, z2] = mid(15.8 + w1 + w2 / 2, 1.1);
     sign('State Farm', '#C8102E', x, ny, z, ...out, 2.9, 1.2, true); sign('ARENA', '#8C9093', x2, ny, z2, ...out, 2.2, 0.9, true);
     for (let s = 15.5; s < 16 + w1 + w2; s += 3) { const q = at(s, 1.3); bar([q[0], LIP(...q), q[1]], [q[0], ny + 1.6, q[1]], 0.12, [PLAIN, '#8E9294']); } }
-  const roofText = (name, hex, a0, b0, len) => { const h = len / B.at[name].k; text(name, hex, 0.5, (a, b) => main((a0 + len * a) / 91, (b0 - h * b) / 108, 0.16), [0, 1, 0], 3); };
-  roofText('State Farm', '#C8102E', 12, 20, 46); roofText('ARENA', '#6D7174', 28, 30.5, 28);
+  const roofText = (name, hex, a0, b0, len) => { const h = len / B.at[name].k; text(name, hex, 0.5, (a, b) => main((a0 + len * a) / 91, (b0 - h * b) / 108, 0.25), [0, 1, 0], 3); };
+  roofText('State Farm', '#C8102E', 20.5, 45.2, 50); roofText('ARENA', '#6D7174', 31.5, 55.7, 28);
   await rest();
 
   // west side: a big square window, three small blue triangles, the red banner on the glass under the prow
@@ -604,8 +605,29 @@ async function yards(B) {
   for (const [x, z] of [[61, 2092], [66, 2108], [70, 2121], [88, 2138]]) { const g = floor(x, z, y); post(x, z, 2, 0.5, g - 0.1, g + 0.45, [PLAIN, '#8B6A48'], 0.6, 0.8); }
 }
 
+// ------------------------------------------------------------------ the plaza west of State Farm Drive
+// The long white canopy (aerials of 2024 and 2026; not yet there in the lidar of 2019): open sides, both long edges cut in
+// scallops of 6.6 m. Its height, about 6.3 m, comes from its shadow; the posts are an estimate. Beside it the white
+// bays of the small car park (its asphalt is painted by ground.js), from the aerial.
+function plaza(B) {
+  const { k, t, sheet, solid } = B, y = (x, z) => B.ctx.ground.surfaceAt(x, z), BAYS = 16, white = [PLAIN, '#ECECE8'], UV = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  const roof = (a, b) => { const w = 0.6 * Math.sin(Math.PI * ((a * BAYS) % 1)); return [-49.3 - w + (16 + 2 * w) * b, 44.9 + 0.7 * Math.sin(Math.PI * b), 1855 + 4.5 * b + 102.5 * a]; };
+  sheet(roof, BAYS * 4, 2, 0.12, (a, b) => [102 * a, 16 * b], white, [PLAIN, '#C9CAC6'], white);
+  for (let i = 0; i <= BAYS; i += 2) for (const b of [0.03, 0.97]) {
+    const [x, h, z] = roof(i / BAYS, b), c = circle(x, z + (i ? i === BAYS ? -0.4 : 0 : 0.4), 0.14, 6), g = y(x, z);
+    k.style(...white); k.walls(c, g - 0.2, h - 0.1); solid(c, h, g - 0.3, 'canopy', false);
+  }
+  const lot = (q, up) => q.map(([x, z]) => [x, y(x, z) + up, z]);
+  t.style(PLAIN, '#D8D8D2');
+  const line = (x0, z0, x1, z1) => { const L = Math.hypot(x1 - x0, z1 - z0), a = (z1 - z0) / L * 0.06, b = (x0 - x1) / L * 0.06; t.quad(lot([[x0 - a, z0 - b], [x1 - a, z1 - b], [x1 + a, z1 + b], [x0 + a, z0 + b]], 0.09), [0, 1, 0], UV); };
+  for (let i = 0; i < 20; i++) { const z = 1862 + 2.77 * i; line(-11, z, -7.5, z); line(-7.5, z, -4.2, z); if (i) line(-15.1, z - 3, -11.2, z + 0.6); }
+  for (let z = 1862; z < 1914; z += 6) line(-11.1, z, -11.1, Math.min(z + 6, 1914.6));
+  B.ctx.treeless.push(new Float32Array([-52, 1852, -2, 1852, -2, 1964, -52, 1964]));
+}
+
 export async function build(ctx) {
   const B = bench(ctx, meta.key);
+  plaza(B);
   await arena(B); await B.rest(); await ctr(B); await B.rest(); await yards(B); await B.rest();
   return B.done();
 }

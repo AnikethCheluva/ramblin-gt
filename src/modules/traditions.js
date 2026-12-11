@@ -613,7 +613,7 @@ export async function init(ctx) {
     const a = tAnchor();
     if (!a) return false;
     if (A.mode !== 'buzz') A.setMode('buzz');
-    if (A.mode !== 'buzz') { ui.toast('Change back to walking first, then become Buzz.'); return false; }
+    if (A.mode !== 'buzz') { ui.toast('Change back to walking first.'); return false; }
     restoreT();
     const f = a.face ?? PI / 2, n = ctx.party?.playing ? ctx.party.slot : 0, d = Math.ceil(n / 2) * (n % 2 ? 1.6 : -1.6);   // a party hovers side by side (G.spot looks at the ground)
     teleport(a.pos.x + Math.sin(f) * 4 + Math.cos(f) * d, a.pos.z - Math.cos(f) * 4 + Math.sin(f) * d, f + PI, a.pos.y - 1.2);   // in front of the letter, looking at it
@@ -714,7 +714,6 @@ export async function init(ctx) {
     teleport(at.x, at.z, CAKE_START.yaw);
     const sub = touch() ? 'Push the stick past the ring to sprint.' : 'Fowler & 6th to Harrison Square, up Freshman Hill. Hold Shift to sprint.';   // short on a phone: the banner is 92vw there and runs under the side panels
     Object.assign(cake, { on: true, party, at, t: 0, next: 1, npcDone: 0, endT: 0 });
-    buttons('traditions:cake', [{ action: 'transform', hidden: true }, { action: 'slot1', hidden: true }]);   // no BUZZ or BIKE beside JUMP: one mis-tap would disqualify
     if (ctx.characters && !party) {
       // the leader finishes in 170-179 s (its pace varies a little): a clean, corner-cutting sprint (about 168 s) wins narrowly
       [[-1.3, 0, 6.1], [1.3, 0, 5.95], [-2.6, 0.3, 5.3], [2.6, 0.3, 5.0], [3.9, 0.6, 4.7]].forEach(([lane, back, v], i) => {
@@ -735,7 +734,6 @@ export async function init(ctx) {
   function endCake(why) {
     if (!cake.on) return;
     cake.on = false;
-    buttons('traditions:cake', []);
     G.release();
     A.buffs?.delete('trad:hill');
     setGates([]); unmark('next', 'finish');
@@ -823,8 +821,8 @@ export async function init(ctx) {
       A.vel.set(0, 0, 0); A.grounded = true;
       if (!rider && ctx.characters) rider = ctx.characters.make(A.look);
       if (rider) { rider.setLook(A.look || rider.look); trike.group.add(rider.object); rider.object.visible = true; }
-      buttons('traditions', [{ action: 'jump', label: 'STAND' }, { action: 'horn', label: 'BELL' }, { action: 'reset', label: 'RESET' }]);
-      if (!mini.on) ui.toast(`Trike: ${touch() ? 'stick to pedal and steer, STAND for speed, USE to get off' : 'W pedal, A/D steer, Shift stand, H bell, Q get off'}`, 3800);   // a race start has its banner
+      buttons('traditions', [{ action: 'forward', label: 'PEDAL' }, { action: 'back', label: 'BRAKE' }, { action: 'jump', label: 'STAND' }, { action: 'horn', label: 'BELL' }, { action: 'reset', label: 'RESET' }]);
+      if (!mini.on) ui.toast(`Trike: ${touch() ? 'the stick steers, STAND for speed, EXIT to get off' : 'W pedal, A/D steer, Shift stand, H bell, Q get off'}`, 3800);   // a race start has its banner
     },
     exit() {
       swapFrame = ctx.frame;
@@ -1146,17 +1144,15 @@ export async function init(ctx) {
   I.add({ id: 'trad:mini', pos: CHECKIN, r: 3.4, get label() { return `Mini 500 · ${G.targets('mini')}`; }, when: () => (walking() || A.mode === 'trike') && !mini.on && !cake.on, use: () => startMini500() });
   I.add({ id: 'trad:trike', pos: trike.group.position, r: 2.4, label: 'Ride the trike', when: () => walking() && !ctx.activity && trike.group.position.distanceTo(CHECKIN) > 4, use: mount });
   I.add({ id: 'trad:pit', pos: PIT, r: 6, label: 'Hold to reverse the front wheel', when: () => mini.on && !mini.pitted && A.mode === 'trike' && G.counting <= 0, use: () => {} });
-  // touch shows USE only with a prompt: getting off is the farthest prompt, so any real one nearby wins
   const OFF = { x: 0, y: undefined, z: 0 };
   const offPos = () => { OFF.x = A.pos.x + 30; OFF.z = A.pos.z; return OFF; };
-  I.add({ id: 'trad:getoff', get pos() { return offPos(); }, r: 31, label: 'Get off the trike', when: () => A.mode === 'trike' && !mini.on && touch(), use: () => A.setMode('walk') });
   I.add({
     id: 'trad:stealT', get pos() { return tAnchor()?.pos || FAR; }, r: 8, label: 'Steal the T',
     when: () => A.mode === 'buzz' && !!ctx.buzz && !ctx.buzz.carrying && !heist.on && heist.back <= 0 && !!tAnchor()?.object.visible, use: () => stealT(),
   });
   // on foot at the tower door: the farthest prompt again, so the door's own wins beside it
   I.add({
-    id: 'trad:toT', get pos() { return offPos(); }, r: 31, label: 'Become Buzz to steal the T',
+    id: 'trad:toT', get pos() { return offPos(); }, r: 31, label: 'Steal the T as Buzz',
     when: () => walking() && !ctx.activity && !!ctx.buzz && heist.back <= 0 && Math.hypot(A.pos.x - DOOR[0], A.pos.z - DOOR[1]) < 25 && !!tAnchor()?.object.visible, use: toT,
   });
   const MIDP = new THREE.Vector3();   // follows Buzz's height: the prompt needs only the 16 m radius, like the change-back plant
@@ -1226,7 +1222,7 @@ export async function init(ctx) {
     if (cake.runners.length) runnersTick(dt);
     if (rivals.length) rivalsTick(dt);
     if (heist.back > 0 && (heist.back -= dt) <= 0) { restoreT(); if (Math.hypot(A.pos.x - MID.x, A.pos.z - MID.z) < 250) ui.toast('Facilities took the T back to Tech Tower.', 3000); }
-    if (btnQ.size && (ctx.time - btnT > 0.5 || (!input.held('interact') && !input.held('transform')))) { btnQ.forEach((list, owner) => ctx.emit('ui:buttons', { owner, buttons: list })); btnQ.clear(); }
+    if (btnQ.size && (ctx.time - btnT > 0.5 || !input.held('interact'))) { btnQ.forEach((list, owner) => ctx.emit('ui:buttons', { owner, buttons: list })); btnQ.clear(); }
     if (fxDirty) { for (const b of fxAttr) b.needsUpdate = true; fxDirty = false; }
     fx.visible = ctx.time < fxUntil;
     if ((t10 += dt) > 0.1) { t10 = 0; hud(); }

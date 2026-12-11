@@ -81,7 +81,6 @@ export async function init(ctx) {
     S.at = G.spot(START.x, START.z, Math.PI / 2);
     G.teleport(S.at.x, S.at.z, Math.PI / 2);
     Object.assign(S, { on: true, n: 0, left: 0, run: 0, cls: null, next: schedule(ctx.party?.playing ? Math.floor(G.rand() * 2 ** 31) : day) });
-    ctx.emit('ui:buttons', { owner: 'late', buttons: [{ action: 'transform', hidden: true }, { action: 'slot1', hidden: true }] });
     ui.banner('LATE FOR CLASS', touch() ? 'Push the stick past the ring to sprint.' : 'Be at each door before the bell. Hold Shift to sprint.', 3600);
     G.countdown(4.2, () => { ctx.traditions?.whistle(); assign(START.door); }, 'Be at each door before the bell');
   }
@@ -115,7 +114,6 @@ export async function init(ctx) {
     S.on = false;
     ctx.markers.delete('late:door');
     ui.panel('late', null);
-    ctx.emit('ui:buttons', { owner: 'late', buttons: [] });
     G.release();
     if (!why) return;
     const made = Math.max(0, S.n - 1), full = made >= 10;

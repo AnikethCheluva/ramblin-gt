@@ -121,20 +121,20 @@ export async function init(ctx) {
         `<div class="rb-wl-me">${mp ? '<input class="rb-text" maxlength="20" autocomplete="off" enterkeyhint="next" aria-label="Your name">' : ''}<button type="button" class="rb-btn" data-act="customize">Change your look</button></div>`,
         mp ? NAME_LINE : '', 'Both can be changed later, under Customize.'],
       ['Walk and look around', touch
-        ? `<div class="rb-wl-move"><div><span class="rb-wl-hex big"><i></i></span><small>Left thumb: walk</small></div><div><span style="display:flex;gap:6px">${hex('USE')}${hex('JUMP')}</span><small>Right side: drag to look</small></div></div>`
+        ? `<div class="rb-wl-move"><div><span class="rb-wl-hex big"><i></i></span><small>Left thumb: walk</small></div><div><span style="display:flex;gap:6px">${hex('JUMP')}</span><small>Right side: drag to look</small></div></div>`
         : `<div class="rb-wl-move"><div><span class="rb-wl-wasd">${['forward', 'left', 'back', 'right'].map(big).join('')}</span><small>Walk</small></div><div>${big('sprint')}<small>Hold to run</small>${big('jump')}<small>Jump</small></div><div>${MOUSE}<small>Look</small></div></div>`, '',
-        ...(touch ? ['Put your left thumb anywhere on the left. Push past the ring to run.', 'USE appears at doors, cars and games. Tap it.', 'Tap II to pause. Settings and this guide are there too.']
+        ...(touch ? ['Put your left thumb anywhere on the left. Push past the ring to run.', 'A gold button appears at doors, cars and games. Tap it.', 'Tap II to pause. Settings and this guide are there too.']
           : [`Move the mouse to look${/Arrow/.test(listed('Look')) ? ', or use the arrow keys' : ''}.`, `${key('menu')} pauses and gives the mouse back. Settings and this guide are there too.`])],
       ['Get around campus', `<div class="rb-wl-bar">${slots}</div><div class="rb-map-legend">${pins}</div>`, '',
         `${touch ? 'Tap' : 'Press a number for'} the rocket bike, Buzz, the Wreck or the trike. Collect more cars and rockets for your garage.`,
-        `${touch ? 'Tap USE' : `Press ${key('interact')}`} at doors, cars and trains.`,
-        `${touch ? 'Tap MAP' : key('map')} for the map. Pick a place and follow the waypoint.`],
-      ['Meet people', `<div class="rb-wl-chat"><div class="rb-wl-strip"><span>Chat</span><span><i class="rb-hexi"></i>Online</span><span>Party</span></div><div class="rb-wl-say"><span><b>Alex</b>: race you to Tech Tower</span></div><div class="rb-wl-say"><b>Alex</b><em>Mute</em><em>Report</em></div></div><div class="rb-wl-ask">${touch ? cap('USE') : `<span class="rb-key">${name('interact')}</span>`}Ride with Alex</div>`, '',
+        `${touch ? 'Tap the gold button' : `Press ${key('interact')}`} at doors, cars and trains.`,
+        `${touch ? 'Tap the small map, top right' : `${key('map')} for the map`}. Pick a place and follow the waypoint.`],
+      ['Meet people', `<div class="rb-wl-chat"><div class="rb-wl-strip"><span>Chat</span><span><i class="rb-hexi"></i>Online</span><span>Party</span></div><div class="rb-wl-say"><span><b>Alex</b>: race you to Tech Tower</span></div><div class="rb-wl-say"><b>Alex</b><em>Mute</em><em>Report</em></div></div><div class="rb-wl-ask">${touch ? btn('Ride with Alex', ' rb-btn-p') : `<span class="rb-key">${name('interact')}</span>Ride with Alex`}</div>`, '',
         'Online you share the campus with other players. If it is full you play alone, and the game tells you when there is room.',
         `${touch ? 'Tap Chat to write.' : `${listed('Chat')} to chat.`} ${touch ? 'Tap' : 'Click'} a name to mute or report.`,
-        `${touch ? 'Tap USE' : key('interact')} at someone's Wreck or team car to ride along.`],
+        `${touch ? 'Tap the gold button' : key('interact')} at someone's Wreck or team car to ride along.`],
       ['Games and parties', `<ol><li>${step(1)}<div>${touch ? '' : listed('Party')}${btn('Party')}</div></li><li>${step(2)}<div>Pick a game ${btn('Start a party', ' rb-btn-p')}</div></li><li>${step(3)}<div>${btn('Invite all')}${btn('Start', ' rb-btn-p')}</div></li></ol>`, '',
-        `Alone: go to a Minigame pin on the map and ${touch ? 'tap USE' : `press ${key('interact')}`}.`,
+        `Alone: go to a Minigame pin on the map and ${touch ? 'tap the gold button' : `press ${key('interact')}`}.`,
         'Parties work online, not in Single player. Join one under Party, or from its invitation by the chat.',
         `To stop a game, ${touch ? 'tap ✕ by the small map' : `press ${key('menu')}, then Quit`}. Leave a party under Party.`],
     ];

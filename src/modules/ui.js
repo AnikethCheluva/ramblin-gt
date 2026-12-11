@@ -2,7 +2,7 @@
 // compass, minimap, full map, banners, toasts, prompt, panels), Tech Scan, waypoints, touch buttons, UI blips.
 // DOM and 2D canvas only. Text updates run at 4 Hz; per-frame work (minimap blit, overlay transforms) runs in a rAF
 // callback queued after the core's, so overlays line up with the frame just rendered. See AGENTS.md "ctx.ui".
-import { createMapArt, drawMinimap, hexPath, lineMap, playerArrow, MAP_COL } from '../ui/map.js';
+import { createMapArt, drawMinimap, hexPath, lineMap, loopMap, playerArrow, MAP_COL } from '../ui/map.js';
 import { createPlaces, greekLetters } from '../ui/places.js';
 import { RECT } from '../regions/downtown.data.js';
 import CSS from '../ui/style.js';
@@ -40,16 +40,17 @@ const OPEN = ['tech_green', 'tech_tower', 'student_center'];   // can be travell
 const ROOMS = [['tech_tower', 'Tech Tower'], ['culc', 'Clough Commons'], ['student_center', 'Student Center'], ['library', 'Price Gilbert Library', 'crosland_pg'], ['klaus', 'Klaus Building'], ['crc', 'CRC']];   // landmarks/interiors.js
 // Full-map pin colours (Okabe-Ito sky blue and reddish purple: they stay apart for colour-blind players, and each kind
 // also has its own shape).
-const PIN = { collect: '#56B4E9', game: '#CC79A7', station: '#009E73' };
-const PIN_KIND = { collect: 'Collectible', game: 'Minigame', station: 'MARTA station' };
+const PIN = { collect: '#56B4E9', game: '#CC79A7', station: '#009E73', streetcar: '#A6DCFF' };
+const PIN_KIND = { collect: 'Collectible', game: 'Minigame', station: 'MARTA station', streetcar: 'Streetcar' };
 const ACTIONS = [
   [['forward', 'left', 'back', 'right'], 'Move'], [['sprint'], 'Sprint'], [['jump'], 'Jump'], [['down'], 'Descend (Buzz)'],
-  [['interact'], 'Interact'], [['inventory'], 'Inventory'], [['logbook'], 'Logbook'], [['transform'], 'Become Buzz'], [['fire'], 'Throw food / Sting'], [['ability'], 'Swarm (Buzz)'],
+  [['interact'], 'Interact'], [['inventory'], 'Inventory'], [['logbook'], 'Logbook'], [['fire'], 'Throw food / Sting'], [['ability'], 'Swarm (Buzz)'],
   [['horn'], 'Horn'], [['reset'], 'Hold: back to start (tap in vehicles)'], [['map'], 'Campus map'],
   [['scan'], 'Tech Scan'], [['menu'], 'Pause'],
 ];
 const KEYNAME = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: 'Left', ArrowRight: 'Right', ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl', Escape: 'Esc' };
-const BASE_BUTTONS = [{ action: 'jump', label: 'JUMP' }, { action: 'interact', label: 'USE' }, { action: 'scan', label: 'SCAN' }, { action: 'map', label: 'MAP' }, { action: 'menu', label: 'II' }];
+const BASE_BUTTONS = [{ action: 'jump', label: 'JUMP' }, { action: 'interact', label: 'USE' }, { action: 'scan', label: 'SCAN' }, { action: 'menu', label: 'II', name: 'Pause' }, { action: 'exit', label: 'EXIT' }];
+const THUMB = ['forward', 'back', 'jump', 'down', 'fire', 'sprint', 'ability', 'horn', 'reset'];   // the first one shown is the big button under the thumb, the others go round it
 
 // Hotbar icons: 32x32 side views, flat fills. Team vehicles take their livery (body, accent) from VEH below.
 const SV = (body) => `<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
@@ -91,7 +92,7 @@ const MARKUP = `
   <div class="rb-compass"><div class="rb-cmp-win"><div class="rb-cmp-strip"></div></div><div class="rb-cmp-hdg">000°</div></div>
   <div class="rb-scanbar"></div>
   <div class="rb-panels"></div>
-  <div class="rb-mini rb-panel" title="Campus map (M)"><canvas></canvas><div class="rb-mini-cap"><span><span class="rb-k">M</span> <b>MAP</b></span><span class="rb-mini-r"></span></div></div>
+  <div class="rb-mini rb-panel" role="button" aria-label="Campus map" title="Campus map (M)"><canvas></canvas><div class="rb-mini-cap"><span><span class="rb-k">M</span> <b>MAP</b></span><span class="rb-mini-r"></span></div></div>
   <div class="rb-prompt rb-panel" role="status"><span class="rb-key">Q</span><span class="rb-prompt-t"></span></div>
   <div class="rb-hotbar" role="toolbar" aria-label="Transport"><div class="rb-hb-name" aria-hidden="true"></div><div class="rb-hb-row"></div></div>
   <div class="rb-strip"></div>
@@ -166,7 +167,7 @@ const MARKUP = `
     <div class="rb-map-btns"><button data-z="in" title="Zoom in">+</button><button data-z="out" title="Zoom out">−</button><button data-z="me" title="Centre on you">ME</button><button data-z="close" title="Close (M)">CLOSE</button></div>
   </div>
   <div class="rb-map-legend rb-panel">
-    <div class="p"><i style="--c:#EAAA00" class="h"></i>Landmark</div><div class="p"><i style="--c:${PIN.collect}" class="d"></i>Collectible</div><div class="p"><i style="--c:${PIN.game}" class="o"></i>Minigame</div><div class="p"><i style="--c:${PIN.station};width:11px;height:11px;clip-path:polygon(0 0,100% 0,100% 100%,62% 100%,62% 42%,82% 42%,82% 20%,18% 20%,18% 42%,38% 42%,38% 100%,0 100%)"></i>MARTA</div><div class="p rb-lg-mp"><i style="--c:#ffffff" class="t"></i>Player</div>
+    <div class="p"><i style="--c:#EAAA00" class="h"></i>Landmark</div><div class="p"><i style="--c:${PIN.collect}" class="d"></i>Collectible</div><div class="p"><i style="--c:${PIN.game}" class="o"></i>Minigame</div><div class="p"><i style="--c:${PIN.station};width:11px;height:11px;clip-path:polygon(0 0,100% 0,100% 100%,62% 100%,62% 42%,82% 42%,82% 20%,18% 20%,18% 42%,38% 42%,38% 100%,0 100%)"></i>MARTA</div><div class="p"><i style="--c:${PIN.streetcar}" class="l"></i>Streetcar</div><div class="p rb-lg-mp"><i style="--c:#ffffff" class="t"></i>Player</div>
     <div><i style="--c:${MAP_COL.landmark}"></i>Landmark building</div><div><i style="--c:${MAP_COL.greek}"></i>Greek house</div>
     <div><i style="--c:${MAP_COL.campusBld}"></i>Georgia Tech building</div><div><i style="--c:${MAP_COL.campus}" class="l"></i>Campus boundary</div>
   </div>
@@ -295,7 +296,7 @@ export async function init(ctx) {
   });
 
   // ---------------------------------------------------------------- settings (persisted)
-  const S = Object.assign({ speed: 'normal', sens: 1, invertY: false, volume: 0.8, ambience: 1, hud: 'auto', compact: false, arrows: 'look', motion: 'system' }, ctx.save.get('settings', null) || {});
+  const S = Object.assign({ speed: 'normal', sens: 1, invertY: false, volume: 0.8, ambience: 1, hud: 'auto', compact: false, arrows: 'look', motion: 'system', btn: 'normal', hand: 'right' }, ctx.save.get('settings', null) || {});
   function applySettings() {
     input.state.sensitivity = +S.sens || 1;
     input.state.invertY = !!S.invertY;
@@ -304,19 +305,26 @@ export async function init(ctx) {
     ctx.clock.paused = S.speed === 'paused';
     ctx.clock.speed = SPEEDS[S.speed] || SPEEDS.normal;
     root.classList.toggle('rb-rm', reduced());
+    input.state.haptics = !reduced();
+    input.state.lefty = S.hand === 'left';
+    document.documentElement.classList.toggle('rb-lefty', S.hand === 'left');   // the buttons live outside the root
+    document.documentElement.style.setProperty('--bk', { small: 0.86, large: 1.16 }[S.btn] || 1);
     arrowMode(ctx.avatar.mode);
   }
   const rmq = matchMedia('(prefers-reduced-motion: reduce)'), reduced = () => S.motion === 'reduced' || (S.motion !== 'full' && rmq.matches);
-  const arrowMode = (mode) => { input.state.arrowLook = S.arrows !== 'move' && (mode === 'walk' || mode === 'buzz'); };   // vehicles steer with them
+  const arrowMode = (mode) => { input.state.arrowLook = S.arrows !== 'move' && (mode === 'walk' || mode === 'buzz'); input.state.runLock = mode === 'walk'; };   // vehicles steer with them
   rmq.addEventListener('change', applySettings);
   ctx.on('modeChange', ({ to }) => arrowMode(to));
   applySettings();
   // HUD size: --ui on the root, 1 to 1.5 (style.js zooms the HUD boxes and menus by it). Never so big that the top row
   // (readout, compass, panels) runs into itself or the pause menu leaves the screen; touch keeps 1.
   let miniSized = false, orbitKey = '', uiK = 1;
+  const safe = { t: 0, r: 0, b: 0, l: 0 };   // px taken by a notch, a camera hole or the home bar
+  function measureSafe() { const cs = getComputedStyle(root); for (const k in safe) safe[k] = parseFloat(cs.getPropertyValue(`--sa${k}`)) || 0; }
   function applyHud() {
     const z = touch() ? 1 : clamp(S.hud === 'auto' ? Math.min(vh / 864, vw / 1280, 1.5) : +S.hud || 1, 1, Math.max(1, Math.min(vw / 960, vh / 540)));
     uiK = z;
+    measureSafe();
     root.style.setProperty('--ui', z.toFixed(3));
     root.classList.toggle('rb-compact', !!S.compact);
     miniSized = false;
@@ -508,6 +516,13 @@ export async function init(ctx) {
     _v.set(s.x, ctx.collide.groundAt(s.x, s.z, s.y + 0.6), s.z);
     ctx.collide.resolve(_v, 0.35, 1.75);
     teleport(_v.x, _v.z, s.yaw, _v.y + 0.6);
+    // Saved on one of downtown's decks, which come in later: up to it when they do, if you still stand there.
+    const x = _v.x, z = _v.z;
+    ctx.on('region', () => {
+      const p = ctx.avatar.pos;
+      if (ctx.inside || Math.hypot(p.x - x, p.z - z) > 3) return;
+      p.y = ctx.collide.groundAt(p.x, p.z, s.y + 0.6);
+    });
   }
 
   // The title's lazy swarm: bees on ellipses around the menu (outside its corners on desktop; under its glass anyway),
@@ -607,7 +622,7 @@ export async function init(ctx) {
   }
   // The bar is 10 saved slots (save key 'hotbar': mode ids or null), arranged in the inventory (E, below). What the player
   // owns comes from the base list and the two garages' got sets, so only the layout is saved.
-  const BASE_INFO = { walk: 'On foot · Shift sprints', 'rocket-bike': 'Hop on anywhere', buzz: 'Fly as Buzz · B also transforms',
+  const BASE_INFO = { walk: 'On foot · Shift sprints', 'rocket-bike': 'Hop on anywhere', buzz: 'Fly as Buzz · Walk lands',
     wreck: '1930 Ford Model A · comes to where you are', trike: 'Mini 500 trike · comes to where you are' };
   function items() {   // id -> { name, icon, group (0 transport, 1 cars, 2 rockets), owned, info, hint }
     const m = new Map(), tv = ctx.teamVehicles, rk = ctx.rockets;
@@ -680,8 +695,7 @@ export async function init(ctx) {
     const f = [...box.querySelectorAll('button, input, summary, a[href], [tabindex="0"]')].filter((b) => b.offsetParent && !b.disabled), a = f[0], z = f[f.length - 1], at = document.activeElement;
     if (e.shiftKey ? at === a || !box.contains(at) : at === z || !box.contains(at)) { e.preventDefault(); (e.shiftKey ? z : a)?.focus(); }
   };
-  // Digits pick slots in play. Capture on window and stop the event there: the core input maps 1-3 to slot1-3 and
-  // player.js toggles the bike on slot1, which would double the switch (slot1 stays on the touch BIKE / GET OFF buttons).
+  // Digits pick slots in play.
   addEventListener('keydown', (e) => {
     const m = /^Digit(\d)$/.exec(e.code);
     if (!m || modal || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -701,9 +715,9 @@ export async function init(ctx) {
     if (target === current) return;
     if (ctx.activity && !ctx.activity.allow?.includes(target)) { ctx.ui.toast(ctx.inside ? 'Step outside first' : `Finish ${ctx.activity.name} first`); return; }
     const A = ctx.avatar, wreck = ctx.wreck, trad = ctx.traditions;
-    if (target === 'walk') {   // a car pulls over first, Buzz lands first (as B does), a rocket wants the ground
+    if (target === 'walk') {   // a car pulls over first, Buzz lands first, a rocket wants the ground
       if (current === 'buzz') input.press('transform');
-      else if (current.startsWith('veh:') && ctx.teamVehicles) ctx.teamVehicles.getOut();
+      else if (current.startsWith('veh:') && current !== 'veh:skyview' && ctx.teamVehicles) ctx.teamVehicles.getOut();
       else if (!current.startsWith('rocket:') || ctx.rockets?.getOut()) A.setMode('walk');
       return;
     }
@@ -1021,8 +1035,8 @@ export async function init(ctx) {
     bn.t.textContent = String(title ?? '');
     const n = bn.t.textContent.length;
     if (n > 20) bn.el.dataset.len = 'l'; else if (n > 12) bn.el.dataset.len = 'm'; else delete bn.el.dataset.len;
-    const s = String(sub ?? ''), max = phoneish() ? 44 : 999;
-    bn.s.textContent = s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
+    const s = String(sub ?? ''), max = phoneish() ? 56 : 999;
+    bn.s.textContent = s.length > max ? `${s.slice(0, max - 1).replace(/\s+\S*$/, '')}…` : s;
     setText(live, `${bn.t.textContent}. ${bn.s.textContent}`);
     bn.anim?.cancel();
     bn.el.style.opacity = 1;
@@ -1050,13 +1064,19 @@ export async function init(ctx) {
   }
   // Toasts that would touch the banner move under it, and stay there until the last one is gone (no jump back).
   function placeToasts() {
-    const t = toastsBox.getBoundingClientRect(), b = bn.box;
-    if (t.height && performance.now() < (bn.until || 0) && t.top < b.bottom + 6 && t.bottom > b.top) toastsBox.style.cssText = `top: ${(b.bottom + 6) / uiK}px; bottom: auto`;
+    const under = (r) => {
+      const t = toastsBox.getBoundingClientRect();
+      if (t.height && r.height && t.left < r.right && t.right > r.left && t.top < r.bottom + 6 && t.bottom > r.top) toastsBox.style.cssText = `top: ${(r.bottom + 6) / uiK}px; bottom: auto`;
+    };
+    if (touch()) under(panelsBox.getBoundingClientRect());
+    if (performance.now() < (bn.until || 0)) under(bn.box);
   }
   const toastsBox = $('.rb-toasts'), promptEl = $('.rb-prompt'), promptT = $('.rb-prompt-t'), promptK = $('.rb-prompt .rb-key'), panelsBox = $('.rb-panels');
   // The prompt slot: the nearest interaction, or (with text) a key being held, whose cell fills up.
+  // Touch: the USE button beside the right thumb carries the words.
   function showPrompt(text, key = 'Q', hold = false) {
     text ??= ctx.interact.current?.label;
+    if (touch() && !hold) { input.labelButton('interact', text || 'USE'); text = ''; }
     if (text) { setText(promptT, String(text)); setText(promptK, key); }
     promptEl.classList.toggle('show', !!text);
     promptEl.classList.toggle('hold', hold);
@@ -1069,7 +1089,7 @@ export async function init(ctx) {
     toast(text, ms = 2500) {
       if (ctx.welcome?.hold(text, ms)) return;
       const t = el('div', 'rb-toast rb-panel', toastsBox, String(text ?? ''));
-      while (toastsBox.children.length > (vh < 520 ? 2 : 3)) toastsBox.firstChild.remove();
+      while (toastsBox.children.length > (vh < 520 ? 2 : touch() && vh < 700 ? 1 : 3)) toastsBox.firstChild.remove();
       placeToasts();
       t.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' });
       setTimeout(() => { const a = t.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300 }); a.onfinish = () => { t.remove(); if (!toastsBox.children.length) toastsBox.style.cssText = ''; }; }, ms);
@@ -1083,8 +1103,7 @@ export async function init(ctx) {
       const cls = className ? String(className) : '';
       if (p.cls !== cls) { p.cls = cls; p.el.className = `rb-hp rb-panel${cls ? ` ${cls}` : ''}`; }
       const fresh = p.html == null;
-      if (p.html !== html) { p.html = html; p.el.innerHTML = html; }
-      if (fresh) placeBanner();
+      if (p.html !== html) { p.html = html; p.el.innerHTML = html; if (fresh || touch()) placeBanner(); }
     },
     choose(title, options) {
       return new Promise((resolve) => {
@@ -1125,12 +1144,13 @@ export async function init(ctx) {
   const guide = { step: 0, done: false, ...ctx.save.get('guide', null) };
   const guideOn = () => !guide.done && (!ctx.params.has('snap') || ctx.params.get('guide') === '1');
   const cap = (...k) => k.map((c) => `<span class="rb-cap">${c}</span>`).join('');
+  const slotCap = (id) => { const i = bar.indexOf(id); return i < 0 ? `${cap('E')} then` : cap((i + 1) % 10); };   // its number in the hotbar
   const GUIDE = [   // [keyboard, why, touch, why]
-    [`${cap('W', 'A', 'S', 'D')} move, mouse to look`, `Hold ${cap('Shift')} to run`, 'Left thumb moves', 'Push past the ring to run. Drag on the right to look.'],
-    [`${cap('T')} Tech Scan`, 'Names the buildings in view', 'Tap SCAN', 'Names the buildings in view'],
-    [`${cap('M')} campus map`, 'Click any place to set a waypoint', 'Tap MAP', 'Tap any place to set a waypoint'],
-    [`${cap('B')} become Buzz`, `${cap('Space')} climbs, ${cap('B')} again lands`, 'Tap BUZZ', 'UP climbs, WALK lands'],
-    [`${cap('Q')} use doors, cars and signs`, 'Try Clough Commons: follow the waypoint', 'Tap USE when it lights up', 'Try Clough Commons: follow the waypoint'],
+    [`${cap('W', 'A', 'S', 'D')} move, mouse to look`, `Hold ${cap('Shift')} to run`, 'Left thumb moves', 'Right thumb looks'],
+    [`${cap('T')} Tech Scan`, 'Names the buildings in view', 'Tap SCAN', 'Names the buildings'],
+    [`${cap('M')} campus map`, 'Click any place to set a waypoint', 'Tap the small map', 'Set a waypoint there'],
+    () => [`${slotCap('buzz')} become Buzz`, `${cap('Space')} climbs, ${slotCap('walk')} lands`, 'Pick Buzz below', 'EXIT lands him'],
+    [`${cap('Q')} use doors, cars and signs`, 'Try Clough Commons: follow the waypoint', 'Gold button: go in', 'Try Clough Commons'],
   ];
   let walked = 0, walkX = NaN, walkZ = NaN, guideT = 0;
   function guideDo(step) {   // the player did it: the cell fills, then the next one
@@ -1155,15 +1175,15 @@ export async function init(ctx) {
     if (walked > 12) guideDo(0);
     if (ctx.avatar.mode === 'buzz') guideDo(3);
     if (!guideOn() || ctx.activity) return ctx.ui.panel('guide', null);
-    const g = GUIDE[guide.step], t = touch();
-    ctx.ui.panel('guide', `<div class="rb-k"><i class="rb-hexi"></i>Field guide ${guide.step + 1}/${GUIDE.length}</div><div class="a">${g[t ? 2 : 0]}</div><div class="w">${g[t ? 3 : 1]}</div><div class="s">${t ? 'II, then Skip the field guide' : 'Esc, then Skip the field guide'}</div>`, `rb-guide${guideT ? ' ok' : ''}`);
+    const g = GUIDE[guide.step].call?.() || GUIDE[guide.step], t = touch();
+    ctx.ui.panel('guide', `<div class="rb-k"><i class="rb-hexi"></i>Field guide ${guide.step + 1}/${GUIDE.length}</div><div class="a">${g[t ? 2 : 0]}</div><div class="w">${g[t ? 3 : 1]}</div>${t ? '' : '<div class="s">Esc, then Skip the field guide</div>'}<button type="button" class="rb-x" data-act="noguide" aria-label="Close the field guide">✕</button>`, `rb-guide${guideT ? ' ok' : ''}`);
   }
   // The key strip over the hotbar: a mode's keys, 8 s, the first three times you enter it (save 'hints'). Keyboard only.
   const strip = $('.rb-strip'), hints = ctx.save.get('hints', null) || {};
   let stripT = 0;
-  const STRIP = { buzz: () => 'Space up · C down · Shift fast · F sting · G swarm · B walk', wreck: () => 'W/S drive · Space drift · H horn · Q get out', 'rocket-bike': () => `Shift boost · ${(bar.indexOf('walk') + 1) % 10} get off` };
+  const STRIP = { buzz: () => `Space up · C down · Shift fast · F sting · G swarm · ${(bar.indexOf('walk') + 1) % 10} walk`, wreck: () => 'W/S drive · Space drift · H horn · Q get out', 'rocket-bike': () => `Shift boost · ${(bar.indexOf('walk') + 1) % 10} get off` };
   ctx.on('modeChange', ({ to }) => {
-    const k = to.startsWith('veh:') ? 'wreck' : to;
+    const k = to.startsWith('veh:') && to !== 'veh:skyview' ? 'wreck' : to;   // (no car keys on the SkyView wheel)
     clearTimeout(stripT);
     strip.classList.remove('on');
     if (!STRIP[k] || touch() || ctx.state !== 'play' || (hints[k] || 0) >= 3) return;
@@ -1246,11 +1266,12 @@ export async function init(ctx) {
   // ---------------------------------------------------------------- touch buttons (merged from every module)
   const owners = new Map();
   function applyButtons() {
-    const by = new Map();
-    for (const b of BASE_BUTTONS) by.set(b.action, { ...b });
-    for (const list of owners.values()) for (const b of list) if (b && b.action) by.set(b.action, { ...(by.get(b.action) || {}), ...b });
-    const it = by.get('interact');
-    if (it) it.hidden = !ctx.interact.current;
+    const by = new Map(), walk = ctx.avatar.mode === 'walk', at = ctx.interact.current;
+    for (const b of BASE_BUTTONS) by.set(b.action, { ...b, hidden: b.action === 'jump' ? !walk : b.action === 'exit' && walk });
+    for (const list of owners.values()) for (const b of list) if (b && b.action) by.set(b.action, { ...(by.get(b.action) || {}), hidden: false, ...b });
+    Object.assign(by.get('interact'), { hidden: !at || !!at.out, label: at?.label || 'USE' });
+    let n = 0;
+    for (const a of THUMB) if (by.has(a) && !by.get(a).hidden) by.get(a).slot = n++;
     input.setButtons([...by.values()]);
   }
   ctx.on('ui:buttons', (d) => {
@@ -1258,6 +1279,7 @@ export async function init(ctx) {
     if (Array.isArray(d.buttons) && d.buttons.length) owners.set(d.owner, d.buttons); else owners.delete(d.owner);
     applyButtons();
   });
+  ctx.on('modeChange', applyButtons);
   applyButtons();
 
   // ---------------------------------------------------------------- title flyover (cameraDrivers.title)
@@ -1474,6 +1496,10 @@ export async function init(ctx) {
         <div class="rb-k rb-keyonly" style="margin-top:14px">Arrow keys</div>
         <div class="rb-seg rb-keyonly" role="group" aria-label="Arrow keys" data-set="arrows"><button data-v="look">Look</button><button data-v="move">Move</button></div>
         <div class="rb-note rb-keyonly">On foot and as Buzz. Vehicles always steer with them.</div></section>
+      ${touch() ? `<section><div class="rb-k">Button size</div>
+        <div class="rb-seg" role="group" aria-label="Button size" data-set="btn"><button data-v="small">Small</button><button data-v="normal">Normal</button><button data-v="large">Large</button></div>
+        <div class="rb-k" style="margin-top:14px">Buttons under</div>
+        <div class="rb-seg" role="group" aria-label="Buttons under" data-set="hand"><button data-v="left">Left thumb</button><button data-v="right">Right thumb</button></div></section>` : ''}
       <section><div class="rb-k">Motion</div>
         <div class="rb-seg" role="group" aria-label="Motion" data-set="motion"><button data-v="system">System</button><button data-v="reduced">Reduced</button><button data-v="full">Full</button></div></section>
       <section><div class="rb-k">Volume <b class="rb-vol-v"></b></div>
@@ -1502,7 +1528,7 @@ export async function init(ctx) {
     const k = b.parentElement.dataset.set, v = b.dataset.v;
     if (k === 'quality') { if (v === 'auto') ctx.setQuality(ctx.isTouch ? 'medium' : 'high', true); else ctx.setQuality(v, false); }
     if (k === 'speed') { S.speed = v; applySettings(); saveSettings(); }
-    if (k === 'arrows' || k === 'motion') { S[k] = v; applySettings(); saveSettings(); }
+    if (/^(arrows|motion|btn|hand)$/.test(k)) { S[k] = v; applySettings(); saveSettings(); }
     if (k === 'hud') { S.hud = v; applyHud(); saveSettings(); }
     if (k === 'compact') { S.compact = v === 'compact'; applyHud(); saveSettings(); }
     sfx.tick();
@@ -1529,7 +1555,7 @@ export async function init(ctx) {
     const body = $('.rb-sheet-body');
     if (sheetName !== 'settings') return;
     const q = ctx.quality, cur = q.auto ? 'auto' : q.name;
-    const now = { quality: cur, speed: S.speed, hud: String(S.hud), compact: S.compact ? 'compact' : 'full', arrows: S.arrows, motion: S.motion };
+    const now = { quality: cur, speed: S.speed, hud: String(S.hud), compact: S.compact ? 'compact' : 'full', arrows: S.arrows, motion: S.motion, btn: S.btn, hand: S.hand };
     for (const b of body.querySelectorAll('.rb-seg button')) { const on = now[b.parentElement.dataset.set] === b.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
     setText(body.querySelector('.rb-q-note'), `${q.auto ? `Auto steers resolution from frame times (${q.name}). ` : ''}Frame ${emaMs.toFixed(1)} ms · ${ctx.renderer.getPixelRatio().toFixed(2)}x pixels`);
     const hr = body.querySelector('[data-set="hour"]'), shared = document.documentElement.classList.contains('rb-mp-time');
@@ -1553,18 +1579,18 @@ export async function init(ctx) {
     };
     const rows = ACTIONS.filter(([a]) => codes(a).length).map(([a, label]) => `<tr><td>${label}</td><td>${keys(a)}</td></tr>`).join('');
     const kb = `
-      <section><div class="rb-k">Keyboard and mouse</div><table class="rb-keys"><tr><td>Look</td><td><span class="rb-cap">Mouse</span>${S.arrows === 'move' ? '' : '<span class="rb-cap">Arrows</span>'}</td></tr>${rows}<tr><td>Transport hotbar</td><td><span class="rb-cap">1</span> to <span class="rb-cap">0</span></td></tr></table>
+      <section><div class="rb-k">Keyboard and mouse</div><table class="rb-keys"><tr><td>Look</td><td><span class="rb-cap">Mouse</span>${S.arrows === 'move' ? '' : '<span class="rb-cap">Arrows</span>'}</td></tr>${rows}<tr><td>Hotbar: walk, rocket bike, Buzz, cars</td><td><span class="rb-cap">1</span> to <span class="rb-cap">0</span></td></tr></table>
         <div class="rb-note">Click the view to capture the mouse. Esc releases it and pauses. In the inventory, drag items onto the hotbar, or hover one and press a number.</div></section>`;
     const mp = `
       <section><div class="rb-k">Other players</div><table class="rb-keys">
-        <tr><td>Chat</td><td>${touch() ? 'CHAT, left side' : '<span class="rb-cap">Enter</span>'}</td></tr><tr><td>Party: play a game together</td><td>${touch() ? 'PARTY, beside it' : '<span class="rb-cap">P</span>'}</td></tr>
-        <tr><td>Ride along</td><td>${touch() ? 'USE' : '<span class="rb-cap">Q</span>'} at a player's Wreck, LYRIQ, solar car or Conquest</td></tr></table></section>`;
+        <tr><td>Chat</td><td>${touch() ? 'Chat, bottom edge' : '<span class="rb-cap">Enter</span>'}</td></tr><tr><td>Party: play a game together</td><td>${touch() ? 'Party, beside it' : '<span class="rb-cap">P</span>'}</td></tr>
+        <tr><td>Ride along</td><td>${touch() ? 'Gold button' : '<span class="rb-cap">Q</span>'} at a player's Wreck, LYRIQ, solar car or Conquest</td></tr></table></section>`;
     const tc = `
       <section><div class="rb-k">Touch</div><table class="rb-keys">
-        <tr><td>Move</td><td>Left thumb, anywhere on the left</td></tr><tr><td>Sprint</td><td>Push past the ring</td></tr>
-        <tr><td>Look</td><td>Drag on the right</td></tr><tr><td>Zoom</td><td>Pinch</td></tr>
-        <tr><td>Actions</td><td>Hex buttons, bottom right</td></tr><tr><td>Inventory</td><td>GARAGE, by the hotbar</td></tr><tr><td>Map, scan, pause</td><td>Top right</td></tr>
-        <tr><td>YJSP rocket</td><td>THRUST burns, the stick steers, CHUTE / EXIT</td></tr></table></section>`;
+        <tr><td>Move, steer</td><td>Left thumb, anywhere on the left</td></tr><tr><td>Sprint</td><td>Push past the ring. Far up: RUN stays on</td></tr>
+        <tr><td>Look</td><td>Drag on the right, also from a button</td></tr><tr><td>Zoom</td><td>Pinch</td></tr>
+        <tr><td>Actions</td><td>Hex buttons, bottom right</td></tr><tr><td>Doors, cars, signs</td><td>Gold button above them</td></tr><tr><td>Walk, rocket bike, Buzz, cars</td><td>Hotbar, at the bottom</td></tr><tr><td>Get off, land</td><td>EXIT, or Walk in the hotbar</td></tr><tr><td>Inventory</td><td>GARAGE, by the hotbar</td></tr><tr><td>Map, scan, pause</td><td>Top right, the map is the small one</td></tr>
+        <tr><td>YJSP rocket</td><td>THRUST burns, the stick steers, CHUTE</td></tr></table></section>`;
     const rk = `
       <section><div class="rb-k">YJSP rockets</div><table class="rb-keys">
         <tr><td>Collect</td><td><span class="rb-cap">Q</span> at a plaque outside Montgomery Knight</td></tr>
@@ -1628,6 +1654,13 @@ export async function init(ctx) {
     setText(ro.coords, coordStr(P.x, P.z));
     const deg = Math.round((((hdg * 180) / Math.PI) % 360 + 360) % 360) % 360;
     setText(cmp.hdg, `${String(deg).padStart(3, '0')}°`);
+    const on = ctx.activity, may = on?.allow;
+    root.classList.toggle('rb-nobar', !!on && !(may?.length > 1));
+    root.classList.toggle('rb-noexit', !!on && !may?.includes('walk'));
+    if (touch()) {   // riding: the speed, and the height where it matters
+      const up = A.mode === 'buzz' || A.mode.startsWith('rocket:'), h = up ? Math.max(0, A.pos.y - ctx.heightAt(A.pos.x, A.pos.z)) : 0, fuel = A.mode.startsWith('rocket:') ? ctx.rockets?.state(A.mode.slice(7))?.fuel : null;
+      ctx.ui.panel('speed', up || /^(rocket-bike|wreck|trike|veh:(?!skyview))/.test(A.mode) ? `<b>${Math.round(A.vel.length() * 2.237)}</b> mph${up ? ` · ${h < 2000 ? `${Math.round(h)} m` : `${(h / 1000).toFixed(1)} km`}` : ''}${fuel == null ? '' : fuel ? `<br>Fuel ${fuel.toFixed(1)} s` : '<br>No fuel'}` : null, 'rb-spd');
+    }
     setText(ro.tele,`ELEV ${Math.round(ELEV0 + (ctx.inside ? ctx.heightAt(P.x, P.z) : A.pos.y))} m · ${A.vel.length().toFixed(1)} m/s · ${CARD[Math.round(deg / 45) % 8]}`);
   }
   function pauseTick() {
@@ -1851,12 +1884,14 @@ export async function init(ctx) {
       const lines = s.key === 'five_points' ? 'Red, Gold, Blue and Green Lines' : s.net === 'ns' ? 'Red and Gold Lines' : 'Blue and Green Lines';
       P.push({ x: s.x, z: s.z, t: s.name, min: 0.35, cat: 'station', title: `${s.name} Station`, text: `${lines}. Trains every 2 minutes here, every 5 to 6 in real life.` });
     }
+    const car = ctx.streetcar;   // there once downtown is loaded
+    if (car) for (const q of car.stops) P.push({ x: q.x, z: q.z, t: q.name, min: 0.5, cat: 'streetcar', title: `${q.name} streetcar stop`, text: `Atlanta Streetcar, downtown loop. Next one: ${car.waits(q).map(car.mins).join(', then ')}. Board while its doors are open.` });
     return P;
   }
   ctx.ui.mapPins = gamePins;   // debug / tests: what the full map pins right now
   // Markers the static pins already show (the full map skips them; the minimap and waypoints keep them).
   // The Wreck and the nearest Stinger stop are no places, games or collectibles: not on the full map either.
-  const PINNED = new Set(['scc', 'trad:cake', 'trad:mini', 'trad:t', 'dining:join-nav', 'dining:join-willage', 'wreck', 'stingers:stop', 'marta:stop']);
+  const PINNED = new Set(['scc', 'trad:cake', 'trad:mini', 'trad:t', 'dining:join-nav', 'dining:join-willage', 'wreck', 'stingers:stop', 'marta:stop', 'streetcar:stop']);
   const pinned = (k) => PINNED.has(k) || k.startsWith('game:');
   const FONTS = { d: '700 13px "RB Mono", ui-monospace, monospace', l: '700 12px "RB Mono", ui-monospace, monospace', a: '500 12px "RB Mono", ui-monospace, monospace', g: '700 12px "RB Mono", ui-monospace, monospace', b: '500 12px "RB Mono", ui-monospace, monospace', m: '700 12px "RB Mono", ui-monospace, monospace' };
   const FILL = { d: '#ffffff', l: '#ffffff', a: 'rgba(255,255,255,.8)', g: '#ffffff', b: 'rgba(255,255,255,.66)', m: '#ffffff' };
@@ -1866,6 +1901,7 @@ export async function init(ctx) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     lineMap(g, MAP_LINES, LINE_COLORS, s, ox, oz);
+    if (ctx.streetcar) loopMap(g, ctx.streetcar.line, PIN.streetcar, s, ox, oz);
     const placed = [...(fm.hud || [])];
     const free = (x0, y0, x1, y1) => { for (const r of placed) if (x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]) return false; placed.push([x0, y0, x1, y1]); return true; };
     const text = (x, y, t, f) => { g.font = FONTS[f]; g.lineWidth = 3.5; g.strokeStyle = 'rgba(2,22,42,.92)'; g.strokeText(t, x, y); g.fillStyle = FILL[f]; g.fillText(t, x, y); };
@@ -1926,6 +1962,7 @@ export async function init(ctx) {
       g.strokeStyle = '#001a33'; g.lineWidth = 1.5; g.beginPath();
       if (p.cat === 'collect') { g.fillStyle = PIN.collect; g.moveTo(x, y - 7); g.lineTo(x + 7, y); g.lineTo(x, y + 7); g.lineTo(x - 7, y); g.closePath(); }
       else if (p.cat === 'station') { g.fillStyle = PIN.station; g.rect(x - 6, y - 6, 12, 12); }
+      else if (p.cat === 'streetcar') { g.fillStyle = PIN.streetcar; g.arc(x, y, 4.5, 0, Math.PI * 2); }
       else { g.fillStyle = PIN.game; g.arc(x, y, 6, 0, Math.PI * 2); }
       g.fill(); g.stroke();
       if (p.cat === 'game') { g.fillStyle = '#001a33'; g.beginPath(); g.arc(x, y, 2, 0, Math.PI * 2); g.fill(); }
@@ -2172,13 +2209,13 @@ export async function init(ctx) {
       const w = s.w, h = s.h;
       let cx = 0, cy = 0, ok = false;
       for (let k = 0; k < 4 && !ok; k++) {
-        cx = clamp(k & 1 ? x0 - GX - w : x1 + GX, 8, vw - 8 - w);
-        cy = clamp(k & 2 ? y0 + GY : y0 - GY - h, 8, vh - 8 - h);
+        cx = clamp(k & 1 ? x0 - GX - w : x1 + GX, 8 + safe.l, vw - 8 - safe.r - w);
+        cy = clamp(k & 2 ? y0 + GY : y0 - GY - h, 8 + safe.t, vh - 8 - safe.b - h);
         ok = free(cx, cy, cx + w, cy + h);
       }
       for (let k = 2; k < 20 && !ok; k++) {   // slide down / up on the right, then the left
-        cx = clamp(k & 1 ? x0 - GX - w : x1 + GX, 8, vw - 8 - w);
-        cy = clamp(y0 - GY - h + (k & 2 ? 1 : -1) * (k >> 2) * (h + 6), 8, vh - 8 - h);
+        cx = clamp(k & 1 ? x0 - GX - w : x1 + GX, 8 + safe.l, vw - 8 - safe.r - w);
+        cy = clamp(y0 - GY - h + (k & 2 ? 1 : -1) * (k >> 2) * (h + 6), 8 + safe.t, vh - 8 - safe.b - h);
         ok = free(cx, cy, cx + w, cy + h);
       }
       if (ok === s.nocard) { s.nocard = !ok; s.r.classList.toggle('nocard', !ok); }
@@ -2231,6 +2268,7 @@ export async function init(ctx) {
     const now = performance.now(), bnOn = now < (bn.until || 0);
     if (now - wpAvoidAt > 500) {
       wpAvoidAt = now;
+      measureSafe();   // some browsers turn the insets a moment after the window
       wpAvoid = [...document.querySelectorAll('.rb-mini, .rb-tbtn, .rb-readout, .rb-hotbar, .rb-hb-gar, .rb-mp-bar, .rb-mp [data-chat], .rb-hp, .rb-gquit, .rb-prompt.show, .rb-res-box')].map((e) => e.getBoundingClientRect()).filter((b) => b.width && b.height);
     }
     for (const s of wp.slots) {
@@ -2245,14 +2283,14 @@ export async function init(ctx) {
       if (!behind) {
         _v.applyMatrix4(camera.projectionMatrix);
         x = (_v.x * 0.5 + 0.5) * vw; y = (-_v.y * 0.5 + 0.5) * vh;
-        if (x < 30 || x > vw - 30 || y < 30 || y > vh - 30) edge = true;
+        if (x < 30 + safe.l || x > vw - 30 - safe.r || y < 30 + safe.t || y > vh - 30 - safe.b) edge = true;
       }
       if (edge) {
         // Pin to the screen border in the marker's direction (camera space).
         _v.set(m.x, s.gy + 3, m.z).applyMatrix4(camera.matrixWorldInverse);
         let dx = _v.x, dy = -_v.y;
         if (behind && Math.abs(dx) < 1e-3) dx = 1e-3;
-        const k = Math.min((vw / 2 - 34) / Math.max(Math.abs(dx), 1e-6), (vh / 2 - 34) / Math.max(Math.abs(dy), 1e-6));
+        const k = Math.min((vw / 2 - 34 - Math.max(safe.l, safe.r)) / Math.max(Math.abs(dx), 1e-6), (vh / 2 - 34 - Math.max(safe.t, safe.b)) / Math.max(Math.abs(dy), 1e-6));
         x = vw / 2 + dx * k; y = vh / 2 + dy * k;
         // Step over HUD boxes; the first pin with its whole label, so your own waypoint keeps its name.
         const l = first && x > vw / 2 ? lw : 16, r = first && x <= vw / 2 ? lw : 16;
@@ -2264,7 +2302,7 @@ export async function init(ctx) {
       const right = x + lw > vw - 4 && x > vw / 2, gap = s.shown ? 0 : 6;   // gap: no flicker at the limit
       s.x0 = (right ? x - lw : x) - gap; s.x1 = (right ? x : x + lw) + gap; s.y = y;
       const hh = 10 * uiK + gap;
-      let mute = scan.on || (bnOn && wpHits(s, hh, bn.box));
+      let mute = scan.on || (edge && touch() && !ctx.activity && m !== ctx.markers.get('ui:pin')) || (bnOn && wpHits(s, hh, bn.box));
       for (const b of wpAvoid) mute ||= wpHits(s, hh, b);
       for (const o of wp.slots) { if (o === s) break; mute ||= o.shown && s.x0 < o.x1 && s.x1 > o.x0 && Math.abs(y - o.y) < hh + 10 * uiK; }
       if (mute === s.shown) { s.shown = !mute; s.r.classList.toggle('mute', mute); }
@@ -2274,7 +2312,7 @@ export async function init(ctx) {
   }
 
   // ---------------------------------------------------------------- frame hooks
-  ctx.on('resize', ({ w, h }) => { vw = w; vh = h; applyHud(); if (overlay === 'map') fm.resize(); if (scan.on) scanHud(); });
+  ctx.on('resize', ({ w, h }) => { vw = w; vh = h; applyHud(); toastsBox.style.cssText = ''; placeBanner(); if (overlay === 'map') fm.resize(); if (scan.on) scanHud(); });
   // Per-frame overlays run in a rAF callback queued from update(). The core's loop queues its own next frame before it
   // calls update(), so in the next animation frame this runs right after the core has rendered: overlays match it.
   let tick = 0, saveT = 0, logT = 0, queued = false, frameErr = false;
@@ -2302,6 +2340,7 @@ export async function init(ctx) {
     if (input.pressed('logbook') && !modal) { if (overlay === 'log') closeLog(); else openLog(); }
     if (input.pressed('map') && !modal) { if (overlay === 'map') closeMap(); else if (ctx.state === 'play' || (ctx.state === 'pause' && !sheetName)) openMap(); }
     if (ctx.state === 'play' && input.pressed('scan')) setScan(!scan.on);
+    if (ctx.state === 'play' && input.pressed('exit')) { const it = ctx.interact.current; if (it?.out) it.use(ctx); else selectTransport('walk'); }
     if (ctx.state === 'play') {
       resetHold(dt);
       if (ctx.interact.current && input.pressed('interact')) guideDo(4);

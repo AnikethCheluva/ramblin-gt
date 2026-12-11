@@ -25,7 +25,6 @@ export async function init(ctx) {
     when: () => !ctx.activity && (A.mode === 'walk' || inCar()), use: () => start(),
   });
   const near = (p, m) => p.x > -837 - m && p.x < -706 + m && p.z > -1416 - m && p.z < -1294 + m;
-  let was = false;
   ctx.baja = {
     start, get state() { return run?.state; },
     closed: (p) => !!run?.on && near(p, 6),   // the Stinger buses that turn on this lot stay away
@@ -38,7 +37,6 @@ export async function init(ctx) {
   return {
     update(dt) {
       const ready = inCar() && !ctx.activity && Math.hypot(A.pos.x - X, A.pos.z - Z) < 5;
-      if (ready !== was) { was = ready; ctx.emit('ui:buttons', { owner: 'baja:line', buttons: ready ? [{ action: 'interact', label: 'START' }] : [] }); }
       if (ready || run?.on) V.noExit = true;   // autocross.js sets it every frame, just before
       run?.update(dt);
     },

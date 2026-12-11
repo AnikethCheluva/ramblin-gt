@@ -4,7 +4,7 @@
 // olympic_look.js: the material. olympic_fountain.js: the jets. olympic_wheel.js: SkyView. olympic_edge.js: the buildings.
 // No rings emblem anywhere: the rings sculpture is its plinth and the "100" stone, the white flags are plain.
 import { kit, rect, circle, ccw, place } from '../landmarks/skyline.js';
-import { BEDS, PATHS, WATER, FENCES, GATES, WAYS } from './olympic_data.js';
+import { BEDS, PATHS, WATER, FENCES, GATES, TREES, WAYS } from './olympic_data.js';
 import { M, parkMaterial, fenceMaterial, signTexture } from './olympic_look.js';
 import { fountain, due, FLOOR } from './olympic_fountain.js';
 import { wheel, wheelBase } from './olympic_wheel.js';
@@ -278,11 +278,16 @@ export async function build(ctx) {
       for (const [u, v] of [[5.7, 5.7], [-5.7, 5.7], [-5.7, -5.7], [5.7, -5.7]]) { style(M.GRANITE, '#2F2D2B', 0); const p = S.turned(...at(u, v), 0.9, 0.9, 0, Y, Y + 1.25); solid(p, Y + 1.25, Y - 1, { walkable: false }); }
       for (const [u, v] of [[-4.3, 2.4], [2.4, -4.3]]) { const p = S.turned(...at(u, v), u < 0 ? 0.6 : 2.6, u < 0 ? 2.6 : 0.6, R45, Y, Y + 0.5); solid(p, Y + 0.5, Y - 1); }
     } else if (i === 2) {   // Origins: a bronze fan with three runners on a rough rock
-      style(M.GRANITE, '#77756E', 0); const p = circle(x, z, 1.35, 7); loft(p, Y, circle(x, z, 0.9, 7), Y + 1); cap(circle(x, z, 0.9, 7), Y + 1); solid(p, Y + 4, Y - 1);
-      const arc = []; for (let q = 0; q <= 8; q++) { const a = -1 + q * 0.25; arc.push([Math.sin(a) * 2.9, 0.7 + Math.cos(a) * 3]); }
-      for (const s of [-1, 1]) for (let q = 0; q < 8; q++) { style(M.BRONZE, BRONZE, 1); const A = arc[q], B = arc[q + 1]; quad([[x, Y + 0.7, z + s * 0.12], [x, Y + 0.7, z + s * 0.12], [x + B[0], Y + B[1], z + s * 0.12], [x + A[0], Y + A[1], z + s * 0.12]], [0, 0, s], [[0, 0], [0, 0], [B[0], B[1]], [A[0], A[1]]]); }
-      style(M.BRONZE, '#8A8A78', 0.3); for (let q = 0; q < 8; q++) beam([x + arc[q][0], Y + arc[q][1], z], [x + arc[q + 1][0], Y + arc[q + 1][1], z], 0.26);
-      style(M.BRONZE, '#6E7466', 0.5); for (const [o, h, s] of [[-1.2, 1.2, 0.62], [-0.15, 1.35, 0.86], [1, 1.3, 1]]) man(S, x + o, Y + h, z + 0.36, s, Math.PI, 'run');
+      style(M.GRANITE, '#77756E', 0); const ro = (r, w, dx) => circle(0, 0, r, 9).map((v, j) => v * w[(j / 2 | 0) % 9] + (j % 2 ? z : x + dx)), p = ro(1.5, [1, 0.78, 1.12, 0.86, 1.2, 0.92, 0.74, 1.1, 0.88], 0), m = ro(1.3, [0.86, 1, 0.8, 1.12, 0.84, 1.08, 0.9, 0.78, 1.04], 0.1), t = ro(0.8, [1.1, 0.8, 1.2, 0.8, 1, 1.15, 0.8, 1.1, 0.9], -0.12); loft(p, Y, m, Y + 0.55); loft(m, Y + 0.55, t, Y + 1.15); cap(t, Y + 1.15); solid(p, Y + 4, Y - 1);
+      // the fan: a solid plate 24 cm thick that leans back 14 degrees, its rim rolled
+      const V = (u, w, s) => [x + u, Y + w, z + s * 0.12 - (w - 0.7) * 0.25], arc = [[0, 0.7]]; for (let q = 0; q <= 8; q++) { const a = -1 + q * 0.25; arc.push([Math.sin(a) * 2.9, 0.7 + Math.cos(a) * 3]); }
+      for (let q = 0; q < 10; q++) {
+        const A = arc[q], B = arc[(q + 1) % 10], O = arc[0]; style(M.BRONZE, '#5C4A36', 0.4);
+        if (q % 2 && q < 9) for (const s of [-1, 1]) { const D = arc[q + 2]; quad([V(...O, s), V(...A, s), V(...B, s), V(...D, s)], [0, 0.24 * s, s], [O, A, B, D]); }
+        quad([V(...A, -1), V(...B, -1), V(...B, 1), V(...A, 1)], [A[1] - B[1], B[0] - A[0], 0], [[0, 0], [1, 0], [1, 0.24], [0, 0.24]]);
+        style(M.BRONZE, '#8A8A78', 0.3); beam(V(...A, 0), V(...B, 0), 0.27);
+      }
+      style(M.BRONZE, '#6E7466', 0.5); for (const [o, h, s] of [[-1.15, 1.35, 0.62], [-0.15, 1.45, 0.86], [1, 1.4, 1]]) man(S, x + o, Y + h, z + 0.12 - (h - 0.7 + 0.5 * s) * 0.25 + 0.2 * s, s, Math.PI, 'run');
     } else if (i === 3) {   // Remembrance: a black cone under water with a small light, and the white stele at the west wall. Kept plain
       style(M.GRANITE, '#191A1C', 0); loft(circle(x, z, 1.1, 16), Y, circle(x, z, 0.62, 16), Y + 0.75); style(M.GRANITE, '#7E8082', 0); walls(circle(x, z, 0.6, 16), Y + 0.75, Y + 1); loft(circle(x, z, 0.6, 16), Y + 1, circle(x, z, 0.12, 16), Y + 1.3);
       style(M.LAMP, '#F4F4F0', 1.4); S.turned(x, z, 0.2, 0.2, R45, Y + 1.25, Y + 1.62); solid(circle(x, z, 1.1, 8), Y + 1.3, Y - 1, { walkable: false });
@@ -341,7 +346,8 @@ export async function build(ctx) {
       solid(bx2(s, -0.9, 1.8, 0.9), Y + 5, Y, { walkable: false });
     }
     style(M.BRONZE, BRONZE, 0.35);
-    for (let i = 0; i < 7; i++) { const a = -1.2 + i * 0.4, p = at(Math.sin(a) * 1.1, -0.9), y = Y + 5.1 + Math.cos(a) * 0.9 + 0.2; const q = at(Math.sin(a) * 1.1 + 0.28, -0.8), r = at(Math.sin(a) * 1.1 - 0.28, -1); beam([p[0], y - 0.08, p[1]], [q[0], y + 0.22, q[1]], 0.09); beam([p[0], y - 0.08, p[1]], [r[0], y + 0.22, r[1]], 0.09); }   // doves over the gap
+    for (let i = 0; i < 7; i++) { const a = -1.2 + i * 0.4, y = Y + 5.1 + Math.cos(a) * 0.9 + 0.2; const P = (c, t, f) => { const q = at(Math.sin(a) * (1.1 + c) + Math.cos(a) * t, -0.9 + f); return [q[0], y + Math.cos(a) * c - Math.sin(a) * t, q[1]]; };
+      beam(P(-0.2, 0, 0), P(0.2, 0, 0.04), 0.1); beam(P(0.16, 0, 0.04), P(0.27, 0, 0.06), 0.06); for (const e of [-1, 1]) for (const v of [-1, 1]) quad([P(-0.12, 0, 0), P(0.14, 0, 0.03), P(0.2, e * 0.46, 0.14), P(0.2, e * 0.46, 0.14)], [Math.sin(h) * v, 0, -Math.cos(h) * v], [[0, 0], [0.3, 0], [0.3, 0.4], [0.3, 0.4]]); }   // doves over the gap
     style(M.BRONZE, BRONZE, 0.1); man(S, ...((p) => [p[0], Y + 0.5, p[1]])(at(0.3, 0.65)), 1.25, h, 'climb');
     solid(bx2(0.3, 0.65, 0.7, 0.7), Y + 2.6, Y, { walkable: false });
   }
@@ -451,10 +457,10 @@ export async function build(ctx) {
   }
 
   // ============================================================ trees
-  // The 48 in the plaza's grates are listed for trees.js; all others are the measured ones of the lidar, off these places.
-  (ctx.anchors.regionTrees ||= []).push(...trees);
+  // The 48 in the plaza's grates and the ones the lidar list lacks; all others are measured ones, kept off these places.
+  (ctx.anchors.regionTrees ||= []).push(...trees, ...TREES, 406.5, 1387.5, 0, 0.5);
   for (const r of [rect(363, 461, 1605, 1722), ...Object.values(WATER), ...QUILTS.map((q) => place(rect(-8.5, 8.5, -8.5, 8.5), q[1], q[2], R45)), rect(346.7, 351.7, 1384, 1634), rect(410.4, 415.2, 1384, 1604), rect(349, 449, 1507.6, 1512), rect(260, 449, 1443.2, 1447.6), rect(349, 449, 1571.2, 1576),
-    rect(274, 338, 1646, 1651), [349.4, 1636.6, 362.6, 1649.9, 348.9, 1662.6, 335.8, 1649.4], rect(341, 384, 1747, 1790), circle(429, 1398.6, 8, 12), circle(334.4, 1399.2, 12, 12), circle(397, 1399, 13, 12), rect(290, 436, 1743, 1748), rect(385, 389.4, 1722, 1795), [342, 1660, 349, 1664, 292, 1723, 287, 1718]]) ctx.treeless.push(new Float32Array(r));
+    rect(274, 338, 1646, 1651), [349.4, 1636.6, 362.6, 1649.9, 348.9, 1662.6, 335.8, 1649.4], rect(341, 384, 1747, 1790), circle(429, 1398.6, 8, 12), circle(334.4, 1399.2, 12, 12), [385.7, 1410.9, 386.1, 1384.8, 411.8, 1385.2, 411.5, 1411.1], rect(290, 436, 1743, 1748), rect(385, 389.4, 1722, 1795), [342, 1660, 349, 1664, 292, 1723, 287, 1718]]) ctx.treeless.push(new Float32Array(r));
 
   // ============================================================ put together
   const group = new THREE.Group(); group.name = `landmark:${KEY}`;
@@ -490,10 +496,11 @@ export function update(dt, ctx) {
 function man(S, x, y, z, s, h, how) {
   const c = Math.cos(h), n = Math.sin(h), at = (r, u, f) => [x + (c * r + n * f) * s, y + u * s, z + (n * r - c * f) * s];
   const pose = { stand: [[-0.1, 0, 0.05], [0.11, 0, -0.04], [-0.3, 0.85, 0.12], [0.34, 1.02, 0.22]], run: [[-0.1, 0.12, -0.5], [0.1, 0, 0.34], [-0.34, 1.02, 0.34], [0.32, 1, -0.32]], climb: [[-0.1, 0, -0.18], [0.12, 0.3, 0.32], [-0.3, 0.95, -0.14], [0.36, 1.15, 0.26]] }[how];
-  const lean = how === 'stand' ? 0 : 0.1;
-  for (const [i, f] of pose.slice(0, 2).entries()) { const r = i ? 0.11 : -0.11, k = [f[0], (0.95 + f[1]) / 2, f[2] * 0.4 + 0.12]; S.tube(at(...f), at(...k), 0.075 * s, 0.095 * s, 5); S.tube(at(...k), at(r, 0.95, 0), 0.095 * s, 0.12 * s, 5); S.beam(at(f[0], f[1] + 0.04, f[2] - 0.08), at(f[0], f[1] + 0.04, f[2] + 0.2), 0.1 * s); }
+  const lean = how === 'stand' ? 0 : 0.1, tube = (a, b, r0, r1) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), e = b.map((v, i) => (v - a[i]) / l * 0.05 * s); S.tube(a.map((v, i) => v - e[i]), b.map((v, i) => v + e[i]), r0 * s, r1 * s, 5); };   // limbs run 5 cm into each other
+  { const q = at(0, 0.93, 0), t = at(0, 1.48, lean); S.ball(q[0], q[1], q[2], 0.205 * s, 0.14 * s, 7); S.ball(t[0], t[1], t[2], 0.23 * s, 0.13 * s, 7); }
+  for (const [i, f] of pose.slice(0, 2).entries()) { const r = i ? 0.11 : -0.11, k = [f[0], (0.95 + f[1]) / 2, f[2] * 0.4 + 0.12]; tube(at(...f), at(...k), 0.075, 0.095); tube(at(...k), at(r * 0.9, 0.95, 0), 0.095, 0.12); S.beam(at(f[0], f[1] + 0.04, f[2] - 0.08), at(f[0], f[1] + 0.04, f[2] + 0.2), 0.1 * s); }
   S.tube(at(0, 0.88, 0), at(0, 1.2, lean * 0.6), 0.2 * s, 0.19 * s, 7); S.tube(at(0, 1.2, lean * 0.6), at(0, 1.5, lean), 0.19 * s, 0.22 * s, 7); S.tube(at(0, 1.5, lean), at(0, 1.6, lean), 0.22 * s, 0.07 * s, 7);
-  for (const [i, f] of pose.slice(2).entries()) { const r = i ? 1 : -1, e = [r * 0.34, 1.2, lean * 0.5]; S.tube(at(r * 0.22, 1.48, lean), at(...e), 0.07 * s, 0.06 * s, 5); S.tube(at(...e), at(...f), 0.06 * s, 0.045 * s, 5); }
+  for (const [i, f] of pose.slice(2).entries()) { const r = i ? 1 : -1, e = [r * 0.34, 1.2, lean * 0.5]; tube(at(r * 0.17, 1.48, lean), at(...e), 0.075, 0.06); tube(at(...e), at(...f), 0.06, 0.045); }
   const q = at(0, 1.73, lean + 0.02); S.ball(q[0], q[1], q[2], 0.1 * s, 0.135 * s, 7);
 }
 
