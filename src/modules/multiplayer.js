@@ -72,10 +72,10 @@ export async function init(ctx) {
     /* Chat sits under the readout (on touch phones also under the hotbar there). */
     .rb-mp { --mp-top: 208px; position: fixed; left: calc(var(--rb-pad, 14px) + var(--sal, 0px)); top: calc(var(--mp-top) + var(--sat, 0px)); z-index: 20; width: min(300px, 80vw / var(--ui)); color: #fff; font: 12px/1.4 var(--rb-font); pointer-events: none; }
     .rb-mp-bar { display: inline-flex; align-items: center; height: 36px; background: var(--rb-plate); border: 1px solid rgba(179,163,105,.45); color: var(--rb-t2); }
-    .rb-mp .rb-mp-bar [hidden] { display: none; }
+    .rb-mp .rb-mp-bar[hidden], .rb-mp .rb-mp-bar [hidden] { display: none; }
     .rb-mp [data-mode] { color: var(--rb-t2); font-weight: 400; }
     .rb-mp [data-toggle]:not([hidden]) + [data-mode] { padding-left: 0; }
-    /* "Multiplayer has room": a small piece of the bar, in place of the words "Single player" */
+    /* "Multiplayer has room": all there is of the bar for who plays alone */
     .rb-mp-room { display: inline-flex; height: 100%; }
     .rb-mp .rb-mp-room .rb-btn { font-weight: 400; color: #fff; }
     .rb-mp-room .rb-mp-dot { background: var(--rb-buzz); }
@@ -147,10 +147,10 @@ export async function init(ctx) {
     }
     .rb-touchui .rb-mp form input { font-size: 16px; }   /* iOS zooms the page on smaller ones */
     .rb-mp [data-mode]:hover, .rb-mp [data-mode]:focus-visible { color: #fff; }
-    /* touch: the notice floats over the row, where a new message shows as well */
+    /* touch: the notice stands in place of the row, on a low screen over it: the hotbar is beside it */
+    .rb-touchui .rb-mp-bar:has(.rb-mp-room:not([hidden])) { background: none; border-color: transparent; }
     .rb-touchui .rb-mp-room:not([hidden]) { position: absolute; left: 0; bottom: calc(100% + 10px); height: 44px; background: var(--rb-plate); border: 1px solid rgba(179,163,105,.45); }
-    .rb-touchui .rb-mp:has(.rb-mp-room:not([hidden])) [data-peek] { visibility: hidden; }
-    @media (max-width: 760px) and (orientation: portrait) { .rb-touchui .rb-mp-room:not([hidden]) { bottom: calc(100% + 58px); } }
+    @media (max-width: 760px) and (orientation: portrait) { .rb-touchui .rb-mp-room:not([hidden]) { bottom: -3px; } }
     `;
   document.head.appendChild(timeStyle);
   const setServerTime = (time) => {
@@ -212,6 +212,7 @@ export async function init(ctx) {
     if (status.textContent !== text) status.textContent = text;
     panel.classList.toggle('on', state === 'online');
     toggle.hidden = state === 'solo' || state === 'alone' || state === 'old';
+    modeButton.hidden = state === 'solo' || state === 'alone';   // alone, nothing is said about it: the pause menu has the way back
     if (toggle.hidden) setChat(false);
     input.disabled = send.disabled = !room;
     input.placeholder = room ? ctx.isTouch ? 'Message' : 'Message (Enter to send)' : 'Not connected.';
@@ -782,10 +783,10 @@ export async function init(ctx) {
   no.setAttribute('aria-label', 'Dismiss');
   function showNotice() {
     const on = session.notice;
+    notice.parentElement.hidden = toggle.hidden && modeButton.hidden && !on;
     if (notice.hidden !== on) return;
     if (notice.contains(document.activeElement)) ctx.canvas.focus();
     notice.hidden = !on;
-    modeButton.hidden = on;
     notice.replaceChildren(...(on ? [go, no] : []));   // filled as it appears: a screen reader reads it out
   }
   addEventListener('keydown', (e) => {
