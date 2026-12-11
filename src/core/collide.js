@@ -4,8 +4,17 @@
 export function createCollide(bounds, heightAt, cell = 16) {
   const { x0, z0 } = bounds;
   const nx = Math.ceil((bounds.x1 - x0) / cell) + 1, nz = Math.ceil((bounds.z1 - z0) / cell) + 1;
-  const segCells = new Map(), polyCells = new Map(), byId = new Map();   // byId: id -> poly indices
-  const polys = [];                 // {rings:[Float32Array], top, bottom, id, walkable, alive, minx, maxx, minz, maxz}
+  const segCells = new Map(), polyCells = new Map(), byId = new Map();   // byId: id -> poly index, or a list of them
+  const polys = [];                 // Shape, below
+  // The six numbers of a shape live side by side in one array: as fields each would be a separate object, and the city has 90,000 shapes.
+  let nums = new Float64Array(6 << 14);
+  class Shape {
+    constructor(i, rings, id, walkable) { this.i = i; this.rings = rings; this.id = id; this.walkable = walkable; this.alive = true; }
+    get top() { return nums[this.i]; } set top(v) { nums[this.i] = v; }
+    get bottom() { return nums[this.i + 1]; } set bottom(v) { nums[this.i + 1] = v; }
+    get minx() { return nums[this.i + 2]; } get maxx() { return nums[this.i + 3]; }
+    get minz() { return nums[this.i + 4]; } get maxz() { return nums[this.i + 5]; }
+  }
   let segs = new Float32Array(1 << 20), sn = 0;   // ax, az, bx, bz, poly index of every segment end to end; numbers used
   let stamp = 1;
   const seen = new Uint32Array(1 << 20);   // per-segment visit stamps (grown on demand)
@@ -23,8 +32,11 @@ export function createCollide(bounds, heightAt, cell = 16) {
       minz = Math.min(minz, ring[i + 1]); maxz = Math.max(maxz, ring[i + 1]);
     }
     const pi = polys.length;
-    polys.push({ rings, top: o.top ?? 1e4, bottom: o.bottom ?? -1e4, id: o.id ?? '', walkable: o.walkable !== false, alive: true, minx, maxx, minz, maxz });
-    push(byId, o.id ?? '', pi);
+    if (pi * 6 === nums.length) { const g = new Float64Array(nums.length * 1.5); g.set(nums); nums = g; }
+    nums.set([o.top ?? 1e4, o.bottom ?? -1e4, minx, maxx, minz, maxz], pi * 6);
+    const id = o.id ?? '', had = byId.get(id);
+    polys.push(new Shape(pi * 6, rings, id, o.walkable !== false));
+    if (had === undefined) byId.set(id, pi); else if (typeof had === 'number') byId.set(id, [had, pi]); else had.push(pi);
     for (let j = ci(minx) - 0; j <= ci(maxx); j++) for (let k = cj(minz); k <= cj(maxz); k++) push(polyCells, k * nx + j, pi);
     for (const r of rings) {
       const n = r.length / 2;
@@ -57,7 +69,7 @@ export function createCollide(bounds, heightAt, cell = 16) {
 
   // Also drops the shape from the grid, so a collider re-added every time (a parked car) leaves no dead entries behind.
   function remove(id) {
-    for (const pi of byId.get(id) || []) {
+    for (const pi of [byId.get(id) ?? []].flat()) {
       const p = polys[pi];
       if (!p.alive) continue;
       p.alive = false;
