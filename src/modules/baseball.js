@@ -41,8 +41,8 @@ export async function init(ctx) {
     id: ID, title, live: true, teams: ['Georgia Tech', 'Georgia'], unit: 'runs', options,
     start: ({ seed, team, opts, late }) => begin({ seed, team: team === 1 ? 1 : 0, level: options[opts] ? opts : 0, late, party: true }),
   });
-  // at the gate, by third base and at the open gate on Fowler Street
-  for (const [id, x, z, r] of [['gate', at.x, at.z, 4], ['deck', 212.6, -319.8, 5], ['field', 290, -282, 4]]) {
+  // at the gate, by third base, at the open gate on Fowler Street, and all over the infield
+  for (const [id, x, z, r] of [['gate', at.x, at.z, 4], ['deck', 212.6, -319.8, 5], ['field', 290, -282, 4], ['mound', 233, -314.3, 24]]) {
     ctx.interact.add({ id: `${ID}:${id}`, pos: new THREE.Vector3(x, ctx.heightAt(x, z), z), r, label: `Play baseball: ${title}`, when: () => A.mode === 'walk' && !ctx.activity, use: () => play() });
   }
 
