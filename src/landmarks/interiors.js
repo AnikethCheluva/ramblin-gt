@@ -18,6 +18,7 @@
 // - Debug: ?inside=<key> boots inside (with ?play), rb.enter(key) / rb.exit(), ?idebug shows debug-only doors.
 import * as THREE from 'three';
 import { DOORS as MARTA_DOORS } from '../marta/doors.js';
+import { BEAM } from '../modules/beams.js';
 
 // The registry. Door coordinates live here so nothing is imported before you walk in: doors: [{ x, z, y?, yaw, label? }]
 // in world metres, yaw = compass heading facing OUT of the building at that door. Copy them from the module's meta.doors.
@@ -66,8 +67,9 @@ export async function build(ctx) {
     E.doors.forEach((d, i) => {
       d.pos = new THREE.Vector3(d.x, d.y ?? ctx.heightAt(d.x, d.z), d.z);
       if (E.debug && !debug) return;
+      const out = new THREE.Vector3(), ahead = new THREE.Vector3(Math.sin(d.yaw), 0, -Math.cos(d.yaw)).multiplyScalar(E.key === 'marta' ? 2 : 0.9);   // clear of the wall, which at Civic Center stands 1.5 m before the door; pos can move
       ctx.interact.add({
-        id: `interiors:${E.key}:${i}`, pos: d.pos, r: 2.4, label: d.label || `Enter ${E.name}`,
+        id: `interiors:${E.key}:${i}`, pos: d.pos, r: 2.4, beam: E.key === 'marta' ? BEAM.station : BEAM.door, get beamAt() { return out.copy(d.pos).add(ahead); }, label: d.label || `Enter ${E.name}`,
         when: () => !S.cur && !S.busy && ctx.state === 'play' && A.mode === 'walk' && !ctx.activity,
         use: () => enter(E.key, { door: i }),
       });

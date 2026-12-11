@@ -1,5 +1,6 @@
 // SCC Baja course, boot part: pin, start prompt, party entry, other players' height. The course itself is baja_run.js:
 // it is loaded and built at the first start, so nothing of it exists before that.
+import { BEAM } from './beams.js';
 export async function init(ctx) {
   const G = ctx.games, V = ctx.teamVehicles, A = ctx.avatar, { ui, collide } = ctx, KEY = 'baja', MODE = 'veh:baja';
   if (!G || !V) return;
@@ -21,7 +22,7 @@ export async function init(ctx) {
   }
   G.party({ id: KEY, title: 'SCC Baja course', unit: 's', lowerIsBetter: true, start: () => start(true) });
   ctx.interact.add({
-    id: 'baja:start', pos: LINE, r: 5, get label() { return `Baja course · ${G.targets(KEY)}`; },
+    id: 'baja:start', pos: LINE, r: 5, beam: BEAM.game, get label() { return `Baja course · ${G.targets(KEY)}`; },
     when: () => !ctx.activity && (A.mode === 'walk' || inCar()), use: () => start(),
   });
   const near = (p, m) => p.x > -837 - m && p.x < -706 + m && p.z > -1416 - m && p.z < -1294 + m;

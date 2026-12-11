@@ -16,6 +16,7 @@
 // Listens: 'teleport' (trike speed), 'buzz:drop' (changing back at midfield plants the T).
 import { leave } from '../core/reap.js';
 import { apart } from '../landmarks/_apart.js';
+import { BEAM } from './beams.js';
 
 export async function init(ctx) {
   const { THREE, look, input, ui, audio, games: G } = ctx, { fmt, path, at, teleport } = G, A = ctx.avatar, col = ctx.collide, hAt = ctx.heightAt;
@@ -1145,8 +1146,8 @@ export async function init(ctx) {
     medals: { gold: 112, silver: 125, bronze: 150 }, hint: 'As Buzz on Tech Tower, or from its front door',
   });
   for (const [id, title, start] of [['cake', 'Freshman Cake Race', startCakeRace], ['mini', 'Mini 500', startMini500], ['stealT', 'Steal the T', againT]]) G.party({ id, title, unit: 's', lowerIsBetter: true, start: () => start() });
-  I.add({ id: 'trad:cake', pos: CAKE_E, r: 6, get label() { return `Cake Race · ${G.targets('cake')}`; }, when: () => walking() && !cake.on && !mini.on, use: () => startCakeRace() });
-  I.add({ id: 'trad:mini', pos: CHECKIN, r: 3.4, get label() { return `Mini 500 · ${G.targets('mini')}`; }, when: () => (walking() || A.mode === 'trike') && !mini.on && !cake.on, use: () => startMini500() });
+  I.add({ id: 'trad:cake', pos: CAKE_E, r: 6, beam: BEAM.game, get label() { return `Cake Race · ${G.targets('cake')}`; }, when: () => walking() && !cake.on && !mini.on, use: () => startCakeRace() });
+  I.add({ id: 'trad:mini', pos: CHECKIN, r: 3.4, beam: BEAM.game, get label() { return `Mini 500 · ${G.targets('mini')}`; }, when: () => (walking() || A.mode === 'trike') && !mini.on && !cake.on, use: () => startMini500() });
   I.add({ id: 'trad:trike', pos: trike.group.position, r: 2.4, label: 'Ride the trike', when: () => walking() && !ctx.activity && trike.group.position.distanceTo(CHECKIN) > 4, use: mount });
   I.add({ id: 'trad:pit', pos: PIT, r: 6, label: 'Hold to reverse the front wheel', when: () => mini.on && !mini.pitted && A.mode === 'trike' && G.counting <= 0, use: () => {} });
   const OFF = { x: 0, y: undefined, z: 0 };
@@ -1157,7 +1158,7 @@ export async function init(ctx) {
   });
   // on foot at the tower door: the farthest prompt again, so the door's own wins beside it
   I.add({
-    id: 'trad:toT', get pos() { return offPos(); }, r: 31, label: 'Steal the T as Buzz',
+    id: 'trad:toT', get pos() { return offPos(); }, r: 31, beam: BEAM.game, beamAt: new THREE.Vector3(247.9, hAt(247.9, 256.4), 256.4), label: 'Steal the T as Buzz',
     when: () => walking() && !ctx.activity && !!ctx.buzz && heist.back <= 0 && Math.hypot(A.pos.x - DOOR[0], A.pos.z - DOOR[1]) < 25 && !!tAnchor()?.object.visible, use: toT,
   });
   const MIDP = new THREE.Vector3();   // follows Buzz's height: the prompt needs only the 16 m radius, like the change-back plant

@@ -1,6 +1,7 @@
 // One arbiter for "press Q" interactions so prompts never fight.
-//   ctx.interact.add({ id, pos: Vector3 (live reference is fine), r: metres, label, when?: (ctx) => bool, use: (ctx) => void, out? })
+//   ctx.interact.add({ id, pos: Vector3 (live reference is fine), r: metres, label, when?: (ctx) => bool, use: (ctx) => void, out?, beam?, room?, beamAt? })
 //   out: true = this gets you off what you ride (touch: the EXIT button, no prompt)
+//   beam: a colour of modules/beams.js: a short beam of light stands there
 //   ctx.interact.remove(id)
 export function createInteract(ctx) {
   const items = new Map();
@@ -9,6 +10,7 @@ export function createInteract(ctx) {
     add(it) { items.set(it.id, it); return it; },
     remove(id) { items.delete(id); if (current && current.id === id) { current = null; ctx.ui.prompt(null); } },
     get current() { return current; },
+    items: () => items.values(),
     update() {
       let best = null;
       if (ctx.state === 'play') {

@@ -29,6 +29,7 @@
 //   ctx.npcs = the crowd (npcs.js)
 import * as THREE from 'three';
 import { createNpcs } from './npcs.js';
+import { BEAM } from './beams.js';
 
 const NAME = 'Dining Wars';
 const NAV = 0, WV = 1, NONE = -1;
@@ -1267,8 +1268,8 @@ ${status ? `<div style="margin-top:3px;font-size:12px;font-weight:600">${status}
   // ---------------------------------------------------------------- interactions
   const walking = () => A.mode === 'walk';
   const joinLabel = (t) => { const [p, more] = openRounds(); return p ? `Join ${more ? 'a' : `${net.nameOf(p.host)}'s`} round for ${TEAMS[t].name}` : `Join ${TEAMS[t].name}`; };
-  ctx.interact.add({ id: 'dining:join-nav', pos: doorV[NAV], r: 3.2, get label() { return joinLabel(NAV); }, when: () => !ctx.activity && walking(), use: () => join(NAV) });
-  ctx.interact.add({ id: 'dining:join-willage', pos: doorV[WV], r: 3.2, get label() { return joinLabel(WV); }, when: () => !ctx.activity && walking(), use: () => join(WV) });
+  ctx.interact.add({ id: 'dining:join-nav', pos: doorV[NAV], r: 3.2, beam: BEAM.game, get label() { return joinLabel(NAV); }, when: () => !ctx.activity && walking(), use: () => join(NAV) });
+  ctx.interact.add({ id: 'dining:join-willage', pos: doorV[WV], r: 3.2, beam: BEAM.game, get label() { return joinLabel(WV); }, when: () => !ctx.activity && walking(), use: () => join(WV) });
   ctx.interact.add({ id: 'dining:home-nav', pos: doorV[NAV], r: 3.2, label: 'Restock', when: () => R.on && R.side === NAV && R.ammo < AMMO && walking(), use: restock });
   ctx.interact.add({ id: 'dining:home-willage', pos: doorV[WV], r: 3.2, label: 'Restock', when: () => R.on && R.side === WV && R.ammo < AMMO && walking(), use: restock });
   ctx.interact.add({ id: 'dining:supply', pos: tableV, r: 3.0, label: 'Restock', when: () => R.on && R.ammo < AMMO && walking(), use: restock });

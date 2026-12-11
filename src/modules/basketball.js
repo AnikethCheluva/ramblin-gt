@@ -1,6 +1,7 @@
 // Basketball, boot part: pins, start prompts and party entries of McCamish Pavilion and State Farm Arena. The game (basketball_game.js,
 // with its simulation, stage and teams) is loaded at the first start, so nothing of it exists before that.
 //   ctx.basketball = { start(id, { level, seed }), state() } for tests.
+import { BEAM } from './beams.js';
 export async function init(ctx) {
   const { THREE, ui, games: G, avatar: A } = ctx;
   if (!G) return;
@@ -54,11 +55,11 @@ export async function init(ctx) {
       id: P.id, title: P.title, live: true, teams: P.sides, unit: 'points', options,
       start: ({ seed, team, opts, late }) => begin(P, { seed, team: team === 1 ? 1 : 0, level: options[opts] ? opts : 0, late, party: true }),
     });
-    const prompt = (id, pos, r, when) => ctx.interact.add({ id: `${P.id}:${id}`, pos, r, label: `Play basketball: ${P.title}`, when: () => A.mode === 'walk' && when(), use: () => play(P) });
+    const prompt = (id, pos, r, when, room) => ctx.interact.add({ id: `${P.id}:${id}`, pos, r, room, beam: BEAM.game, label: `Play basketball: ${P.title}`, when: () => A.mode === 'walk' && when(), use: () => play(P) });
     prompt('start', new THREE.Vector3(at.x, at.y ?? ctx.heightAt(at.x, at.z), at.z), 2.4, () => !ctx.activity);
     const pos = new THREE.Vector3(0, -1e4, 0);   // the middle of the court, from sideline to sideline
     ctx.on('interiors:enter', ({ key }) => { const f = key === P.room && ctx.interiors.room.extra.field; if (f) pos.set(f.x, f.y, f.z); });
-    prompt('court', pos, 8, () => ctx.inside?.key === P.room && ctx.activity === ctx.interiors.visit);
+    prompt('court', pos, 8, () => ctx.inside?.key === P.room && ctx.activity === ctx.interiors.visit, P.room);
   }
 
   ctx.party?.on('state', (from, n) => { last = n; game?.hear(from, n); });   // here, not in the game: one that comes while the game loads is not lost

@@ -6,6 +6,7 @@
 // Reward: at 18 the whistle blows, and the ball stays gold from then on. Ball and trail, arrow and its pin, lit posts (4 draw calls) and the
 // meter are built at the first kick and hidden after.   ctx.fieldGoal = { start, state } for tests.
 // Party: everyone kicks in their own time, side by side, with the same winds; the others' balls fly here too ('kick').
+import { BEAM } from './beams.js';
 export async function init(ctx) {
   const { THREE, look, input, ui, audio, games: G } = ctx, A = ctx.avatar;
   const PX = 413.95, PZ = 293.71, BAR = -1.67, HALF = 2.82, YARD = 0.9144, HASH = 6.1;   // south posts: bobby_dodd.js
@@ -266,7 +267,7 @@ export async function init(ctx) {
     medals: { gold: 18, silver: 10, bronze: 5 }, hint: 'On foot beside midfield, Bobby Dodd Stadium',
   });
   G.party({ id: 'fg', title: 'Eighteen Straight', unit: 'in a row', start: () => start() });
-  ctx.interact.add({ id: 'fg:start', pos: new THREE.Vector3(START.x, START.y, START.z), r: 4, label: 'Kick field goals', when: () => A.mode === 'walk' && !ctx.activity, use: start });
+  ctx.interact.add({ id: 'fg:start', pos: new THREE.Vector3(START.x, START.y, START.z), r: 4, beam: BEAM.game, label: 'Kick field goals', when: () => A.mode === 'walk' && !ctx.activity, use: start });
   ctx.fieldGoal = { start, state: () => ({ ...S, sweep: sweep(S.n), need: powerFor(S.yd || 20), over: OVER, ball: ball.toArray(), mates: others?.count || 0 }) };
   return { update };
 }
