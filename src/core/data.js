@@ -56,7 +56,7 @@ const FIX = {
   w795480473: { h: 100.6, lv: 29, cw: true, glass: '#2B353A', crown: 'flat' },   // The Dagny: near-black glass
   w536841834: { cw: true, glass: '#5C7F84', crown: 'flat' },                  // Spire (lantern and mast in skyline.js)
   w885777456: { h: 157, cw: false, color: '#CFCCBE', crown: 'flat' }, w1453256512: { h: 150, cw: false, color: '#CFCCBE' },   // The Hue
-  w39449002: { h: 123.8, cw: true, glass: '#46535A', crown: 'flat' },         // Peachtree Summit: dark glass
+  w39449002: { h: 114.6, cw: true, glass: '#46535A', crown: 'flat' },         // Peachtree Summit: dark glass
   w208355680: { cw: false, color: '#A89C88', rc: '#66705C' },                 // Ponce Condominium (1913): pale stone, green hipped turrets
   w208355682: { cw: false, color: '#5E4038', glass: '#3A4146' },              // Hotel Indigo (Cox-Carlton, 1925): very dark brown brick
   w886041064: { cw: false, color: '#A89F90', glass: '#454D52' }, w1341948172: { cw: true, glass: '#5F7FA0', crown: 'flat' },   // Georgian Terrace: grey-tan stone, dark windows, a blue glass turret (its cone is in fox_theatre.js)
@@ -67,7 +67,7 @@ const FIX = {
   w234939892: { n: 'Crowne Plaza Midtown', h: 96, lv: 25 }, w996610148: { h: 95.4, lv: 21 }, w996610147: { h: 95, lv: 21 },
   w536719882: { lv: 38 }, w1300600861: { h: 121.9, lv: 25 }, w1300604915: { h: 107, lv: 30 }, w791850319: { h: 100, lv: 29 },
   w269542125: { h: 120 }, w269542282: { h: 114.3 }, w247997228: { h: 102.4 }, w886036475: { h: 120.7 }, w39450210: { h: 130.5 }, w234935278: { h: 148.7 },
-  w262879645: { n: '101 Marietta Street', h: 140, lv: 36 }, w1389861153: { h: 138.1 }, w345615605: { h: 169.5 },
+  w262879645: { n: '101 Marietta Street', h: 134.8, lv: 36 }, w1389861153: { h: 137.2 }, w345615605: { h: 163.1 },
   w505414295: { h: 109 }, w885777452: { h: 109 },                             // Atlantic House, 32 floors
   w505421514: { h: 107 },                                                     // Hanover Midtown, 31 floors
   w1300593936: { h: 108 },                                                    // Nomia, 32 floors

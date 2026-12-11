@@ -459,7 +459,8 @@ export async function init(ctx) {
     const bad = xs.map((x, i) => {
       const d = !rw.pts[i][3] && lowDeck(x, ys[i], zs[i]);
       if (d) lowCuts.push([+x.toFixed(1), +zs[i].toFixed(1), d.id, +(d.heightAt(x, zs[i]) - UNDER - ys[i]).toFixed(2)]);
-      return !!d;
+      // Auburn and Edgewood Avenues with the streetcar's track: really under the Connector's viaduct, here level with it
+      return !!d || (x > 1650 && x < 1800 && Math.min(Math.abs(zs[i] - 2112.5), Math.abs(zs[i] - 2240)) < 8);
     });
     for (let i = 0; i < bad.length;) {
       if (bad.slice(Math.max(0, i - 3), i + 4).some(Boolean)) { i++; continue; }

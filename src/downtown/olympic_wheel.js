@@ -115,6 +115,7 @@ export function wheel(ctx) {
   const geo = new THREE.BufferGeometry();
   for (const [k, a, n] of [['position', P, 3], ['normal', Nn, 3], ['color', C, 3], ['aW', A, 4]]) geo.setAttribute(k, new THREE.Float32BufferAttribute(a, n));
   geo.setIndex(nv > 65535 ? new THREE.Uint32BufferAttribute(I, 1) : new THREE.Uint16BufferAttribute(I, 1));
+  P.length = Nn.length = C.length = A.length = I.length = 0;   // copied; the turning wheel keeps this function's scope alive
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(...HUB), 33);
   const uTurn = { value: turnNow() }, f = (v) => v.toFixed(3), move = /* glsl */ `
 const vec3 hub = vec3(${HUB.map(f)}), dir = vec3(${f(D[0])}, 0.0, ${f(D[1])});

@@ -76,7 +76,7 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T) {
     const i = Math.floor((x - x0) / CS), j = Math.floor((z - z0) / CS);
     if (i < 0 || j < 0 || i >= nx || j >= nz) return false;
     const c = cell[j * nx + i];
-    return c === -2 || (c >= 0 && pieces[c].some((r) => inRing(r, x, z)));
+    return c === -2 || (c >= 0 && pieces[c].some((r) => inRing(r, x, z) || inRing(r, x + 1e-3, z + 1e-3)));   // (no crack between two pieces)
   };
   const heightAt = (x, z) => (on(x, z) ? over(x, z) : low(x, z));
   const upper = { ...T, heightAt, normalAt: (x, z, out) => T.normalAt(x, z, out, heightAt), ringStats: (r) => T.ringStats(r, heightAt) };
