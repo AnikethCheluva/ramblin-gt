@@ -1219,12 +1219,47 @@ export async function init(ctx) {
     ui.panel('trad:buff', rows.length ? `<div class="rb-k">Boosts</div>${rows.join('')}` : null);
   }
 
+  // In a party's round everyone steals a copy, and the others see it too: a T under each member's Buzz, where Buzz carries
+  // one (buzz.js: 0.4 m below the feet), until they plant it or drop out. Nothing is sent for it: the round says who carries.
+  const theirs = new Map();   // player id -> the T under them
+  let tPose = null;           // a carried T's place under the player who holds it
+  function theirTs() {
+    const p = ctx.party?.mine, on = p?.game === 'stealT' && p.state === 'play' && !p.ending;
+    const who = new Set(on ? p.members.filter((m) => m.id !== ctx.multiplayer?.net?.id && !m.done && !m.wait && !m.off).map((m) => m.id) : []);
+    for (const [id, o] of theirs) if (!who.has(id) || !o.parent?.parent) { o.removeFromParent(); theirs.delete(id); }
+    if (!who.size) return;
+    const a = tAnchor();
+    if (!a) return;
+    if (!tPose) {   // the T as Buzz holds it: turned as it was on the tower when he faced it (toT), its top 0.4 m below his feet
+      const t = a.object.clone(), box = new THREE.Box3();
+      t.visible = true;
+      t.traverse((m) => m.layers.set(0));
+      a.object.updateWorldMatrix(true, false);
+      a.object.matrixWorld.decompose(_p, t.quaternion, t.scale);
+      t.quaternion.premultiply(_q.setFromAxisAngle(UP, (a.face ?? PI / 2) + PI));
+      t.position.set(0, 0, 0);
+      t.updateMatrixWorld(true);
+      box.setFromObject(t);
+      t.position.set(-(box.min.x + box.max.x) / 2, -0.4 - box.max.y, -(box.min.z + box.max.z) / 2);
+      tPose = t;
+    }
+    for (const o of ctx.scene.children) {
+      const id = o.name === 'remote-player' && o.userData.playerId;
+      if (!id || !who.has(id) || theirs.has(id)) continue;
+      const t = tPose.clone();
+      t.name = 'traditions:theirT';
+      o.add(t);
+      theirs.set(id, t);
+    }
+  }
+
   // ---------------------------------------------------------------- frame
   let t10 = 0, t2 = 0;
   function update(dt) {
     const t0 = performance.now();
     whistleTick(dt);
     if (G.live) { cakeTick(dt); miniTick(dt); heistTick(dt); }
+    if (ctx.party?.mine || theirs.size) theirTs();
     if (cake.runners.length) runnersTick(dt);
     if (rivals.length) rivalsTick(dt);
     if (heist.back > 0 && (heist.back -= dt) <= 0) { restoreT(); if (Math.hypot(A.pos.x - MID.x, A.pos.z - MID.z) < 250) ui.toast('Facilities took the T back to Tech Tower.', 3000); }
