@@ -25,7 +25,7 @@ export async function build(ctx, kit) {
   const boards = makeBoards(), atlas = makeAtlas(), uBoard = { value: boards.tex }, uAtlas = { value: atlas.tex };
   const mat = materials(ctx, uBoard, uAtlas), group = new THREE.Group();
   let t0 = performance.now();
-  const rest = async () => { if (performance.now() - t0 > 12) { await new Promise((r) => requestAnimationFrame(r)); t0 = performance.now(); } };   // slices, so the fade goes on
+  const rest = async () => { if (performance.now() - t0 > 12) { await new Promise((r) => { requestAnimationFrame(r); setTimeout(r, 200); }); t0 = performance.now(); } };   // slices, so the fade goes on (the timer: a hidden tab has no frames)
 
   // ================================================================== writers
   const hexes = new Map(), lin = (h) => { let c = hexes.get(h); if (!c) { const v = ctx.look.lin(h); hexes.set(h, (c = [v.r, v.g, v.b])); } return c; };
@@ -77,8 +77,7 @@ export async function build(ctx, kit) {
         g.setAttribute('aK', new THREE.BufferAttribute(Float32Array.from(A), 4));
         g.setIndex(new THREE.BufferAttribute(Uint32Array.from(I), 1));
         const m = new THREE.Mesh(g, material); m.name = `stadium:${name}`; m.renderOrder = order; m.frustumCulled = false; group.add(m);
-        B.tris = I.length / 3;
-        return m;
+        P.length = N.length = C.length = A.length = I.length = 0;                             // 21 MB that nobody reads again
       },
     };
     return B;
@@ -87,8 +86,8 @@ export async function build(ctx, kit) {
   const rect = (cx, cz, w, d, ux = 1, uz = 0) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [cx + (ux * w * i - uz * d * j) / 2, cz + (uz * w * i + ux * d * j) / 2]);
   // Text on an upright quad: middle (x, z), bottom y, looking along (nx, nz)
   function sign(text, x, z, y, w, h, nx, nz, o = {}) {
-    const l = Math.hypot(nx, nz), e = [nz / l, -nx / l], r = atlas.sign(text, w, h, o.bg, o.fg, o.px), a = [x - e[0] * w / 2, z - e[1] * w / 2], b = [x + e[0] * w / 2, z + e[1] * w / 2];
-    B.style(K.SIGN, '#FFFFFF', o.glow ?? 0.45).wall(a, b, y, y + h, [nx, nz], { dir: 1, uv: [r[0], r[1], r[2], r[3]] });
+    const l = Math.hypot(nx, nz), e = [nz / l, -nx / l], r = atlas.sign(text, w, h, o.bg, o.fg, o.px, o.size), a = [x - e[0] * w / 2, z - e[1] * w / 2], b = [x + e[0] * w / 2, z + e[1] * w / 2];
+    B.style(o.kind ?? K.SIGN, '#FFFFFF', o.glow ?? 0.45).wall(a, b, y, y + h, [nx, nz], { dir: 1, uv: [r[0], r[1], r[2], r[3]] });
   }
 
   // ================================================================== what stops you: colliders in world numbers
@@ -98,9 +97,10 @@ export async function build(ctx, kit) {
     const id = `interior:stadium:${ids.length}`; ids.push(id);
     ctx.collide.addPolygon(f(r), { bottom: Y0 + y0, top: Y0 + y1, walkable, id, holes: holes?.map(f) });
   }
+  const solidAt = (at, s0, s1, d0, d1, y0, y1) => solid([at(s0, d0), at(s1, d0), at(s1, d1), at(s0, d1)], y0, y1, false);   // thick where nobody sees it: one long frame cannot jump over it
   const fence = (a, b, y0, y1, t = 0.1) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; solid(rect((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, l, t, (b[0] - a[0]) / l, (b[1] - a[1]) / l), y0, y1, false); };
-  // A rail you see and cannot pass; n lines up the posts
-  const rail = (a, b, y, h = 1.1, wire = '#8B9096') => { glass.style(G.RAIL, wire, h - 0.03).wall(a, b, y, y + h, [1, 0.01], { dir: 1, uv: [0, 0, Math.hypot(b[0] - a[0], b[1] - a[1]), h] }); fence(a, b, y - 0.3, y + h); };
+  // A rail you see and cannot pass (open: only to see)
+  const rail = (a, b, y, h = 1.1, open) => { glass.style(G.RAIL, '#8B9096', h - 0.03).wall(a, b, y, y + h, [1, 0.01], { dir: 1, uv: [0, 0, Math.hypot(b[0] - a[0], b[1] - a[1]), h] }); if (!open) fence(a, b, y - 0.3, y + h); };
 
   // ================================================================== the field
   solid(rect(0, 0, 320, 280), -3, 0);
@@ -113,7 +113,7 @@ export async function build(ctx, kit) {
     B.style(K.PLAIN, '#1E2126').block(rect(b, 0, 0.8, 0.8), 0, 1.9); solid(rect(b, 0, 0.8, 0.8), 0, 1.9, false);
     for (const z of [-24.4, 24.4]) for (const e of [45.72, POST.x]) { B.style(K.PLAIN, '#E86A10').block(rect(s * (e + 0.15), z + Math.sign(z) * 0.1, 0.13, 0.13), 0, 0.45); }
     B.style(K.PLAIN, '#D8DADB');                                                              // the teams' benches
-    for (let i = 0; i < 5; i++) { const r = rect(-18 + i * 9, s * 35.6, 6, 0.55); B.block(r, 0.35, 0.47, { under: true }); B.block(rect(-18 + i * 9, s * 36.05, 6, 0.1), 0.5, 0.95, { under: true }); B.block(rect(-18 + i * 9, s * 35.7, 5.4, 0.3), 0, 0.35, { top: false }); solid(r, 0, 0.47); }
+    for (let i = 0; i < 5; i++) { const r = rect(-18 + i * 9, s * 35.6, 6, 0.55); B.block(r, 0.35, 0.47, { under: true }); B.block(rect(-18 + i * 9, s * 36.05, 6, 0.1), 0.5, 0.95, { under: true }); B.block(rect(-18 + i * 9, s * 35.7, 5.4, 0.3), 0, 0.35, { top: false }); solid(r, 0, 0.47); solid(rect(-18 + i * 9, s * 36.05, 6, 0.1), 0, 0.95, false); }
     B.style(K.PLAIN, '#2C6FB4'); for (const x of [-24.5, 24.5]) B.block(rect(x, s * 36, 1.6, 1), 0, 1); for (const x of [-24.5, 24.5]) solid(rect(x, s * 36, 1.6, 1), 0, 1);
   }
 
@@ -155,7 +155,8 @@ export async function build(ctx, kit) {
   for (let i = 0; i < LOW.n; i++) if (!lowFirst(i)) {
     let a = aisles[i].f, b = aisles[(i + 1) % 36].f; const L = Math.hypot(b[0] - a[0], b[1] - a[1]), e = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
     const n = e[0] * -a[1] + e[1] * a[0] > 0 ? [e[1], -e[0]] : [-e[1], e[0]];
-    B.style(K.PLAIN, '#17191D').wall(a, b, 0, LOW.y + 0.35, [0, 0], {});
+    const board = Math.abs(a[1] + b[1]) > 82.9 ? 1.2 : 2.35;                                  // light boards along both sidelines
+    B.style(K.PLAIN, '#17191D').wall(a, b, 0, board, [0, 0]); if (board < 2) { const s = -Math.sign(a[1]); B.style(K.RIBBON).wall(a, b, board, 2.35, [0, 0], { uv: [a[0] * s, 0, b[0] * s, 1] }); }
     if (DOWN.includes(i)) a = [a[0] + e[0] * 1.1, a[1] + e[1] * 1.1];
     if (DOWN.includes((i + 1) % 36)) b = [b[0] - e[0] * 1.1, b[1] - e[1] * 1.1];
     B.style(K.PLAIN, '#2A2D33').wall(a, b, LOW.y, LOW.y + 0.35, [a[0] * 9, a[1] * 9]); B.flat(a, b, [b[0] + n[0] * -0.02, b[1] + n[1] * -0.02], a, LOW.y + 0.35);
@@ -190,7 +191,7 @@ export async function build(ctx, kit) {
       solid([q(T.x0, 23.3), q(69, 23.3), q(69, 32), q(T.x0, 31)], T.top, deck); solid([...cut], -1, deck); solid([q(T.x0, z1), q(69, z1), q(69, 32), q(T.x0, 31)], -1, deck);
       B.style(K.PLAIN, '#DADCDC'); B.wall(q(T.x0, z1), q(T.x0, 31), 0, deck + 1, IN); B.wall(q(T.x0, 23.3), q(T.x0, z1), T.top, deck + 1, IN); B.wall(q(T.x0, 23.3), q(T.x0, z0), 0, T.top, IN);
       B.wall(q(T.x0 + 0.12, 23.3), q(T.x0 + 0.12, 31), deck, deck + 1, q(80, 27)); B.flat(q(T.x0, 23.3), q(T.x0, 31), q(T.x0 + 0.12, 31), q(T.x0 + 0.12, 23.3), deck + 1);
-      B.wall(q(T.x0, 31), q(61, 31), 0, deck, [0, sz * -9], { dir: 1 }); B.wall(q(61, 31), cut[2], LOW.y, deck, [0, sz * 9], { dir: 1 }); B.wall(q(T.x0, 23.3), q(69, 23.3), 1.6, deck, IN);
+      B.wall(q(T.x0, 31), q(61, 31), 0, deck, [0, sz * -9], { dir: 1 }); B.wall(q(61, 31), cut[2], LOW.y, deck, [0, sz * 9], { dir: 1 }); B.wall(q(T.x0, 23.3), q(69, 23.3), 1.6, deck, IN); rail(q(61, 31), q(T.x0, 31), deck, 1.05);
       sign('TUNNEL', T.x0 * sx - sx * 0.04, sz * (z0 + z1) / 2, T.top + 0.2, 3.6, 0.9, -sx, 0, { bg: '#DADCDC', fg: '#1B1D20', glow: 0.1 });
       fence(q(T.x0 + 0.06, 23.3), q(T.x0 + 0.06, 31), deck - 0.5, deck + 1.05); rail(q(T.x0, 23.3), q(69, 23.3), deck, 1.05); fence(q(61, 31), cut[2], deck - 0.5, deck + 1.05); glass.style(G.RAIL, '#8B9096', 1).wall(q(61, 31), cut[2], deck, deck + 1.05, [1, 0], { dir: 1, uv: [0, 0, 7, 1.05] });
       B.style(K.FLOOR, '#77787A').flat(q(T.x0, z0), q(x1, z0), q(x1, z1), q(T.x0, z1), 0);
@@ -204,18 +205,19 @@ export async function build(ctx, kit) {
   await rest();
 
   // ------------------------------------------------------------------ 101 to 103 go on above the concourse, with two ways through
-  const tall = (k) => TALL.y + TALL.rise * (k + 1), tx = (k) => TALL.x + TALL.tread * k;
+  const tx = (k) => TALL.x + TALL.tread * k;
   TALL.parts.forEach(([z0, z1, rows], i) => {
+    const tall = (k) => TALL.y + TALL.rise * (k + 1) - (i ? 0 : 0.3);                          // the middle one starts at the last row in front of it, a step lower
     for (let k = 0; k < rows; k++) {
       const a = [tx(k), z0], b = [tx(k), z1], c = [tx(k + 1), z1], d = [tx(k + 1), z0], y = tall(k);
       row(a, b, d, c, y, TALL.rise, wedge([35, 0, 1][i], 1), 1, [0.2, 0.2], 99); solid([a, b, c, d], 12, y);
       for (const [z, o] of [[z0, -1], [z1, 1]]) B.style(K.PLAIN, '#D4D6D6').wall([tx(k), z], [tx(k + 1), z], TALL.y, y + 1, [0, o], { dir: 1 }), B.wall([tx(k), z - o * 0.12], [tx(k + 1), z - o * 0.12], y, y + 1, [0, -o], { dir: 1 }), B.flat([tx(k), z], [tx(k + 1), z], [tx(k + 1), z - o * 0.12], [tx(k), z - o * 0.12], y + 1);
-      if (k % 2 === 0) for (const z of [z0 + 0.06, z1 - 0.06]) fence([tx(k), z], [tx(Math.min(rows, k + 2)), z], 12, tall(Math.min(rows - 1, k + 1)) + 1, 0.12);
+      if (k % 2 === 0) for (const z of [z0 + 0.06, z1 - 0.06]) fence([tx(k), z], [tx(Math.min(rows, k + 2)), z], 12, tall(Math.min(rows - 1, k + 1)) + 1.15, 0.12);
     }
     const x = tx(rows), y = tall(rows - 1);
     B.style(K.PLAIN, '#2A2D33').wall([x, z0], [x, z1], TALL.y, y + 1.1, [1, 0], { dir: 1 }); B.wall([x - 0.12, z0], [x - 0.12, z1], y, y + 1.1, [-1, 0], { dir: 1 }); B.flat([x, z0], [x, z1], [x - 0.12, z1], [x - 0.12, z0], y + 1.1);
     fence([x - 0.06, z0], [x - 0.06, z1], 12, y + 1.1, 0.12);
-    const w = Math.min(z1 - z0 - 1.4, 10); B.style(K.SCREEN).wall([x + 0.05, (z0 + z1) / 2 + w / 2], [x + 0.05, (z0 + z1) / 2 - w / 2], TALL.y + 2.6, TALL.y + 2.6 + w * 0.5, [1, 0], { dir: 1, uv: [0, 0, 1, 1] });
+    sign(['NTA', 'LA', 'AT'][i], x + 0.05, (z0 + z1) / 2, TALL.y + 2.2, z1 - z0 - 0.3, 5.6, 1, 0, { kind: K.SCREEN, bg: '#000', px: 96, size: 1.05 });   // one screen over three backs
   });
 
   // ------------------------------------------------------------------ the 200 and the 300 stand, the suites between them and the plates of their concourses
@@ -233,8 +235,8 @@ export async function build(ctx, kit) {
     flatBand([K.PLAIN, '#8E9196'], s0, s1, 0, 1.4, S1[1], 1); flatBand([K.PLAIN, '#6E7277'], s0, s1, 0, 1.4, S1[2], -1);
     band([K.SUITE], s0, s1, 1.4, S1[1], S1[2], -1, { u: s0, unit: 1 });
     band([K.PLAIN, '#4E5258'], s0, s1, 0, S1[2], MID.y + 0.4, -1); band([K.PLAIN, '#2A2D33'], s0, s1, 0.12, MID.y, MID.y + 0.4, 1); flatBand([K.PLAIN, '#6E7277'], s0, s1, 0, 0.12, MID.y + 0.4, 1);
-    glass.style(G.RAIL, '#8B9096', 0.62).wall(f, g, MID.y + 0.4, MID.y + 1.08, [1, 0], { dir: 1, uv: [s0, 0, s1, 0.68] }); fence(f, g, MID.y - 2, MID.y + 1.08, 0.14);
-    flatBand([K.CONC, '#A9A8A3', 0, 0.8], s0, s1, 0, dMid + 0.4, S1[0], -1); band([K.METAL, '#8D9297'], s0, s1, dMid + 0.4, S1[0], CON[2] - 0.6, 1, { u: s0 });
+    glass.style(G.RAIL, '#8B9096', 0.62).wall(f, g, MID.y + 0.4, MID.y + 1.08, [1, 0], { dir: 1, uv: [s0, 0, s1, 0.68] }); solidAt(ring.at, s0, s1, -0.6, 0.07, MID.y - 2, MID.y + 1.6);
+    flatBand([K.CONC, '#A9A8A3', 0, 0.8], s0, s1, 0, dMid + 0.4, S1[0], -1); band([K.METAL, j % 4 === 1 ? '#640E1E' : '#3C4046'], s0, s1, dMid + 0.4, S1[0], CON[2] - 0.6, 1, { u: s0 });
     // plates
     const p2 = flatBand([K.FLOOR, '#7F7F7B'], s0, s1, dMid, EDGE, CON[2], 1); solid(p2, CON[2] - 0.6, CON[2]);
     flatBand([K.CONC, '#9C9B96', 0, 0.7], s0, s1, dMid + 0.4, EDGE, CON[2] - 0.6, -1); band([K.CONC, '#A4A29C'], s0, s1, EDGE, CON[2] - 0.6, CON[2], 1);
@@ -254,12 +256,12 @@ export async function build(ctx, kit) {
       const cut = k >= v0 && k < v1, l = cut && isVom(j) ? HW : 0, r = cut && isVom(j + 1) ? HW : 0, d0 = k * TOP.tread, d1 = d0 + TOP.tread, y = TOP.y + TOP.rise * k;
       const on = (t, e) => mix(ring.at(s0, e), ring.at(s1, e), t / (s1 - s0)), L = s1 - s0, a = on(l, d0), b = on(L - r, d0), c = on(L - r, d1), d = on(l, d1), west = Math.abs(j - 25) < 2.5;
       row(a, b, d, c, y, k && TOP.rise, west && k > 12 && k < 22 ? BLACK : RED, 1, [l ? 0.15 : 0.6, r ? 0.15 : 0.6], cut && (l || r) ? 99 : undefined);
-      solid([a, b, on(L - r, d1 + 0.05), on(l, d1 + 0.05)], k < v1 ? UNDER : y - 0.6, y);           // a little under the next row: no slit
+      solid([a, b, on(L - r, d1 + 0.05), on(l, d1 + 0.05)], k < v1 ? UNDER : y - (k > v1 ? 0.6 : 0.1), y);   // a little under the next row: no slit; room to jump behind the wall
       if (k >= v1) { B.style(K.CONC, '#7F7E7A', 0, 0.55).quad([a[0], y - 0.6, a[1]], [b[0], y - 0.6, b[1]], [c[0], y - 0.6 + TOP.rise, c[1]], [d[0], y - 0.6 + TOP.rise, d[1]], [0, -1, 0]); }
     }
     const f = ring.at(s0, 0), g = ring.at(s1, 0);
     band([K.RIBBON], s0, s1, 0, UNDER, TOP.y + 0.4, -1, { uv: [s0 + 23, 0, s1 + 23, 1] }); band([K.PLAIN, '#2A2D33'], s0, s1, 0.12, TOP.y, TOP.y + 0.4, 1); flatBand([K.PLAIN, '#6E7277'], s0, s1, 0, 0.12, TOP.y + 0.4, 1);
-    glass.style(G.RAIL, '#8B9096', 0.62).wall(f, g, TOP.y + 0.4, TOP.y + 1.08, [1, 0], { dir: 1, uv: [s0, 0, s1, 0.68] }); fence(f, g, UNDER, TOP.y + 1.08, 0.14);
+    glass.style(G.RAIL, '#8B9096', 0.62).wall(f, g, TOP.y + 0.4, TOP.y + 1.08, [1, 0], { dir: 1, uv: [s0, 0, s1, 0.68] }); solidAt(ring.at, s0, s1, -0.6, 0.07, UNDER, TOP.y + 1.65);
     flatBand([K.CONC, '#8C8B87', 0, 0.75], s0, s1, 0, dBack, UNDER, -1); band([K.CONC, '#8C8B87', 0, 0.7], s0, s1, dBack, UNDER, CON[3] - 0.6, 1);
     const p = flatBand([K.FLOOR, '#7F7F7B'], s0, s1, dBack, EDGE, CON[3], 1); solid(p, CON[3] - 0.6, CON[3]);
     flatBand([K.CONC, '#9C9B96', 0, 0.75], s0, s1, dBack, EDGE, CON[3] - 0.6, -1); band([K.CONC, '#A4A29C'], s0, s1, EDGE, CON[3] - 0.6, CON[3], 1);
@@ -267,7 +269,8 @@ export async function build(ctx, kit) {
     const l = isVom(j) ? HW : 0, r = isVom(j + 1) ? HW : 0, yB = TOP.y + TOP.rise * v1;
     B.style(K.BLOCK, '#9EA1A4').wall(mix(ring.at(s0, dBack), ring.at(s1, dBack), l / (s1 - s0)), mix(ring.at(s0, dBack), ring.at(s1, dBack), 1 - r / (s1 - s0)), CON[3], yB - 0.6, ring.at((s0 + s1) / 2, dBack + 9));
     const yT = TOP.y + TOP.rise * (TOP.rows - 1); band([K.PLAIN, '#3A3E45'], s0, s1, dTop - 0.1, yT, yT + 1.15, -1); band([K.METAL, '#7E848A'], s0, s1, dTop, yT - 0.6, yT + 1.15, 1, { u: s0 }); flatBand([K.PLAIN, '#6E7277'], s0, s1, dTop - 0.1, dTop, yT + 1.15, 1);
-    fence(ring.at(s0, dTop - 0.05), ring.at(s1, dTop - 0.05), yT - 0.6, yT + 1.15);
+    solidAt(ring.at, s0, s1, dTop - 0.1, dTop + 0.6, yT - 0.6, yT + 1.15);
+    if (Math.abs(f[1]) > 55 && Math.abs(g[1]) > 55) { const a = ring.at(s0, dTop - 1), b = ring.at(s1, dTop - 1); B.style(K.PLAIN, '#C6CACD'); for (const w of [0.8, 1.5]) B.bar([a[0], 48.6, a[1]], [b[0], 48.6, b[1]], w, 2.3 - w); }   // silver air ducts
     if (isVom(j)) {                                                                          // the door: an open slot in rows 4 to 9
       const d0 = v0 * TOP.tread, X = (s, d) => chord(TOP, s, d);
       for (const e of [-HW, HW]) { const pf = [X(s0, d0), X(s0 + e, d0), X(s0 + e, dBack), X(s0, dBack)]; B.style(K.CONC, '#A09E98').flat(...pf, CON[3]); solid(pf, UNDER, CON[3]); }
@@ -284,8 +287,8 @@ export async function build(ctx, kit) {
   // their ends at the window, and the bridges between them
   for (const e of [0, 1]) {
     const s = e * ring.len, n = [0, e ? 1 : -1], at = (d) => ring.at(s, d);
-    for (let k = 0; k < MID.rows; k += 2) { const y = MID.y + MID.rise * (k + 1); B.style(K.PLAIN, '#54585E').wall(at(k * MID.tread), at((k + 2) * MID.tread), S1[0], y + 1, n, { dir: 1 }); B.wall(at(k * MID.tread), at((k + 2) * MID.tread), y - 0.5, y + 1, [0, -n[1]], { dir: 1 }); fence(at(k * MID.tread), at((k + 2) * MID.tread), S1[0], y + 1, 0.14); }
-    for (let k = 0; k < TOP.rows; k += 2) { const y = TOP.y + TOP.rise * (k + 1), lo = k < TOP.vom[1] ? UNDER : y - 1.6; B.style(K.PLAIN, '#54585E').wall(at(k * TOP.tread), at((k + 2) * TOP.tread), lo, y + 1, n, { dir: 1 }); B.wall(at(k * TOP.tread), at((k + 2) * TOP.tread), y - 0.5, y + 1, [0, -n[1]], { dir: 1 }); fence(at(k * TOP.tread), at((k + 2) * TOP.tread), lo, y + 1, 0.14); }
+    for (let k = 0; k < MID.rows; k += 2) { const y = MID.y + MID.rise * (k + 1); B.style(K.PLAIN, '#54585E').wall(at(k * MID.tread), at((k + 2) * MID.tread), S1[0], y + 1, n, { dir: 1 }); B.wall(at(k * MID.tread), at((k + 2) * MID.tread), y - 0.5, y + 1, [0, -n[1]], { dir: 1 }); fence(at(k * MID.tread), at((k + 2) * MID.tread), S1[0], y + 1.15, 0.14); }
+    for (let k = 0; k < TOP.rows; k += 2) { const y = TOP.y + TOP.rise * (k + 1), lo = k < TOP.vom[1] ? UNDER : y - 1.6; B.style(K.PLAIN, '#54585E').wall(at(k * TOP.tread), at((k + 2) * TOP.tread), lo, y + 1, n, { dir: 1 }); B.wall(at(k * TOP.tread), at((k + 2) * TOP.tread), y - 0.5, y + 1, [0, -n[1]], { dir: 1 }); fence(at(k * TOP.tread), at((k + 2) * TOP.tread), lo, y + 1.15, 0.14); }
     rail(at(dMid), at(17), CON[2]); rail(at(dTop - 5), at(17), CON[3]); rail(at(dBack), at(dTop - 5), CON[3]);
   }
   for (const f of [2, 3]) {
@@ -307,14 +310,16 @@ export async function build(ctx, kit) {
       B.flat(...q(wm, f.w1), y, 1, uv); B.style(K.PLAIN, '#26282C').wall(at(u, wm), at(u, f.w1), y - rise, y, at(u - run * 9, f.w0));
       const e = v + run * 0.15; solid([at(u, f.w0), at(e, f.w0), at(e, f.w1), at(u, f.w1)], y - 0.7 - (i ? 0 : 1), y);
     }
-    const yA = y0 + rise, yB = y0 + rise * n, P = (u, w, y) => { const p = at(u, w); return [p[0], y, p[1]]; }, slope = (w, lo, hi, side) => B.quad(P(f.u0, w, yA + lo), P(f.u1, w, yB + lo), P(f.u1, w, yB + hi), P(f.u0, w, yA + hi), side);
-    const out = [at(0, f.w1)[0] - at(0, f.w0)[0], 0, at(0, f.w1)[1] - at(0, f.w0)[1]], neg = out.map((v) => -v), segs = 4;
-    B.style(K.CONC, '#8C8B87', 0, 0.8).quad(P(f.u0, f.w0, yA - soff - rise), P(f.u1, f.w0, yB - soff - rise), P(f.u1, f.w1, yB - soff - rise), P(f.u0, f.w1, yA - soff - rise), [0, -1, 0]);
+    const yA = y0 + rise, yB = y0 + rise * n, P = (u, w, y) => { const p = at(u, w); return [p[0], y, p[1]]; }, segs = 8,
+      piece = (i) => { const t = i / segs; return [f.u0 + (f.u1 - f.u0) * t, yA + (yB - yA) * t]; },                // straight pieces along the bent edge of the plate
+      slope = (w, lo, hi, side, w2 = w, S = B, uv) => { for (let i = 0; i < segs; i++) { const [u, y] = piece(i), [v, z] = piece(i + 1); S.quad(P(u, w, y + lo), P(v, w, z + lo), P(v, w2, z + hi), P(u, w2, y + hi), side, uv?.(i)); } };
+    const out = [at(0, f.w1)[0] - at(0, f.w0)[0], 0, at(0, f.w1)[1] - at(0, f.w0)[1]], neg = out.map((v) => -v);
+    B.style(K.CONC, '#8C8B87', 0, 0.8); slope(f.w0, -soff - rise, -soff - rise, [0, -1, 0], f.w1);
     B.style(K.PLAIN, '#B4B8BA'); slope(f.w0, -soff - rise, 0.1, neg); slope(f.w1, -soff - rise, 0.1, out);
-    B.style(K.PLAIN, '#8B9096'); slope(wm - 0.12, -0.2, 0.85, neg); slope(wm, -0.2, 0.85, out); slope(f.w1, -0.1, 0.85, neg); B.quad(P(f.u0, wm - 0.12, yA + 0.85), P(f.u1, wm - 0.12, yB + 0.85), P(f.u1, wm, yB + 0.85), P(f.u0, wm, yA + 0.85), [0, 1, 0]);
-    const len = Math.hypot(f.u1 - f.u0, yB - yA); glass.style(G.RAIL, '#8B9096', 1.05);
-    for (const w of [f.w0 - 0.03, f.w1 + 0.03]) glass.quad(P(f.u0, w, yA), P(f.u1, w, yB), P(f.u1, w, yB + 1.08), P(f.u0, w, yA + 1.08), null, [[0, 0], [len, 0], [len, 1.08], [0, 1.08]]);
-    for (let i = 0; i < segs * 2; i++) { const u = (t) => f.u0 + (f.u1 - f.u0) * t / segs / 2, y = yA + (yB - yA) * (i + 1) / segs / 2; for (const w of [f.w0, f.w1]) fence(at(u(i), w), at(u(i + 1), w), yA + (yB - yA) * i / segs / 2 - 1.2, y + 1.1); fence(at(u(i), wm - 0.06), at(u(i + 1), wm - 0.06), yA + (yB - yA) * i / segs / 2 - 1, y + 0.85, 0.12); }
+    B.style(K.PLAIN, '#8B9096'); slope(wm - 0.12, -0.2, 0.85, neg); slope(wm, -0.2, 0.85, out); slope(f.w1, -0.1, 0.85, neg); slope(wm - 0.12, 0.85, 0.85, [0, 1, 0], wm);
+    const len = Math.hypot(f.u1 - f.u0, yB - yA) / segs; glass.style(G.RAIL, '#8B9096', 1.05);
+    for (const w of [f.w0 - 0.03, f.w1 + 0.03]) slope(w, 0, 1.08, null, w, glass, (i) => [[len * i, 0], [len * i + len, 0], [len * i + len, 1.08], [len * i, 1.08]]);
+    for (let i = 0; i < segs; i++) { const [u, y] = piece(i), [v, z] = piece(i + 1); for (const w of [f.w0, f.w1]) fence(at(u, w), at(v, w), y - 1.2, z + 1.1); fence(at(u, wm - 0.06), at(v, wm - 0.06), y - 1, z + 0.85, 0.12); }
     const a = at(f.u0, (wm + f.w1) / 2), b = at(f.u1, (wm + f.w1) / 2), l = Math.hypot(b[0] - a[0], b[1] - a[1]);
     belts.push({ x: a[0], z: a[1], ex: (b[0] - a[0]) / l, ez: (b[1] - a[1]) / l, l, w: (f.w1 - wm) / 2, y0, y1: yB });
   }
@@ -329,14 +334,14 @@ export async function build(ctx, kit) {
       for (const u of [far_, near]) B.style(K.CONC, '#A4A29C').wall(at(u, 0), at(u, 8.4), y - 0.6, y - 0.001, at(u === far_ ? u * 99 : 0, 4));
       if (L.floor === 2) { rail(at(near, 0), at(near, 1.6), y); rail(at(near, 4.8), at(near, 5.2), y); } else rail(at(near, 0), at(near, 5.2), y);
     }
-    const p = at(-13.4, 0.9), q = at(-14.4, 0.9); sign('200 LEVEL', p[0], p[1], CON[1] + 3.4, 3.2, 0.7, q[0] - p[0], q[1] - p[1], { bg: '#8E1226' });
+    const p = at(-13.4, 0.9), q = at(-14.4, 0.9); sign('LEVELS 200 + 300', p[0], p[1], CON[1] + 3.4, 4.6, 0.7, q[0] - p[0], q[1] - p[1], { bg: '#8E1226' });
   }
   // rails along the outer edge of the plates, open where a tower meets them
   for (const f of [2, 3]) {
     const gaps = [], L = LANDINGS.find((l) => l.floor === f), y = CON[f], T = f === 2 ? MID : TOP, w = ring.len / T.n;
     for (const at of towers.slice(0, 3)) { const s = ring.find(...at(0, -EDGE)).s; gaps.push([s + L.u0, s + L.u1]); }
     gaps.sort((a, b) => a[0] - b[0]);
-    let s = 0; const run = (a, b) => { for (let x = a, n; x < b - 0.01; x = n) { n = Math.min(b, (Math.floor(x / w + 1e-6) + 1) * w); rail(chord(T, x, EDGE - 0.05), n % w < 1e-6 ? ring.at(n, EDGE - 0.05) : chord(T, n, EDGE - 0.05), y); } };
+    let s = 0; const run = (a, b) => { for (let x = a, n; x < b - 0.01; x = n) { n = Math.min(b, (Math.floor(x / w + 1e-6) + 1) * w); rail(chord(T, x, EDGE - 0.05), n % w < 1e-6 ? ring.at(n, EDGE - 0.05) : chord(T, n, EDGE - 0.05), y, 1.1, 1); solidAt((s, d) => chord(T, s, d), x, n - 0.001, EDGE - 0.1, EDGE + 0.6, y - 0.3, y + 1.1); } };
     for (const [a, b] of gaps) { run(s, a); s = b; } run(s, ring.len);
     const at = towers[3], z = (u) => at(u, -0.05); rail([BRIDGE.x1 - 0.05, -BRIDGE.z], z(L.u0), y); rail(z(L.u1), [BRIDGE.x1 - 0.05, BRIDGE.z], y);
   }
@@ -384,8 +389,12 @@ export async function build(ctx, kit) {
     const r = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], s = z0 > 0 ? 1 : -1, zo = s > 0 ? z1 : z0;
     for (const [a, b, y] of [[77, 86.5, S1[0]], [86.5, Math.abs(zo), CON[2] - 0.6]]) solid([[x0, s * a], [x1, s * a], [x1, s * b], [x0, s * b]], CON[1] - 1, y, false);   // the 200 stand lies over its front half
     B.style(K.WOOD, '#8A6A4A');
-    for (const x of [x0, x1]) B.wall([x, z0], [x, z1], CON[1], CON[2] - 0.6, [x * 9, 0], { dir: 1 });
-    B.wall([x0, zo], [x1, zo], CON[1] + 3.4, CON[2] - 0.6, [0, s], { dir: 1 }); B.style(K.SUITE).wall([x0, zo], [x1, zo], CON[1], CON[1] + 3.4, [0, s], { dir: 1, uv: [0, 0.2, x1 - x0, 1] });
+    const o = { dir: 1 }, front = (a, b, d, y0, y1) => B.wall([a, zo + s * d], [b, zo + s * d], CON[1] + y0, CON[1] + y1, [0, s], o);
+    for (const x of [x0, x1]) B.wall([x, s * 77.5], [x, s * 86.5], CON[1], S1[0], [x, 0], o), B.wall([x, s * 86.5], [x, zo], CON[1], CON[2] - 0.6, [x, 0], o);
+    front(x0, x1, 0, 3.4, CON[2] - CON[1] - 0.6); B.style(K.LAMP, '#2A1C10', 0.5); front(x0, x1, 0, 0, 3.4);         // a dim room behind dark glass
+    B.style(K.LAMP, '#FFD9A0', 0.75); for (let x = x0 + 1.2; x < x1; x += 4.8) front(x, x + 2.4, 0.03, 2.75, 2.85);
+    glass.style(G.PANE, '#15181C').wall([x0, zo + s * 0.12], [x1, zo + s * 0.12], CON[1], CON[1] + 3.4, [0, s], o);
+    for (const x of [x0 / 2, x1 / 2]) { B.style(K.PLAIN, '#1B1D20'); front(x - 2, x + 2, 0.2, 0, 3); B.style(K.WOOD, '#A9805A'); front(x - 1.7, x - 0.04, 0.24, 0.05, 2.7); front(x + 0.04, x + 1.7, 0.24, 0.05, 2.7); B.style(K.PLAIN, '#D8B56A'); for (const h of [-0.22, 0.14]) front(x + h, x + h + 0.08, 0.28, 0.8, 1.7); }
     sign(s > 0 ? 'SOUTH CLUB' : 'NORTH CLUB', 0, zo + s * 0.06, CON[1] + 4.1, 8, 1.1, 0, s, { bg: '#6C5238', glow: 0.7 });
   }
   // piers up to the roof; the north-east one is the great column with boards on four sides
@@ -393,17 +402,18 @@ export async function build(ctx, kit) {
     const r = rect(x, z, h * 2, h * 2), low = x < 0 && z < 0 && x > -60 ? 0 : CON[1], mega = i === 1;
     B.style(K.CONC, mega ? '#33363B' : '#A9A79F').block(r, low, 53.4); solid(r, low - 1, 60, false);
     for (const [a, b] of [[-1, -1], [1, 1], [-1, 1], [1, -1]]) B.style(K.PLAIN, '#6A6F75').bar([x + a * h * 0.7, 53.4, z + b * h * 0.7], [x - a * h * 0.2, 57, z - b * h * 0.2], 0.35);
-    if (mega) r.forEach((p, k) => { const q = r[(k + 1) % 4], m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], o = [m[0] - x, m[1] - z], f = (v) => [v[0] + o[0] / h * 0.25, v[1] + o[1] / h * 0.25], swap = (q[0] - p[0]) * o[1] - (q[1] - p[1]) * o[0] > 0; B.style(K.COLUMN).wall(f(swap ? p : q), f(swap ? q : p), 18.4, 46.5, o, { dir: 1, uv: [0, 0, 1, 1] }); });
+    if (mega) r.forEach((p, k) => { const q = r[(k + 1) % 4], m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], o = [m[0] - x, m[1] - z], f = (v) => [v[0] + o[0] / h * 0.25, v[1] + o[1] / h * 0.25], swap = (q[0] - p[0]) * o[1] - (q[1] - p[1]) * o[0] > 0; B.style(K.COLUMN).wall(f(swap ? p : q), f(swap ? q : p), 15.7, 46.5, o, { dir: 1, uv: [0, 0, 1, 1] }); });
   });
   await rest();
 
   // ------------------------------------------------------------------ food, signs, banners, tables
   // A stand: middle (x, z), front looking along (nx, nz), floor y
   let nf = 0;
+  const folk = [], stander = (p, to, y) => folk.push([p, p, y, 1, to[0] - p[0], to[1] - p[1]]), near = (p, r) => { const a = kit.rand() * 6.283; return [p[0] + r * Math.cos(a), p[1] + r * Math.sin(a)]; };   // people who stand: where, looking at what
   function stand(x, z, nx, nz, y, w = 8, h = 3, name = FOOD[nf++ % FOOD.length]) {
     const l = Math.hypot(nx, nz); nx /= l; nz /= l;
-    const e = [nz, -nx], at = (u, v) => [x + e[0] * u + nx * v, z + e[1] * u + nz * v], D = 1.9, n = [nx, nz], o = { dir: 1 }, W = w / 2, col = ['#7A1F2B', '#2E3A46', '#8A5A2E', '#3C4A3A'][name.length % 4];
-    B.style(K.METAL, '#6B7076').wall(at(-W, -D), at(W, -D), y, y + h, [-nx, -nz], o); for (const s of [-1, 1]) B.style(K.METAL, '#6B7076').wall(at(s * W, -D), at(s * W, D), y, y + h, [e[0] * s, e[1] * s], o);
+    const e = [nz, -nx], at = (u, v) => [x + e[0] * u + nx * v, z + e[1] * u + nz * v], D = 1.9, n = [nx, nz], o = { dir: 1 }, W = w / 2, col = ['#7A1F2B', '#2E3A46', '#8A5A2E', '#3C4A3A'][name.charCodeAt(1) % 4];
+    B.style(K.WOOD, col).wall(at(-W, -D), at(W, -D), y, y + h, [-nx, -nz], o); for (const s of [-1, 1]) B.wall(at(s * W, -D), at(s * W, D), y, y + h, [e[0] * s, e[1] * s], o);
     B.style(K.PLAIN, '#4A4E54').flat(at(-W, -D), at(W, -D), at(W, D), at(-W, D), y + h);
     B.style(K.WOOD, col).wall(at(-W, D), at(W, D), y, y + 1.05, n, o); B.style(K.PLAIN, '#C9C6BE').flat(at(-W, D + 0.12), at(W, D + 0.12), at(W, D - 0.6), at(-W, D - 0.6), y + 1.08); B.wall(at(-W, D + 0.12), at(W, D + 0.12), y + 1, y + 1.08, n, o);
     B.style(K.LAMP, '#FFE2B0', 0.42).wall(at(-W + 0.1, -D + 0.4), at(W - 0.1, -D + 0.4), y + 0.9, y + 1.7, n, o); B.style(K.LAMP, '#3A2B20', 0.7).wall(at(-W + 0.1, -D + 0.4), at(W - 0.1, -D + 0.4), y, y + 0.9, n, o);
@@ -412,7 +422,8 @@ export async function build(ctx, kit) {
     B.style(K.LAMP, '#FFF1D8', 0.9).flat(at(-W + 0.4, -0.4), at(W - 0.4, -0.4), at(W - 0.4, 0), at(-W + 0.4, 0), y + h - 0.74, -1); B.style(K.PLAIN, '#3A3E45').flat(at(-W, -D + 0.4), at(W, -D + 0.4), at(W, D), at(-W, D), y + h - 0.7, -1);
     const p = at(0, D + 0.02); B.style(K.PLAIN, col).wall(at(-W, D), at(W, D), y + h - 0.7, y + h + 0.25, n, o); B.wall(at(-W, D - 0.1), at(W, D - 0.1), y + h - 0.7, y + h + 0.25, [-nx, -nz], o);
     sign(name, p[0] + nx * 0.03, p[1] + nz * 0.03, y + h - 0.62, 4.8, 0.78, nx, nz, { bg: col, fg: '#FFF4DE', glow: 0.8 });
-    solid([at(-W, -D), at(W, -D), at(W, D), at(-W, D)], y - 0.5, y + h, false);
+    const B0 = h === 2.8 ? -D - 0.4 : -D; solid([at(-W, B0), at(W, B0), at(W, D), at(-W, D)], y - 0.5, y + h, false);   // no slit behind those against the bowl
+    if (y < CON[2]) for (let i = 0, k = Math.floor(kit.rand() * 4); i < k; i++) stander(at((i - 1) * 0.8 + kit.rand() * 0.4, D + 0.7 + kit.rand()), at(0, 0), y);
   }
   const mid2 = (i) => { const a = doors.find((d) => d.i === i)?.s, b = doors.find((d) => d.i === i + 1)?.s; return a === undefined || b === undefined ? null : (a + b) / 2; };
   for (const i of [2, 3, 4, 5, 11, 12, 13, 14, 16, 17, 18, 20, 22, 23, 29, 30, 31]) {          // back to back with the bowl, between two portals
@@ -423,7 +434,19 @@ export async function build(ctx, kit) {
   { const w = walls[5], [x, z] = w.at(72, 2.4); stand(x, z, ...w.n, CON[1], 12, 3.4, 'STADIUM SHOP'); }
   for (let j = 3; j < TOP.n - 1; j += 4) { const s = sec(TOP, j) + 5, n = back(s); if (towers.slice(0, 3).every((t) => Math.abs(ring.find(...t(0, -EDGE)).s - s) > 22)) { stand(...ring.at(s, 19.6), -n[0], -n[1], CON[3], 6, 2.7); stand(...ring.at(s, 19.6), -n[0], -n[1], CON[2], 6, 2.7); } }
   await rest();
-  // hanging signs and cloth over the concourse, tall tables, bins
+  // a tall table, downstairs with people round it
+  function table(t, y) {
+    B.style(K.PLAIN, '#2A2D33'); pole(t[0], t[1], 0.05, y, y + 1.05); B.style(K.WOOD, '#8A6A4A').block(round(t[0], t[1], 0.42, 8), y + 1.05, y + 1.1, { under: true }); solid(round(t[0], t[1], 0.3, 6), y - 0.2, y + 1.1, false);
+    if (y < CON[2]) for (let i = kit.rand() * 4; i > 1; i--) stander(near(t, 0.85), t, y);
+  }
+  for (const [x0, , x1, z] of CLUBS) for (const x of [x0 + 9, x1 - 9]) table([x, z + (z > 0 ? 3 : -19)], CON[1]);
+  // what you meet first at Gates 2 and 4: food left and right, tables, people
+  for (const g of [GATES[1], GATES[3]]) for (const s of [-1, 1]) {
+    const w = walls[g.wall], n = w.n; stand(...w.at(g.u + s * 8.5, 15), -n[0], -n[1], CON[1], 7, 2.9);
+    for (const [u, v] of [[4.6, 9], [9.5, 8.5]]) table(w.at(g.u + s * u, v), CON[1]);
+    for (let i = 0; i < 3; i++) { const p = w.at(g.u + s * (3 + kit.rand() * 9), 4 + kit.rand() * 8); stander(p, near(p, 1), CON[1]); }
+  }
+  // hanging signs and cloth over the concourse
   for (let j = 2; j < MID.n; j += 3) {
     const s = sec(MID, j) + 4, p = ring.at(s, 15.5), a = ring.at(s - 1, 15.5), b = ring.at(s + 1, 15.5), e = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(...e), n = back(s), y = CON[1] + 6;
     const c = [p[0] + n[0] * 2.2, p[1] + n[1] * 2.2], col = ['#8E1226', '#1F2226', '#A98B4B'][j % 3];
@@ -432,7 +455,7 @@ export async function build(ctx, kit) {
     for (const o of [-1, 1]) sign(`SECTION ${low}`, ring.at(s, 9.2)[0] + e[0] / l * 0.05 * o, ring.at(s, 9.2)[1] + e[1] / l * 0.05 * o, S1[0] - 0.75, 3, 0.6, e[0] * o, e[1] * o, { px: 40 });
     for (const f of [1, 2, 3]) for (const d of [-2.2, 2.2]) {
       const t = ring.at(s + d + (f > 1 ? 3 : 0), f === 1 ? 19.4 : 14.8); if (CLUBS.some(([x0, z0, x1, z1]) => t[0] > x0 - 1.4 && t[0] < x1 + 1.4 && t[1] > z0 - 1.4 && t[1] < z1 + 1.4) || inside(t, holeR)) continue;
-      B.style(K.PLAIN, '#2A2D33'); pole(t[0], t[1], 0.05, CON[f], CON[f] + 1.05); B.style(K.WOOD, '#8A6A4A').block(round(t[0], t[1], 0.42, 8), CON[f] + 1.05, CON[f] + 1.1, { under: true }); solid(round(t[0], t[1], 0.3, 6), CON[f] - 0.2, CON[f] + 1.1, false);
+      table(t, CON[f]);
     }
   }
   for (const d of [5.2, 6.9]) for (let i = 0; i < 100; i++) { const a = ring.at(ring.len * i / 100, d), b = ring.at(ring.len * (i + 1) / 100, d); B.style(K.PLAIN, '#B9BDC0').bar([a[0], S1[0] - 0.55, a[1]], [b[0], S1[0] - 0.55, b[1]], 0.5); }   // ducts
@@ -481,14 +504,14 @@ export async function build(ctx, kit) {
     const g = (q) => [Math.hypot(q[0] - a2[0], q[2] - a2[2]), q[1]];
     B.style(K.GLOW, '#5A5F64').quad(a2, p, L, L, hint, [g(a2), g(p), g(L), g(L)]);
     const h2 = nx.H, s1 = S[i * 2 + 1], s2 = S[(i * 2 + 2) % 16], s0 = S[i * 2];
-    B.style(K.METAL, '#7E848A').quad(p, kY(nx.A, h2, 25), h2, L, hint, [p, nx.A, h2, L].map((q) => [g(q)[0], q[1]])); B.style(K.METAL, '#2E3237').quad(s1, s2, h2, L, hint, [g(s1), g(s2), g(h2), g(L)]);
-    B.style(K.METAL, '#2E3237').quad(hi, s0, s1, L, [0, -1, 0], [uv(hi), uv(s0), uv(s1), uv(L)]);
+    B.style(K.METAL, '#7E848A').quad(p, kY(nx.A, h2, 25), h2, L, hint, [p, nx.A, h2, L].map((q) => [g(q)[0], q[1]])); B.style(K.METAL, '#2E3237', 1).quad(s1, s2, h2, L, hint, [g(s1), g(s2), g(h2), g(L)]);
+    B.style(K.METAL, '#2E3237', 1).quad(hi, s0, s1, L, [0, -1, 0], [uv(hi), uv(s0), uv(s1), uv(L)]);
     for (let k = 0; k < 3; k++) { const a = mix(hi, L, 0.2 + k * 0.3), b = mix(s0, s1, 0.2 + k * 0.3); B.style(K.PLAIN, '#3A3F44').bar([a[0], a[1] - 0.8, a[2]], [b[0], b[1] - 0.8, b[2]], 0.6, 1.4); }
   });
   const tiles = (o, h, fn) => { const cw = (r) => (THREE.ShapeUtils.area(V2(r)) > 0 ? r : [...r].reverse()), a = cw(o), b = cw(h).reverse(), pts = [...a, ...b]; for (const t of THREE.ShapeUtils.triangulateShape(V2(a), [V2(b)])) fn(...t.map((i) => pts[i])); };
   tiles(rim25, Q, (a, b, c) => B.style(K.PLAIN, '#8B9197').flat(a, b, c, c, 25));
   const crown = shell.crown.map((p) => [p[0], p[2]]);
-  tiles(shell.star.map((p) => [p[0], p[2]]), crown, (a, b, c) => B.style(K.METAL, '#25282C').flat(a, b, c, c, R0, -1, [a, b, c, c]));
+  tiles(shell.star.map((p) => [p[0], p[2]]), crown, (a, b, c) => B.style(K.METAL, '#25282C', 1).flat(a, b, c, c, R0, -1, [a, b, c, c]));
   // the crown: a curb, eight petals of three facets each from the rim to the middle, ribs and lattice under them
   const top = shell.apex, n24 = (i) => ((i % 24) + 24) % 24;
   for (let i = 0; i < 24; i++) {
@@ -531,9 +554,10 @@ export async function build(ctx, kit) {
   }
   // floodlights: long rows on the lower chords, looking down at the field
   for (const [x, z, w, d] of [[-42, -62, 22, 0], [0, -63, 22, 0], [42, -62, 22, 0], [-42, 62, 22, 0], [0, 63, 22, 0], [42, 62, 22, 0], [-70, -20, 0, 18], [-70, 20, 0, 18], [72, -24, 0, 16], [72, 24, 0, 16]]) {
-    const n = Math.round((w || d) / 1.3), o = Math.hypot(x, z), q = [-x / o, -z / o]; B.style(K.PLAIN, '#1E2126').bar([x - w / 2, 53.2, z - d / 2], [x + w / 2, 53.2, z + d / 2], 1.2, 0.5); B.bar([x, 53.2, z], [x, 58, z], 0.3);
+    const n = Math.round((w || d) / 1.3), o = Math.hypot(x, z), q = [-x / o, -z / o]; B.style(K.PLAIN, '#1E2126').bar([x - w / 2, 53.3, z - d / 2], [x + w / 2, 53.3, z + d / 2], 1.6, 0.5); B.bar([x, 53.2, z], [x, 58, z], 0.3);
     B.style(K.LAMP, '#F4F8FF', 1.6);
-    for (let i = 0; i < n; i++) for (const r of [0, 1]) { const t = (i + 0.5) / n - 0.5, cx = x + w * t + q[0] * (0.7 + 0.5 * r), cz = z + d * t + q[1] * (0.7 + 0.5 * r), a = w ? [0.42, 0] : [0, 0.42], y = 52.9 - 0.25 * r; B.quad([cx - a[0], y, cz - a[1]], [cx + a[0], y, cz + a[1]], [cx + a[0] + q[0] * 0.35, y + 0.35, cz + a[1] + q[1] * 0.35], [cx - a[0] + q[0] * 0.35, y + 0.35, cz - a[1] + q[1] * 0.35], [q[0], -1, q[1]]); }
+    for (let i = 0; i < n; i++) for (const r of [0, 1, 2]) { const t = (i + 0.5) / n - 0.5, cx = x + w * t + q[0] * (0.7 + 0.5 * r), cz = z + d * t + q[1] * (0.7 + 0.5 * r), a = w ? [0.42, 0] : [0, 0.42], y = 52.9 - 0.25 * r; B.quad([cx - a[0], y, cz - a[1]], [cx + a[0], y, cz + a[1]], [cx + a[0] + q[0] * 0.35, y + 0.35, cz + a[1] + q[1] * 0.35], [cx - a[0] + q[0] * 0.35, y + 0.35, cz - a[1] + q[1] * 0.35], [q[0], -1, q[1]]); }
+    const W = w * 0.62, D = d * 0.62, g = (i, j) => [x + W * i + q[0] * (1.2 + j * 2.6), 52.6 - j * 3.4, z + D * i + q[1] * (1.2 + j * 2.6)]; glass.style(G.GLARE).quad(g(-1, -1), g(1, -1), g(1, 1), g(-1, 1), null, [[-1, -1], [1, -1], [1, 1], [-1, 1]]);
   }
   await rest();
 
@@ -556,21 +580,24 @@ export async function build(ctx, kit) {
   }
   await rest();
 
-  // ================================================================== people in the seats: one call
+  // ================================================================== people in the seats and on the concourse: one call
+  let seated;
   {
-    const box = (x, y, z, w, h, d, part, shade = 1) => { const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z), n = g.attributes.position.count; g.deleteAttribute('uv'); g.setAttribute('aP', new THREE.Float32BufferAttribute(new Float32Array(n).fill(part), 1)); g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n * 3).fill(shade), 3)); return g; };
+    const box = (x, y, z, w, h, d, part) => { const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z), n = g.attributes.position.count; g.deleteAttribute('uv'); g.setAttribute('aP', new THREE.Float32BufferAttribute(new Float32Array(n).fill(part), 1)); return g; };
     const geo = ctx.utils.mergeGeometries([box(0, 0.79, 0.05, 0.4, 0.56, 0.24, 0), box(0, 1.2, 0.02, 0.2, 0.25, 0.21, 1), box(0, 1.31, 0.04, 0.23, 0.12, 0.24, 4), box(-0.1, 0.5, -0.2, 0.16, 0.15, 0.5, 2), box(0.1, 0.5, -0.2, 0.16, 0.15, 0.5, 2), box(-0.1, 0.24, -0.42, 0.13, 0.46, 0.13, 2), box(0.1, 0.24, -0.42, 0.13, 0.46, 0.13, 2), box(-0.23, 0.74, -0.12, 0.09, 0.09, 0.4, 3), box(0.23, 0.74, -0.12, 0.09, 0.09, 0.4, 3)]);
-    const n = 1500, m = new THREE.InstancedMesh(geo, mat.crowd, n), M = new THREE.Matrix4(), c = new THREE.Color(), shirts = ['#A5132B', '#C8102E', '#1D1F23', '#E4E1DA', '#8C9096', '#31486B', '#B3A369', '#5B2333', '#3E5A47', '#D8D3C6'], taken = new Set();
+    const n = 1500 + folk.length, m = new THREE.InstancedMesh(geo, mat.crowd, n), M = new THREE.Matrix4(), c = new THREE.Color(), shirts = ['#A5132B', '#C8102E', '#1D1F23', '#E4E1DA', '#8C9096', '#31486B', '#B3A369', '#5B2333', '#3E5A47', '#D8D3C6'], taken = new Set();
     let k = 0;
+    const put = (r, p, y, turn) => { M.makeRotationY(Math.atan2(-r[4], -r[5]) + (kit.rand() - 0.5) * turn).scale(new THREE.Vector3(1, y + 0.16 * kit.rand(), 1)).setPosition(p[0], r[2], p[1]); m.setMatrixAt(k, M); m.setColorAt(k++, c.set(shirts[Math.floor(kit.rand() * shirts.length)])); };
+    for (const r of folk) { put(r, r[0], 1.92, 0.8); solid(round(...r[0], 0.2, 6), r[2] - 0.2, r[2] + 1.7, false); }   // standing: see CROWD_V
     for (let guard = 0; k < n && guard < 20000; guard++) {
       const r = people[Math.floor(kit.rand() * people.length)]; if (kit.rand() > (r[2] < 14 ? 1 : 0.45)) continue;     // fuller downstairs
       const s = Math.floor(kit.rand() * r[3]);
       for (let g = 0; g < 1 + Math.floor(kit.rand() * 4) && k < n && s + g < r[3]; g++) {
         const p = mix(r[0], r[1], (s + g + 0.5) / r[3]), id = `${r[2].toFixed(1)},${p[0].toFixed(1)},${p[1].toFixed(1)}`; if (taken.has(id)) continue; taken.add(id);
-        M.makeRotationY(Math.atan2(-r[4], -r[5]) + (kit.rand() - 0.5) * 0.3).scale(new THREE.Vector3(1, 0.92 + 0.16 * kit.rand(), 1)).setPosition(p[0], r[2], p[1]); m.setMatrixAt(k, M); m.setColorAt(k++, c.set(shirts[Math.floor(kit.rand() * shirts.length)]));
+        put(r, p, 0.92, 0.3);
       }
     }
-    m.count = k; m.name = 'stadium:crowd'; m.frustumCulled = false; group.add(m);
+    m.name = 'stadium:crowd'; m.frustumCulled = false; group.add(m); seated = (on) => { m.count = on ? k : folk.length; };
   }
   B.mesh('big', mat.big); await rest(); seats.mesh('seats', mat.seat); await rest(); glass.mesh('glass', mat.glass, 1);
   boards.draw();
@@ -607,11 +634,11 @@ export async function build(ctx, kit) {
   const U = ctx.U, A = ctx.avatar, v = new THREE.Vector3();
   let wait = 0;
   function update(dt) {
-    const night = U.uNight.value, day = 1 - night;                                            // floodlit at any hour; by day the foil adds to it
-    light.tint[0] = 0.92 + 0.12 * day; light.tint[1] = 0.93 + 0.12 * day; light.tint[2] = 0.98 + 0.08 * day;
-    light.shade[0] = 0.40 + 0.2 * day; light.shade[1] = 0.41 + 0.21 * day; light.shade[2] = 0.46 + 0.22 * day;
-    if ((wait -= dt) < 0) { wait = 0.25; boards.draw(); }
+    const night = U.uNight.value;                                            // floodlit at any hour
+    [1.04, 1.05, 1.06].forEach((v, i) => { light.tint[i] = v - 0.24 * night; light.shade[i] = [0.6, 0.62, 0.68][i] - 0.28 * night; });   // the rest of the night is in the shaders
+    if ((wait -= dt) < 0) { wait = 0.25; boards.draw(Date.now(), ctx.football?.board); }
     const match = ctx.activity?.room === 'stadium' && ctx.activity !== ctx.interiors?.visit, t = ctx.time;
+    seated(!match);                                                                          // a match fills the seats with its own people, from `rows`
     for (const { c, s, x0, i } of crew) {                                                      // up and down behind the benches
       c.object.visible = !match; const w = (t * 0.02 + i * 0.27) % 1, go = w < 0.35 ? w / 0.35 : w < 0.5 ? 1 : w < 0.85 ? (0.85 - w) / 0.35 : 0, walking = w < 0.35 || (w > 0.5 && w < 0.85);
       c.object.position.set(x0 + go * 14 - 7, 0, s * 33.2); c.object.rotation.y = walking ? (w < 0.5 ? -Math.PI / 2 : Math.PI / 2) : s > 0 ? 0 : Math.PI; c.update(dt, walking ? 0.8 : 0, false);
@@ -626,5 +653,5 @@ export async function build(ctx, kit) {
     }
   }
   const [fx, fz] = [FRAME.x, FRAME.z];
-  return { group, colliders: ids, ceilingAt, update, crowd: true, field: { x: fx, y: Y0, z: fz, yaw: Math.PI / 2 - FRAME.rot }, tris: B.tris + seats.tris + glass.tris };
+  return { group, colliders: ids, ceilingAt, update, crowd: true, rows: people, field: { x: fx, y: Y0, z: fz, yaw: Math.PI / 2 - FRAME.rot } };
 }

@@ -59,7 +59,7 @@ export const walls = shell.Q.map((a, i) => {
 });
 
 // ---------------------------------------------------------------- gates: the bay of the wall outside each stands in (between two leaning columns)
-export const GATES = [[0, 10, 0], [6, 10, 1], [6, 1, 1], [5, 2, 1]].map(([wall, bay, floor], i) => {
+export const GATES = [[0, 10, 0], [6, 10, 1], [6, 1, 1], [5, 4, 1]].map(([wall, bay, floor], i) => {
   const w = walls[wall], u = w.len * (bay + 0.5) / w.bays, [x, z] = w.at(u), [X, Z] = toWorld(x, z);
   const o = toWorld(x - w.n[0], z - w.n[1]);
   return { n: i + 1, wall, u, floor, x, z, X, Z, yaw: Math.atan2(o[0] - X, Z - o[1]), in: Math.atan2(w.n[0], -w.n[1]) };   // yaw: out, in the world; in: into the room

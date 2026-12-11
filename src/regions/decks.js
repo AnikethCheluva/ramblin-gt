@@ -12,6 +12,8 @@ const CS = 5;          // the terrain's grid
 const RAIL = 1.07, WALL = 0.25;
 const HEX = { deck: '#BDB7AA', under: '#8E8A82', side: '#B3AEA2', cream: '#CBC5B8', steel: '#8D8F90' };
 
+const GATE_2 = [-226.8, 2024.6];   // Mercedes-Benz Stadium: where the way to its Gate 2 leaves the plaza
+
 export function makeDecks({ rings, kinds, x0, z0, rows, h }, T) {
   // heights on the grid, a cell or two past the edges too; NaN further off
   const low = T.heightAt;
@@ -165,7 +167,7 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T) {
           if (d < 0.04) continue;
           const shut = kind === 2 || Math.min(ya - ga, yb - gb) - SLAB < CLEAR, la = shut ? ga - 0.3 : ya - SLAB, lb = shut ? gb - 0.3 : yb - SLAB;
           if (kind === 1) { face(px, pz, qx, qz, la, lb, ya, yb, C.side); continue; }
-          if (d < 0.6 || crosses((px + qx) / 2, (pz + qz) / 2, iz, -ix, d)) {   // no wall across the end of a street
+          if (d < 0.6 || Math.hypot((px + qx) / 2 - GATE_2[0], (pz + qz) / 2 - GATE_2[1]) < 2 || crosses((px + qx) / 2, (pz + qz) / 2, iz, -ix, d)) {   // no wall across the end of a street or the way to a door
             face(px, pz, qx, qz, la, lb, ya, yb, C.side);
             continue;
           }

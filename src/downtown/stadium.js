@@ -288,12 +288,14 @@ export async function build(ctx) {
   }
   poly(W.flatMap((w) => [w.Q[0], w.Q[2]]), 15, SILL, false, 'base');
   // gate names over the doors
-  for (const [i, t, k] of [[7, 0, 0], [6, 2, 1], [5, 3, 2], [2, 4, 3]]) {
+  for (const [i, t, k] of [[0, 10, 0], [6, 10, 1], [6, 1, 2], [5, 4, 3]]) {
     const a = W[i].Q, b = W[(i + 1) % 8].Q, g = glassPlane[i], y = (i === 5 || i === 6 ? PLAZA : GRADE) + 3.1, l = Math.hypot(b[0] - a[0], b[2] - a[2]);
     const at = (u, v) => [a[0] + g.e[0] * u + g.go[0] * 0.25, y + v, a[2] + g.e[2] * u + g.go[2] * 0.25], u0 = l * (t + 0.5) / Math.round(g.len / 9) - 2.5;
     style(SIGN, '#23272C', 2);
     quad(at(u0, 0), at(u0 + 5, 0), at(u0 + 5, 1.25), at(u0, 1.25), g.go, [[k / 4, 0.25], [(k + 1) / 4, 0.25], [(k + 1) / 4, 0.375], [k / 4, 0.375]]);
   }
+  // beside Gate 2 the plaza's wall turns to the glass: 13 m down to the street behind it (the way in: GATE_2 in regions/decks.js)
+  style(CONC, '#B3AEA2'); beam([-228.7, 39.35, 2022.7], [-232.8, 39.35, 2023.2], 0.25, 1.2); wall(-228.7, 2022.7, -232.8, 2023.2, 38, 40, 0.25, 'par');
   group.add(mesh('shell', mat));
   if (ctx.due()) await ctx.rest();
 

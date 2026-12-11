@@ -38,7 +38,7 @@ const ARRIVE = {
   stamps_field: [-591.1, -195.8, 3], ece: [16.9, -111.2, 342], nav: [540.5, 385.2, 127], west_village: [-675.3, -547.2, 198], exhibition_hall: [-321.5, -35.1, 225],
 };
 const OPEN = ['tech_green', 'tech_tower', 'student_center'];   // can be travelled to from the start
-const ROOMS = [['tech_tower', 'Tech Tower'], ['culc', 'Clough Commons'], ['student_center', 'Student Center'], ['library', 'Price Gilbert Library', 'crosland_pg'], ['klaus', 'Klaus Building'], ['crc', 'CRC']];   // landmarks/interiors.js
+const ROOMS = [['tech_tower', 'Tech Tower'], ['culc', 'Clough Commons'], ['student_center', 'Student Center'], ['library', 'Price Gilbert Library', 'crosland_pg'], ['klaus', 'Klaus Building'], ['crc', 'CRC'], ['stadium', 'Mercedes-Benz Stadium', 'dt_stadium']];   // landmarks/interiors.js
 // Full-map pin colours (Okabe-Ito sky blue and reddish purple: they stay apart for colour-blind players, and each kind
 // also has its own shape).
 const PIN = { collect: '#56B4E9', game: '#CC79A7', station: '#009E73', streetcar: '#A6DCFF' };
