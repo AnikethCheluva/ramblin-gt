@@ -26,6 +26,8 @@ test('the decks meet the streets without a step and stand at the surveyed height
     assert.ok(D.on(x, z) && Math.abs(H(x, z) - y) < 1, `${name}: ${H(x, z)}`);
     assert.ok(H(x, z) - D.low(x, z) > 3, `${name} has nothing under it`);
   }
+  // the lid at Courtland St ends in a straight edge: its notch is closed at the deck's height, the corner outside is gone
+  assert.ok(D.on(1186, 1103) && Math.abs(H(1186, 1103) - H(1190, 1110)) < 1.5 && !D.on(1174, 1104));
   // along every street that runs on to a deck: no step over 0.6 m (the ribbon lays 3 m of slope over it); West Peachtree goes on over a
   // bridge of its own, and at RECT's edge the campus' bridge or the end of the world takes over
   const steps = [];

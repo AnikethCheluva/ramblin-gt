@@ -20,6 +20,7 @@
 import * as THREE from 'three';
 import { carGeometries, pickCarType, CAR_PARS, CAR_TYPES } from '../core/cars.js';
 import { b17At } from '../core/trench.js';
+import { hasLane, laneAt } from '../core/roadbeds.js';
 
 const STEP = 4;                 // row sample spacing (m)
 const SLOT = 12;                // slot spacing (m) at rest
@@ -183,6 +184,7 @@ export async function init(ctx) {
     yOwn = 0;
     if (!/^motorway/.test(q.r.kind)) return (q.r.bridge ? b17At(x, z) : null) ?? (surfaceAt ? surfaceAt(x, z) : H(x, z));
     for (const d of decksOf(q.r)) if (inRing(x, z, d.ring)) { yOwn = 1; return d.heightAt(x, z); }   // the drawn point, not the centreline
+    if (hasLane(q.r.id)) return laneAt(q.r.id, x, z, H(x, z));
     const h = H(x, z), v = visibleAt ? visibleAt(x, z) : h;
     return v > h + 1 ? h : v;
   };

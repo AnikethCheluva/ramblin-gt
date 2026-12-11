@@ -6,12 +6,13 @@
 // What each entrance looks like was read from photos and the USGS aerial; sizes are estimates unless OSM has the outline.
 import { halls, inset, circle, STYLE, PRECAST, BRICK, METAL, ROOF, rect } from './_halls.js';
 import { STOPS, DOORS, COLORS } from '../marta/doors.js';
+import { bedAt } from '../core/roadbeds.js';
 
 const LINE = { ns: 'Red and Gold Lines', ew: 'Blue and Green Lines' };
 const box = (x, z, r) => [x - r, z - r, x + r, z - r, x + r, z + r, x - r, z + r];
 export const meta = {
   key: 'marta', name: 'MARTA stations', minor: true, keepNames: true, anchor: [1016, -713],
-  osmIds: ['w269637571', 'w269637886', 'w230593407', 'w235006952', 'w235006968', 'w234939895', 'w269550509', 'w270470108', 'w270883921'],
+  osmIds: ['w269637571', 'w269637886', 'w230593407', 'w235006952', 'w235006968', 'w234939895', 'w269550509', 'w270470108', 'w270883921', 'w265352286'],
   facts: ['Red, Gold, Blue and Green Lines', 'Real trains come every 5 to 6 minutes here, in the game every 2'],
   // places OpenStreetMap has no named building for, and Midtown's stair houses, whose names there are too long
   names: [['midtown', 998, -772.5, 5], ['midtown', 1031, -772.5, 5], ['arts_center', 913, -1602, 14], ['civic_center', 911, 910, 45], ['peachtree_center', 914, 1544, 14], ['peachtree_center', 884, 1612, 14], ['peachtree_center', 922, 1830, 16], ['peachtree_center', 880, 1845, 16],
@@ -289,46 +290,54 @@ export async function build(ctx) {
     pole(...B.P(-8.5, 2), B.yaw - 0.6, 'arts_center');
   }
 
-  // ---------------------------------------------------------------- Civic Center: two long houses hang on either side of the West
-  // Peachtree St bridge over the Connector; bands of windows look down on it, a glass vault runs along each. Along each
-  // sidewalk one beam 2.4 m deep with its lower edge cut back, standing above the roof and running on past the house
+  // ---------------------------------------------------------------- Civic Center: one concrete box across the Connector, the platforms in
+  // it and West Peachtree St on top of it, between two long flat houses. Bands of windows look down on the motorway, a
+  // glass vault runs along each house. Along each sidewalk one beam with its lower edge cut back stands over the glass
+  // front as an awning. Outlines and heights from the lidar: street 23.2 to 24, platforms 18.6, roofs 27.6 to 28.2.
   function civicCenter() {
-    const LO = 15.9, TOP = 24.6;
-    const road = STYLE({ wall: '#77746E', surf: PRECAST, glass: '#1F272E', trim: '#4E5458', bay: 6, sh: 4.35, n: 1, w: 6, sill: 1.35, head: 3.75, mull: 1.5, lit: 0.7 });
+    const LO = 15.9, TOP = 26.6, deck = (z) => bedAt(911, z);
+    const road = STYLE({ wall: '#77746E', surf: PRECAST, glass: '#1F272E', trim: '#4E5458', bay: 6, sh: 5.35, n: 1, w: 6, sill: 2.3, head: 4.6, mull: 1.5, lit: 0.7 });
     const front = (head) => STYLE({ wall: '#AAA599', surf: PRECAST, glass: GLASS, trim: '#5B6064', bay: 5, sh: 60, n: 1, w: 4.6, sill: 0.45, head, mull: 1.53, frame: 0.06, lit: 0.6 });
-    for (const [r, x, zs, yaw, k] of [
-      [[916, 965.3, 916, 868.9, 931, 877.1, 930.1, 948, 926.3, 950.3, 926.4, 959.6], 916, [965.3, 957, 936, 922, 900, 868.9], -Math.PI / 2, 0],
-      [[904.7, 856, 904.7, 950, 899.1, 954.5, 891, 948.7, 891, 936.3, 887.6, 933.9, 888.3, 861.1, 900.4, 853.4], 904.7, [856, 863, 884, 900, 912, 932, 950], Math.PI / 2, 1]]) {
+    // the box under the street, closed at both ends and below
+    const box = [900.2, 954.5, 900.2, 853, 919.6, 868.6, 919.6, 965];
+    h.prism(box, LO, 23, CON); h.use(CON); h.cap(box, LO, false); h.collide(box, 22.8, LO);
+    for (const [r, x, zs, k] of [
+      [[919.6, 965, 919.6, 868.6, 931, 877, 931, 945, 926.6, 948, 926.6, 959], 919.6, [965, 957, 936, 922, 900, 868.6], 0],
+      [[900.2, 853, 900.2, 954.5, 892, 945, 892, 931, 888.4, 931, 888.4, 861.5], 900.2, [853, 863, 884, 900, 912, 932, 954.5], 1]]) {
       h.prism(r, LO, TOP, (i) => (i ? road : null));
       h.use(CON); h.cap(r, LO, false); h.collide(r, TOP, LO);
-      // the street side, in lengths that follow the falling deck
-      const deck = (z) => ctx.collide.groundAt(k ? 906.5 : 914.5, z, 22.5), sgn = k ? -1 : 1;
+      // the street side, in lengths that follow the falling deck; the sidewalk runs on from the bridge's edge up to it
+      const sgn = k ? -1 : 1, xs = x - sgn * 2.2;
       for (let i = 0; i + 1 < zs.length; i++) {
         const v0 = Math.max(deck(zs[i]), deck(zs[i + 1])), door = i === (k ? 3 : 2);
-        h.facade([x, zs[i]], [x, zs[i + 1]], LO, TOP, door || !i ? CON : front(Math.min(3.8, TOP - v0 - 0.1)), v0);
+        h.facade([x, zs[i]], [x, zs[i + 1]], 22, TOP, door || !i ? CON : front(Math.min(2.6, TOP - v0 - 0.1)), v0);
+        for (let a = zs[i], n = Math.ceil(Math.abs(zs[i + 1] - a) / 6), d = (zs[i + 1] - a) / n, q = 0; q < n; q++, a += d) {
+          const f = rect(Math.min(x, xs), Math.max(x, xs), Math.min(a, a + d), Math.max(a, a + d));
+          h.tilt(f, 21, (X, Z) => deck(Z) - 0.01, CON, CON); h.collide(f, deck(a + d / 2) + 0.03, 21);
+        }
       }
-      const F = doorAt('civic_center', k), y = k ? 20.45 : 19.75, a = [x, F.P(-5, 0)[1]], b = [x, F.P(5, 0)[1]];
-      h.plate(a, b, 1.5, 8.5, y - 0.3, y + 3.1, STEEL, 0.5); h.facade([x - sgn * 0.56, a[1] + 2 * (k ? 1 : -1)], [x - sgn * 0.56, a[1] + 8 * (k ? 1 : -1)], y, y + 2.6, INSIDE);
-      hang(...[3.4, 6.6].map((q) => [x - sgn * 0.75, a[1] + q * (k ? 1 : -1)]), y + 2.35, 'civic_center');
-      h.slab(a, b, 1.5, 8.5, y - 0.3, y + 3.1, 0, 0.5, STEEL);
+      const F = doorAt('civic_center', k), y = deck(F.P(0, 0)[1]) + 0.05, a = [x, F.P(-5, 0)[1]], b = [x, F.P(5, 0)[1]];
+      h.plate(a, b, 1.5, 8.5, y - 0.3, y + 2.8, STEEL, 0.5); h.facade([x - sgn * 0.56, a[1] + 2 * (k ? 1 : -1)], [x - sgn * 0.56, a[1] + 8 * (k ? 1 : -1)], y, y + 2.5, INSIDE);
+      hang(...[3.4, 6.6].map((q) => [x - sgn * 0.75, a[1] + q * (k ? 1 : -1)]), y + 2.25, 'civic_center');
+      h.slab(a, b, 1.5, 8.5, y - 0.3, y + 2.8, 0, 0.5, STEEL);
       // the roof, and the beam: [out from its face, height], drawn along the street and closed at both ends
-      const z0 = Math.min(...zs) - 4, z1 = Math.max(...zs) + 3, xf = x - sgn * 1.7, back = xf + sgn * 0.8;
-      lid(k ? [888.5, 861.5, back, z0 + 3, back, z1 - 2, 899, 955.5, 890.5, 949] : [back, z1 - 2, back, z0 + 3, 931.5, 876.5, 930.5, 948.5, 926.6, 960.5], TOP, TOP + 1.2, CON);
-      const prof = [[-1.7, TOP - 0.05], [-0.75, TOP - 0.05], [0, TOP + 0.6], [0, TOP + 2.35], [-0.8, TOP + 2.35], [-1.7, TOP + 1.1]], at3 = ([o, y], z) => [xf - sgn * o, y, z];
+      const z0 = Math.min(...zs), z1 = Math.max(...zs), xf = x - sgn * 1.4, back = xf + sgn * 0.8;
+      lid(r.map((v, i) => (i & 1 || v !== x ? v : back)), TOP, TOP + 1.2, CON);
+      const prof = [[-1.4, TOP - 0.05], [-0.6, TOP - 0.05], [0, TOP + 0.5], [0, TOP + 1.65], [-0.8, TOP + 1.65], [-1.4, TOP + 1.1]], at3 = ([o, y], z) => [xf - sgn * o, y, z];
       h.use(CON);
       prof.forEach((p, i) => { const q = prof[(i + 1) % 6], l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (i < 5) h.quad([at3(p, z0), at3(p, z1), at3(q, z1), at3(q, z0)], [-sgn * (q[1] - p[1]) / l, (p[0] - q[0]) / l, 0], [[z0, p[1]], [z1, p[1]], [z1, q[1]], [z0, q[1]]]); });
       for (const [z, nz] of [[z0, -1], [z1, 1]]) for (const f of [[0, 1, 2, 5], [2, 3, 4, 5]]) h.quad(f.map((i) => at3(prof[i], z)), [0, 0, nz], f.map((i) => prof[i]));
-      h.collide(rect(Math.min(xf, xf + sgn * 1.7), Math.max(xf, xf + sgn * 1.7), z0, z1), TOP + 2.35, TOP);
-      for (const s of k ? [z0 + 12, z1 - 22] : [z0 + 20, z1 - 16]) word(k ? [xf, z0] : [xf, z1], k ? [xf, z1] : [xf, z0], k ? s - z0 : z1 - s, TOP + 0.95, 1, CON);
-      const p = k ? [906.2, 895.5] : [914.6, 938.5];
+      h.collide(rect(Math.min(xf, xf + sgn * 1.4), Math.max(xf, xf + sgn * 1.4), z0, z1), TOP + 1.65, TOP);
+      for (const s of k ? [z0 + 12, z1 - 22] : [z0 + 20, z1 - 16]) word(k ? [xf, z0] : [xf, z1], k ? [xf, z1] : [xf, z0], k ? s - z0 : z1 - s, TOP + 0.7, 0.75, CON);
+      const p = k ? [902.9, 895.5] : [917, 938.5];
       pole(p[0], p[1], F.yaw + 1.2, 'civic_center', { g: deck(p[1]) });
     }
-    // the vaults: the west one measured in the aerial picture, its twin placed after two photos
+    // the vaults over the two platforms
     const gl = C('#A9C4D2', PRECAST, { lit: 1.12 });
-    for (const [x, z] of [[892.4, 868], [921.6, 873]]) {
-      h.vault([[x, z], [x + 5.2, z], [x + 5.2, z + 46], [x, z + 46]], TOP + 1.2, 2.2, gl, gl, 8);
+    for (const [x, z] of [[890.4, 866], [924.4, 880]]) {
+      h.vault([[x, z], [x + 4.6, z], [x + 4.6, z + 46], [x, z + 46]], TOP + 1.2, 1.1, gl, gl, 8);
       h.use(STEEL);
-      for (let i = 0; i <= 6; i++) for (let j = 0; j < 6; j++) { const p = (t) => [x - 0.1 + 5.4 * t, TOP + 1.26 + 8.8 * t * (1 - t), z + i * 46 / 6]; h.beam(p(j / 6), p((j + 1) / 6), 0.14); }
+      for (let i = 0; i <= 6; i++) for (let j = 0; j < 6; j++) { const p = (t) => [x - 0.1 + 4.8 * t, TOP + 1.26 + 4.4 * t * (1 - t), z + i * 46 / 6]; h.beam(p(j / 6), p((j + 1) / 6), 0.14); }
     }
   }
 
