@@ -145,8 +145,6 @@ export async function init(ctx) {
     .rb-mp [data-party].new::after { content: ''; position: absolute; right: 5px; top: 6px; width: 7px; height: 7px; background: var(--rb-buzz); clip-path: var(--rb-hexclip); }
     .rb-party { pointer-events: auto; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 12px; background: #01203d; box-sizing: border-box; overflow: auto;
       max-height: calc(100dvh / var(--ui) - var(--mp-top) - 58px - var(--sat, 0px) - var(--sab, 0px)); }
-    .rb-touchui .rb-party { max-height: calc(100dvh - var(--mp-top) - 66px - var(--sat, 0px) - var(--sab, 0px)); }
-    @media (orientation: portrait) { .rb-touchui .rb-party { max-height: max(170px, calc(100dvh - var(--mp-top) - 212px - var(--sat, 0px) - var(--sab, 0px))); } }   /* above the touch buttons */
     .rb-party[hidden] { display: none; }
     .rb-party:focus { outline: none; }
     .rb-party :disabled { opacity: .7; cursor: default; }
@@ -182,9 +180,9 @@ export async function init(ctx) {
     if (box.hidden !== on) return;
     box.hidden = !on;
     open.setAttribute('aria-expanded', String(on));
+    if (on) { net.setChat(false, true); ctx.input.letGo(); }   // first: closing the chat takes rb-mp-open away
     D.documentElement.classList.toggle('rb-mp-open', on);
     if (on) {
-      net.setChat(false, true);
       unseen = false; menu = '';
       net.relock = ctx.input.state.locked;
       render();
@@ -196,7 +194,7 @@ export async function init(ctx) {
     }
     open.classList.toggle('new', unseen);
   }
-  ctx.canvas.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') setOpen(false); });
+  ctx.canvas.addEventListener('pointerdown', () => setOpen(false));
   net.panel.addEventListener('keydown', (e) => { if (e.code === 'Escape' && !box.hidden) { setOpen(false); e.preventDefault(); e.stopPropagation(); } });
   addEventListener('keydown', (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || ctx.state !== 'play' || (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !box.contains(e.target))) return;

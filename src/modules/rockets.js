@@ -275,7 +275,7 @@ export async function init(ctx) {
     if (ctx.activity) { ctx.ui.toast(`Finish ${ctx.activity.name} first`); return; }
     if (A.mode.startsWith('rocket:') && !getOut()) return;
     if (A.mode.startsWith('veh:') || A.mode === 'rocket-bike') A.setMode('walk');
-    if (A.mode !== 'walk') { ctx.ui.toast(A.mode !== 'buzz' ? 'Leave your current vehicle first.' : ctx.isTouch || ctx.input.state.touch ? 'Tap WALK to land first.' : 'Press B to land and return to walking.'); return; }
+    if (A.mode !== 'walk') { ctx.ui.toast(A.mode !== 'buzz' ? 'Leave your current vehicle first.' : 'Pick Walk in the hotbar to land first.'); return; }
     // stand it up where you are, unless it is already parked right here
     if (!(D === R && Math.hypot(R.C.x - A.pos.x, R.C.z - A.pos.z) < 5)) {
       const g = collide.groundAt(A.pos.x, A.pos.z, A.pos.y + 0.3);
@@ -289,9 +289,9 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- flight
   const BTN = {
-    pad: [{ action: 'jump', label: 'THRUST' }, { action: 'interact', label: 'EXIT' }],
-    fly: [{ action: 'jump', label: 'THRUST' }, { action: 'down', label: 'CHUTE' }],
-    chute: [{ action: 'jump', label: 'THRUST', hidden: true }],   // keeps the rocket's button set (no stray JUMP)
+    pad: [{ action: 'jump', label: 'THRUST' }],
+    fly: [{ action: 'jump', label: 'THRUST' }, { action: 'down', label: 'CHUTE' }, { action: 'exit', hidden: true }],
+    chute: [{ action: 'exit', hidden: true }],
   };
   const setPhase = (R, ph) => { R.phase = ph; ctx.emit('ui:buttons', { owner: 'rocket', buttons: BTN[ph] || [] }); };
   let idle = 0, toastT = 0, panelT = 0, audioT = 0, tipT = 0;
@@ -504,7 +504,7 @@ export async function init(ctx) {
         soundStart();
         au.noise({ dur: 0.08, gain: 0.08, filter: 'lowpass', f: 700, q: 0.7, attack: 0.003 });   // the hatch
         tipT = told.v ? 0 : 12;
-        if (!told.v) { told.v = true; ctx.save.set('rockets:told', true); }
+        if (!told.v) { if (touch()) ctx.ui.toast('THRUST burns, the stick steers, CHUTE lands', 5000); told.v = true; ctx.save.set('rockets:told', true); }
         if (R.refuel) ctx.ui.toast(`Refuelling: ${Math.round((100 * R.fuel) / R.st.burn)}%`, 1500);
       },
       exit() {
@@ -526,7 +526,7 @@ export async function init(ctx) {
   }
   // On the pad this is always the nearest prompt. In the air Q / C (touch CHUTE) opens the parachute, with no prompt.
   const aboard = () => !!D && A.mode === D.mode;
-  ctx.interact.add({ id: 'rk:out', pos: A.pos, r: 50, label: 'Get out', when: () => aboard() && D.phase === 'pad', use: getOut });
+  ctx.interact.add({ id: 'rk:out', pos: A.pos, r: 50, out: true, label: 'Get out', when: () => aboard() && D.phase === 'pad', use: getOut });
   ctx.on('teleport', () => {
     if (!aboard()) return;
     D.C.copy(A.pos);
@@ -656,11 +656,11 @@ export async function init(ctx) {
           panelT = 0.1;
           const f = R.fuel / R.st.burn, sp = R.V.length();
           const status = R.phase === 'pad' ? (R.refuel ? `Refuelling ${Math.round(f * 100)}%` : 'Ready') : R.phase === 'chute' ? 'Parachute' : R.burning ? 'Burn' : R.fuel <= 0 ? 'Engine out' : 'Coast';
-          const tip = tipT > 0 ? `<div style="opacity:.75;margin-top:6px;line-height:1.45">${touch() ? 'THRUST burns · stick steers · CHUTE' : 'Space or Shift burn · W/S pitch · A/D turn · Q parachute'}</div>` : '';
+          const tip = tipT > 0 ? `<div style="opacity:.75;margin-top:6px;line-height:1.45">Space or Shift burn · W/S pitch · A/D turn · Q parachute</div>` : '';
           const alt = Math.max(0, R.phase === 'pad' ? 0 : R.agl);
           ctx.ui.panel('rocket', `<div class="rb-k">YJSP · ${R.name}</div><b style="font-size:20px">${Math.round(sp * 2.237)}</b> mph · ${sp > 240 ? `Mach ${(sp / soundSpeed(R.C.y)).toFixed(2)} · ` : ''}${alt < 2000 ? `${Math.round(alt)} m` : `${(alt / 1000).toFixed(1)} km`} up`
             + `<div style="margin-top:7px;height:7px;width:180px;max-width:100%;background:rgba(255,255,255,.14)"><div style="height:100%;width:${(f * 100).toFixed(1)}%;background:${f < 0.25 ? '#E0573A' : '#EAAA00'}"></div></div>`
-            + `<div class="rb-k" style="margin-top:5px">Fuel ${(R.fuel).toFixed(1)} s · ${status}</div>${tip}`);
+            + `<div class="rb-k" style="margin-top:5px">Fuel ${(R.fuel).toFixed(1)} s · ${status}</div>${tip}`, 'rb-veh');
         }
       }
     },

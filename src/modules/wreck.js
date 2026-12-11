@@ -39,8 +39,7 @@ const COL = {
   tail: '#C4302B', blue: '#1F3F8F', brass: '#C29A3A', cover: '#6B4A2E', shield: '#4E3220', cream: '#E8DCC0',
   pennant: '#D3921F', rubber: '#3A3A38', letter: '#FFFFFF', outline: '#151515',
 };
-const BUTTONS = [{ action: 'horn', label: 'HORN' }, { action: 'interact', label: 'EXIT' }, { action: 'jump', label: 'DRIFT' }];
-const TIP_TOUCH = 'Stick drives (push far to open it up) · HORN · DRIFT · EXIT';
+const BUTTONS = [{ action: 'forward', label: 'GAS' }, { action: 'back', label: 'BRAKE' }, { action: 'horn', label: 'HORN' }, { action: 'jump', label: 'DRIFT' }];
 const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -536,7 +535,7 @@ export async function init(ctx) {
     bp: 0, bpv: 0, br: 0, brv: 0, bb: 0, bbv: 0, shake: 0, ephase: 0, rpm: 600, gear: 0,
     occupied: false, wantExit: false, exitFrame: -1, enterFrame: -1, settle: 0, driven: false, told: false,
     odo: Number(ctx.save.get('wreck:odo', 0)) || 0, lights: 0, brakeL: 0, flagPh: 0, flagSp: 0, sway: 0,
-    puffT: 0, dustT: 0, dustSide: 1, squealT: 0, audioT: 0, panelT: 0, bumpT: 0, still: 0, tipT: 0, saveT: 20,
+    puffT: 0, dustT: 0, dustSide: 1, squealT: 0, audioT: 0, panelT: 0, bumpT: 0, still: 0, saveT: 20,
   };
   const gw = [0, 0, 0, 0], tmp = new THREE.Vector3(), m4 = new THREE.Matrix4(), eul = new THREE.Euler();
   const home = { p: new THREE.Vector3(), yaw: Math.PI / 2, anchored: false };
@@ -950,8 +949,7 @@ export async function init(ctx) {
     if (S.occupied && (S.panelT -= dt) <= 0) {
       S.panelT = 0.25;
       const g = S.vf < -0.3 ? 'R' : GEAR_NAME[S.gear];
-      const tip = ctx.isTouch && !ctx.activity && S.tipT > 0 && S.tipT < 10 ? `<div style="margin-top:6px;line-height:1.45">${TIP_TOUCH}</div>` : '';
-      ctx.ui.panel('wreck', `<div class="rb-k">Ramblin' Wreck</div><b style="font-size:20px">${Math.round(v * 2.237)}</b> mph · ${g} · ${(S.odo / 1609.34).toFixed(1)} mi${tip}`);
+      ctx.ui.panel('wreck', `<div class="rb-k">Ramblin' Wreck</div><b style="font-size:20px">${Math.round(v * 2.237)}</b> mph · ${g} · ${(S.odo / 1609.34).toFixed(1)} mi`, 'rb-veh');
     }
   }
 
@@ -962,7 +960,7 @@ export async function init(ctx) {
     }
     if (input.pressed('horn')) horn();
     sim(dt, true);
-    S.still = Math.abs(S.vf) < 0.3 ? S.still + dt : 0; S.tipT -= dt;
+    S.still = Math.abs(S.vf) < 0.3 ? S.still + dt : 0;
     if ((S.saveT -= dt) <= 0) { S.saveT = 20; ctx.save.set('wreck:odo', Math.round(S.odo)); }   // a closed tab keeps its miles
     if (S.wantExit && Math.abs(S.vf) < 1.2) { S.wantExit = false; getOut(); if (!S.occupied) return; }
     syncAvatar();
@@ -1000,8 +998,8 @@ export async function init(ctx) {
       ctx.emit('ui:buttons', { owner: 'wreck', buttons: BUTTONS });
       door();
       engineStart();
-      if (!S.told) {                         // the first time: a short title, then (once it fades, so the two never overlap
-        S.told = true; S.tipT = 12.5;        // on a phone) the controls in the HUD panel for 10 s, not over the car
+      if (!S.told) {                         // the first time: a short title
+        S.told = true;
         ctx.ui.banner("Ramblin' Wreck", '1930 Ford Model A Sport Coupe', 1800);
       }
     },
@@ -1031,8 +1029,8 @@ export async function init(ctx) {
   // outside. 'Get out' shows only once the car has stood still for a moment; otherwise the prompt is hidden (empty
   // label) so it does not sit over the car, and Q (or EXIT) still pulls over and gets out.
   const standing = () => S.occupied && S.still > 1.5 && ctx.frame !== S.enterFrame;
-  ctx.interact.add({ id: 'wreck:exit', pos: S.pos, r: 4, label: 'Get out', when: () => standing() && !ctx.wreck.noExit, use: getOut });
-  ctx.interact.add({ id: 'wreck:stop', pos: S.pos, r: 4, label: '', when: () => S.occupied && !standing() && !ctx.wreck.noExit, use: getOut });
+  ctx.interact.add({ id: 'wreck:exit', pos: S.pos, r: 4, out: true, label: 'Get out', when: () => standing() && !ctx.wreck.noExit, use: getOut });
+  ctx.interact.add({ id: 'wreck:stop', pos: S.pos, r: 4, out: true, label: '', when: () => S.occupied && !standing() && !ctx.wreck.noExit, use: getOut });
   ctx.on('teleport', () => { if (S.occupied) park(A.pos, A.yaw); });   // rb.tp, map jumps: the car comes along
 
   ctx.wreck = {

@@ -183,11 +183,11 @@ else if (k == 2) {
         V.copy(A0.pos); seat(cab, uTurn.value, A0.pos); win.position.copy(A0.pos);
         A0.yaw = A0.camYaw;
         if (dt > 0) A0.vel.copy(A0.pos).sub(V).divideScalar(dt).clampLength(0, 2);
-        if ((hudT -= dt) < 0) { hudT = 1; ctx.ui.panel('skyview', `<div class="rb-k">SkyView Atlanta</div><b>${Math.max(0, Math.round(A0.pos.y + 1.5 - 34.5))} m</b> up<div style="opacity:.7">${ctx.isTouch ? 'USE button' : 'Q'}: get off</div>`); }
+        if ((hudT -= dt) < 0) { hudT = 1; ctx.ui.panel('skyview', `<div class="rb-k">SkyView Atlanta</div><b>${Math.max(0, Math.round(A0.pos.y + 1.5 - 34.5))} m</b> up<div style="opacity:.7">${ctx.isTouch ? 'EXIT' : 'Q'}: get off</div>`); }
       },
     });
     ctx.interact.add({ id: 'dt_olympic_park:skyview', pos: new THREE.Vector3(gate[0], DECK, gate[1]), r: 3.4, label: 'Ride SkyView', when: () => A0.mode === 'walk' && !ctx.activity, use: () => A0.setMode(K) });
-    ctx.interact.add({ id: 'dt_olympic_park:skyview-off', pos: A0.pos, r: 4, label: 'Get off', when: () => A0.mode === K, use: () => A0.setMode('walk') });
+    ctx.interact.add({ id: 'dt_olympic_park:skyview-off', pos: A0.pos, r: 4, out: true, label: 'Get off', when: () => A0.mode === K, use: () => A0.setMode('walk') });
     ctx.on('modeChange', ({ to }) => { if (to === K) document.querySelector('.rb-strip')?.classList.remove('on'); });   // ui.js shows a car's keys for every veh: mode
     ctx.on('teleport', () => { if (A0.mode === K) { put = false; A0.setMode('walk'); } });
   }

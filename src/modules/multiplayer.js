@@ -106,17 +106,52 @@ export async function init(ctx) {
     .rb-mp form input:focus-visible { outline: 2px solid var(--rb-buzz); outline-offset: 1px; }
     .rb-mp form .rb-btn { min-height: 44px; }
     .rb-mp form :disabled { opacity: .7; cursor: default; }
-    .rb-touchui .rb-mp { --mp-top: 224px; left: calc(10px + var(--sal, 0px)); }
-    .rb-touchui .rb-mp-bar { height: 46px; }   /* its buttons: 44 */
-    .rb-touchui .rb-mp [data-chat] { max-height: calc(100dvh - var(--mp-top) - 66px - var(--sat, 0px) - var(--sab, 0px)); }
+    .rb-mp :is([data-close], [data-peek]) { display: none; }
+    /* Touch: one slim row at the bottom edge. Open, the row becomes the head of a sheet that comes up from below (--kb: the
+       height of the on-screen keyboard, --vvh: what is left above it), with the chat or the party under it. */
+    .rb-touchui .rb-mp { left: var(--te); top: auto; bottom: var(--tb); width: auto; max-width: 178px; }
+    .rb-touchui .rb-mp-bar { display: flex; height: 40px; background: rgba(0,26,50,.6); border-color: rgba(179,163,105,.3); }
+    .rb-touchui .rb-mp .rb-mp-bar .rb-btn { position: relative; min-width: 44px; padding: 0 7px; font-size: 11px; letter-spacing: 0; }
+    .rb-touchui .rb-mp .rb-mp-bar .rb-btn::after { content: ''; position: absolute; inset: -3px 0; background: none; clip-path: none; }   /* 44 px to a finger */
+    .rb-touchui .rb-mp .rb-mp-bar [data-party].new::before { content: ''; position: absolute; right: 2px; top: 5px; width: 7px; height: 7px; background: var(--rb-buzz); clip-path: var(--rb-hexclip); }
+    .rb-touchui .rb-mp [data-toggle]:not([hidden]) + [data-mode] { flex: 0 1 auto; padding-left: 0; }
+    .rb-touchui .rb-mp-bar .unread + [data-mode] [data-online] { display: none; }   /* the row is short: the dot stays */
+    .rb-touchui .rb-mp [data-mode] span { overflow: hidden; text-overflow: ellipsis; }
+    .rb-touchui .rb-mp-dot { margin-right: 5px; }
+    .rb-touchui .rb-mp [data-peek]:not(:empty) { display: block; position: absolute; left: 0; bottom: calc(100% + 10px); width: max-content; max-width: min(300px, 100vw - 2 * var(--te)); padding: 3px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 2px #001; background: rgba(0,26,50,.45); animation: rb-peek 6s both; }
+    @keyframes rb-peek { 80% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+    .rb-touchui .rb-mp .rb-invite { position: fixed; left: 50%; top: calc(var(--tt) + 62px); margin: 0; width: min(300px, 100vw - 2 * var(--te)); transform: translateX(-50%); }
+    .rb-mp-open .rb-root.rb-touchui .rb-mp { left: 0; right: auto; bottom: var(--kb, 0px); display: flex; flex-direction: column; width: max(50vw, 340px); max-width: 520px; max-height: min(62dvh, (var(--vvh, 100dvh) - var(--sat)) * .8);
+      padding: 0 16px max(10px, var(--sab) - var(--kb, 0px)) var(--te); box-sizing: border-box; pointer-events: auto; background: #01203d; border-top: 1px solid var(--rb-gold); animation: rb-up .18s ease-out; }
+    .rb-mp-open .rb-touchui.rb-rm .rb-mp { animation: none; }
+    @keyframes rb-up { from { transform: translateY(100%); } }
+    .rb-mp-open .rb-touchui .rb-mp-bar { flex: none; height: 48px; background: none; border: 0; touch-action: none; }
+    .rb-mp-open .rb-touchui .rb-mp .rb-mp-bar .rb-btn { font-size: 13px; }
+    .rb-mp-open .rb-touchui .rb-mp .rb-mp-bar [aria-expanded="true"] { color: var(--rb-buzz); font-weight: 700; }
+    .rb-mp-open .rb-touchui .rb-mp [data-close] { display: block; position: static; order: 9; flex: none; margin-left: auto; width: 44px; height: 44px; text-align: center; pointer-events: auto; }
+    .rb-mp-open .rb-touchui .rb-mp :is([data-chat], .rb-party):not([hidden]) { flex: 0 1 auto; min-height: 0; max-height: none; margin: 0; padding: 0; background: none; border: 0; }
+    .rb-mp-open .rb-touchui .rb-mp :is([data-chat], .rb-party)::before { display: none; }
+    .rb-mp-open .rb-touchui .rb-mp [data-messages] { flex: 1 1 200px; height: 200px; touch-action: pan-y; overscroll-behavior: contain; }
+    /* a low phone with its keyboard open: no head, the x stands beside Send */
+    .rb-low.rb-mp-open .rb-root.rb-touchui .rb-mp { flex-direction: row-reverse; max-height: calc(var(--vvh) - var(--sat)); padding-top: 6px; }
+    .rb-low.rb-mp-open .rb-touchui .rb-mp-bar { align-self: flex-end; margin-left: 4px; }
+    .rb-low.rb-mp-open .rb-touchui .rb-mp .rb-mp-bar .rb-btn { display: none; }
+    .rb-low.rb-mp-open .rb-touchui .rb-mp :is([data-chat], .rb-party):not([hidden]) { flex: 1 1 0; min-width: 0; }
+    @media (orientation: landscape) { .rb-mp-open .rb-root.rb-touchui .rb-mp:has(.rb-party:not([hidden])) { max-height: calc(min(var(--vvh, 100dvh), 100dvh) - var(--sat) - 8px); } }
+    @media (max-width: 760px) and (orientation: portrait) {
+      .rb-touchui .rb-mp { max-width: calc(100vw - 2 * var(--te) - 110px); }
+      .rb-touchui .rb-mp .rb-mp-bar .rb-btn { padding: 0 10px; font-size: 12px; }
+      .rb-touchui .rb-mp [data-peek]:not(:empty) { bottom: calc(100% + 58px); max-width: calc(100vw - 2 * var(--te) - 90px * var(--k)); }
+      .rb-touchui .rb-mp .rb-invite { top: calc(var(--tt) + 160px); }
+      .rb-mp-open .rb-root.rb-touchui .rb-mp { width: 100vw; max-width: none; }
+    }
     .rb-touchui .rb-mp form input { font-size: 16px; }   /* iOS zooms the page on smaller ones */
     .rb-mp [data-mode]:hover, .rb-mp [data-mode]:focus-visible { color: #fff; }
-    /* landscape phones: straight under the readout, above the thumb's resting height (panels stack below, see style.js) */
-    @media (max-height: 520px) and (orientation: landscape) {
-      .rb-touchui .rb-mp { --mp-top: 126px; }
-      .rb-mp [data-messages] { flex-basis: 64px; }
-      .rb-mp-open #credit { display: none; }
-    }`;
+    /* touch: the notice floats over the row, where a new message shows as well */
+    .rb-touchui .rb-mp-room:not([hidden]) { position: absolute; left: 0; bottom: calc(100% + 10px); height: 44px; background: var(--rb-plate); border: 1px solid rgba(179,163,105,.45); }
+    .rb-touchui .rb-mp:has(.rb-mp-room:not([hidden])) [data-peek] { visibility: hidden; }
+    @media (max-width: 760px) and (orientation: portrait) { .rb-touchui .rb-mp-room:not([hidden]) { bottom: calc(100% + 58px); } }
+    `;
   document.head.appendChild(timeStyle);
   const setServerTime = (time) => {
     serverTime = time;
@@ -157,7 +192,8 @@ export async function init(ctx) {
   panel.setAttribute('aria-label', 'Campus chat');
   panel.hidden = true;
   panel.className = 'rb-mp';
-  panel.innerHTML = `<div class="rb-mp-bar"><button class="rb-btn" type="button" data-toggle aria-expanded="false">Chat</button><button class="rb-btn" type="button" data-mode title="Multiplayer or single player"><i class="rb-mp-dot"></i><span data-status></span><span data-online></span></button><span class="rb-mp-room" role="status" hidden></span></div>
+  panel.innerHTML = `<div class="rb-mp-bar"><button class="rb-btn" type="button" data-toggle aria-expanded="false">Chat</button><button class="rb-btn" type="button" data-mode title="Multiplayer or single player"><i class="rb-mp-dot"></i><span data-status></span><span data-online></span></button><span class="rb-mp-room" role="status" hidden></span><button class="rb-x" type="button" data-close aria-label="Close">✕</button></div>
+    <div data-peek aria-hidden="true"></div>
     <div class="rb-panel" data-chat hidden><div data-messages role="log" aria-live="polite"></div>
     <form><input maxlength="240" aria-label="Message" autocomplete="off" enterkeyhint="send"><button class="rb-btn" type="submit">Send</button></form></div>`;
   (document.querySelector('.rb-root') || document.body).appendChild(panel);
@@ -229,9 +265,12 @@ export async function init(ctx) {
       return myName;
     },
   };
-  const toEnd = () => { messages.scrollTop = messages.scrollHeight; };
+  const toEnd = () => { messages.scrollTop = messages.scrollHeight; }, atEnd = () => messages.scrollHeight - messages.scrollTop - messages.clientHeight < 8;
+  let stay = true;   // at the newest line: it stays in view when the keyboard or a turn of the phone makes the list lower
+  messages.addEventListener('scroll', () => { stay = atEnd(); });
+  new ResizeObserver(() => { if (stay) toEnd(); }).observe(messages);
   function addLine(line) {
-    const follow = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 8 && !messages.querySelector('.rb-mp-act');   // not while reading back or muting someone
+    const follow = atEnd() && !messages.querySelector('.rb-mp-act');   // not while reading back or muting someone
     messages.appendChild(line);
     while (messages.childElementCount > 50) messages.firstElementChild.remove();
     if (follow) toEnd();
@@ -295,8 +334,11 @@ export async function init(ctx) {
     toggle.setAttribute('aria-expanded', String(open));
     document.documentElement.classList.toggle('rb-mp-open', open);
     if (open) {
+      ctx.input.letGo();
+      peek.textContent = '';
       unread = 0;
       toggle.textContent = 'Chat';
+      toggle.classList.remove('unread');
       relock = ctx.input.state.locked;
       toEnd();
       (input.disabled ? toggle : input).focus();
@@ -307,6 +349,22 @@ export async function init(ctx) {
     }
   }
   toggle.onclick = () => setChat(chat.hidden);
+  // The touch sheet: the x, a swipe down on its head or a tap on the world closes it, the chat as well as the party.
+  const peek = panel.querySelector('[data-peek]'), bar = panel.querySelector('.rb-mp-bar');
+  const shut = () => { setChat(false); ctx.emit('mp:chat'); };
+  panel.querySelector('[data-close]').onclick = shut;
+  let y0 = null;
+  bar.addEventListener('pointerdown', (e) => { y0 = e.pointerType === 'touch' && document.documentElement.classList.contains('rb-mp-open') ? e.clientY : null; });
+  addEventListener('pointermove', (e) => { if (y0 !== null && e.pointerType === 'touch' && e.clientY - y0 > 48) { y0 = null; shut(); } });
+  for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => { y0 = null; });
+  const vv = window.visualViewport;
+  const keyboard = () => {
+    const s = document.documentElement.style, kb = Math.round(innerHeight - vv.height - vv.offsetTop);
+    s.setProperty('--kb', (vv.scale === 1 && kb > 40 ? kb : 0) + 'px');   // under 40: the browser's own bars
+    s.setProperty('--vvh', Math.round(vv.height) + 'px');
+    document.documentElement.classList.toggle('rb-low', vv.height < 240);
+  };
+  if (vv) { vv.addEventListener('resize', keyboard); vv.addEventListener('scroll', keyboard); keyboard(); }
   // Freeing the mouse for the chat or the party panel is not a pause (main.js listens after this module). A capture asked for
   // before the panel opened arrives after it: free the mouse again. A click on the world goes back to the game.
   document.addEventListener('pointerlockchange', (e) => {
@@ -314,7 +372,7 @@ export async function init(ctx) {
     if (open && locked) { relock = true; ctx.input.exitLock(); }
     if (open || (!locked && panel.contains(document.activeElement))) e.stopImmediatePropagation();
   });
-  ctx.canvas.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') setChat(false); });
+  ctx.canvas.addEventListener('pointerdown', () => setChat(false));
   addEventListener('keydown', (e) => {
     if (e.code !== 'Enter' || e.repeat || !room || ctx.state !== 'play' || panel.hidden || !chat.hidden || /^(INPUT|BUTTON|A)$/.test(e.target.tagName)) return;
     e.preventDefault();
@@ -325,6 +383,7 @@ export async function init(ctx) {
     if (event.target === input || /^(Enter|NumpadEnter|Space|Tab)$/.test(event.code) || (event.code === 'Escape' && !chat.hidden)) event.stopPropagation();
     if (event.code === 'Escape' && !chat.hidden) { setChat(false); event.preventDefault(); }
   });
+  send.onmousedown = (e) => e.preventDefault();   // the focus stays in the text field, and with it the keyboard
   panel.querySelector('form').onsubmit = (event) => {
     event.preventDefault();
     const message = input.value.trim();
@@ -390,10 +449,8 @@ export async function init(ctx) {
       A.yaw = A.camYaw = p.motion.yaw; A.camPitch = -0.18;
       Object.assign(A.cam, { dist: 7.5, height: 2.05, fov: 60, shoulder: 0, follow: true });
       ctx.ui.toast(`Riding with ${nameOf(ride.driver)}`, 2600);
-      ctx.emit('ui:buttons', { owner: 'ride', buttons: [{ action: 'interact', label: 'GET OUT' }, { action: 'jump', hidden: true }] });
     },
     exit() {
-      ctx.emit('ui:buttons', { owner: 'ride', buttons: [] });
       A.vel.set(0, 0, 0);
       if (!ride.place) return;
       const x0 = A.pos.x, y0 = A.pos.y, z0 = A.pos.z, rx = Math.cos(A.yaw), rz = Math.sin(A.yaw), side = ride.seat === 2 ? -1 : 1;
@@ -441,7 +498,7 @@ export async function init(ctx) {
     peer.tag.anchor = 0.5 - 1.15 * (peer.ride.seat - (mine ? 1 : 0));   // names stack over the driver's
   }
   ctx.interact.add({ id: 'mp:ride', pos: car.pos, r: 4.2, get label() { return `Ride with ${nameOf(car.id)}`; }, when: () => A.mode === 'walk' && !!car.id && !ctx.activity, use: getIn });
-  ctx.interact.add({ id: 'mp:leave', pos: A.pos, r: 4, get label() { return Math.abs(peers.get(ride.driver)?.motion.v || 0) < 1 ? 'Get out' : ''; }, when: () => A.mode === 'ride', use: () => getOut() });
+  ctx.interact.add({ id: 'mp:leave', pos: A.pos, r: 4, out: true, get label() { return Math.abs(peers.get(ride.driver)?.motion.v || 0) < 1 ? 'Get out' : ''; }, when: () => A.mode === 'ride', use: () => getOut() });
   ctx.on('teleport', () => { if (A.mode === 'ride') { ride.place = false; A.setMode('walk'); } });
 
   const BUS = 'veh:stinger';   // riding a Stinger or the streetcar: every player sees the same bus in the same place, so only the name is drawn
@@ -690,6 +747,9 @@ export async function init(ctx) {
       if (chat.hidden) {
         unread++;
         toggle.textContent = 'Chat (' + unread + ')';
+        toggle.classList.add('unread');
+        peek.textContent = '';
+        requestAnimationFrame(() => { peek.textContent = nameOf(id) + ': ' + text; });   // empty first: the fade starts again
       }
     });
     room.onMessage('notice', ({ text }) => {   // from the server to this player only: not sent, muted, name refused

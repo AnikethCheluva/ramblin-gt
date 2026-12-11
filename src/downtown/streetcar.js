@@ -375,7 +375,7 @@ export async function build(ctx) {
   }
   let hudT = 0;
   function hud(c) {
-    const key = ctx.isTouch ? 'USE button' : 'Q';
+    const key = ctx.isTouch ? 'EXIT' : 'Q';
     ctx.ui.panel('streetcar', `<div class="rb-k"><span style="display:inline-block;width:9px;height:9px;margin-right:6px;background:${C.blue}"></span>Atlanta Streetcar</div>`
       + `${c.dwell ? `At <b>${esc(stops[c.stop].name)}</b><br>` : ''}Next stop <b>${esc(stops[c.next].name)}</b>${c.dwell ? '' : ` · ${Math.round(c.eta)} s`}`
       + `<div style="opacity:.7">${c.dwell ? `${key}: get off here` : ride.want ? 'Stop requested' : `${key}: get off at the next stop`}</div>`);
@@ -414,8 +414,8 @@ export async function build(ctx) {
   });
   const collideAll = game.collide, riding = () => A.mode === 'streetcar' && ride.car;
   const getOff = () => { if (ride.car?.dwell && ride.car.door > 0.3) A.setMode('walk'); else { ride.want = !ride.want; hudT = 0; } };
-  ctx.interact.add({ id: 'streetcar:off', pos: A.pos, r: 4, label: 'Get off', when: () => riding() && ride.car.dwell, use: getOff });
-  ctx.interact.add({ id: 'streetcar:cord', pos: A.pos, r: 4, label: '', when: () => riding() && !ride.car.dwell, use: getOff });
+  ctx.interact.add({ id: 'streetcar:off', pos: A.pos, r: 4, out: true, label: 'Get off', when: () => riding() && ride.car.dwell, use: getOff });
+  ctx.interact.add({ id: 'streetcar:cord', pos: A.pos, r: 4, out: true, label: '', when: () => riding() && !ride.car.dwell, use: getOff });
   ctx.interact.add({ id: 'streetcar:board', pos: board.pos, r: 4, label: 'Board the Atlanta Streetcar', when: () => A.mode === 'walk' && !!board.car, use: () => { if (board.car) A.setMode('streetcar'); } });
   ctx.on('teleport', () => { if (A.mode === 'streetcar') { ride.place = false; A.setMode('walk'); } });
 

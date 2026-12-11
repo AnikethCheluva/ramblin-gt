@@ -1274,24 +1274,16 @@ ${status ? `<div style="margin-top:3px;font-size:12px;font-weight:600">${status}
   ctx.interact.add({ id: 'dining:supply', pos: tableV, r: 3.0, label: 'Restock', when: () => R.on && R.ammo < AMMO && walking(), use: restock });
   ctx.interact.add({ id: 'dining:menu', pos: tableV, r: 3.0, label: 'Read the sign', when: () => !R.on && walking(), use: () => toast(pick(LINES.brittain), 3600) });
 
-  // The bike during a round, by prompt: the hotbar refuses while an activity runs unless it reads activity.allow (touch has
-  // its BIKE button). 30 m off, so every real prompt wins.
-  const OFF = new THREE.Vector3(), offPos = () => OFF.set(A.pos.x + 30, A.pos.y, A.pos.z), keys = () => !(ctx.isTouch || input.state.touch);
-  ctx.interact.add({ id: 'dining:bike', get pos() { return offPos(); }, r: 31, label: 'Rocket bike to the next zone', when: () => R.on && walking() && keys() && nearestZone(A.pos.x, A.pos.z, 45) < 0, use: () => A.setMode('rocket-bike') });
-  ctx.interact.add({ id: 'dining:off', get pos() { return offPos(); }, r: 31, label: 'Get off the bike', when: () => R.on && A.mode === 'rocket-bike' && keys(), use: () => A.setMode('walk') });
   G.register({
     id: 'dining', title: NAME, pin: `${NAME} · Nav`, x: doors[NAV][0], z: doors[NAV][1], pins: [{ x: doors[WV][0], z: doors[WV][1], pin: `${NAME} · Willage` }], unit: 'hits',
     hint: 'Join at the North Avenue or West Village door',
   });
 
   // ---------------------------------------------------------------- per frame
-  let wasWalking = false;   // last frame: GET OFF is the same button
   function update(dt) {
     const play = ctx.state === 'play';
     if (G.live && R.on) {   // a party's round goes on under your pause menu
       if (G.counting > 0 && R.at) { A.pos.x = R.at.x; A.pos.z = R.at.z; A.vel.set(0, 0, 0); }
-      if (play && wasWalking && walking() && input.pressed('slot1')) A.setMode('rocket-bike');
-      wasWalking = walking();
       if (play && input.pressed('fire')) throwFood();
       if (R.party) together(dt);
       step(dt);

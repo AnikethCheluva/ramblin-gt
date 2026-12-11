@@ -72,8 +72,8 @@ export async function init(ctx) {
 .rb-fg-s { background: #2E8B57; }
 .rb-fg-n { left: 0; width: 100%; border-left: 4px solid #FFD15C; margin-left: -2px; will-change: transform; }
 .rb-fg-t { min-height: 19px; }
-.rb-touchui .rb-fg { bottom: calc(100px + env(safe-area-inset-bottom)); }
-@media (max-height: 520px) and (orientation: landscape) { .rb-touchui .rb-fg { bottom: calc(8px + env(safe-area-inset-bottom)); width: 340px; } }`;
+.rb-touchui .rb-fg { left: calc(var(--te) + 188px); right: calc(var(--te) + 112px); bottom: var(--tb); width: auto; max-width: 400px; margin: 0 auto; padding: 6px 12px; transform: none; font-size: 12px; background: rgba(0,32,60,.75); }
+@media (max-width: 760px) and (orientation: portrait) { .rb-touchui .rb-fg { left: var(--te); right: calc(var(--te) + 92px * var(--k)); bottom: calc(var(--tb) + 56px); margin: 0; } }`;
     document.head.appendChild(css);
     el = document.createElement('div');
     el.className = 'rb-fg'; el.hidden = true; el.setAttribute('role', 'status');
@@ -176,7 +176,7 @@ export async function init(ctx) {
     balls.setColorAt(0, G.get('fg').medal === 3 ? _col.set(look.GT.buzz) : _col.set('#7A3F22'));
     balls.instanceColor.needsUpdate = true;
     ctx.castShadow(balls);
-    ctx.emit('ui:buttons', { owner: 'fg', buttons: [{ action: 'jump', label: 'KICK' }, { action: 'slot1', hidden: true }, { action: 'transform', hidden: true }] });
+    ctx.emit('ui:buttons', { owner: 'fg', buttons: [{ action: 'jump', label: 'KICK' }] });
     tee(1);
     ctx.camOverride = cam; frameCam(0);
     if (ctx.party?.playing) G.countdown(4.2, () => ui.banner('GO!', '', 450), 'Until you miss. Same wind for all.');
