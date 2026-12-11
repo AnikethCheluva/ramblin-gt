@@ -442,8 +442,9 @@ function decode(w, terrain) {
       // Two-way left-turn lane in the middle; turn lanes by OSM ('l|-|tr', left to right, forward and backward); mph.
       turnLane: f.tw ?? !!r.tw, turnF: r.tl || '', turnB: r.tb || '', mph: r.ms || 0,
       // cycle: 1 / 2 a two-way cycle track along the left / right kerb, 3 a protected one-way bike lane at the right kerb.
-      // inL / inR: metres of the carriageway that bike, parking and cycle lanes take on the left / right of the travel lanes.
-      cycle: cy, inL: (bl & 1) * 1.5 + (pk & 1) * 2.2 + (cy === 1 ? CY_W[1] : 0), inR: (bl >> 1) * 1.5 + (pk >> 1) * 2.2 + (cy > 1 ? CY_W[cy] : 0),
+      // medL: metres of hatched paint at the left of a one-way road. inL / inR: metres of the carriageway that bike, parking
+      // and cycle lanes (and that paint) take on the left / right of the travel lanes.
+      cycle: cy, medL: (r.il || 0) * 0.1, inL: (bl & 1) * 1.5 + (pk & 1) * 2.2 + (cy === 1 ? CY_W[1] : 0) + (r.il || 0) * 0.1, inR: (bl >> 1) * 1.5 + (pk >> 1) * 2.2 + (cy > 1 ? CY_W[cy] : 0),
       // Side bits (1 left, 2 right): kerbed bike track, buffered bike lane, sharrows, diagonal parking; bus-only lanes (bit 0 = leftmost).
       track: r.ct || 0, buffer: r.cb || 0, sharrow: r.cs || 0, diagonal: r.pd || 0, busLanes: r.bu || 0,
       signal: !!r.xs, island: !!r.ci, calming: r.tc || '',   // crossings: signalised, refuge island; traffic_calming

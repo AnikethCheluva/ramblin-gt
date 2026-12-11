@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { laneFor, mayGo } from '../src/modules/npcs.js';
+import { laneFor, leftGives, mayGo } from '../src/modules/npcs.js';
 import { oneLine, pavingQuads } from '../src/modules/ground.js';
 
 test('a car takes the nearest lane its turn code allows', () => {
@@ -65,4 +65,11 @@ test('people stand on landmark paving and kerbs, not on benches or water', () =>
   assert.equal(quads(flat(0, 0.15, 0, 4, -4)), 0);   // faces down
   assert.equal(quads(flat(0, 0.02, 0, 4, 4)), 0);   // paint
   assert.equal(quads(flat(0, 0.15, 0, 4, 4), true), 0);   // water
+});
+
+test('of two cars that turn left from opposite sides one waits short of the corner', () => {
+  assert.ok(leftGives(20, 10, 15, 10, 5, false) && !leftGives(15, 10, 20, 10, 5, true));   // the farther one
+  assert.ok(leftGives(15, 10, 15, 10, 5, false) && !leftGives(15, 10, 15, 10, 5, true));   // as near: one of them
+  assert.ok(leftGives(20, 10, 8, 10, 0, false) && !leftGives(20, 10, 15, 10, 0, false));   // stands in the junction; stands at its light
+  assert.ok(!leftGives(9, 10, 5, 10, 5, false));   // in it already
 });

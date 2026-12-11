@@ -810,7 +810,24 @@ STREET_ID = {
     **{"w" + i: _JUN for i in ("9272944", "1029549928", "750019484", "1118733307", "1029549929", "435349852")},
     "w1534659926": {"s": "asphalt"}, "w1534659927": {"s": "asphalt"},
     "w750019484b": {"_ln": 3, "_li": 3, "_wt": 9}, "w970097385": {"_ln": 3, "_li": 3, "_wt": 9},   # a turn lane before 10th St and Ponce
+    # 14th St since spring 2026: the two-way track behind a concrete kerb on the north side, two lanes west and one east by
+    # the SCC (Urbanize Atlanta, May 2026), one each way and a centre turn lane further on (GDOT's plan)
+    **{"w" + i: {"bl": 0, "cy": 2, "_ln": 3, "_li": 3, "lb": 1, "_wt": 13.4} for i in ("1534518938", "1534518937", "371435845", "1466674243")},
+    "w1566497461": {"bl": 0, "cy": 2, "_ln": 3, "_li": 3, "lb": 0, "tw": 1, "_wt": 13.4},
+    # Hemphill Ave between 14th St and the fork: two lanes each way, the inner one south for left turns (2024 aerial)
+    "w1118916313": {"bl": 0, "_ln": 4, "_li": 2, "_wt": 12, "tb": "l|tr"}, "w295580652": {"tl": "l|tr", "p": [-9304, -13512, -9152, -13165, -9097, -13091, -9045, -13016]},
+    "w112511432": {"p": [-9045, -13016, -9068, -13105, -9087, -13195, -9329, -13811]},   # both halves straight on out of it
+    # Northside Dr southbound below 14th St: two lanes and 3 m of hatched paint at their left (il, dm; 2024 aerial)
+    **{"w" + i: {"_ln": 2, "_li": 2, "_wt": 10.9, "il": 30} for i in ("1256478388", "1052987775", "48663360")},
+    # its walks: 14th St's north one stands 1.1 m back behind a strip of grass, and none cuts across the triangle by Northside Dr
+    "w1213690089": {"p": [-8877, -12873, -8800, -12877, -8442, -12875, -7837, -12874, -7404, -12874], "_wt": 2},
+    "w764131722": {"p": [-9253, -11019, -9243, -11157, -9238, -11300, -9238, -11403, -9242, -11500, -9248, -11623]},   # straight past the McDonald's of 2025
+    "w1207210648": {"p": [-7389, -10970, -7477, -10967, -7874, -10966, -7943, -10966, -8020, -11108, -8027, -11176]},   # along the kerb of Curran St to the end
+    "w1207210647": {"p": [-8027, -11176, -8077, -11209, -8146, -11370]},
+    "w1213690088": {"p": [-7404, -12874, -7324, -12869, -7260, -12864]}, "w1206976615": {"p": [-9242, -12879, -9242, -13200]},
 }
+DROP_ID = {"w1301615882", "w1301615883", "w1213396464"}     # the walk to the door of the McDonald's that burned in 2024
+FROM_ID = {"w1545094352": [-2292, -12806]}      # a way that starts at this point: west of it 14th St has its track inside its kerbs
 if DT:     # Andrew Young Blvd's last block to Spring St as the rest of it; State Farm Dr is a marked street
     # International Plaza: grey concrete walks in a grid, red-brown paving along its east and south sides (aerials)
     STREET_ID.update({**{"w" + i: {"s": "concrete"} for i in ("668112842", "668112844", "668112847", "668112848", "668112849", "668112854", "1292706037",
@@ -1058,7 +1075,10 @@ for key, e in ways.items():
             q[k] = v
             if not v:
                 del q[k]
-        roads.append(q)
+        if q["id"] in FROM_ID:
+            q["p"] = q["p"][next(i for i in range(0, len(q["p"]), 2) if q["p"][i:i + 2] == FROM_ID[q["id"]]):]
+        if q["id"] not in DROP_ID:
+            roads.append(q)
 
 # A way with no lanes tag takes the lane count of a same-named way it continues (the narrowest such neighbour), and one
 # with no cycleway tags the bike lanes both its same-named neighbours have, so a street does not jump in width where
@@ -1139,7 +1159,7 @@ for rd in roads:
             rd[k] = fit_codes(rd[k], m, tw)
 pts = {}
 for rd in roads:
-    if int(rd["id"][1:].split("_")[0].rstrip("b")) not in PATH_ID:
+    if int(rd["id"][1:].split("_")[0].rstrip("b")) not in PATH_ID and rd["id"] not in FROM_ID and "p" not in STREET_ID.get(rd["id"], {}):
         pts.setdefault(rd["id"].split("_")[0].rstrip("b"), set()).update(zip(rd["p"][::2], rd["p"][1::2]))
 for key, e in ways.items():
     for n in e["nodes"] if "w%s" % (key,) in pts else ():

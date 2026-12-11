@@ -558,6 +558,9 @@ export function laneFor(codes, move, k, n) {
   if (coded.length) return coded.reduce((a, j) => (Math.abs(j - k) < Math.abs(a - k) ? j : a));
   return move === 'r' ? 0 : move === 'l' ? n - 1 : k;
 }
+// Two cars that turn left from opposite sides cross each other's way: does this one wait short of the corner? rem, oRem:
+// metres to their corners; hold, oHold: how far from it each is clear of the other's way; first: goes when both are as near.
+export const leftGives = (rem, hold, oRem, oHold, oV, first) => rem > hold && (oRem <= oHold || (oV > 0.5 && (oRem < rem || (oRem === rem && !first))));
 // May a car that has halted at its stop line go? me: { stop (1 minor approach, 2 all-way), wait (s since it halted),
 // arr (when) }. others: the cars at the same junction: { wait, arr } if they face a stop line, inBox if they are in the
 // junction, coming if they are about to enter it without a stop. Whoever waits 10 s goes, so no set of cars locks up.
@@ -735,6 +738,7 @@ function createTraffic(ctx) {
     }
   }
   const turnOf = (c) => (c.path.length ? c.path[0][2] : -1);
+  const edgeDot = (c, o) => ((NX[to(c)] - NX[from(c)]) * (NX[to(o)] - NX[from(o)]) + (NZ[to(c)] - NZ[from(c)]) * (NZ[to(o)] - NZ[from(o)])) / EL[c.e] / EL[o.e];
   // The point t metres along edge e in lane offset off: tp.x, z and the heading (tp.ux, uz).
   const tp = { x: 0, z: 0, ux: 0, uz: 0 };
   function lanePoint(e, dir, t, off) {
@@ -940,6 +944,8 @@ function createTraffic(ctx) {
             const dx = o.x - c.x, dz = o.z - c.z, al = dx * fx + dz * fz, side = dz * fx - dx * fz;
             if (change || (Math.abs(al) < c.half + o.half + 1 && Math.abs(side) < 2.5 && side * want > 0)) { beside = true; if (al > 2 && Math.abs(side) < 5 && side * want > 0) ahead = Math.min(ahead, Math.max(1.5, o.v * 0.8)); }
           }
+          const p = c.path[0], q = o.path[0];
+          if (p?.[3] === 'l' && q?.[3] === 'l' && (NX[to(c)] - NX[to(o)]) ** 2 + (NZ[to(c)] - NZ[to(o)]) ** 2 < 400 && edgeDot(c, o) < -0.7 && leftGives(rem, hw[p[0]] + 3, EL[o.e] - o.t, hw[q[0]] + 3, o.v, i < oi)) tgt = Math.min(tgt, (rem - hw[p[0]] - 3) * 0.9);
           const r = c.half + o.half + 12 + c.v * 2;   // farther off it stands on no point of the way bodyAhead looks at
           const t0 = tgt, s = d2 > r * r ? tgt : bodyAhead(i, c, o.x, o.z, Math.sin(o.yaw), -Math.cos(o.yaw), o.half, CAR_TYPES[o.type].W / 2, tgt);
           const over = s < 0 || Math.sin(o.yaw) * fx - Math.cos(o.yaw) * fz < 0.9;   // not just the car in front in a queue
