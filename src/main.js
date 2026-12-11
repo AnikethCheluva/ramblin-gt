@@ -24,6 +24,7 @@ const $ = (id) => document.getElementById(id);
 // Modules load in this order. Each file exports `async init(ctx)` returning `{ update(dt) }` or nothing.
 const MODULES = [
   ['ui', () => import('./modules/ui.js')],
+  ['welcome', () => import('./modules/welcome.js')],
   ['ground', () => import('./modules/ground.js')],
   ['buildings', () => import('./modules/buildings.js')],
   ['landmarks', null],
@@ -217,7 +218,8 @@ async function main() {
     errors: [],
     suppress: new Set(),
     named: new Set(),   // suppressed ids that keep their OSM name as a place (landmarks with meta.keepNames)
-    treeless: [],
+    // The streetcar's Edgewood and Auburn Avenues east of downtown, laid later (src/downtown/streetcar.js).
+    treeless: [[1400, 2231, 2114, 2252], [1400, 2102, 2108, 2123], [2102, 2102, 2134, 2252]].map(([a, b, c, d]) => Float32Array.of(a, b, c, b, c, d, a, d)),
     activity: null,
     landmarks: new Map(),
     anchors: {},
@@ -376,12 +378,13 @@ async function main() {
     small.push(o);
   });
   function skipSmall() {
+    const lo = ctx.downtown?.shown ? 0.004 : 0.0025;   // downtown's streets have the most to draw
     for (let i = 0; i < small.length; i++) {
       const o = small[i];
       if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();   // a module put another geometry in (trees, when downtown is there)
       ball.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
       const k = ball.radius / ball.center.distanceTo(camera.position);
-      if (k < 0.0025) o.layers.disable(0); else if (k > 0.003) o.layers.enable(0);
+      if (k < lo) o.layers.disable(0); else if (k > lo * 1.2) o.layers.enable(0);
     }
   }
 

@@ -42,14 +42,14 @@ test('addresses and impossible speeds', () => {
   assert.equal(leaps(at(0), at(900), 67), true);
 });
 
-test('rubbish, floods and a broken lobby stop at the one who sends them', async (t) => {
+test('rubbish, floods and a broken world: refused, cut off, opened again', async (t) => {
   await requireFreePorts(port);
-  // One fault of our own, for the test: the second lobby has a timer that throws.
+  // One fault of our own, for the test: chat starts a timer that throws, once somebody says 'boom'.
   const fault = `import { CampusRoom } from ${JSON.stringify(new URL('../server/room.js', import.meta.url).href)};
     const { onCreate } = CampusRoom.prototype;
-    CampusRoom.prototype.onCreate = function (o) { onCreate.call(this, o); if (o.key === 'skiles-walkway') this.onMessage('chat', () => this.clock.setInterval(() => { throw new Error('boom'); }, 1)); };`;
+    CampusRoom.prototype.onCreate = function (o) { onCreate.call(this, o); this.onMessage('boom', () => this.clock.setInterval(() => { throw new Error('boom'); }, 1)); };`;
   const server = spawn(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(fault), 'server/index.js'], {
-    env: { ...process.env, NODE_ENV: 'production', PORT: String(port), LOBBY_SIZE: '4', LOBBY_COUNT: '2', JOINS_BURST: '1000', ADDRESS_PER_SECOND: '20' }, stdio: 'ignore' });
+    env: { ...process.env, NODE_ENV: 'production', PORT: String(port), MAX_PLAYERS: '4', JOINS_BURST: '1000', ADDRESS_PER_SECOND: '20' }, stdio: 'ignore' });
   let gone = null;
   server.once('exit', (code) => { gone = code; });
   t.after(() => server.kill('SIGKILL'));
@@ -72,14 +72,12 @@ test('rubbish, floods and a broken lobby stop at the one who sends them', async 
   for (let i = 0; i < 100; i++) loud.send('chat', 'x'.repeat(3000));   // under the number of messages, over their size
   await until('who sends too much is cut off', () => loud.left);
 
-  await Promise.all([join(lobbies[0].id), join(lobbies[0].id)]);
-  let second;
-  await until('a second lobby', async () => { second = (await (await fetch(address + '/lobbies')).json()).lobbies[1]; return second; });
-  const other = await join(second.id);
-  other.send('chat', 'boom');
-  await until('the broken lobby closes', () => other.left);
-  await until('a new one takes its place', async () => { const list = (await (await fetch(address + '/lobbies')).json()).lobbies; return list[1] && list[1].id !== second.id; });
   assert.equal(good.left, undefined, 'nobody else noticed');
+  good.send('boom');
+  await until('the broken world closes', () => good.left);
+  let world;
+  await until('a new one takes its place', async () => { world = (await (await fetch(address + '/lobbies')).json()).lobbies[0]; return world && world.id !== lobbies[0].id; });
+  const next = await join(world.id);
 
   const answers = await Promise.all(Array.from({ length: 500 }, async (_, i) => (await fetch(address + '/session', { headers: { 'x-forwarded-for': '1.2.3.4' } })).status));
   assert.ok(answers.includes(429) && answers.includes(200));
@@ -88,6 +86,6 @@ test('rubbish, floods and a broken lobby stop at the one who sends them', async 
   server.kill('SIGTERM');
   await until('the server ends', () => gone !== null);
   assert.equal(gone, 0);
-  await until('and says so', () => good.left);
-  assert.equal(good.left, 4001);
+  await until('and says so', () => next.left);
+  assert.equal(next.left, 4001);
 });

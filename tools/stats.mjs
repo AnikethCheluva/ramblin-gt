@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const SERVICE = 'ramblin-multiplayer', PAGE = 100, WEEK = 7 * 864e5;
-export const COLUMNS = ['t', 'online', 'solo', 'opens', 'joins', 'refused', 'left', 'played', 'peak', 'browsers', 'mb', 'cpu', 'lag', 'lobbies'];
+export const COLUMNS = ['t', 'online', 'solo', 'opens', 'joins', 'refused', 'left', 'played', 'peak', 'browsers', 'mb', 'cpu', 'lag', 'shut'];
 
 // `render logs --output json` prints one indented object after another, without commas or a list around them.
 export function parseLog(text) {
@@ -22,8 +22,7 @@ export function toCells(message) {
   let row;
   try { row = JSON.parse(message.slice(8)); } catch { return null; }
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(row.t) || !Number.isFinite(row.online)) return null;
-  const lobbies = Object.entries(row.lobbies || {}).map(([key, n]) => `${key.replace(/[^\w-]/g, '')}:${+n}`).join(' ');
-  return COLUMNS.map((key) => key === 't' ? row.t : key === 'lobbies' ? lobbies : Number.isFinite(row[key]) ? String(row[key]) : '');   // empty: not measured
+  return COLUMNS.map((key) => key === 't' ? row.t : key === 'shut' ? String(row.shut || '').replace(/\W/g, '') : Number.isFinite(row[key]) ? String(row[key]) : '');   // empty: not measured
 }
 
 export function summary(lines) {
@@ -34,7 +33,7 @@ export function summary(lines) {
     (days.get(day) || days.set(day, []).get(day)).push(line);
   }
   const sum = (list, key) => list.reduce((s, line) => s + at(line, key), 0), max = (list, key) => Math.max(...list.map((line) => at(line, key)));
-  const head = ['Day (Atlanta)', 'most multi', 'most single', 'asked for lobby', 'joins', 'refused', 'average visit', 'MB out'];
+  const head = ['Day (Atlanta)', 'most multi', 'most single', 'asked for room', 'joins', 'refused', 'average visit', 'MB out'];
   const table = [...days].slice(-14).map(([day, l]) => [day, max(l, 'online'), max(l, 'solo'), sum(l, 'opens'), sum(l, 'joins'), sum(l, 'refused'),
     sum(l, 'left') ? (sum(l, 'played') / sum(l, 'left') / 60).toFixed(1) + ' min' : 'no data', sum(l, 'mb').toFixed(1)]);
   const wide = head.map((h, i) => Math.max(h.length, ...table.map((r) => String(r[i]).length)));

@@ -675,11 +675,10 @@ bool chOn(float code, vec4 s0, float s4) {
       bikeSpeed = 0; bikeVy = 0; A.grounded = true; bike.visible = true; exhaust.visible = false; bikeRider.setLook(A.look);
       bike.position.copy(A.pos); bike.rotation.set(0, -A.yaw, 0);
       Object.assign(A.cam, { dist: 4.5, height: 1.5, fov: 65, shoulder: 0, follow: true });
-      ctx.emit('ui:buttons', { owner: 'bike', buttons: [{ action: 'slot1', label: 'GET OFF' }, { action: 'sprint', label: 'BOOST' }] });
+      ctx.emit('ui:buttons', { owner: 'bike', buttons: [{ action: 'forward', label: 'GAS' }, { action: 'back', label: 'BRAKE' }, { action: 'sprint', label: 'BOOST' }] });
     },
     exit() { bike.visible = false; bikeSpeed = 0; A.vel.set(0, 0, 0); ctx.emit('ui:buttons', { owner: 'bike', buttons: [] }); },
     update(dt) {
-      if (input.pressed('slot1')) { A.setMode('walk'); return; }
       const m = input.move, boosting = input.held('sprint') && m.y > 0.05;
       const max = boosting ? 36 : 10;
       exhaust.visible = boosting;
@@ -707,18 +706,15 @@ bool chOn(float code, vec4 s0, float s4) {
       bikeRider.object.position.set(0, 0.9 - bikeRider.pelvisY, 0.15);
     },
   });
-  const BUTTONS = [{ action: 'jump', label: 'JUMP' }, { action: 'slot1', label: 'BIKE' }];
   A.modes.set('walk', {
     label: 'Walk',
     enter() {
       Object.assign(A.cam, WALK_CAM); A.object.visible = true; A.vel.set(0, 0, 0); A.grounded = false;
-      ctx.emit('ui:buttons', { owner: 'player', buttons: BUTTONS });
     },
-    exit() { A.object.visible = false; ctx.emit('ui:buttons', { owner: 'player', buttons: [] }); },
-    update(dt) { if (input.pressed('slot1') && !ctx.activity) { A.setMode('rocket-bike'); return; } walkUpdate(dt); },
+    exit() { A.object.visible = false; },
+    update: walkUpdate,
   });
   ctx.on('modeChange', ({ to }) => { A.object.visible = to === 'walk'; });
-  if (A.mode === 'walk') ctx.emit('ui:buttons', { owner: 'player', buttons: BUTTONS });
 
   // ---------------------------------------------- footsteps (quiet, synthesised)
   // [filter, Hz, seconds, gain, attack, heel thump] by what is underfoot (ctx.ground.coverAt)

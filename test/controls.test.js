@@ -14,7 +14,7 @@ test('every row names real keys, and no key means two things at once', () => {
     assert.equal(new Set(caps(mode)).size, rows.length, mode);
     if (mode !== 'any') assert.ok(rows.length >= 3 && rows.length <= 8 && caps(mode).includes('C') && rows.every((r) => r[1]), mode);
   }
-  assert.deepEqual(caps('walk'), ['WASD', 'Shift', 'Space', 'Q', 'C', 'B', 'E', 'M']);
+  assert.deepEqual(caps('walk'), ['WASD', 'Shift', 'Space', 'Q', 'C', 'E', 'M']);
   assert.deepEqual(keysOf([['chat']]), ['C', 'Enter']);
   assert.ok(!Object.keys(KEYMAP).some((c) => c.startsWith('Control')), 'Ctrl+W closes the tab');
 });

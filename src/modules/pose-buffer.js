@@ -2,7 +2,7 @@ import { LATE, RANGE } from '../../server/wire.js';
 
 // Render behind incoming samples, so that there is always a newer one to move towards: 170 ms when all poses come (an older
 // server); with the compact stream by distance, since far players come seldom. Grows before the poses get rarer there.
-const STEPS = [[0, LATE[0]], [RANGE[0] - 30, LATE[0]], [RANGE[0], LATE[1]], [RANGE[1] * 0.55, LATE[1]], [RANGE[1], LATE[2]]];   // m, ms
+const STEPS = [[0, LATE[0]], [RANGE[0] - 30, LATE[0]], [RANGE[0], LATE[2]], [RANGE[1] * 0.55, LATE[2]], [RANGE[1], LATE[3]]];   // m, ms
 export function lateAt(d) {
   let i = 1;
   while (i < STEPS.length - 1 && d > STEPS[i][0]) i++;
@@ -25,7 +25,7 @@ export class PoseBuffer {
     const late = Math.max(pose.late || 0, last?.late || 0);
     if (pose.teleport) this.samples.length = 0;
     // Who stands still sends nothing: they set off one interval ago, not at their last pose.
-    else if (last && late > LATE[0] && now - last.time > late * 1.5) this.samples.push({ ...last, time: now - late + 150 });
+    else if (last && late > LATE[0] && now - last.time > late * 1.5) this.samples.push({ ...last, time: now - Math.max(67, pose.late - 150) });
     this.samples.push({ ...pose, time: now });
     if (this.samples.length > 48) this.samples.shift();   // 15 a second, 2 s late at most
     return true;

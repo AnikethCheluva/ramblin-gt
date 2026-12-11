@@ -25,7 +25,7 @@ export default async function build({ p, kit, pause, ...S }) {
 
   // ---------------------------------------------------------------- tracks, platform, walls
   for (const s of [-1, 1]) p.tracks(s < 0 ? -W : 3.9, s < 0 ? -3.9 : W, [s * 5.8], { color: '#26231F' });
-  p.platform(-4.14, 4.14, [-4.14, 4.14], { color: floor, warn: '#B9BBB6', pale: '#9B9484' });
+  p.platform(-4.14, 4.14, [-4.14, 4.14], { color: floor, kind: 'slab', warn: '#B9BBB6', pale: '#9B9484' });
   for (const s of [-1, 1]) p.endWall(s, -W, W, [-5.8, 5.8], T + 0.2, dim, 'boards');
   await pause();
   wx(W, -END, END, BED, T + 0.2, -1, dim, 'boards', { ao: [0.6, 1] });
@@ -52,11 +52,11 @@ export default async function build({ p, kit, pause, ...S }) {
     for (const [a, b] of [[-END, H0], [H1, END]]) p.soffit(min(s * IN, s * W), a, max(s * IN, s * W), b, T + 0.2, '#24231F');
     wx(s * IN, -END, END, T - 0.12, s * 1 && G, s, '#5C574D', 'plain', { ...open, ao: [1, 1] });
     p.flat(min(s * (IN - 0.35), s * IN), -END, max(s * (IN - 0.35), s * IN), END, T - 0.12, false, '#4C4840');
-    for (let z = -86; z < 90; z += 6.9) if (z > H0 && z < H1) kit.box(s * (IN + W) / 2, T + 0.1, z, W - IN, 0.75, 0.45, '#6E685C', { shade: false, bottom: true });   // beams across the slot
+    for (let z = -86; z < 90; z += 6.9) if (z > H0 && z < H1) kit.box(s * (IN + W) / 2, T + 0.08, z, W - IN, 0.75, 0.45, '#6E685C', { shade: false, bottom: true });   // beams across the slot
     kit.ceiling(s * IN, -END, s * W, END, T + 0.2);
   }
   const clear = (x, z) => !holes.some(([a, b, c, d]) => x > a - 0.8 && x < c + 0.8 && z > b - 0.3 && z < d + 0.3);
-  for (let z = -89, i = 0; z < 90; z += 1.75, i++) for (const x of i % 2 ? [-3.75, -1.25, 1.25, 3.75] : []) if (clear(x, z)) tubes(x, z, T - 0.05);
+  for (let z = -89, i = 0; z < 90; z += 1.75, i++) for (const x of i % 2 ? [-3.75, -1.25, 1.25, 3.75] : []) if (clear(x, z)) tubes(x, z, T - 0.07);
   for (const x of [-2.5, 2.5]) for (const [a, b] of [[-END, -15.2], [-5.2, 3.8], [13, 35.2], [45.4, END]]) kit.box(x, T - 0.16, (a + b) / 2, 0.12, 0.14, b - a, '#1A1A1B', { shade: false, bottom: true });   // conduits
   await pause();
 
@@ -78,9 +78,9 @@ export default async function build({ p, kit, pause, ...S }) {
   };
   for (const [x0, x1, f, t, mid, ...parts] of BANKS) {
     const s = Math.sign(t - f), len = abs(t - f), yaw = s > 0 ? PI : 0;
-    for (const [k, x, w] of parts) k === 'e' ? p.flight(x, f, 0, G, yaw, { len, w, rise: 0.2, color: '#4A4C4F', riser: '#36383A', lanes: 1, cheeks: [-1, 1], cheek: '#33363A', hp: 0.85, t: 0.3, rail: '#191B1D' }) /* an escalator with dark sides */ : p.flight(x, f, 0, G, yaw, { len, w, color: '#9E9C94', tube: steel });
+    for (const [k, x, w] of parts) k === 'e' ? p.escalator(x, f, 0, G, yaw, { len, w, cheek: '#33363A' }) : p.flight(x, f, 0, G, yaw, { len, w, color: '#9E9C94', tube: steel });
     cheek(x0 + 0.13, f, t, 0, G, 0.26, 2, [-1]); cheek(x1 - 0.13, f, t, 0, G, 0.26, 2, [1]); for (const x of mid) cheek(x, f, t, 0, G, 0.36);
-    wz(t, x0, x1, 0, T + 0.2, s, conc); joints('z', t, x0, x1, 0, T, s);                          // closed behind
+    wz(t + s * 0.02, x0, x1, 0, T + 0.2, s, conc); joints('z', t + s * 0.02, x0, x1, 0, T, s);                          // closed behind
     p.rimWalls(x0, min(f, t), x1, max(f, t), T, G - 0.5, conc, undefined, open);
   }
   await pause();
@@ -126,10 +126,10 @@ export default async function build({ p, kit, pause, ...S }) {
   await pause();
 
   // ---------------------------------------------------------------- the fare hall
-  p.deck(-IN, H0, IN, H1, G, { color: paver, kind: 'tile', under: null, rim: conc, holes });
+  p.deck(-IN, H0, IN, H1, G, { color: paver, kind: 'slab', under: null, rim: conc, holes });
   const west = [-18.4, 4], eastw = [-11.2, 0.4];                  // where the floor runs on over the tracks, to the gates on both sides
   for (const [s, [a, b]] of [[1, west], [-1, eastw]]) {
-    p.deck(min(s * IN, s * W), a, max(s * IN, s * W), b, G, { color: paver, kind: 'tile', under: '#3B3833' });
+    p.deck(min(s * IN, s * W), a, max(s * IN, s * W), b, G, { color: paver, kind: 'slab', under: '#3B3833' });
     wz(a, min(s * IN, s * W), max(s * IN, s * W), G - 0.5, G, -1, conc, 'plain', open); wz(b, min(s * IN, s * W), max(s * IN, s * W), G - 0.5, G, 1, conc, 'plain', open);
     rail(s * IN, H0, s * IN, a); rail(s * IN, b, s * IN, H1); rail(s * IN, a, s * W, a); rail(s * IN, b, s * W, b);
   }
@@ -180,7 +180,7 @@ export default async function build({ p, kit, pause, ...S }) {
 
   // ---------------------------------------------------------------- the house on West Peachtree Street
   const X1 = 16, Z0 = -18, Z1 = 4, HW = 3.6;
-  p.deck(W, Z0, X1, Z1, G, { color: paver, kind: 'tile', under: null });
+  p.deck(W, Z0, X1, Z1, G, { color: paver, kind: 'slab', under: null });
   p.soffit(W, Z0, X1, Z1, G + HW, '#4A463E'); for (let z = Z0 + 1.2; z < Z1; z += 2.4) kit.box((W + X1) / 2, G + HW - 0.5, z, X1 - W, 0.5, 0.26, '#7C766A', { shade: false, top: false, bottom: true });
   for (const z of [-15, -10.2, -3, 1.8]) p.disc(12, G + HW - 0.05, z, 0.22, lamp);
   wx(X1, Z0, Z1, G, G + HW, -1); wz(Z0, W, X1, G, G + HW, 1); wz(Z1, W, X1, G, G + HW, -1); wx(W, Z0, Z1, G, G + HW, 1, conc, 'boards', { gap: [[-17.6, 3.2, G, G + 3.3]] });
@@ -192,12 +192,12 @@ export default async function build({ p, kit, pause, ...S }) {
 
   // ---------------------------------------------------------------- east: gates, the low passage, up to the buses
   const E = -34.6, EZ = [-10.6, -0.2], CH = 2.9, WELL = [-33.4, -19.9, -28.2, -10.6];
-  p.deck(E, EZ[0], -W, EZ[1], G, { color: paver, kind: 'tile', under: null });
+  p.deck(E, EZ[0], -W, EZ[1], G, { color: paver, kind: 'slab', under: null });
   p.soffit(E, EZ[0], -W, EZ[1], G + CH, '#2C2A26');
   for (let x = E + 0.8; x < -W; x += 1.6) kit.box(x, G + CH - 0.3, (EZ[0] + EZ[1]) / 2, 0.22, 0.3, EZ[1] - EZ[0], '#5F594E', { shade: false, top: false, bottom: true });
   for (let x = E + 2.4; x < -W; x += 3.2) for (const z of [-8, -2.8]) p.disc(x, G + CH - 0.06, z, 0.2, lamp);
-  wz(EZ[1], E, -W, G, G + CH, -1, tilew, 'tile'); wz(EZ[0], E, -W, G, G + CH, 1, tilew, 'tile', { gap: [[WELL[0], WELL[2], G, G + CH]] }); wx(E, ...EZ, G, G + CH, 1, pale, 'plain'); wx(-W, ...EZ, G, G + CH, -1, tilew, 'tile', { gap: [[...EZ, G, G + CH]] });
-  for (const z of EZ) kit.cyl(E + 0.35, G, z + (z < -5 ? 0.35 : -0.35), 0.8, CH, tilew, { sides: 16, open: true, kind: 'tile', solid: true, walk: false });   // rounded corners
+  wz(EZ[1], E, -W, G, G + CH, -1, tilew, 'glaze'); wz(EZ[0], E, -W, G, G + CH, 1, tilew, 'glaze', { gap: [[WELL[0], WELL[2], G, G + CH]] }); wx(E, ...EZ, G, G + CH, 1, pale, 'plain'); wx(-W, ...EZ, G, G + CH, -1, tilew, 'glaze', { gap: [[...EZ, G, G + CH]] });
+  for (const z of EZ) kit.cyl(E + 0.35, G, z + (z < -5 ? 0.35 : -0.35), 0.8, CH, tilew, { sides: 16, open: true, kind: 'glaze', solid: true, walk: false });   // rounded corners
   figures(p, (u, t, d) => [E + 0.02 + d, G + t, EZ[1] - 0.95 - u], 8.5, CH - 0.35);
   p.gates(-9.9, -5.4, 6, PI, G); p.fence(-9.9, EZ[0], -9.9, -9.46, G); p.fence(-9.9, -1.34, -9.9, EZ[1], G);
   brown('EXIT  Buses', -8.6, -5.4, L); brown('EXIT  Buses', E + 1.2, -5.4, L); brown('↑  All Trains', -13, -5.4, R);
@@ -208,7 +208,8 @@ export default async function build({ p, kit, pause, ...S }) {
     const [a, t, b, f] = WELL, len = f - t;
     p.flight(-29.4, f, G, B, 0, { len, w: 2.1, color: '#9E9C94', tube: steel }); p.escalator(-32.2, f, G, B, 0, { len, w: 1.1 });
     cheek(-30.8, f, t, G, B, 0.7, 0.3);
-    for (const [x, d] of [[a, 1], [b, -1]]) { wx(x, t, f, G, B, d, tilew, 'tile'); C.box(x - d * 1.6, (t + f) / 2, 3, len + 2, { y: G - 1, h: B - G + 0.9, walk: false }); } wz(t, a, b, G, B - 0.4, 1, conc); wz(f, a, b, G + CH, B, -1, conc, 'plain', open);
+    for (const [x, d] of [[a, 1], [b, -1]]) { wx(x, t, f, G, B - 0.5, d, tilew, 'glaze'); C.box(x - d * 1.6, (t + f) / 2, 3, len + 2, { y: G - 1, h: B - G + 0.9, walk: false }); } wz(t, a, b, G, B - 0.5, 1, conc); wz(f, a, b, G + CH, B - 0.5, -1, conc, 'plain', open);
+    p.quad([b, G + 0.2, f + 0.1], [b, B + 0.2, t], [-28.4, B + 0.2, t], [-28.4, G + 0.2, f + 0.1], 'up', conc); p.quad([b, G, f + 0.1], [b, G + 0.2, f + 0.1], [-28.4, G + 0.2, f + 0.1], [-28.4, G, f + 0.1], [-29, G, f + 9], conc);   // the curb between the steps and the wall
     for (const [x, w] of [[a + 0.17, 0.2], [b - 0.1, 0.2], [-31.07, 1.2]]) for (let i = 0; i < 8; i++) C.box(x, f - len * (i + 0.5) / 8, w, len / 8, { y: G, h: (B - G) * (i + 1) / 8 + 1, walk: false });   // the last one fills the slot between escalator and stairs
   }
 
@@ -239,8 +240,8 @@ export default async function build({ p, kit, pause, ...S }) {
   const up = (kind, x, f, t) => { const yaw = t > f ? PI : 0, len = abs(t - f); kind === 'e' ? p.escalator(x, f, B, P, yaw, { len, w: 1.1 }) : p.flight(x, f, B, P, yaw, { len, w: 2.2, color: '#9E9C94', tube: steel }); };
   up('e', -36.6, -21.6, PZ0); cheek(-37.6, -21.6, PZ0, B, P, 0.2, 1); cheek(-35.6, -21.6, PZ0, B, P, 0.2, 1);
   up('s', -29.6, 13.6, PZ1); up('e', -32.2, 13.6, PZ1); for (const x of [-33.3, -31, -28.4]) cheek(x, 13.6, PZ1, B, P, x === -31 ? 0.5 : 0.2, 1);
-  wz(PZ0, -37.7, -35.5, B, CAN, 1, conc); wz(PZ1, -33.4, -28.3, B, CAN, -1, conc);
-  p.deck(PX0, PZ0, PX1, PZ1, P, { color: '#6F5546', kind: 'tile', under: '#8A8478' });
+  wz(PZ0 + 0.02, -37.7, -35.5, B, CAN, 1, conc); wz(PZ1 - 0.02, -33.4, -28.3, B, CAN, -1, conc);
+  p.deck(PX0, PZ0, PX1, PZ1, P, { color: '#6F5546', kind: 'slab', under: null });   // (below it hangs the bus canopy)
   const Y1 = P + PH;
   p.soffit(PX0, PZ0, PX1, PZ1, Y1, '#4A463E'); for (const [a, b, c, d] of canopy) p.soffit(a, b, c, d, Y1, '#4A463E');
   for (let x = PX0 + 1; x < PX1 - 4; x += 2.6) p.bar([x, Y1, PZ0], [x + 3, Y1, PZ1], 0.28, 0.6, '#7C766A');
@@ -267,12 +268,14 @@ function line(p, at, pts, w, color, d = 0.03) {
   p.strip(at, off(w / 2), off(-w / 2), d - 0.01, d, color);
 }
 // Somebody in a long coat standing at x, h tall: a darker shape, its outline, the folds inside it.
-const BODY = [[0, 0.17], [0.16, 0.15], [0.34, 0.11], [0.5, 0.15], [0.62, 0.12], [0.76, 0.16], [0.84, 0.05]];
-function person(p, at, x, y, h, lean, dark, fill, w = 0.026, folds = 1) {
-  const mid = (t) => x + lean * t + 0.03 * h * sin(t * 7 + x * 5), side = (k) => BODY.map(([t, a]) => [mid(t) + k * a * h, y + t * h]), r = h * 0.085, hx = mid(0.9) + lean * 0.1, hy = y + h * 0.92;
+const BODY = [[0, 0.2], [0.24, 0.14], [0.46, 0.1], [0.64, 0.17], [0.78, 0.17], [0.85, 0.05]];
+// up: how far before the others, so that one stands in front of the next.
+function person(p, wall, x, y, h, lean, dark, fill, w = 0.026, folds = 1, up = 0) {
+  const at = (u, t, d) => wall(u, t, d + up), mid = (t) => x + lean * t + 0.03 * h * sin(t * 7 + x * 5), side = (k) => BODY.map(([t, a]) => [mid(t) + k * a * h, y + t * h]), r = h * 0.085, hx = mid(0.9) + lean * 0.1, hy = y + h * 0.92;
   p.strip(at, side(-1), side(1), 0.012, 0.022, fill);
-  for (const k of [-1, 1]) { line(p, at, side(k), w, dark, 0.034); for (let i = 1; i <= folds; i++) line(p, at, side(k * (1 - i / (folds + 0.6))).slice(0, 6), w * 0.8, dark, 0.034); }
-  const o = arcPts(hx, hy, r, 0, 2 * PI, 8); line(p, at, o, w, dark, 0.034); line(p, at, arcPts(hx, hy, r * 1.55, -0.4, PI * 0.95, 3), w * 0.8, dark, 0.034);
+  for (const k of [-1, 1]) { line(p, at, side(k), w, dark, 0.034); for (let i = 1; i <= folds; i++) line(p, at, side(k * (1 - i / (folds + 0.6))).slice(0, 5), w * 0.8, dark, 0.034); }
+  const g = lean < 0 ? -1 : 1, q = (t, a) => [mid(t) + g * a * h, y + t * h]; line(p, at, [q(0.74, 0.12), q(0.56, 0.3), q(0.66, 0.42)], w, dark, 0.038);   // an arm held out
+  const o = arcPts(hx, hy, r, 0, 2 * PI, 8); p.strip(at, o.slice(0, 5), [o[0], ...o.slice(4, 8).reverse()], 0.012, 0.024, fill); line(p, at, o, w, dark, 0.034); line(p, at, arcPts(hx, hy, r * 1.55, -0.4, PI * 0.95, 3), w * 0.8, dark, 0.034);
 }
 // Eight tall panels, w long and h high: wheels over ripples, trains head on, people under rays, beams; pale concrete, a few dull colours.
 function relief(p, at, w, h, rnd) {
@@ -281,7 +284,7 @@ function relief(p, at, w, h, rnd) {
   p.quad(at(0, 0, 0.005), at(w, 0, 0.005), at(w, h, 0.005), at(0, h, 0.005), to(0, 0), '#A3A198');
   line(p, at, [[0, 0], [w, 0], [w, h], [0, h], [0, 0.02]], 0.06, '#4A463C', 0.04);
   for (let i = 1; i < n; i++) line(p, at, [[i * q, 0], [i * q, h]], 0.04, '#4A463C', 0.04);
-  const draw = (...pts) => line(p, at, pts, 0.026, dark), arc = (x, y, r, a, b, m = 5) => line(p, at, arcPts(x, y, r, a, b, m), 0.026, dark);
+  const draw = (...pts) => line(p, at, pts, 0.045, dark), arc = (x, y, r, a, b, m = 5) => line(p, at, arcPts(x, y, r, a, b, m), 0.045, dark);
   for (let i = 0, last = -1; i < n; i++) {
     const c = (i + 0.5) * q, e = q * 0.46; let k = Math.floor(rnd() * 4); if (k === last) k = (k + 1) % 4; last = k;
     if (k === 0) {                                               // wheels with spokes, ripples falling from them
@@ -301,8 +304,8 @@ function relief(p, at, w, h, rnd) {
       for (let j = 0; j < 4; j++) arc(c + e * 0.45, h * 0.56, 0.1 + j * 0.08, -0.5, PI * 1.1, 5);
     }
     for (const x of [i % 2 ? -0.02 : -0.3]) patch(pick(glaze), [c + e * (x - 0.3 * rnd()), 0.06], [c + e * (x + 0.45), 0.06], [c + e * (x + 0.2), h * (0.2 + 0.2 * rnd())], [c + e * (x - 0.2), h * (0.14 + 0.2 * rnd())]);
-    const tall = i % 2 ? [[-0.5, 0.5], [0.48, 0.55]] : [[-0.58, 0.52], [0.02, 0.43], [0.62, 0.5]], lit = Math.floor(rnd() * 4);   // now and then one in a glazed coat
-    tall.forEach(([x, m], k) => person(p, at, c + e * x, 0.07, h * (m + rnd() * 0.06), (rnd() - 0.5) * 0.24, dark, k === lit ? pick(glaze) : pick(fill), 0.032));
+    const tall = [[[-0.46, 0.6], [0.42, 0.46]], [[-0.5, 0.42], [0.08, 0.58], [0.55, 0.36]], [[-0.2, 0.5], [0.3, 0.62]], [[-0.56, 0.56], [0, 0.34], [0.5, 0.52]]][(i + Math.floor(rnd() * 2)) % 4], lit = Math.floor(rnd() * 3);   // of uneven height, one before the other, one in a glazed coat
+    tall.forEach(([x, m], k) => person(p, at, c + e * x, 0.07, h * (m + rnd() * 0.08), (rnd() - 0.5) * 0.5, dark, k === lit ? pick(glaze) : pick(fill), 0.05, 1, k * 0.018));
   }
 }
 // The wall at the end of the passage: five plain panels, a crowd in grooves under a fan of lines.

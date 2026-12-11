@@ -764,6 +764,11 @@ STREET_ID = {
     "w1534659926": {"s": "asphalt"}, "w1534659927": {"s": "asphalt"},
     "w750019484b": {"_ln": 3, "_li": 3, "_wt": 9}, "w970097385": {"_ln": 3, "_li": 3, "_wt": 9},   # a turn lane before 10th St and Ponce
 }
+if DT:     # Andrew Young Blvd's last block to Spring St as the rest of it; State Farm Dr is a marked street
+    # International Plaza: grey concrete walks in a grid, red-brown paving along its east and south sides (aerials)
+    STREET_ID.update({**{"w" + i: {"s": "concrete"} for i in ("668112842", "668112844", "668112847", "668112848", "668112849", "668112854", "1292706037",
+        "1545305917", "1545305919", "1545305921", "1545305923")}, **{"w" + i: {"s": "paving_stones"} for i in ("311534094", "1378133507", "1378133508")}})
+    STREET_ID.update({"w1040543348_1": {"_wt": 9.1, "pk": 2}, "w562444411": {"k": "unclassified"}, "w1545451832": {"k": "unclassified"}})
 SPLIT_ID = {234900122: 91.7, 750019484: -60}   # cut in two this far along (negative: from the end); the second piece is id + "b"
 # A sidewalk redrawn as the shared path GT built in 2024 from the end of the track past Groseclose and the ISyE Annex to
 # Regents Dr (traced from the July 2024 phase plan, about 2 m): its line and width.
@@ -1282,8 +1287,8 @@ if DT:
     for b in list(world["buildings"]):
         e = dict(M["b"].get(b["id"], {}))
         mh = e.get("h")
-        for n, (h, rings) in enumerate(e.pop("st", [])):
-            world["buildings"] += [{"id": "%ss%d%s" % (b["id"], n, i or ""), "r": r, "h": h, "mh": mh, "t": b["t"], "part": 1, "of": b["id"], **({"rc": e["rc"]} if "rc" in e else {})} for i, r in enumerate(rings)]
+        for n, (h, rings, *x) in enumerate(e.pop("st", [])):     # x: the part's own ft, bc, bg
+            world["buildings"] += [{"id": "%ss%d%s" % (b["id"], n, i or ""), "r": r, "h": h, "mh": mh, "t": b["t"], "part": 1, "of": b["id"], **({"rc": e["rc"]} if "rc" in e else {}), **(x[0] if x else {})} for i, r in enumerate(rings)]
             mh = h
         b.update(e)
     for k in ("pois", "props", "stops", "busstops"):

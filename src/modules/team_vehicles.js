@@ -902,7 +902,7 @@ export async function init(ctx) {
     if (A.mode === `veh:${key}`) return;
     if (busy(key)) { ctx.ui.toast(`Finish ${ctx.activity.name} first`); return; }
     if (A.mode.startsWith('veh:')) A.setMode('walk');
-    if (A.mode !== 'walk' && A.mode !== 'rocket-bike') { ctx.ui.toast(A.mode !== 'buzz' ? 'Leave your current vehicle first.' : ctx.isTouch || ctx.input.state.touch ? 'Tap WALK to land first.' : 'Press B to land and return to walking.'); return; }
+    if (A.mode !== 'walk' && A.mode !== 'rocket-bike') { ctx.ui.toast(A.mode !== 'buzz' ? 'Leave your current vehicle first.' : 'Pick Walk in the hotbar to land first.'); return; }
     if (Math.hypot(S.x - A.pos.x, S.z - A.pos.z) > 6) {   // summon: it rolls up where you stand
       collide.remove(`tv:${key}`);
       park(S, A.pos.x, A.pos.z, A.yaw, A.pos.y);
@@ -949,9 +949,9 @@ export async function init(ctx) {
     } else if (exitSpot(S, exitP)) A.setMode('walk');
     else ctx.ui.toast('No room to get out here', 1500);
   }
-  const BUTTONS = [{ action: 'horn', label: 'HORN' }, { action: 'interact', label: 'EXIT' }, { action: 'jump', label: 'DRIFT' }, { action: 'sprint', label: 'BOOST' }];
+  const BUTTONS = [{ action: 'forward', label: 'GAS' }, { action: 'back', label: 'BRAKE' }, { action: 'horn', label: 'HORN' }, { action: 'jump', label: 'DRIFT' }, { action: 'sprint', label: 'BOOST' }];
   const told = new Set(ctx.save.get('teamVehicles:told', []) || []);
-  let panelT = 0, audioT = 0, tipT = 0;
+  let panelT = 0, audioT = 0;
   for (const S of VS) {
     const d = S.d;
     A.modes.set(`veh:${d.key}`, {
@@ -964,8 +964,7 @@ export async function init(ctx) {
         uni.uDrv.value = S.i;
         ctx.emit('ui:buttons', { owner: 'tv', buttons: BUTTONS });
         door(); engineStart(S);
-        tipT = 0;
-        if (!told.has(d.key)) { told.add(d.key); ctx.save.set('teamVehicles:told', [...told]); tipT = 10; ctx.ui.banner(`${d.team}`, d.sub, 1800); }
+        if (!told.has(d.key)) { told.add(d.key); ctx.save.set('teamVehicles:told', [...told]); ctx.ui.banner(`${d.team}`, d.sub, 1800); }
       },
       exit() {
         S.occupied = false; S.wantExit = false; S.exitFrame = ctx.frame; S.settle = 1.5;
@@ -1004,8 +1003,8 @@ export async function init(ctx) {
   // While driving, these are always the nearest prompts (Q never reaches one outside): 'Get out' once stopped, a hidden one
   // that pulls over at speed.
   const standing = () => !!drv && drv.still > 1.5 && ctx.frame !== drv.enterFrame;
-  ctx.interact.add({ id: 'tv:exit', pos: drvPos, r: 4, label: 'Get out', when: () => standing() && !ctx.teamVehicles.noExit, use: getOut });
-  ctx.interact.add({ id: 'tv:stop', pos: drvPos, r: 4, label: '', when: () => !!drv && !standing() && ctx.frame !== drv.enterFrame && !ctx.teamVehicles.noExit, use: getOut });
+  ctx.interact.add({ id: 'tv:exit', pos: drvPos, r: 4, out: true, label: 'Get out', when: () => standing() && !ctx.teamVehicles.noExit, use: getOut });
+  ctx.interact.add({ id: 'tv:stop', pos: drvPos, r: 4, out: true, label: '', when: () => !!drv && !standing() && ctx.frame !== drv.enterFrame && !ctx.teamVehicles.noExit, use: getOut });
   ctx.on('teleport', () => { if (drv) { park(drv, A.pos.x, A.pos.z, A.yaw, A.pos.y); drvPos.copy(drv.pos); } });
   if (!ctx.markers.has('scc')) ctx.markers.set('scc', { x: SCC.x, z: SCC.z, label: 'Student Competition Center', color: '#B3A369', kind: 'pin', range: 600 });
 
@@ -1070,11 +1069,9 @@ export async function init(ctx) {
         const S = drv;
         uni.uLights.value += ((ctx.U.uNight.value > 0.2 ? 1 : 0) - uni.uLights.value) * (1 - Math.exp(-6 * dt));
         uni.uBrake.value += ((S.brake ? 1 : 0) - uni.uBrake.value) * (1 - Math.exp(-14 * dt));
-        tipT -= dt;
         if ((panelT -= dt) <= 0) {
           panelT = 0.25;
-          const tip = ctx.isTouch && !ctx.activity && tipT > 0 ? `<div style="margin-top:6px;line-height:1.45">Stick drives · BOOST · HORN · DRIFT · EXIT</div>` : '';
-          ctx.ui.panel('tv', `<div class="rb-k">${S.d.team}</div><b style="font-size:20px">${Math.round(Math.abs(S.vf) * 2.237)}</b> mph · ${S.d.short}${S.sunMul > 1 ? ' · ☀ sun boost' : ''}${tip}`);
+          ctx.ui.panel('tv', `<div class="rb-k">${S.d.team}</div><b style="font-size:20px">${Math.round(Math.abs(S.vf) * 2.237)}</b> mph · ${S.d.short}${S.sunMul > 1 ? ' · ☀ sun boost' : ''}`, 'rb-veh');
         }
       }
     },

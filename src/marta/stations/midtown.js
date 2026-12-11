@@ -8,7 +8,7 @@ import { TO, R, L, PI, sin, cos, min, max, arcPts, rng } from './common.js';
 const C = 9.4, G = 8, Y = 7, E = 5;                       // middle of the stairs; floor of the hall; ceilings: middle, ends of the platforms
 const XW = 10.6, XR = 12.4, XO = 14.8, XN = 7.9;          // relief wall, recess between the reliefs, outer wall, outer wall of the narrow ends
 const JOG = 4.6, TOP = 7, WELL = 14.2, SLOPE = 16.6, FOOT = 24.2, COL = 24.9, NARROW = 33;   // recess ends; portal of the stair; end of its light well; its wall starts to fall; foot; columns; platform narrows
-const CON = '#9A958A', SMOOTH = '#96918A', RIB = '#837E75', PANEL = '#4E4B45', FLOOR = '#7C7872', TILE = '#DAD6CA', STEEL = '#A9ABAA', DARK = '#1D1F21', ORANGE = '#DB6327', GREY = '#4B5258';
+const CON = '#9A958A', SMOOTH = '#96918A', RIB = '#837E75', PANEL = '#4E4B45', FLOOR = '#787872', TILE = '#DAD6CA', STEEL = '#A9ABAA', DARK = '#1D1F21', ORANGE = '#DB6327', GREY = '#4B5258';
 
 // Where you stand after coming in from the street, in the order of doors.js; yaw = the way you face. The door is in the
 // wall 2.3 m behind that point. The third is the stone house north of 10th St, for southbound trains only.
@@ -27,7 +27,7 @@ export default async function build({ p, kit, pause, ...S }) {
     }
     if (solid) box(a[0] + dx / 2 - n[0] * 0.25, a[1] + dz / 2 - n[2] * 0.25, Math.abs(dx) || 0.5, Math.abs(dz) || 0.5, { y: y0 - 0.3, h: h(0) - y0 + 0.3, walk: false });
   }
-  const tiles = (a, b, to, y0, y1, o) => { if (-(b[1] - a[1]) * (to[0] - a[0]) + (b[0] - a[0]) * (to[1] - a[1]) < 0) [a, b] = [b, a]; p.wall(...a, ...b, y0, y1, TILE, 'tile', { ao: [0.84, 1], ...o }); };
+  const tiles = (a, b, to, y0, y1, o) => { if (-(b[1] - a[1]) * (to[0] - a[0]) + (b[0] - a[0]) * (to[1] - a[1]) < 0) [a, b] = [b, a]; p.wall(...a, ...b, y0, y1, TILE, 'glaze', { ao: [0.84, 1], ...o }); };
   const beam = (x0, x1, z, w, y0, y1, color = SMOOTH) => kit.box((x0 + x1) / 2, y0, z, x1 - x0, y1 - y0, w, color, { shade: false, top: false, bottom: true, ao: [0.94, 0.8] });
   const c = { beam: RIB, panel: PANEL, depth: 0.55, bw: 0.15, lamp: 4.5, r: 0.23, light: '#FFF6E6' };
 
@@ -37,7 +37,8 @@ export default async function build({ p, kit, pause, ...S }) {
     ['EXIT', 0.48, 0.304, { bg: '#F7F2EC', fg: '#D3203F' }], ['10th St, Peachtree Pl', 1.8, 0.4, { bg: GREY }], ['Elevator', 0.5, 0.1, { small: true }], ['Southbound', 1.7, 0.3, old], ['To Five Points ... Airport', 1.7, 0.18, strip], ['All Trains', 2.2, 0.36, { bg: ORANGE }], ['10th St, north side', 1.8, 0.4, { bg: GREY }]]) p.sign(text, 0, -3, 0, 0, w, h, o);
   // ------------------------------------------------------------------ platforms, tracks and the orange rail
   p.tracks(-4.7, 4.7, [-2.75, 2.75]);
-  for (const s of [-1, 1]) p.platform(min(s * 4.41, s * XO), max(s * 4.41, s * XO), [s * 4.41], { color: FLOOR, kind: 'stone', warn: '#CBC8BE', pale: '#A5A096' });
+  for (const s of [-1, 1]) p.platform(min(s * 4.41, s * XO), max(s * 4.41, s * XO), [s * 4.41], { color: FLOOR, kind: 'stone', warn: '#CBC8BE', pale: '#AAAAA5' });
+  for (const s of [-1, 1]) for (let z = -END + 1.5; z < END; z += 3) p.flat(min(s * 5.5, s * XN), z - 0.007, max(s * 5.5, s * XN), z + 0.007, 0.012, true, '#45443F');   // joints of the poured floor
   await pause();
   for (const t of [-1, 1]) for (let u = COL; u < 103; u += 5.5) if (Math.abs(C + t * u) < END - 1) post(0, C + t * u, -1.35, E, 0.78);
   function post(x, z, y0, y1, w, solid) {
@@ -219,8 +220,9 @@ async function northHouse({ p, kit, pause, tiles }) {
   // passage to the lift, and the stair beside it
   const far = [XN - 99, HZ1]; kit.ceiling(XN, HZ0, 17.4, HZ1, 2.7); p.flat(XN, HZ0, 17.4, HZ1, 2.7, false, '#A29A88');
   tiles([XN, HZ0], [17.4, HZ0], [9, 99], 0, 2.9); tiles([9.3, HZ1], [17.4, HZ1], [9, 0], 0, 2.9, { solid: false }); tiles([17.4, HZ0], [17.4, HZ1], far, 0, 2.9);
-  tiles([9.3, HZ1], [9.3, HZ2], far, 0, 7.6, { solid: false }); tiles([9.3, HZ2], [24.2, HZ2], [9, 99], 0, 7.6, { solid: false }); tiles([XN, HZ3], [24.2, HZ3], [9, 0], 0, 7.6);
-  tiles([XN + 0.02, HZ1], [XN + 0.02, HZ3], [99, 70], 2.9, 7.6, { solid: false }); p.flat(XN, HZ1, 9.3, HZ2, 2.9, false, '#A29A88');
+  const under = G - 0.45;                                          // the house's floor begins
+  tiles([9.3, HZ1], [9.3, HZ2], far, 0, under, { solid: false }); tiles([9.3, HZ2], [24.2, HZ2], [9, 99], 0, under, { solid: false }); tiles([XN, HZ2], [9.3, HZ2], [9, 99], 2.9, under, { solid: false }); tiles([XN, HZ3], [24.2, HZ3], [9, 0], 0, under);
+  tiles([XN + 0.04, HZ1], [XN + 0.04, HZ3], [99, 70], 2.9, under, { solid: false }); p.flat(XN, HZ1, 9.3, HZ2, 2.9, false, '#A29A88');
   kit.collider.box((9.3 + 24.2) / 2, (HZ1 + HZ2) / 2, 14.9, HZ2 - HZ1, { y: -0.3, h: 7.9, walk: false });
   p.lift(17.4, 66.8, L, 0); for (const z of [HZ0 - 0.15, HZ3 + 0.15]) kit.box(XN - 0.05, 0, z, 0.14, 3, 0.36, '#B9BBBA', { shade: false }); kit.box(XN - 0.05, 2.86, (HZ0 + HZ3) / 2, 0.14, 0.2, HZ3 - HZ0, '#B9BBBA', { shade: false, bottom: true });
   p.flight(9.2, (HZ2 + HZ3) / 2, 0, G, R, { len: 15, w: HZ3 - HZ2 - 0.04, color: '#8E887C', riser: '#78736A' });

@@ -97,6 +97,7 @@ export async function build(ctx) {
   // ---------------------------------------------------------------- geometry
   function Shape() {
     const p = [], n = [], c = [], s = [], lin = {};
+    let tris = 0;
     const col = (h) => (lin[h] ||= look.linV(h));
     // a quad a b c d, seen counter-clockwise; uv: [u0, v0, u1, v1] over a-b and a-d; door: how far it slides (m, sign: side)
     const quad = (q, h, kind = PAINT, uv = null, door = 0) => {
@@ -118,10 +119,12 @@ export async function build(ctx) {
       const pt = (e, i, j) => [e[0] + u[0] * i + v[0] * j, e[1] + u[1] * i + v[1] * j, e[2] + u[2] * i + v[2] * j];
       for (const [i0, j0, i1, j1] of [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]]) quad(sg > 0 ? [pt(a, i0, j0), pt(a, i1, j1), pt(b, i1, j1), pt(b, i0, j0)] : [pt(a, i1, j1), pt(a, i0, j0), pt(b, i0, j0), pt(b, i1, j1)], h);
     };
-    return { quad, box, rod, get tris() { return p.length / 9; }, done() {
+    return { quad, box, rod, get tris() { return tris; }, done() {
       const g = new THREE.BufferGeometry();
       for (const [k, a, m] of [['position', p, 3], ['normal', n, 3], ['color', c, 3], ['aS', s, 3]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, m));
       g.computeBoundingSphere(); g.computeBoundingBox();
+      tris = p.length / 9;
+      p.length = n.length = c.length = s.length = 0;   // copied; the running cars keep this function's scope alive
       return g;
     } };
   }
@@ -168,6 +171,15 @@ export async function build(ctx) {
     ctx.treeless.push(new Float32Array(q.flatMap((v) => [v[0], v[2]])));   // no lamp, tree or bin in the cars' way
     a = b;
     await rest();
+  }
+  // East of downtown no street is drawn under the track: Edgewood and Auburn Avenues, the track in their right lane.
+  const ROAD = [[-10.2, '#A9A59B'], [-8.2, '#57585B'], [-4.8, '#57585B'], [-1.95, '#C9A23A'], [-1.8, '#57585B'], [-1.4, ''], [1.4, '#57585B'], [4, '#A9A59B'], [6, '']];
+  for (let i = 0, row = null; i <= N; i += 2) {
+    await rest();
+    const on = in2(i) === east;
+    const to = on && ROAD.map(([o]) => { const p = side(i, o, 0); p[1] = clamp(top(p[0], p[2]), Y[at(i)] - 0.8, Y[at(i)] + 0.8) + 0.05; return p; });
+    if (row && to) for (let k = 0; k < ROAD.length - 1; k++) if (ROAD[k][1]) east.quad([row[k], row[k + 1], to[k + 1], to[k]], ROAD[k][1]);
+    row = to;
   }
   // poles on the pavement: the first free place 2.2 to 8 m beside the track, its kerb side first
   const solid = (x, z, y) => { for (const p of game.collide.shapesAt(x, z)) if (p.top > y + 1 && p.bottom < y + 3) return true; return false; };
@@ -367,7 +379,7 @@ export async function build(ctx) {
   }
   let hudT = 0;
   function hud(c) {
-    const key = ctx.isTouch ? 'USE button' : 'Q';
+    const key = ctx.isTouch ? 'EXIT' : 'Q';
     ctx.ui.panel('streetcar', `<div class="rb-k"><span style="display:inline-block;width:9px;height:9px;margin-right:6px;background:${C.blue}"></span>Atlanta Streetcar</div>`
       + `${c.dwell ? `At <b>${esc(stops[c.stop].name)}</b><br>` : ''}Next stop <b>${esc(stops[c.next].name)}</b>${c.dwell ? '' : ` · ${Math.round(c.eta)} s`}`
       + `<div style="opacity:.7">${c.dwell ? `${key}: get off here` : ride.want ? 'Stop requested' : `${key}: get off at the next stop`}</div>`);
@@ -406,8 +418,8 @@ export async function build(ctx) {
   });
   const collideAll = game.collide, riding = () => A.mode === 'streetcar' && ride.car;
   const getOff = () => { if (ride.car?.dwell && ride.car.door > 0.3) A.setMode('walk'); else { ride.want = !ride.want; hudT = 0; } };
-  ctx.interact.add({ id: 'streetcar:off', pos: A.pos, r: 4, label: 'Get off', when: () => riding() && ride.car.dwell, use: getOff });
-  ctx.interact.add({ id: 'streetcar:cord', pos: A.pos, r: 4, label: '', when: () => riding() && !ride.car.dwell, use: getOff });
+  ctx.interact.add({ id: 'streetcar:off', pos: A.pos, r: 4, out: true, label: 'Get off', when: () => riding() && ride.car.dwell, use: getOff });
+  ctx.interact.add({ id: 'streetcar:cord', pos: A.pos, r: 4, out: true, label: '', when: () => riding() && !ride.car.dwell, use: getOff });
   ctx.interact.add({ id: 'streetcar:board', pos: board.pos, r: 4, label: 'Board the Atlanta Streetcar', when: () => A.mode === 'walk' && !!board.car, use: () => { if (board.car) A.setMode('streetcar'); } });
   ctx.on('teleport', () => { if (A.mode === 'streetcar') { ride.place = false; A.setMode('walk'); } });
 
@@ -426,7 +438,16 @@ export async function build(ctx) {
     return true;
   }
   const bodies = list.flatMap((c) => c.half), arr = cars.instanceMatrix.array;
-  let markT = 0;
+  let markT = 0, shown = false;
+  // seconds until each car is at stop s, the next one first; 0 while one stands there
+  const waits = (s, t = now()) => list.map((c) => { const w = ((T[s.i] - (((t - EPOCH - c.late) + (c.k * lap) / CARS) % lap)) % lap + lap) % lap; return w > lap - DWELL ? 0 : w; }).sort((a, b) => a - b);
+  const mins = (w) => (w ? `${Math.ceil(w / 60)} min` : 'now');
+  function arrivals(s, w) {
+    shown = true;
+    const at = (q) => (q ? `${Math.floor(q / 60)}:${String(Math.floor(q % 60)).padStart(2, '0')}` : 'here');
+    ctx.ui.panel('streetcar:stop', `<div class="rb-k"><span style="display:inline-block;width:9px;height:9px;margin-right:6px;background:${C.blue}"></span>Atlanta Streetcar</div><b>${esc(s.name)}</b>`
+      + w.map((q, k) => `<div style="display:flex;justify-content:space-between;gap:12px"><span>${k ? 'Then' : 'Next streetcar'}</span><b>${at(q)}</b></div>`).join(''));
+  }
   function update(dt) {
     const t = now(), cam = camera.position, cw = ctx.state === 'play';
     dt = Math.min(dt, 0.1);
@@ -480,14 +501,16 @@ export async function build(ctx) {
       markT = 0.5;
       let mk = null, d0 = 160;
       if (riding()) { const s = stops[ride.car.next]; mk = { x: s.x, z: s.z, label: `Next stop · ${s.name}`, color: C.blue, kind: 'pin' }; }
-      else if (cw) for (const s of stops) {
+      let here = null;
+      if (!mk && cw) for (const s of stops) {
         const d = Math.hypot(s.x - A.pos.x, s.z - A.pos.z);
-        if (d < d0) { d0 = d; const w3 = Math.min(...list.map((c) => ((T[s.i] - (((t - EPOCH - c.late) + (c.k * lap) / CARS) % lap)) % lap + lap) % lap)); mk = { x: s.x, z: s.z, label: `Streetcar · ${s.name} · ${w3 > lap - DWELL ? 'now' : `${Math.ceil(w3 / 60)} min`}`, color: C.blue, kind: 'pin', range: 160 }; }
+        if (d < d0) { d0 = d; here = s; mk = { x: s.x, z: s.z, label: `Streetcar · ${s.name} · ${mins(waits(s, t)[0])}`, color: C.blue, kind: 'pin', range: 160 }; }
       }
+      if (here && d0 < 60 && !ctx.activity && Math.abs(A.pos.y - here.y) < 8) arrivals(here, waits(here, t)); else if (shown) { shown = false; ctx.ui.panel('streetcar:stop', null); }
       if (mk) ctx.markers.set('streetcar:stop', mk); else ctx.markers.delete('streetcar:stop');
     }
   }
-  const api = game.streetcar = { update, bodies, cars: list, stops, ride, pose, lap, skew: 0, stats: { west: west.tris, east: east.tris, half: B.tris, poles: poles.length } };   // skew: seconds added to the clock (tests)
+  const api = game.streetcar = { update, line: LOOP, waits, mins, bodies, cars: list, stops, ride, pose, lap, skew: 0, stats: { west: west.tris, east: east.tris, half: B.tris, poles: poles.length } };   // skew: seconds added to the clock (tests)
   return group;
 }
 

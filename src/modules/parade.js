@@ -302,7 +302,7 @@ export async function init(ctx) {
     ui.toast('The crowd loves it: +50', 1600);
     rings();
   }
-  let hudT = 0, wasReady = false;
+  let hudT = 0;
   function hud() {
     const g = pr.gap, ok = g >= NEAR && g <= pr.size.far, c = ok ? GT.buzz : '#FF6B5A', sp = Math.round(pr.spirit);
     ui.panel('parade', `<div class="rb-k">Wreck Parade · ${G.fmt(pr.t)}</div><b style="font-size:22px${ok ? '' : ';color:#FF9A8C'}">${g.toFixed(0)} m</b> ${pr.halt > 0 ? `STOP · ${Math.ceil(pr.halt)} s` : g > pr.size.far ? 'slow down' : g < NEAR ? 'move up' : 'good gap'}
@@ -328,8 +328,7 @@ export async function init(ctx) {
 
   return {
     update(dt) {
-      const ready = A.mode === 'wreck' && !ctx.activity && Math.hypot(A.pos.x - START.x, A.pos.z - START.z) < 6;   // on the line Q (touch: START) starts the parade
-      if (ready !== wasReady) { wasReady = ready; ctx.emit('ui:buttons', { owner: 'parade:line', buttons: ready ? [{ action: 'interact', label: 'START' }] : [] }); }
+      const ready = A.mode === 'wreck' && !ctx.activity && Math.hypot(A.pos.x - START.x, A.pos.z - START.z) < 6;   // on the line Q (touch: USE) starts the parade
       R.noExit = ready || pr.on;
       if (!pr.on) {
         if (pr.after > 0 && ctx.state === 'play') { place(dt); cheering(dt); if ((pr.after -= dt) <= 0) clearEntries(); }

@@ -4,9 +4,9 @@ import { spawn } from 'node:child_process';
 import { Client } from '@colyseus/sdk';
 import { requireFreePorts } from './ports.js';
 import { PROTOCOL_VERSION, DAY } from '../server/room.js';
-import { createDecoder, LATE } from '../server/wire.js';
+import { createDecoder, LATE, LOOK_KEYS } from '../server/wire.js';
 
-const port = 28671;
+const port = +process.env.TEST_PORT || 28671;   // another one when two checkouts test at once
 const address = 'http://127.0.0.1:' + port;
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -18,12 +18,12 @@ async function waitForMessage(room, type, trigger) {
   });
 }
 
-const until = async (what, ok) => { for (let i = 0; !ok(); i++) { assert.ok(i < 100, what); await delay(50); } };   // a busy computer takes its time
+const until = async (what, ok) => { for (let i = 0; !await ok(); i++) { assert.ok(i < 100, what); await delay(50); } };   // a busy computer takes its time
 
 test('one shared campus synchronizes poses and chat', async (t) => {
   await requireFreePorts(port);
   const server = spawn(process.execPath, ['server/index.js'], {
-    env: { ...process.env, PORT: String(port), LOBBY_SIZE: '10', LOBBY_COUNT: '2', JOINS_BURST: '1000' },
+    env: { ...process.env, PORT: String(port), MAX_PLAYERS: '20', JOINS_BURST: '1000', CPU_MS: '60000' },
     stdio: 'ignore',
   });
   t.after(() => new Promise((resolve) => { server.once('exit', resolve); server.kill(); }));   // the next run needs its port
@@ -84,7 +84,7 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   const snapshot = await waitForMessage(second, 'snapshot', () => second.send('snapshot'));
   assert.deepEqual(snapshot, [{ id: first.sessionId, ...pose, look }]);
   second.send('snapshot'); second.send('snapshot');
-  const time = await waitForMessage(second, 'time', () => setTimeout(() => second.send('snapshot'), 1010));
+  const time = await waitForMessage(second, 'time', () => setTimeout(() => second.send('snapshot'), 3010));
   assert.equal(time.rate, DAY.rate);
   assert.ok(time.hour >= DAY.start && time.hour < DAY.start + 0.1, 'a fresh server starts at the default hour');
   const vehiclePose = { ...pose, seq: 2, mode: 'veh:solar' };
@@ -178,13 +178,21 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   // Pages with the compact stream (lite) and without it play together, whichever way the poses go.
   const places = (guest) => {   // newest pose per player, as that page sees it
     const at = new Map(), decode = createDecoder();
-    for (const type of ['snapshot', 'joined', 'left', 'chat', 'notice', 'online', 'time', 'look', 'name', 'parties', 'party:go', 'unseat']) guest.onMessage(type, () => {});
+    for (const type of ['snapshot', 'left', 'chat', 'notice', 'online', 'time', 'looks', 'name', 'parties', 'party:go', 'unseat']) guest.onMessage(type, () => {});
     guest.onMessage('p', (bytes) => { for (const p of decode(bytes)) at.set(p.id, p); });
     guest.onMessage('poses', () => assert.fail('the old stream is not for this page'));
     return at;
   };
   const lite = async () => { const guest = await client.joinById(session.roomId, { version: PROTOCOL_VERSION, lite: 1 }); guests.push(guest); const at = places(guest); guest.send('snapshot'); return [guest, at]; };
   const [driver, atDriver] = await lite(), [rider, atRider] = await lite();
+  // Looks go to them as bare values, with the names in one message when they start; to the older pages as before.
+  const values = LOOK_KEYS.map((key) => look[key]);
+  const newLook = waitForMessage(second, 'look', () => {});
+  assert.deepEqual(await waitForMessage(driver, 'looks', () => rider.send('look', look)), [[rider.sessionId, values]]);
+  assert.deepEqual(await newLook, { id: rider.sessionId, look });
+  driver.reconnection.minUptime = 0;
+  const all = await waitForMessage(driver, 'looks', () => driver.connection.close(4010) ?? driver.onReconnect(() => driver.send('snapshot')));
+  assert.deepEqual(all.find(([id]) => id === rider.sessionId), [rider.sessionId, values, '']);
   driver.send('pose', { ...pose, seq: 1, mode: 'wreck' });
   rider.send('pose', { ...pose, seq: 1, x: 8 });
   await until('both see each other', () => atRider.get(driver.sessionId)?.mode === 'wreck' && atRider.get(first.sessionId)?.mode === 'veh:solar' && atDriver.get(rider.sessionId)?.x === 8);
@@ -207,27 +215,26 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   await gone;
   assert.equal((await fetch(address + '/healthz')).status, 200);
 
-  // Two lobbies of ten. When the first is full, new players go to the second; when both are, nobody gets in.
-  const lobbies = async () => (await fetch(address + '/lobbies')).json();
-  const sent = await lobbies();
-  assert.equal(sent.lobbies[0].id, session.roomId);
-  assert.deepEqual(Object.keys(sent.lobbies[0]), ['key', 'name', 'id', 'n', 'max']);
-  const attempts = await Promise.allSettled(Array.from({ length: 60 }, async (_, i) => {
-    const guest = await client.joinById(i % 3 || !sent.lobbies[1] ? session.roomId : sent.lobbies[1].id, { version: PROTOCOL_VERSION, lite: 1 });
+  // A request with a big body, announced or not, is cut off; so is a join of any size beyond a few kB.
+  for (const body of ['x'.repeat(200000), new ReadableStream({ start(c) { for (let i = 0; i < 50; i++) c.enqueue(new Uint8Array(4000)); c.close(); } })]) {
+    await assert.rejects(fetch(address + '/matchmake/reconnect/x', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, duplex: 'half' }));
+  }
+  assert.equal((await fetch(address + '/solo', { method: 'POST' })).status, 204);
+
+  // One world of twenty: when it is full nobody gets in and no second one opens; a departing player frees a place.
+  const ask = async () => (await fetch(address + '/lobbies')).json();
+  const before = await ask();
+  assert.deepEqual([before.open, before.lobbies.length, before.lobbies[0].id], [true, 1, session.roomId]);
+  assert.deepEqual(Object.keys(before.lobbies[0]), ['key', 'name', 'id', 'n', 'max']);
+  const attempts = await Promise.allSettled(Array.from({ length: 40 }, async () => {
+    const guest = await client.joinById(session.roomId, { version: PROTOCOL_VERSION, lite: 1 });
     places(guest); guests.push(guest);
   }));
   assert.ok(attempts.some((a) => a.status === 'rejected' && /full/.test(a.reason.message)));
-  for (let list; (list = (await lobbies())).open;) {
-    const { roomId } = await (await fetch(address + '/session')).json();
-    assert.ok(list.lobbies.every((l) => l.n <= l.max));
-    const guest = await client.joinById(roomId, { version: PROTOCOL_VERSION, lite: 1 });
-    places(guest); guests.push(guest);
-  }
-  const full = await lobbies();
-  assert.deepEqual(full.lobbies.map((l) => [l.n, l.max]), [[10, 10], [10, 10]]);
+  const full = await ask();
+  assert.deepEqual([full.open, full.lobbies.map((l) => [l.n, l.max])], [false, [[20, 20]]]);
   assert.deepEqual(await (await fetch(address + '/session')).json(), { roomId: null, full: true });
   await assert.rejects(client.joinById(session.roomId, { version: PROTOCOL_VERSION }), /full/);
   await guests.pop().leave();
-  for (let attempt = 0; attempt < 40 && !(await lobbies()).open; attempt++) await delay(50);
-  assert.equal((await lobbies()).open, true, 'a departing player frees a place');
+  await until('a place is free', async () => (await ask()).open);
 });

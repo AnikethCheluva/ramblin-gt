@@ -2,7 +2,8 @@
 // research/buzz_traditions.md 1.2): faceted hex compound eyes with a gold rim, a round blunt-jawed head, Buzz Gold fur,
 // a black jersey with one gold hexagon, white gloves, sensor antennae, small white wings with honeycomb veins and a
 // banded abdomen whose stinger glows (1.14).
-//   B / touch BUZZ: a honeycomb shell closes, a gold burst, the Buzz Flip (0.8 s). B again lands and changes back.
+//   The hotbar's Buzz slot: a honeycomb shell closes, a gold burst, the Buzz Flip (0.8 s). Its Walk slot (touch: also EXIT)
+//   lands and changes back.
 //   Flight: camera-relative, banks into turns, pitches with speed (8-16 m/s, sprint 30), Space up, X down.
 //   Low and slow over any walkable top (terrain, roofs, decks) he lands and walks; Space takes off again.
 //   F: stinger dive-dash (streak, 1.2 s cooldown). G: a swarm of 24 small jackets (boids, one instanced call).
@@ -34,9 +35,8 @@ const DASH_T = 0.36, DASH_CD = 1.2;
 const N_PART = 48, N_RING = 24, N_SHELL = 96, N_FX = N_PART + N_RING + N_SHELL, N_SWARM = 24;
 const TN = 96, TRAIL_LIFE = 2, STREAK_LIFE = 0.55;
 const C = { fur: '#EAAA00', jersey: '#16191E', black: '#131211', glove: '#F4F4F2', white: '#F2F2F0', shoe: '#1B1B1C', eye: '#003057', socket: '#0A0C10', wing: '#F1F2F2' };
-const WALK_BTNS = [{ action: 'transform', label: 'BUZZ' }];
-const BUZZ_BTNS = [{ action: 'jump', label: 'UP' }, { action: 'down', label: 'DOWN' }, { action: 'fire', label: 'STING' }, { action: 'ability', label: 'SWARM' }, { action: 'transform', label: 'WALK' }];
-const HELD = ['transform', 'jump', 'down', 'fire', 'ability', 'interact'];
+const BUZZ_BTNS = [{ action: 'jump', label: 'UP' }, { action: 'down', label: 'DOWN' }, { action: 'fire', label: 'STING' }, { action: 'ability', label: 'SWARM' }];
+const HELD = ['jump', 'down', 'fire', 'ability', 'interact'];
 
 const ROT = /* glsl */ `
 mat3 rX(float a) { float c = cos(a), s = sin(a); return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c); }
@@ -739,13 +739,13 @@ export async function init(ctx) {
   // ------------------------------------------------ state
   const F = { state: 'off', gy: 0, yawRate: 0, spd: 0, sE: 0, pitch: 0, roll: 0, flip: 0, bob: 0, flyW: 0, dashW: 0, walkPh: 0, walkSpd: 0,
     dashT: 0, dashCd: 0, wallT: 0, dx: 0, dy: 0, dz: 0, landT: 9, landing: false, autoLand: false, cp0: 0, cpBack: false, flutT: 0, flutNext: 3, wingPh: 0, pulse: 0, bumpCd: 0,
-    hinted: false, perchHint: false, landHints: 0, ms: 0 };
+    perchHint: false, landHints: 0, ms: 0 };
   const xf = { on: false, dir: 0, t: 0, swapped: false, cx: 0, cy: 0, cz: 0, gy: 0 };
   const SPAWN = { x: P.x, z: P.z, yaw: A.yaw };
   const touch = () => ctx.isTouch || input.state.touch;
 
   // touch buttons: a rebuilt button under a finger never sees its pointerup, so wait until nothing is held
-  let pendingBtns = A.mode === 'walk' ? WALK_BTNS : null;
+  let pendingBtns = null;
   function flushButtons() {
     if (!pendingBtns) return;
     for (const a of HELD) if (input.held(a)) return;
@@ -753,7 +753,7 @@ export async function init(ctx) {
     pendingBtns = null;
   }
   ctx.on('modeChange', ({ to }) => {
-    pendingBtns = to === 'walk' ? WALK_BTNS : to === 'buzz' ? BUZZ_BTNS : [];
+    pendingBtns = to === 'buzz' ? BUZZ_BTNS : [];
     if (to === 'buzz' && xf.on && xf.dir > 0 && A.object) A.object.visible = true;   // player.js just hid the walker: the shell closes on it first
   });
   // Customize from pause: the editor shows the walker it edits, not Buzz (the swarm, trail and load hide with him)
@@ -791,27 +791,20 @@ export async function init(ctx) {
       xf.on = false;
       if (xf.dir > 0 && A.mode === 'buzz') {
         F.state = 'fly'; V.set(0, 0.8, 0); F.gy = col.groundAt(P.x, P.z, P.y + 0.3, 0);
-        const tell = touch() && !F.hinted;   // with a keyboard the key strip says it (ui.js)
-        ctx.ui.banner('BUZZ', tell ? 'UP / DOWN climb · STING · SWARM · WALK lands' : '', tell ? 4200 : 1300);
-        F.hinted = true;
+        ctx.ui.banner('BUZZ', '', 1300);
         ctx.emit('buzz:transform', { to: 'buzz' });
       } else if (xf.dir < 0) ctx.emit('buzz:transform', { to: 'walk' });
     }
   }
-  function onTransformKey() {
-    if (xf.on) return;
-    if (A.mode === 'walk') { A.setMode('buzz'); return; }
-    if (A.mode === 'buzz') {
-      if (F.autoLand) { F.autoLand = false; return; }
-      if (carried) autoDrop();
-      if (F.state === 'perch' || P.y - F.gy < 1.6) xfStart(-1);
-      else {
-        F.autoLand = true; F.dashT = 0; F.cp0 = A.camPitch;
-        if (F.landHints++ < 2) ctx.ui.toast(touch() ? 'Landing · tap WALK again to keep flying' : 'Landing · B again to keep flying', 1600);   // learnt fast; on a phone it covers Buzz
-      }
-      return;
+  function changeBack() {   // the hotbar's Walk slot or EXIT (ui.js)
+    if (xf.on || A.mode !== 'buzz') return;
+    if (F.autoLand) { F.autoLand = false; return; }
+    if (carried) autoDrop();
+    if (F.state === 'perch' || P.y - F.gy < 1.6) xfStart(-1);
+    else {
+      F.autoLand = true; F.dashT = 0; F.cp0 = A.camPitch;
+      if (F.landHints++ < 2) ctx.ui.toast(touch() ? 'Landing · tap EXIT again to keep flying' : 'Landing · Walk again to keep flying', 1600);   // learnt fast; on a phone it covers Buzz
     }
-    ctx.ui.transport('buzz');   // straight out of whatever it is (ui.js)
   }
 
   // ------------------------------------------------ movement
@@ -1147,7 +1140,7 @@ export async function init(ctx) {
       const t0 = performance.now(), play = ctx.state === 'play';
       flushButtons();
       if (play) {
-        if (input.pressed('transform')) onTransformKey();
+        if (input.pressed('transform')) changeBack();
         if (A.mode === 'buzz' && !xf.on && input.pressed('ability')) swarmSet(!SW.on);
         if (xf.on) xfTick(dt);
         if (F.dashCd > 0) { F.dashCd -= dt; if (F.dashCd <= 0) F.pulse = 1; }

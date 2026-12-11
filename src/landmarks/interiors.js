@@ -69,6 +69,7 @@ export async function build(ctx) {
       });
     });
   });
+  ctx.anchors.martaDoors = INTERIORS.find((E) => E.key === 'marta').doors;   // downtown lifts some of them to its streets (src/regions/downtown.js)
   const byKey = (k) => INTERIORS.find((E) => E.key === k);
 
   // ------------------------------------------------ building a room (first entry only)

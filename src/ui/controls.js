@@ -14,10 +14,10 @@ const BACK = [['reset'], 'back on course', 'Autocross, Baja, Parade: back on cou
 export const CONTROLS = {
   any: ['Everywhere', [LOOK, USE, MAP, [['scan'], '', 'Tech Scan: names the buildings'], GARAGE, ['1 to 0', '', 'Hotbar: pick a vehicle'], [['logbook'], '', 'Logbook'],
     CHAT, [['party'], '', 'Party: play a game together'], [['reset'], '', 'Hold: back to Tech Green'], PAUSE]],   // on the sheet only
-  walk: ['On foot', [MOVE, RUN, JUMP, USE, CHAT, [['transform'], 'Buzz', 'Become Buzz'], GARAGE, MAP]],
+  walk: ['On foot', [MOVE, RUN, JUMP, USE, CHAT, GARAGE, MAP]],
   room: ['', [MOVE, RUN, JUMP, USE, CHAT, MAP]],
   train: ['', [MOVE, OFF, LOOK, CHAT, MAP]],
-  buzz: ['Buzz', [[WASD, 'fly', 'Fly'], [['jump'], 'up', 'Up'], [['down'], 'down', 'Down'], FAST, CHAT, [['transform'], 'walk', 'Land and walk'], [['fire'], 'sting', 'Sting'], [['ability'], 'swarm', 'Swarm']]],
+  buzz: ['Buzz', [[WASD, 'fly', 'Fly'], [['jump'], 'up', 'Up'], [['down'], 'down', 'Down'], FAST, CHAT, [SLOT, 'walk', 'Land and walk'], [['fire'], 'sting', 'Sting'], [['ability'], 'swarm', 'Swarm']]],
   bike: ['Rocket bike', [[WASD, 'ride', 'Ride'], [['sprint'], 'boost', 'Rocket boost'], [SLOT, 'get off', 'Get off'], CHAT, MAP]],
   trike: ['Trike', [PEDAL, [['sprint'], 'stand up', 'Stand up, for speed'], OFF, CHAT, [['horn'], 'bell', 'Bell'], MAP]],
   drive: ['Cars', [DRIVE, FAST, [['interact'], 'get out', 'Get out'], CHAT, DRIFT, [['horn'], 'horn', 'Horn'], [['reset'], 'home', 'Back to its garage'], MAP]],

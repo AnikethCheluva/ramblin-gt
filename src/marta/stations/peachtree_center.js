@@ -7,7 +7,7 @@ import { rng, PI, sin, min, max, abs, L, R } from './common.js';
 
 const G = 5, W = 7, SPR = 7.3, VW = 2.9;                                        // hall floor; cavern wall; where the vault starts; half a shaft
 const NB = 27, NT = 36, NG = 41.5, NF = 50.5, NR = 77, SB = -38, ST = -47, SF = -50;   // north: foot and top of the bank, end of its landing, balcony front, back of the hall; south: foot, top, balcony front
-const granite = '#3B3C3D', tile = '#A9A8A4', white = '#ECECE7', floor = '#9F9E9B', steel = '#A9ABAA', slate = '#3C444C', conc = '#B4B2A6', lamp = '#FFF6E0', grid = '#A3A29C', dark = '#17171A';
+const granite = '#3B3C3D', tile = '#A9A8A4', white = '#ECECE7', floor = '#7F8080', steel = '#A9ABAA', slate = '#3C444C', conc = '#B4B2A6', lamp = '#FFF6E0', grid = '#A3A29C', dark = '#17171A';
 
 // The four shafts in the order of doors.js: middle, foot, way up along z, length (30 degrees), a stair between two escalators?
 const SHAFTS = [[-16.4, 75.5, 1, 56.5, false], [14.6, 62, 1, 48, true], [-20.7, -103.5, -1, 45, false], [19.6, -124.5, -1, 56.5, true]].map(([x, z, s, len, mid]) => ({ x, z, s, len, mid, top: +(G + len * 0.577).toFixed(2) }));
@@ -19,8 +19,8 @@ export const hall = SHAFTS.map((q) => ({ x: q.x, y: q.top, z: q.z + q.s * (q.len
 export default async function build({ p, kit, pause, ...S }) {
   const C = kit.collider, gl = { y: G, h: 1.1, color: steel, glass: true, tint: '#48555A', post: 1.8 }, open = { solid: false };
   // Upright faces on a plane of one x (z0 < z1) or one z (x0 < x1), looking toward d.
-  const wx = (x, z0, z1, y0, y1, d, c = tile, k = 'tile', o) => (d < 0 ? p.wall(x, z0, x, z1, y0, y1, c, k, d < 0 && o?.gap ? { ...o, open: o.gap.map(([a, b, ...q]) => [a - z0, b - z0, ...q]) } : o) : p.wall(x, z1, x, z0, y0, y1, c, k, o?.gap ? { ...o, open: o.gap.map(([a, b, ...q]) => [z1 - b, z1 - a, ...q]) } : o));
-  const wz = (z, x0, x1, y0, y1, d, c = tile, k = 'tile', o) => (d > 0 ? p.wall(x0, z, x1, z, y0, y1, c, k, o?.gap ? { ...o, open: o.gap.map(([a, b, ...q]) => [a - x0, b - x0, ...q]) } : o) : p.wall(x1, z, x0, z, y0, y1, c, k, o?.gap ? { ...o, open: o.gap.map(([a, b, ...q]) => [x1 - b, x1 - a, ...q]) } : o));
+  const wx = (x, z0, z1, y0, y1, d, c = tile, k = 'glaze', o) => (d < 0 ? p.wall(x, z0, x, z1, y0, y1, c, k, d < 0 && o?.gap ? { ...o, open: o.gap.map(([a, b, ...q]) => [a - z0, b - z0, ...q]) } : o) : p.wall(x, z1, x, z0, y0, y1, c, k, o?.gap ? { ...o, open: o.gap.map(([a, b, ...q]) => [z1 - b, z1 - a, ...q]) } : o));
+  const wz = (z, x0, x1, y0, y1, d, c = tile, k = 'glaze', o) => (d > 0 ? p.wall(x0, z, x1, z, y0, y1, c, k, o?.gap ? { ...o, open: o.gap.map(([a, b, ...q]) => [a - x0, b - x0, ...q]) } : o) : p.wall(x1, z, x0, z, y0, y1, c, k, o?.gap ? { ...o, open: o.gap.map(([a, b, ...q]) => [x1 - b, x1 - a, ...q]) } : o));
   const rail = (ax, az, bx, bz) => kit.railing(ax, az, bx, bz, gl);
   const lamps = (x0, z0, x1, z1, y, n, m) => { for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) p.disc(x0 + (x1 - x0) * (i + 0.5) / n, y, z0 + (z1 - z0) * (j + 0.5) / m, 0.19, lamp); };
   // Round bar between two points of one plane z (or along it).
@@ -40,7 +40,7 @@ export default async function build({ p, kit, pause, ...S }) {
 
   // ---------------------------------------------------------------- tracks, platform, rock
   for (const s of [-1, 1]) p.tracks(s < 0 ? -7.9 : 2.7, s < 0 ? -2.7 : 7.9, [s * 4.65], { color: '#2B2824' });
-  p.platform(-2.99, 2.99, [-2.99, 2.99], { color: floor, kind: 'brick', warn: '#E3C25A', pale: '#A7A298' });
+  p.platform(-2.99, 2.99, [-2.99, 2.99], { color: floor, kind: 'slab', warn: '#E3C25A', pale: '#A7A298' });
   await pause();
   for (const s of [-1, 1]) {
     await rock(p, s, SF, NF, pause);
@@ -91,7 +91,7 @@ export default async function build({ p, kit, pause, ...S }) {
     }
     kit.ceiling(-4, a, 4, b, 8.85);
     for (let z = a + 2; z < b - 1; z += 3.1) for (const x of [-2.75, 2.75]) p.disc(x, 9.13, z, 0.2, lamp);
-    for (let z = a + 4; z < b - 2; z += 7.5) { kit.box(0, 9.2, z, 0.55, 0.14, 0.3, dark, { shade: false, bottom: true }); for (const x of [-1.3, 1.3]) { kit.box(x, 8.1, z + 2 + x, 0.025, 1.2, 0.025, '#C9C9C5', { shade: false, top: false }); kit.box(x, 8, z + 2 + x, 0.12, 0.12, 0.12, '#E8E8E4', { shade: false, bottom: true }); } }
+    for (let z = a + 4; z < b - 2; z += 7.5) { kit.box(0, 9.2, z, 0.55, 0.14, 0.3, dark, { shade: false, bottom: true, top: false }); for (const x of [-1.3, 1.3]) { kit.box(x, 8.1, z + 2 + x, 0.025, 1.2, 0.025, '#C9C9C5', { shade: false, top: false }); kit.box(x, 8, z + 2 + x, 0.12, 0.12, 0.12, '#E8E8E4', { shade: false, bottom: true, top: false }); } }
     await pause();
   }
   for (const [a, b, band] of [[-END, SF, []], [NF, NR, [[56.6, 61.9], [66.3, 72.2]]]]) {                 // over the halls the grid runs from wall to wall, less a plain band where a passage leaves
@@ -104,7 +104,7 @@ export default async function build({ p, kit, pause, ...S }) {
   }
 
   // ---------------------------------------------------------------- decks over the platform
-  const deck = (x0, z0, x1, z1, o) => p.deck(x0, z0, x1, z1, G, { color: floor, kind: 'brick', under: '#8E8C85', t: 0.6, ...o });
+  const deck = (x0, z0, x1, z1, o) => p.deck(x0, z0, x1, z1, G, { color: floor, kind: 'slab', under: '#8E8C85', t: 0.6, ...o });
   const front = (z, x0, x1, d, y = G - 0.7) => wz(z, x0, x1, y, G, d, conc, 'plain', open);
   deck(-W, NF, W, NR); deck(-W, -END, W, SF);
   deck(-5, NT, 1.75, NG, { t: 1.15 }); deck(-5, NG, -1.85, NF, { t: 1.15 }); deck(-1.95, SF, 1.95, ST, { t: 1.15 });   // the landings stand out from the balconies; the north one is joined to its hall by a bridge on the east side
@@ -209,11 +209,11 @@ export default async function build({ p, kit, pause, ...S }) {
     kit.box(x, G + 2.15, z, 1.25, 0.1, 1.6, '#3B2A22', { shade: false, bottom: true });
   }
   for (const s of [-1, 1]) {
-    wx(s * W, NF, NR, G, SPR + 0.1, -s, tile, 'tile', { gap: [s > 0 ? [57, 61.5, G, G + 2.25] : [66.7, 71.8, G, G + 2.25]] });
-    wx(s * W, -END, SF, G, SPR + 0.1, -s, tile, 'tile');
+    wx(s * W, NF, NR, G, SPR + 0.1, -s, tile, 'glaze', { gap: [s > 0 ? [57, 61.5, G, G + 2.25] : [66.7, 71.8, G, G + 2.25]] });
+    wx(s * W, -END, SF, G, SPR + 0.1, -s, tile, 'glaze');
   }
-  wz(-END, -W, W, G, 9.6, 1, tile, 'tile', { gap: [[-3.4, 3.4, G, G + 2.6]] });
-  for (const [x, z, w, d] of [[-3.7, -END + 0.5, 0.6, 1], [3.7, -END + 0.5, 0.6, 1], [W - 0.2, 62, 0.4, 0.9], [-W + 0.2, 66.2, 0.4, 0.9]]) p.post(x, z, w, d, G, G + 2.9 - (abs(x) > 6 ? 0.8 : 0), granite, 'stone');
+  wz(-END, -W, W, G, 9.6, 1, tile, 'glaze', { gap: [[-3.4, 3.4, G, G + 2.6]] });
+  for (const [x, z, w, d] of [[-3.7, -END + 0.485, 0.6, 1.03], [3.7, -END + 0.485, 0.6, 1.03], [W - 0.185, 62, 0.43, 0.9], [-W + 0.185, 66.2, 0.43, 0.9]]) p.post(x, z, w, d, G, G + 2.9 - (abs(x) > 6 ? 0.8 : 0), granite, 'stone');
   for (const [x, z] of [[-4, -72], [-3.6, 64.5]]) {               // information stand
     kit.box(x, G, z, 0.85, 2.05, 0.85, '#4A4D50', { solid: true, walk: false });
     for (const a of [0, R, PI, L]) kit.box(x + sin(a) * 0.43, G + 0.55, z - Math.cos(a) * 0.43, 0.68, 1.1, 0.02, '#E9E2CC', { yaw: a, shade: false });
@@ -225,11 +225,11 @@ export default async function build({ p, kit, pause, ...S }) {
   // ---------------------------------------------------------------- lobbies at the foot of the shafts
   // Since 2026 the tile is painted white in its dark granite frame, and so is the ceiling; plain grey above; round lamps. gaps: { n, s, e, w: [[from, to, height], ...] }, n = the wall at z1.
   const lobby = (x0, z0, x1, z1, h, gaps, n = 2, m = 2) => {
-    p.flat(x0, z0, x1, z1, G, true, floor, 'brick'); C.floor(x0, z0, x1, z1, G, 0.5);
+    p.flat(x0, z0, x1, z1, G, true, floor, 'slab'); C.floor(x0, z0, x1, z1, G, 0.5);
     p.soffit(x0, z0, x1, z1, G + h, '#E0E0DC'); lamps(x0, z0, x1, z1, G + h - 0.02, n, m);
     for (const [k, f] of [['w', (...q) => wx(x1, z0, z1, ...q)], ['e', (...q) => wx(x0, z0, z1, ...q)], ['s', (...q) => wz(z0, x0, x1, ...q)], ['n', (...q) => wz(z1, x0, x1, ...q)]]) {
       const d = k === 'w' || k === 'n' ? -1 : 1, gap = (gaps[k] || []).map(([a, b, t]) => [a, b, G, G + t]);
-      f(G, G + 0.16, d, '#2B2D2F', 'plain', { gap }); f(G + 0.16, G + 1.5, d, white, 'tile', { gap }); f(G + 1.5, G + 1.66, d, '#2B2D2F', 'plain', { gap }); f(G + 1.66, G + h, d, '#A9A8A3', 'plain', { gap });
+      f(G, G + 0.16, d, '#2B2D2F', 'plain', { gap }); f(G + 0.16, G + 1.5, d, white, 'glaze', { gap }); f(G + 1.5, G + 1.66, d, '#2B2D2F', 'plain', { gap }); f(G + 1.66, G + h, d, '#A9A8A3', 'plain', { gap });
     }
   };
   const [NE, NW, SE, SW] = SHAFTS, hole = (q) => [q.x - VW, q.x + VW, 2.7];
@@ -246,12 +246,12 @@ export default async function build({ p, kit, pause, ...S }) {
   // The shape of a shaft from z0 to z1 with its floor rising from y0 to y1: white tile, then pale panels with thin ribs, a line of light each side.
   const barrel = (x, z0, z1, y0, y1) => {
     const q = prof.map(([a, b]) => [x + a, y0 + b]), dy = y1 - y0, to = [x, y0 + 2], n = Math.round(abs(z1 - z0) / 2.8);
-    p.vault(q.slice(0, 2), z0, z1, to, white, 'tile', 0.95, dy); p.vault(q.slice(-2), z0, z1, to, white, 'tile', 0.95, dy); p.vault(q.slice(1, -1), z0, z1, to, '#DEDEDA', undefined, 1, dy);
+    p.vault(q.slice(0, 2), z0, z1, to, white, 'glaze', 0.95, dy); p.vault(q.slice(-2), z0, z1, to, white, 'glaze', 0.95, dy); p.vault(q.slice(1, -1), z0, z1, to, '#DEDEDA', undefined, 1, dy);
     for (let i = 1; i < n; i++) { const t = i / n, a = 0.98; p.vault(prof.slice(1, -1).map(([u, v]) => [x + u * a, y0 + dy * t + 2.2 + (v - 2.2) * a]), z0 + (z1 - z0) * t - 0.04, z0 + (z1 - z0) * t + 0.04, to.map((c, j) => c + j * dy * t), '#A8A8A3'); for (const k of [-1, 1]) { const X = x + k * 2.745, Y = y0 + dy * t + 2.31, Z = z0 + (z1 - z0) * t; p.quad([X, Y - 0.14, Z - 0.03], [X, Y - 0.14, Z + 0.03], [X, Y, Z + 0.03], [X, Y, Z - 0.03], [x, Y, Z], '#55565A'); } }
     for (const k of [-1, 1]) p.bar([x + k * 2.82, y0 + 2.3, z0], [x + k * 2.82, y1 + 2.3, z1], 0.12, 0.12, lamp, 'light');
   };
   { // the long way to Carnegie Way is vaulted like the shaft behind it
-    const x = SW.x; barrel(x, SE.z, SW.z, G, G); p.flat(x - VW, SW.z, x + VW, SE.z, G, true, floor, 'brick'); C.floor(x - VW, SW.z, x + VW, SE.z, G, 0.5); kit.ceiling(x - VW, SW.z, x + VW, SE.z, G + 3.6);
+    const x = SW.x; barrel(x, SE.z, SW.z, G, G); p.flat(x - VW, SW.z, x + VW, SE.z, G, true, floor, 'slab'); C.floor(x - VW, SW.z, x + VW, SE.z, G, 0.5); kit.ceiling(x - VW, SW.z, x + VW, SE.z, G + 3.6);
     for (const k of [-1, 1]) C.box(x + k * (VW + 0.25), (SE.z + SW.z) / 2, 0.5, SE.z - SW.z, { y: G - 0.3, h: 4.5, walk: false });
     back(x, SE.z, -1, G + 2.7);
   }
@@ -275,9 +275,9 @@ export default async function build({ p, kit, pause, ...S }) {
     for (let i = 0; i < 25; i++) { const [a, b] = zz(i * len / 25, (i + 1) * len / 25); kit.ceiling(x - VW, a, x + VW, b, G + dy * i / 25 + 3.8); }
     // the street room: high, white tile up to the ceiling, and you look down through a concrete arch in a dark granite wall
     const [a, b] = zz(len, len + ROOM), B = 4.6, arch = prof.map(([u, v]) => [x + u, top + v]);
-    p.flat(x - B, a, x + B, b, top, true, floor, 'brick'); C.floor(x - B, a, x + B, b, top, 0.5);
+    p.flat(x - B, a, x + B, b, top, true, floor, 'slab'); C.floor(x - B, a, x + B, b, top, 0.5);
     p.soffit(x - B, a, x + B, b, top + H, '#E0E0DC'); lamps(x - B, a, x + B, b, top + H - 0.02, 3, 2);
-    for (const [y0, y1, c, kind] of [[0, 0.16, '#2B2D2F', 'plain'], [0.16, H, white, 'tile']]) {
+    for (const [y0, y1, c, kind] of [[0, 0.16, '#2B2D2F', 'plain'], [0.16, H, white, 'glaze']]) {
       for (const k of [-1, 1]) wx(x + k * B, a, b, top + y0, top + y1, -k, c, kind);
       wz(far, x - B, x + B, top + y0, top + y1, -s, c, kind);
     }

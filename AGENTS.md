@@ -58,7 +58,7 @@ Plain ES modules + three.js r187 (import map: `three`, `three/addons/`). No buil
 | Frame at 2433x1520 on an M1 Pro | 5 ms on a street, 8 ms anywhere | 3.7 to 5.0 ms; the Fox 6.0 ms |
 | GPU buffers / textures | 220 MB / 340 MB | 201 / 324 MB; 229 / 327 MB after a tour of the whole map. A room's sign textures leave the GPU when you leave it |
 | JS heap after a collection (MiB: CDP HeapProfiler.collectGarbage four times, then Runtime.getHeapUsage usedSize / 1048576) / live canvases | 140 MiB / 75 MB | 133 MiB, 140 MiB after a 4.5-minute tour with all six interiors / 57 MB |
-| Download, gzipped | JavaScript up to the first frame 1.35 MB (rooms and MARTA load on the first visit and do not count), data 0.95 MB | 1.302 MB in 116 files up to the first frame (gzip -9) / 0.948 MB |
+| Download, gzipped | JavaScript up to the first frame 1.35 MB (rooms and MARTA load on the first visit and do not count), data 0.95 MB | 1.263 MB in 15 files (gzip -9) / 0.948 MB |
 
 Standard views: spawn by day and night, Tech Tower, street level at (725,755) and (210,268), the Fox
 `cam=1180,50,300,1105,36,225`, `cam=1150,55,600,1050,40,500`, `cam=1300,110,2000,1100,20,1200`, the far west
@@ -78,11 +78,16 @@ How the frame stays inside them (main.js, `src/core/share.js`, `src/core/shadow.
   over 20 m in radius that uses the default depth material into shadow-only meshes by square (190 to 760 m). From then
   on its own mesh casts nothing, so a mesh that moves, hides or changes must be under 20 m in radius, be added to the
   scene outside `build`, or bring its own depth material; `uncastShadow` on a baked mesh does nothing.
-- **First frame.** Everything is drawn once into one pixel behind the loading screen, so nothing uploads while the
-  player looks round. Just before it, normals and colours of landmarks and signals become 16-bit numbers, and after it
-  their sign canvases shrink to 1x1. With cold shaders (a first visit, or a new GPU driver) this frame blocks the page
-  for 5 to 7 s on an M1 Pro at 97%; main.js says so on the loading screen first. A landmark texture is painted
-  once, in `build`; it cannot be repainted later.
+- **Squares.** `src/core/cells.js` cuts every still mesh that reaches across the map into squares of 128 m and draws only
+  those in view, in one call. The shadow map and the squares share `src/core/view.js`.
+- **First frame.** Behind the loading screen `src/core/warm.js` draws everything once into one pixel, a few programs at a
+  time, so nothing uploads while the player looks round and the page stays alive with cold shaders. Just before it,
+  normals and colours of landmarks and signals become 16-bit numbers, and after it their sign canvases shrink to 1x1.
+  A landmark texture is painted once, in `build`; it cannot be repainted later. main.js calls
+  `await breathe()` (`src/core/breathe.js`) between two modules, so one `build` is one pause: keep it short.
+- **Bundles.** `npm run build` packs ten modules or landmarks into a file, in the order of the lists in main.js and
+  `src/landmarks/index.js`: add new ones at the end, so that a release changes few files. What loads later (rooms, MARTA,
+  the multiplayer kit) comes by `import('./x.js')`, with a literal path in single quotes or the build does not find it.
 - **Textures.** A mask of which the shader reads one channel gets `tex.format = THREE.RedFormat` (a quarter of the memory).
 
 ## Coordinates and conventions
@@ -261,8 +266,11 @@ Shared named things. The owner sets them; readers must cope with them missing.
   when yours starts and set it back to `null` when yours ends or is stopped.
 - `ctx.camOverride = { pos, look }` (Vector3s) is a fixed or game camera; `null` gives the view back. `camera.fov` may change
   with it.
-- `ctx.multiplayer` (only where there is a server): `{ name, setName(text), players, net }`. `players` lists the others online as
+- `ctx.multiplayer` (only where there is a server): `{ name, setName(text), players, net, mode }`. `players` lists the others online as
   `{ id, x, y, z, yaw, mode, name }`; `net` sends and receives messages (`send`, `on`), for party.js.
+  There is one shared world, and two ways to play. `mode` is `{ state, online, full, solo, choose(solo), ask() }` with the states
+  of session.js (title, solo, joining, online, lost, alone, old); it emits `mp:mode` when any of it changes, `mp:leave` before the
+  player leaves by choice, and `mp:open` when the pause menu should show the two modes. The save key `solo` is what was played last.
 - Other players are drawn by the module that owns their vehicle. `makeVisual()` returns the object, and its
   `userData.animate(dt, motion, character)` turns wheels, flaps wings and lights flames from the motion multiplayer.js estimates. A new
   vehicle needs both, a mode `veh:<key>`, and its passenger seats in `SEATS` (room.js) and `SEAT_AT` (multiplayer.js).
@@ -278,7 +286,9 @@ Shared named things. The owner sets them; readers must cope with them missing.
   `veh:marta_<train>`, the avatar stays in `walk`. `ctx.mapPos` `{ x, z } | null`: where the maps show you while you ride.
 - Chat and names pass `server/moderation.js`. Keep it mild: strong swearing becomes stars, slurs are refused.
 - Save keys in use: look, hour, quality, autoQuality, settings, hotbar, pin, log, pos, guide, hints, games, dining, traditions, rockets,
-  teamVehicles.
+  teamVehicles, welcome.
+- `ctx.welcome` (welcome.js): the five pages for a new player. `open()` shows them, `due` says that Play will. They read their
+  keys from `input.KEYMAP` and from the Controls sheet (`ctx.ui.controls`): change a key there and the pages follow.
 - `ctx.wreck` (wreck.js): `{ object, pos, yaw, speed, occupied, park(pos, yaw) }`.
 - `ctx.buzz` (buzz.js): `{ active, carry(object3d), drop() -> object3d | null, carrying }`. `carry` reparents the
   object under Buzz (it dangles below); `drop` hands it back, detached.

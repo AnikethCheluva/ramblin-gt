@@ -179,7 +179,7 @@ export async function build(ctx) {
       h.collide(h.slab(f.a, f.b, c + 8.6, c + 15, 2.5, U, 0, 1.2, PLANK, 'tb'), U, 2.5);
       h.sign('MARTA', f.p(c + 8.6, -1.2), f.p(c + 15, -1.2), 1.1, yF + 1.75, 0.95, PLANK, INK);
       hang(f.p(c + 1.4, -1.9), f.p(c + 3.4, -1.9), yF + 3.2, 'midtown');
-      for (const s of [c - 4.2, c + 4.2]) h.collide(h.slab(f.a, f.b, s - 0.35, s + 0.35, yF - 0.6, yF + 1, 0.9, 1.6, BLK, 'b'), yF + 1, yF - 0.6, { walkable: false });
+      for (const s of [c - 4.2, c + 4.2]) { const b = h.slab(f.a, f.b, s - 0.35, s + 0.35, yF - 0.6, yF + 1, 0.9, 1.6, C('#B9BCBA'), 'tb'); h.collide(b, yF + 1, yF - 0.6, { walkable: false }); h.use(BLK); h.cap(inset(b, 0.1), yF + 1.02); }   // bins, open at the top
       const p = h.slab(f.a, f.b, c + 9.4, c + 16.5, yF - 1.6, yF + 0.9, 1.9, 3.5, PLANK, 'tb'); h.collide(p, yF + 0.9, yF - 1.6); h.use(SOIL); h.cap(inset(p, 0.3), yF + 0.92);
       lamps([-9, -4.5, 0, 4.5, 9].map((s) => f.p(c + s, -2.4)), U - 0.04);
     }
@@ -225,7 +225,7 @@ export async function build(ctx) {
     pave([957.8, 343.3, 963.5, 350, 952, 360, 939.8, 360], '#C0A78D', 0.11); pave([930.5, 324, 942.2, 324, 940.2, 358.3, 930.5, 358.3], '#C0A78D', 0.1, false);
     pave([P(-5, 5), P(-5.4, 13), P(-13, 8.5), P(-6.4, 4.9)].flat(), '#9C744C', 0.16); h.solid([P(-4.5, 5), P(-4.5, 12.5), P(-5, 12.5), P(-5, 5)].flat(), 20, yF + 0.4, GRANITE);
     h.solid(F.R(6.2, 15.2, 4.95, 7), 20, yF + 0.35, GRANITE);
-    for (const s of [7.6, 11, 14.3]) { h.solid(F.R(s - 0.75, s + 0.75, 5.1, 6.6), yF, yF + 1.45, CON, { walkable: false }); blob(...P(s, 5.85), 0.75, 1.1, yF + 1.45, C('#8A6A48', ROOF)); }
+    for (const s of [7.6, 11, 14.3]) { h.solid(F.R(s - 0.75, s + 0.75, 5.1, 6.6), yF, yF + 1.45, CON, { walkable: false }); blob(...P(s, 5.85), 0.75, 1.1, yF + 1.45, C('#5B6B3C', ROOF)); }
     pole(932.1, 346, 3.6, 'north_avenue', { g: tub(932.1, 346, 2.4, 0.75, GRANITE) }); blob(933.6, 331, 1.1, 0.9, tub(933.6, 331, 1.7, 0.75, GRANITE));
     for (const [k, yaw, x, z] of [[1, -1.492, 942.3, 132.6], [2, 0.077, 973, 107.65]]) {
       const F = at(x, z, yaw), y = H(...F.P(0, 0.6)) + 0.05, a = F.P(-3.4, 0), b = F.P(3.4, 0);
@@ -337,9 +337,9 @@ export async function build(ctx) {
   // back of glass. The two north ones are openings in building fronts
   function peachtreeCenter() {
     const dark = C('#5A5D5E', METAL), tan = C('#A08566'), white = C('#E4E3DE'), pane = panes(2.9, 0.1);
-    const mouth = (k, w, deep, out, fascia, letters, { wall, pad = 6 } = {}) => {
+    const mouth = (k, w, deep, out, fascia, letters, { wall, pad = 6, walk } = {}) => {   // walk: [from, to, back, front] of the paving round it, as far as the road
       const F = doorAt('peachtree_center', k), p = F.P(0, 0), y = H(p[0], p[1]) + 0.12, y0 = Math.min(H(...F.P(-w, -deep)), H(...F.P(w, -deep)), y) - 1.5, Y = y + 3.05;
-      pave(F.R(-w - 1.5, w + 1.5, -1, pad), '#B9B4A8', 0.1); bare(F.R(-w - 2, w + 2, -deep - 2, 0));
+      pave(F.R(...(walk || [-w - 1.5, w + 1.5, -1, pad])), '#B9B4A8', 0.1); bare(F.R(-w - 2, w + 2, -deep - 2, 0));
       h.solid(F.R(-w, w, -deep, -0.2), y0, y, C('#9C988E'));
       const box = (s0, s1, d0, d1, st) => { const r = F.R(s0, s1, d0, d1); h.prism(r, y0, Y, st, y); h.collide(r, Y, y0); };
       box(w - 0.3, w, -deep, -0.2, wall || dark); box(-w, -w + (wall ? 0.3 : 0.12), -deep, -0.2, wall || pane); box(-w, w, -deep - 0.12, -deep, wall || pane);
@@ -357,8 +357,8 @@ export async function build(ctx) {
     };
     const ne = mouth(0, 5, 8, 1, C('#8C6A58'), '#F2EFE8', { wall: C('#8C6A58'), pad: 4.6 }); pole(...ne.P(-4.6, 2.6), ne.yaw - 0.7, 'peachtree_center');
     const nw = mouth(1, 4.5, 6.4, 1, CON, INK, { wall: PLANK, pad: 5.6 }); pole(...nw.P(7, 2.6), nw.yaw + 0.7, 'peachtree_center');
-    const se = mouth(2, 4.2, 13.5, 2.6, white, INK, { pad: 16 }); pole(...se.P(-8, 2), se.yaw + 0.7, 'peachtree_center');
-    const sw = mouth(3, 3.8, 23, 2.6, tan, INK, { pad: 9 }); pole(...sw.P(-6.8, 1.5), sw.yaw - 0.7, 'peachtree_center');
+    const se = mouth(2, 4.2, 13.5, 2.6, white, INK, { walk: [-16, 12, -15, 15.2] }); pole(...se.P(-8, 2), se.yaw + 0.7, 'peachtree_center');
+    const sw = mouth(3, 3.8, 23, 2.6, tan, INK, { walk: [-13.4, 4.4, -24, 12] }); pole(...sw.P(-6.8, 1.5), sw.yaw - 0.7, 'peachtree_center');
   }
 
   // ---------------------------------------------------------------- Five Points as it stands in December 2026, after MARTA's photos
@@ -375,7 +375,7 @@ export async function build(ctx) {
       h.solid(F.R(s0, s1, d0, d1), y, y + 2.2, mesh, { walkable: false }); h.prism(F.R(s0 - 0.14, s1 + 0.14, d0 - 0.14, d1 + 0.14), y, y + 0.85, stripes); h.use(POST); h.cap(F.R(s0 - 0.14, s1 + 0.14, d0 - 0.14, d1 + 0.14), y + 0.85);
     }
     // the way in, under a working deck on scaffold tubes
-    pave(F.R(-11, 11, -3.2, 10), '#B9B4A8', 0.1);
+    pave(F.R(-45, 21, -3.2, 12.5), '#B9B4A8', 0.1);
     const f = house(F.R(-11, 11, -16, -0.7), 30, yF, 43.2, PLANK, 'five_points', [[6.5, 15.5]], { d: 1.6, hd: 3.1 });
     lid(F.R(-11.3, 11.3, -16.3, -0.5), 43.2, 44.1, CON);
     for (const [s, net, hex] of [[1, 'ns', '#C8502D'], [16.4, 'ew', '#2B6CA3']]) { const e = [f.p(s, -0.1), f.p(s + 4.6, -0.1)], st = C(hex, PRECAST, { lit: 1.5 }); h.facade(...e, yF + 2.65, yF + 3.05, st); h.sign(LINE[net], ...e, null, yF + 2.75, 0.21, st); }
@@ -416,7 +416,7 @@ export async function build(ctx) {
       for (const [i, j] of [[0, 1], [1, 3], [3, 2], [2, 0]]) for (let t = 0; t < k; t++) bar(q(t / k, t % 2 ? i : j), q((t + 1) / k, t % 2 ? j : i), 0.1);
     };
     h.solid(F.R(M[0] - 3.5, M[0] + 3.5, M[1] - 4.5, M[1] + 3), y, y + 1.1, BLK); h.solid(F.R(M[0] - 2, M[0] + 2, M[1] - 5, M[1] + 2), y + 1.1, y + 3.4, C('#3A3C3D'));
-    h.use(yel); lattice([...M, y + 1.1], [...M, y + 38], 0.9, 8); lattice([M[0] + 4, M[1], y + 37], [M[0] - 22, M[1], y + 43], 0.7, 6);
+    h.use(yel); lattice([...M, y + 1.1], [...M, y + 38], 0.9, 6); lattice([M[0] + 4, M[1], y + 37], [M[0] - 22, M[1], y + 43], 0.7, 4);
     h.solid(F.R(M[0] + 1, M[0] + 6, M[1] - 1.2, M[1] + 1.2), y + 35.4, y + 37.4, C('#4A4C4D'), { collide: false });
     // the yard
     for (let i = 0; i < 13; i++) { const s = -41 + i * 4.7, d = -102.6 - (i * 7 % 5) * 1.5, a = 1.1 + (i * 5 % 4) * 0.3; h.solid(F.R(s, s + 2.9, d - a, d + a), y, y + 0.4 + (i * 3 % 4) * 0.28, [deck, tube, C('#7C7468'), C('#B98B55')][i % 4]); }
@@ -430,7 +430,7 @@ export async function build(ctx) {
   function secDistrict() {
     const F = doorAt('sec_district', 0), y = H(...F.P(0, 0)) + 0.1, U = y + 3.7, off = C('#D6D1C2'), top = C('#C4BFB1');
     const s0 = -17.5, s1 = 4, d0 = -8.5, d1 = 7, nS = 6, nD = 5, p = (s, d, z) => { const q = F.P(s, d); return [q[0], z, q[1]]; };
-    pave(F.R(-22, 4.6, -13, 12), '#B4AA9B', 0.1);
+    pave([F.P(-32, 26), F.P(11, 26), F.P(10, 22), F.P(3.2, -12), F.P(-32, -14)].flat(), '#B4AA9B', 0.1);   // up to the wall of the arena
     // the well
     const E = at(...F.P(-2.6, -1.6), F.yaw + Math.PI / 2), wd = 3.1, deep = 14.2;
     escalators(E, wd, y, deep, 4);
@@ -454,7 +454,7 @@ export async function build(ctx) {
     word(F.P(-6, 5.97), F.P(-3.2, 5.97), null, y + 2.5, 0.5, CON); word(F.P(-8.6, -9.17), F.P(-11.4, -9.17), null, y + 2.5, 0.5, CON);
     pole(...F.P(-7.4, 9.4), F.yaw - 0.15, 'sec_district');
     const W = doorAt('sec_district', 1), b = H(-140, 2041.1) + 0.1;
-    pave(W.R(-8, 8, -3.9, 10), '#B4AA9B', 0.1); bare(W.R(-9, 9, -12, 0));
+    pave(W.R(-14, 14, -12, 20), '#B4AA9B', 0.1); bare(W.R(-9, 9, -12, 0));
     const w = house(W.R(-7, 7, -10, -0.6), b - 2, b, b + 4.4, PLANK, 'sec_district', [[3.5, 10.5]], { d: 1.7, hd: 3 });
     lid(W.R(-7.6, 7.6, -10, -0.2), b + 4.4, b + 5.2, CON); word(w.a, w.b, null, b + 3.4, 0.62, PLANK);
     pole(...W.P(8.5, 3), W.yaw + 0.7, 'sec_district');
@@ -472,7 +472,7 @@ export async function build(ctx) {
     for (const s of [-13.6, -7.4, 4.8, 9.6, 14.2]) post(...F.P(s, 3.9), 0.26, 28.1, PALE);
     h.use(PALE); for (const s of [-11, -7.4, -3.8, -0.2, 3.4, 7]) { const a = F.P(s, 4.4), b = F.P(s, -0.5); h.beam([a[0], 27.98, a[1]], [b[0], 27.98, b[1]], 0.24); }
     word(F.P(-14.5, 4.6), F.P(15, 4.6), 5, 28.24, 0.5, PALE);
-    pave(F.R(-16, 16, -3.3, 12), '#C9C6BD', 0.1); bare(F.R(-18, 18, -6, 30));
+    pave(F.R(-24, 22, -5, 20), '#C9C6BD', 0.1); bare(F.R(-18, 18, -6, 30));
     for (const [s, d, r] of [[-10.5, 8.4, 2.2], [11.5, 8.6, 2.2]]) { const [x, z] = F.P(s, d); blob(x, z, 1.3, 1.1, tub(x, z, r, 0.5, BRK)); }
     h.prism(rect(-636, -597, 1988.4, 2010.8), 22, 29.5, rib, 25.3); h.collide(rect(-636, -597, 1988.4, 2010.8), 29.5, 22);
     lid(rect(-638.4, -595, 1986, 2013.2), 29.5, 30.9, RED);

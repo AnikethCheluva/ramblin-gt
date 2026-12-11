@@ -45,7 +45,7 @@ export default async function build({ p, kit, pause, ...S }) {
     p.quad([x, 3.2, -END], [x, 3.2, CUT], [s * 13.5, 8.6, CUT], [s * 13.5, 8.6, -END], [0, 6, -60], '#2C4423', 'carpet');
     const rnd = rng(s * 50 + 977), green = () => ['#35532A', '#456B34', '#2B4523', '#557A3E'][Math.floor(rnd() * 4)];
     for (let k = 0, n = 0; k < 5; k++) for (let z = -END + rnd(); z < CUT - 0.6; z += 0.9 + 0.8 * rnd()) {   // clumps up the bank, each a little proud of the ones round it
-      const v = min(0.96, 0.08 + 0.2 * k + 0.12 * rnd()), r = 0.75 + 0.5 * rnd(), d = 0.05 + (n++ % 9) * 0.02, c = green(), a0 = rnd() * 6, at = (a, f) => [s * (W + 4.55 * v + (cos(a) * r * f) * 0.645 - 0.765 * d), 3.2 + 5.4 * v + cos(a) * r * f * 0.765 + 0.645 * d, min(CUT - 0.02, max(-END, z + sin(a) * r * f))];
+      const v = min(0.96, 0.08 + 0.2 * k + 0.12 * rnd()), r = 0.75 + 0.5 * rnd(), d = 0.04 + (n++ * 0.618 % 1) * 0.22, c = green(), a0 = rnd() * 6, at = (a, f) => [s * (W + 4.55 * v + (cos(a) * r * f) * 0.645 - 0.765 * d), 3.2 + 5.4 * v + cos(a) * r * f * 0.765 + 0.645 * d, min(CUT - 0.02, max(-END, z + sin(a) * r * f))];
       const q = Array.from({ length: 8 }, (_, i) => at(a0 + i * PI / 4, i % 2 ? 0.72 + 0.15 * rnd() : 1)); for (const [a, b, e, f] of [[0, 1, 2, 3], [0, 3, 4, 7], [4, 5, 6, 7]]) p.quad(q[a], q[b], q[e], q[f], [0, 12, z], c, 'carpet');
     }
     for (let z = -END; z < CUT - 1; z += 0.35 + 0.75 * rnd() * rnd()) {    // and shoots of uneven length over the edge of the wall, bare concrete between them
@@ -97,9 +97,8 @@ export default async function build({ p, kit, pause, ...S }) {
         solid(s * 1.27, z(from / 2), 1.18, from + 2, { y: 2.8, h: 3.7, walk: false }); }   // up to the beam: nobody jumps from the steps over the side onto the track
     } else p.flight(0, zf, 0, G, yaw, { len: RUN, w: 2.2, color: '#CBC3B2', riser: '#A69E8E', tube: '#A77C47' });
     for (const s of [-1, 1]) {
-      const pts = [from, (4.7 - 3.1) / k, to, U].filter((u) => u >= from).sort((a, b) => a - b), foot = (u) => (u >= to ? 4.65 : 0), face = (u, v) => p.quad([s * xi, foot(u), z(u)], [s * xi, foot(u), z(v)], [s * xi, roof(v), z(v)], [s * xi, roof(u), z(u)], [0, 2, z(u)], BRICK, 'brick');
-      for (let i = 0; i + 1 < pts.length; i++) face(pts[i], pts[i + 1]);
-      p.quad([s * xi, foot(U), z(U)], [s * xi, foot(U), z(RUN)], [s * xi, G, z(RUN)], [s * xi, G, z(U)], [0, 2, z(U)], BRICK, 'brick');
+      const pts = [from, (4.7 - 3.1) / k, to, U, RUN].sort((a, b) => a - b);                     // inner faces; over the platform's ceiling only, where the space below is open or closed off
+      for (let i = 0; i + 1 < pts.length; i++) { const [u, v] = [pts[i], pts[i + 1]], y = u >= to || u < from ? 4.65 : 0, top = (w) => (u >= U ? G - 0.45 : roof(w)); if (v - u > 0.01) p.quad([s * xi, y, z(u)], [s * xi, y, z(v)], [s * xi, top(v), z(v)], [s * xi, top(u), z(u)], [0, 2, z(u)], BRICK, 'brick'); }
       p.quad([s * xo, 0, z(from)], [s * xo, 0, z(to)], [s * xo, 3.3, z(to)], [s * xo, 3.3, z(from)], [s * 99, 1, z(from)], BRICK, 'brick'); p.quad([s * xi, 0, z(from)], [s * xo, 0, z(from)], [s * xo, 3.3, z(from)], [s * xi, 3.3, z(from)], [0, 1, z(-99)], BRICK, 'brick');
       const [m, t] = escalator ? [1.17, 0.98] : [1.39, 0.54];    // in to the balustrade: no slot a running jump could end in
       solid(s * m, z((from + to) / 2), t, to - from, { y: -0.3, h: 5, walk: false }); solid(s * m, z((from + RUN) / 2), t, RUN - from, { y: 4.7, h: G - 3.6, walk: false });
@@ -172,7 +171,8 @@ async function house({ p, kit, pause, brick, solid }) {
   p.tickets(7.4, 1.95, PI, G); for (const z of [3.6, 12.4]) post(5.2, z); p.bin(9.2, 13.3, '#8E918F', { y: G });
   p.hang('Vine City', 4.6, G + 2.95, 8, L, 1.9, 0.355, H - 1.15, ['Blue', 'Green'], { bg: GREY });
   // lobby to the footbridge and the stadium, beside the shaft of the second escalator
-  lob(-1.66, 48, X0, 48); brick(1.67, Z1, 1.67, 50.6, G, H - 1.2); brick(-1.67, 48, -1.67, Z1, G, H - 1.2);
+  lob(-1.66, 48, X0, 48); brick(1.67, Z1, 1.67, 50.6, G, H - 1.2); brick(-1.67, 48, -1.67, Z1, G, H - 1.2); brick(1.64, 50.6, 1.64, Z1, G, H - 1.2); brick(-1.64, Z1, -1.64, 48, G, H - 1.2);
+  solid(0, 56.4, 3.4, 6.6, { y: G - 0.3, h: 4, walk: false });   // nobody behind the brick beside the shaft
   h = p.gates(5.8, 50.6, 4, R, G, { wide: 1.5 }) || 3; p.fence(1.8, 50.6, 5.8 - h, 50.6, G, { h: 2.2 }); p.fence(5.8 + h, 50.6, X1, 50.6, G, { h: 2.2 });
   p.tickets(X1 - 0.33, 54.4, L, G, 2); post(2.1, 51.4); p.bin(2.4, 58.6, '#8E918F', { y: G });
   p.hang('Vine City', 5.8, G + 2.95, 50.6, 0, 1.9, 0.355, H - 1.15, ['Blue', 'Green'], { bg: GREY });

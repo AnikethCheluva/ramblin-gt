@@ -35,8 +35,6 @@ svg text{fill:var(--soft);font-size:12px;font-variant-numeric:tabular-nums}
 .card small{display:block;margin-top:8px}
 .meter{height:8px;border-radius:4px;background:#3a3a1e;margin-top:10px;overflow:hidden}
 .meter i{display:block;height:100%;background:var(--multi);border-radius:4px}
-.lobbies{list-style:none;padding:0;margin:8px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 28px}
-.lobbies li{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding:5px 0}
 details{margin-top:12px}
 summary{cursor:pointer;font-weight:650}
 .wide{overflow-x:auto;margin-top:8px}
@@ -66,8 +64,7 @@ th:first-child,td:first-child{text-align:left;padding-left:0}
     <section class="card"><h2>How much data goes out?</h2><div id="data"></div><div class="meter"><i id="used"></i></div><small id="dataNote"></small></section>
     <section class="card"><h2>Does the server keep up?</h2><div id="cpu"></div><small id="cpuNote"></small></section>
   </div>
-  <section class="card" style="margin-top:12px"><h2>Lobbies now</h2><ul class="lobbies" id="lobbies"></ul></section>
-  <details class="card"><summary>Numbers by hour</summary><div class="wide"><table><thead><tr><th>Hour from</th><th>Most in multiplayer</th><th>Most in single player</th><th>Asked for a lobby</th><th>Joins</th><th>Refused</th><th>Data, MB</th><th>Processor</th></tr></thead><tbody id="hours"></tbody></table></div></details>
+  <details class="card"><summary>Numbers by hour</summary><div class="wide"><table><thead><tr><th>Hour from</th><th>Most in multiplayer</th><th>Most in single player</th><th>Asked to play</th><th>Joins</th><th>Refused</th><th>Data, MB</th><th>Processor</th></tr></thead><tbody id="hours"></tbody></table></div></details>
 </div>
 </main>
 <script type="module">
@@ -78,7 +75,8 @@ const when = (ms) => (new Date(ms).toDateString() === new Date().toDateString() 
 const num = (x, digits = 0) => x.toLocaleString([], { maximumFractionDigits: digits });
 const mega = (mb) => mb > 0 && mb < .1 ? 'Less than 0.1 MB' : mb >= 1000 ? num(mb / 1000, 2) + ' GB' : num(mb, mb < 10 ? 1 : 0) + ' MB';
 const lasted = (s) => s < 60 ? num(s) + ' s' : s < 3600 ? num(s / 60, s < 600 ? 1 : 0) + ' min' : num(s / 3600, 1) + ' h';
-const REASON = { full: 'lobby full', busy: 'server overloaded', rush: 'too many at the same moment', data: 'data limit reached', gone: 'lobby closed', version: 'old page' };   // Lobbies.refusal in lobbies.js
+const REASON = { full: 'multiplayer full', busy: 'server overloaded', rush: 'too many at the same moment', data: 'data limit reached', gone: 'asked just before a restart', version: 'old page' };   // Door.refusal in door.js
+const SHUT = { full: 'full', busy: 'closed, the server has enough to do', data: 'closed, the data limit is reached' };
 const el = (tag, text, more = {}) => Object.assign(document.createElement(tag), { textContent: text ?? '' }, more);
 const svg = (tag, attributes, text) => {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -192,22 +190,21 @@ function render(d) {
   const share = (l) => sum(l, CPU) / l.length / d.cpuShare * 100;
   cpu(grouped(share));
 
-  const places = d.lobbies.reduce((s, l) => s + l.max, 0), since = when(d.started);
+  const since = when(d.started);
   $('online').textContent = num(d.online);
-  $('rooms').textContent = d.lobbies.length ? `${d.lobbies.length} ${d.lobbies.length === 1 ? 'lobby' : 'lobbies'}, ${num(places)} places` : 'No lobby is open';
+  $('rooms').textContent = `${num(d.door.max)} places. ${d.door.shut ? 'Now ' + (SHUT[d.door.shut] || 'closed') : 'Open'}`;
   $('solo').textContent = num(d.solo);
   $('peak').textContent = num(d.peak);
   $('browsers').textContent = num(d.browsers);
   $('median').textContent = d.median == null ? 'No data' : lasted(d.median);
   $('visits').textContent = d.median == null ? 'No visit has ended yet' : `Median of ${num(d.totals.visits)} ended ${d.totals.visits === 1 ? 'visit' : 'visits'}`;
-  $('since').textContent = `All numbers start at ${since}, when the server last started: pages asked for a lobby ${num(d.totals.opens)} times, ${num(d.totals.joins)} joins, ${num(d.totals.refused)} refused. Times are in your time zone. The charts show the last 24 hours at most.`;
+  $('since').textContent = `All numbers start at ${since}, when the server last started: pages asked to play together ${num(d.totals.opens)} times, ${num(d.totals.joins)} joins, ${num(d.totals.refused)} refused. Times are in your time zone. The charts show the last 24 hours at most.`;
   const why = Object.entries(d.reasons).map(([k, n]) => `${num(n)} ${REASON[k] || k}`).join(', ');
   $('joinNote').textContent = `${size === 1 ? 'Each minute' : `Every ${size} minutes`}. ${why ? 'Refused: ' + why + '.' : 'Nobody has been refused.'}`;
-  const part = d.totals.mb / d.allowance * 100;
+  const part = d.totals.mb / d.door.mb * 100;
   $('used').style.width = Math.min(100, part) + '%';
-  $('dataNote').textContent = `${mega(d.totals.mb)} since ${since}. That is ${part < .1 && part > 0 ? 'less than 0.1' : num(part, 1)} % of the ${num(d.allowance / 1000)} GB that Render includes each month. What went out before is not counted here.${part >= 100 ? ' The allowance is used up.' : ''}${d.load.mb >= .01 ? ` Right now: ${mega(d.load.mb * 60)} an hour.` : ''}`;
+  $('dataNote').textContent = `${mega(d.totals.mb)} since ${since}, ${part < .1 && part > 0 ? 'less than 0.1' : num(part, 1)} % of the ${mega(d.door.mb)} after which multiplayer closes for about a day. Render includes ${num(d.allowance / 1000)} GB each month. What went out before ${since} is not counted here.${d.load.mb >= .01 ? ` Right now: ${mega(d.load.mb * 60)} an hour.` : ''}`;
   $('cpuNote').textContent = d.load.lag == null ? 'The first measurement takes 20 seconds.' : `100 % is all the processor time of the free plan. Right now the server answers ${num(d.load.lag)} ms late.`;
-  $('lobbies').replaceChildren(...(d.lobbies.length ? d.lobbies.map((l) => { const li = el('li', l.name); li.append(el('span', `${l.n} of ${l.max}`)); return li; }) : [el('li', 'No lobby is open.')]));
 
   const hours = new Map();
   for (const row of rows) { const h = new Date(row[T] * MIN).setMinutes(0, 0, 0); (hours.get(h) || hours.set(h, []).get(h)).push(row); }
@@ -237,7 +234,8 @@ async function refresh() {
     console.warn(error);
     $('status').className = 'bad';
     $('all').className = 'old';
-    $('status').textContent = shown ? `The server does not answer. These are the numbers from ${when(shown)}.` : 'The server does not answer. Trying again every 15 seconds.';
+    if (error.message === '503') $('status').textContent = 'These pages rest to save data. The game goes on. Trying again by itself.';
+    else $('status').textContent = shown ? `The server does not answer. These are the numbers from ${when(shown)}.` : 'The server does not answer. Trying again every 15 seconds.';
   }
 }
 refresh();

@@ -183,9 +183,9 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- the touch X by the minimap: quits the running game
   const css = document.createElement('style');
-  css.textContent = `.rb-gquit { position: fixed; right: calc(10px + env(safe-area-inset-right)); top: calc(222px + env(safe-area-inset-top)); z-index: 21; width: 44px; height: 44px; padding: 0; color: #fff;
+  css.textContent = `.rb-gquit { position: fixed; right: calc(var(--te) + 94px); top: calc(var(--tt) + 106px); z-index: 21; width: 44px; height: 44px; padding: 0; color: #fff;
   background: rgba(0,48,87,.86); border: 1px solid #B3A369; font: 700 18px/1 var(--rb-font, ui-monospace, monospace); touch-action: manipulation; }
-@media (max-height: 520px) { .rb-gquit { top: calc(72px + env(safe-area-inset-top)); right: calc(112px + env(safe-area-inset-right)); } }`;
+@media (min-width: 761px), (orientation: landscape) { .rb-gquit { top: calc(var(--tt) + 53px); right: calc(var(--te) + 144px); } }`;
   const quit = document.createElement('button');
   quit.type = 'button'; quit.className = 'rb-gquit'; quit.textContent = '✕'; quit.hidden = true;
   quit.onclick = () => {
