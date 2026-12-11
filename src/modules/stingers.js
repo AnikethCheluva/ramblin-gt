@@ -878,6 +878,9 @@ export async function init(ctx) {
       buses.count = n; if (warm && !--warm) buses.frustumCulled = true;
       buses.visible = n > 0 || warm > 0;   // no empty instanced draw (main + shadow) once warm
       buses.instanceMatrix.needsUpdate = true; aBus.needsUpdate = true;
+      let close = warm > 0;   // poles and shelters further away than 1 km are a pixel or two
+      for (let i = 0; i < stops.length && !close; i++) close = (stops[i].x - cam.x) ** 2 + (stops[i].z - cam.z) ** 2 < 1e6;
+      poles.visible = shelter.visible = close;
       if (n) {   // one sphere around every drawn bus (origin within BUS_R of each body), so the mesh culls when none is in view
         bs.center.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
         bs.radius = Math.sqrt((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) / 2 + BUS_R;

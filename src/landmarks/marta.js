@@ -1,11 +1,10 @@
-// MARTA on the street: the houses over the eight stations you can ride from, their pole signs, and the open cut west of
-// Vine City, where the trains run in daylight. The rooms below are src/interiors/marta.js; the street doors (what Q opens)
+// MARTA on the street: the houses over the eight stations you can ride from, and their pole signs. Where the line
+// runs in the open, its tracks and trains are src/marta/open.js, loaded when the camera first comes within 1.5 km of it. The rooms below are src/interiors/marta.js; the street doors (what Q opens)
 // and the names are src/marta/doors.js, and every house here is built round its doors.
-// All of it is one mesh on the halls' material (_halls.js): one draw call, no new program, texture or canvas. The train
-// model and the timetable load the first time the camera is within 900 m of the cut.
+// All of it is one mesh on the halls' material (_halls.js): one draw call, no new program, texture or canvas.
 // What each entrance looks like was read from photos and the USGS aerial; sizes are estimates unless OSM has the outline.
 import { halls, inset, circle, STYLE, PRECAST, BRICK, METAL, ROOF, rect, ccw } from './_halls.js';
-import { STOPS, DOORS, COLORS } from '../marta/doors.js';
+import { STOPS, DOORS, COLORS, MAP_LINES } from '../marta/doors.js';
 import { RECT } from '../regions/downtown.data.js';
 import { bedAt } from '../core/roadbeds.js';
 
@@ -20,7 +19,8 @@ export const KERBS = {
 const box = (x, z, r) => [x - r, z - r, x + r, z - r, x + r, z + r, x - r, z + r];
 export const meta = {
   key: 'marta', name: 'MARTA stations', minor: true, keepNames: true, anchor: [1016, -713],
-  osmIds: ['w269637571', 'w269637886', 'w230593407', 'w235006952', 'w235006968', 'w234939895', 'w269550509', 'w270470108', 'w270883921', 'w265352286'],
+  osmIds: ['w269637571', 'w269637886', 'w230593407', 'w235006952', 'w235006968', 'w234939895', 'w269550509', 'w270470108', 'w270883921', 'w265352286',
+    'w270884092', 'w54032236', 'w1051522715'],   // Vine City's old platform roof, its posts on the rails; the freight track in the Pryor Street cut (src/marta/open.js has it) and a walk on its rim
   facts: ['Red, Gold, Blue and Green Lines', 'Real trains come every 5 to 6 minutes here, in the game every 2'],
   // places OpenStreetMap has no named building for, and Midtown's stair houses, whose names there are too long
   names: [['midtown', 998, -772.5, 5], ['midtown', 1031, -772.5, 5], ['arts_center', 913, -1602, 14], ['civic_center', 911, 910, 45], ['peachtree_center', 914, 1544, 14], ['peachtree_center', 884, 1612, 14], ['peachtree_center', 922, 1830, 16], ['peachtree_center', 880, 1845, 16],
@@ -40,13 +40,6 @@ const INSIDE = STYLE({ wall: '#8E877A', surf: METAL, glass: '#3A6E93', trim: '#7
 const panes = (head, sill = 0.1) => STYLE({ wall: '#AAA599', surf: PRECAST, glass: GLASS, trim: '#5B6064', bay: 3, sh: 60, n: 1, w: 3, sill, head, mull: 1.5, lit: 0.6 });
 const WAFFLE = STYLE({ wall: '#8F8A7F', surf: PRECAST, glass: '#5D594F', trim: '#8F8A7F', bay: 2.2, sh: 2.2, n: 1, w: 1.75, sill: 0.22, head: 1.97, lit: 0.14 });
 const POLE = C('#37424E', PRECAST, { lit: 1.15 }), GLOW = { ...POLE, lit: 1.9 }, CAP = C('#7E93A6', PRECAST, { lit: 1.5 });
-
-// ---------------------------------------------------------------- the open cut: both tracks level, along time.js TRACK
-// [track, from, to (m along it, at the two mouths), rail height]. They stand on low banks, 1 m over the real rails:
-// the ground drawn this far out is too coarse for the cut as it is. East of the first mouth that
-// ground lies above the rails, so the mouth cannot move nearer to the station.
-const CUT = [['wb', 5019, 5149, 15.4], ['eb', 1856, 1989, 16.6]], VIEW = [-762, 2008];
-const WB = [-696.6, 1999.5, -826.3, 2007.4], EB = [-836.8, 2019.2, -704, 2012.7];   // their ends, x z
 
 export async function build(ctx) {
   const h = halls(ctx, 'marta'), T = ctx.terrain;
@@ -206,7 +199,7 @@ export async function build(ctx) {
   // a flat ceiling of square coffers, some of them lit at night; corner p, along u then v (m)
   const coffers = (F, s0, s1, d0, d1, y) => { h.use(WAFFLE); h.quad([[s0, d0], [s1, d0], [s1, d1], [s0, d1]].map(([s, d]) => { const q = F.P(s, d); return [q[0], y, q[1]]; }), [0, -1, 0], [[0, 0], [s1 - s0, 0], [s1 - s0, d1 - d0], [0, d1 - d0]]); };
 
-  midtown(); northAvenue(); artsCenter(); civicCenter(); peachtreeCenter(); fivePoints(); fountains(); secDistrict(); vineCity(); cut();
+  midtown(); northAvenue(); artsCenter(); civicCenter(); peachtreeCenter(); fivePoints(); fountains(); secDistrict(); vineCity(); open();
 
   // ---------------------------------------------------------------- Midtown: one wide flat roof whose beams run on 2 m past it
   // as thin fins, shorter and lower from one to the next and big again after nine; open coffers between them. To the bus
@@ -628,38 +621,27 @@ export async function build(ctx) {
     pole(...F.P(-16, 1.9), F.yaw + 0.6, 'vine_city', { old: true }); pole(...G.P(-8, 3), G.yaw - 0.6, 'vine_city', { old: true });
   }
 
-  // ---------------------------------------------------------------- the open cut: two beds with rails between low walls, and a
-  // concrete mouth where each one enters the hill
-  function cut() {
-    const bed = C('#7A7268', ROOF), rail = C('#8C7A6B');
-    for (const [[x0, z0, x1, z1], y] of [[WB, CUT[0][3]], [EB, CUT[1][3]]]) {
-      const L = Math.hypot(x1 - x0, z1 - z0), F = at(x0, z0, Math.atan2(x1 - x0, -(z1 - z0))), n = 8, w = 2.6;   // d runs along the track; a line is within 0.4 m of the mapped bend
-      h.use(bed); h.cap(F.R(-w, w, 0, L), y - 0.18); h.collide(F.R(-w, w, 0, L), y - 0.18, y - 3);
-      for (const s of [-0.72, 0.72]) h.solid(F.R(s - 0.06, s + 0.06, 0, L), y - 0.2, y, rail, { collide: false });
-      for (const s of [-w - 0.3, w]) for (let i = 0; i < n; i++) {
-        const d0 = L * i / n, d1 = L * (i + 1) / n, r = F.R(s, s + 0.3, d0, d1), lo = Math.min(H(...F.P(s, d0)), H(...F.P(s, d1)), y) - 0.8;
-        h.solid(r, lo, y + 0.75, CON, { collide: false }); h.collide(r, y + 2.2, lo, { walkable: false });   // taller than a jump: the trains do not stop for anybody
+  // ---------------------------------------------------------------- the line in the open (src/marta/open.js): no trees on it
+  function open() {
+    const L = MAP_LINES.filter((l) => l.colors[0] === 'Blue').map((l) => l.pts);
+    for (const p of L) for (let i = 0; i + 3 < p.length; i += 2) {
+      const [x0, z0, x1, z1] = p.slice(i, i + 4), l = Math.hypot(x1 - x0, z1 - z0), F = at(x0, z0, Math.atan2(x1 - x0, z0 - z1));   // d runs along the line, s to its right (north)
+      for (const [a, b, n, s] of [[2249, 3680, 8, 12], [900, 976, 8, 13], [690, 790, 26, 28], [330, 462, 17, 28], [-845, -718, 7, 30], [-1280, -1150, 8, 12]]) {
+        const d = [a, b].map((x) => (x - x0) / (x1 - x0) * l), d0 = Math.max(0, Math.min(...d)), d1 = Math.min(l, Math.max(...d));
+        if (d1 > d0) bare(F.R(-s, n, d0, d1));
       }
-      for (const [d, out] of [[0, 1], [L, -1]]) {   // the mouths
-        const M = at(...F.P(0, d), F.yaw + (out > 0 ? 0 : Math.PI));
-        h.solid(M.R(-4.2, 4.2, -24, 0), y - 3, y + 5, PLANK); h.facade(M.P(-2.5, 0.06), M.P(2.5, 0.06), y - 0.2, y + 4.3, BLK);
-        for (const s of [-3.1, 2.5]) h.solid(M.R(s, s + 0.6, 0, 0.6), y - 1, y + 4.3, CON);
-        h.solid(M.R(-3.1, 3.1, 0, 0.6), y + 4.3, y + 5, CON);
-      }
-      bare(F.R(-9, 9, -4, L + 4));
     }
     bare([-686, 1985, -650, 1985, -650, 2016, -686, 2030]);   // the view from the Electric Avenue door
-    bare(rect(-845, -700, 2012, 2042));   // the south bank: grass stands on the real slope, up to 3 m over the ground as it is drawn here
   }
 
   const group = h.finish();
-  live = { group, trains: null, loading: false, near: null, at: 0 };
+  live = { group, line: null, near: null, at: 0 };
   return group;
 }
 
-// ---------------------------------------------------------------- every frame: the nearest entrance, and the trains in the cut
+// ---------------------------------------------------------------- every frame: the nearest entrance, and the line in the open
 let live = null;
-const O = { line: '', dest: '', lead: 1, left: 0, right: 0 }, P = {}, Q = {};
+const SEEN = [[-1216, 2028], [-762, 2003], [400, 2200], [840, 2530], [2200, 2660], [2900, 2400], [3600, 2240]];   // places along it
 export function update(dt, ctx) {
   if (!live || ctx.inside || !window.rb?.ready) return;
   const A = ctx.avatar.pos, cam = ctx.camera.position;
@@ -672,34 +654,10 @@ export function update(dt, ctx) {
       if (best) ctx.markers.set('marta:stop', { x: best.x, z: best.z, y: best.y, label: `MARTA · ${STOPS.find((s) => s.key === best.stop).name}`, color: '#009E73', kind: 'pin', range: best.stop === 'five_points' ? 260 : 120 });
       else ctx.markers.delete('marta:stop');
     }
-    if (!live.trains && !live.loading && Math.hypot(cam.x - VIEW[0], cam.z - VIEW[1]) < 900) load(ctx);
-  }
-  const R = live.trains;
-  if (!R) return;
-  const far = Math.hypot(cam.x - VIEW[0], cam.z - VIEW[1]) > 900;
-  let n = 0, rumble = 0;
-  if (!far) R.time.outdoor(ctx.marta?.clock ?? Date.now() / 1000, (track, s, v, line) => {
-    const [, from, to, y] = CUT[track === 'wb' ? 0 : 1];
-    if (n > 1 || s + 47 < from || s - 47 > to) return;
-    R.time.at(R.time.TRACK[track], s, P);
-    O.line = line; O.dest = R.time.DEST[line][track === 'wb' ? 0 : 1];
-    for (const e of [0, 1]) {   // each half points from the middle to its own nose, so the train bends with the track
-      R.time.at(R.time.TRACK[track], s + (e ? -47.1 : 47.1), Q);
-      R.set.setHalf(n * 2 + e, P.x, y + 1.12, P.z, Math.atan2(Q.x - P.x, P.z - Q.z), O);
+    if (!live.line && SEEN.some(([x, z]) => Math.hypot(cam.x - x, cam.z - z) < 1500)) {
+      live.line = { update() {} };
+      import('../marta/open.js').then((m) => m.start(ctx)).then((l) => { live.line = l; }, (e) => ctx.report('marta open', e));
     }
-    n++;
-    if (v > 1 && Math.hypot(P.x - A.x, P.z - A.z) < 100) rumble = v / 22;
-  });
-  R.set.count(n); R.set.mesh.visible = n > 0;
-  if (rumble && ctx.state === 'play' && ctx.audio && ctx.time > R.next) { R.next = ctx.time + 0.5; ctx.audio.noise({ dur: 0.9, attack: 0.3, gain: 0.1 * rumble, filter: 'lowpass', f: 90 + 120 * rumble }); }
-}
-async function load(ctx) {
-  live.loading = true;
-  try {
-    const [time, { createTrains }] = await Promise.all([import('../marta/time.js'), import('../marta/train.js')]);
-    const set = createTrains(ctx, { trains: 2, inside: false });
-    await ctx.renderer.compileAsync(set.mesh, ctx.camera, ctx.scene);
-    ctx.scene.add(set.mesh);
-    live.trains = { time, set, next: 0 };
-  } catch (e) { ctx.report('marta trains', e); }
+  }
+  live.line?.update();
 }

@@ -375,7 +375,7 @@ async function main() {
   ctx.layers.get('ground')?.traverse((o) => { o.userData.late = true; });
   // Landmarks and props that would cover only a few pixels (radius under 0.25% of their distance) leave the main pass
   // and come back at 0.3%, so nothing flickers at the limit. Only layer 0 changes: `visible` belongs to the modules and
-  // shadows are cast on layer 1.
+  // shadows are cast on layer 1. userData.size (m): for small things spread wide in one mesh, the size of one of them.
   let small = [], cells = null;   // cells: the wide meshes, cut into squares (after the first frame)
   const ball = new THREE.Sphere();
   scene.traverse((o) => {
@@ -389,7 +389,7 @@ async function main() {
       const o = small[i];
       if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();   // a module put another geometry in (trees, when downtown is there)
       ball.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
-      const k = ball.radius / ball.center.distanceTo(camera.position);
+      const k = (o.userData.size || ball.radius) / ball.center.distanceTo(camera.position);
       if (k < lo) o.layers.disable(0); else if (k > lo * 1.2) o.layers.enable(0);
     }
   }

@@ -948,5 +948,6 @@ emissive += mix(albedo, vec3(1.0, 0.84, 0.6), vGl.y) * vGl.x * uNight;`,
   const m = new THREE.Mesh(geo, mat);
   m.matrixAutoUpdate = false;
   m.name = 'tech_square:letters';
+  m.userData.size = 3.5;   // the longest shop sign is 7 m: not drawn from afar (main.js skipSmall)
   return m;
 }

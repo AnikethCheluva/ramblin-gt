@@ -308,13 +308,22 @@ function paint() {
 
 // The shader tells surfaces apart by `kind`, see the constants above. y = above the rail, s = from the front coupler.
 const VERTEX = {
-  vertexPars: `attribute vec4 aK; attribute float aD; attribute vec3 aT; uniform vec3 uLine[4]; varying vec4 vK; varying vec3 vL; varying vec3 vLine; varying vec2 vRun; varying vec3 vNL;`,
+  vertexPars: `attribute vec4 aK; attribute float aD; attribute vec3 aT; uniform vec3 uLine[4]; varying vec4 vK; varying vec3 vL; varying vec3 vLine; varying vec2 vRun; varying vec3 vNL;
+    #ifndef INSIDE
+    attribute vec2 aC; varying vec2 vC;
+    #endif`,
   vertexMain: `
+    #ifndef INSIDE
+    vC = aC;
+    #endif
     vK = aK; vL = position; vNL = normal; vRun = vec2(abs(aT.z) - 1.0, sign(aT.z)); vLine = uLine[int(vRun.x * 0.5 + 0.01)];
     transformed.z += aD * 0.66 * (position.x > 0.0 ? aT.y : aT.x);`,
 };
 const FRAGMENT = {
   fragmentPars: `uniform sampler2D uAt; varying vec4 vK; varying vec3 vL; varying vec3 vLine; varying vec2 vRun; varying vec3 vNL;
+    #ifndef INSIDE
+    varying vec2 vC;
+    #endif
     float rbox(vec2 p, vec2 h, float r) { vec2 q = abs(p) - h + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
     float text(float u, float v) { return texture2D(uAt, vec2(0.5 + clamp(u, 0.0, 1.0) * 0.5, 1.0 - (vRun.x + 1.0 - clamp(v, 0.06, 0.94)) * 0.078125)).r; }
     vec3 stripe(vec3 c, float s, float y) {
@@ -324,6 +333,9 @@ const FRAGMENT = {
       return mix(c, q < 9.4 ? vec3(0.006, 0.283, 0.807) : q < 16.1 ? vec3(1.0, 0.565, 0.010) : vec3(0.922, 0.258, 0.013), a);
     }`,
   fragmentMain: `
+    #ifndef INSIDE
+    if (vL.z < vC.x || vL.z > vC.y) discard;   // what is still in the tunnel
+    #endif
     int k = int(vK.x + 0.5);
     float y = vL.y + ${FLOOR}, s = vL.z + ${M};
     vec2 uv = vK.yz;
@@ -399,13 +411,16 @@ const FRAGMENT = {
 };
 
 // trains: how many at most. inside: with the interior, windows you look through and doors that move (stations); without it
-// the windows are dark glass (the street).
+// the windows are dark glass (the street), and o.cut = [z0, z1] keeps only that part of a half: the rest is in a tunnel,
+// and o.climb = the grade from its inner end to its nose.
 export function createTrains(ctx, { trains, inside }) {
   const { THREE } = ctx, { lin } = ctx.look, S = shape(inside), geo = new THREE.BufferGeometry(), n = S.C.length, rgb = new Float32Array(n * 3), hue = new Map();
   S.C.forEach((hex, i) => { if (!hue.has(hex)) hue.set(hex, lin(hex).toArray()); rgb.set(hue.get(hex), i * 3); });
   for (const [name, a, size] of [['position', S.P, 3], ['normal', S.N, 3], ['color', rgb, 3], ['aK', S.K, 4], ['aD', S.D, 1]]) geo.setAttribute(name, new THREE.BufferAttribute(new Float32Array(a), size));
   const aT = new THREE.InstancedBufferAttribute(new Float32Array(trains * 6), 3).setUsage(THREE.DynamicDrawUsage);   // doors left, right; (row of the text + 1) * (1 = this nose leads)
   geo.setAttribute('aT', aT);
+  const aC = inside ? null : new THREE.InstancedBufferAttribute(new Float32Array(trains * 4), 2).setUsage(THREE.DynamicDrawUsage);
+  if (aC) geo.setAttribute('aC', aC);
   const at = new THREE.CanvasTexture(paint());
   at.colorSpace = THREE.NoColorSpace; at.anisotropy = 4;
   const mesh = new THREE.InstancedMesh(geo, ctx.look.litMaterial({
@@ -415,9 +430,10 @@ export function createTrains(ctx, { trains, inside }) {
   const E = mesh.instanceMatrix.array, T = aT.array;
   function setHalf(k, x, y, z, yaw, o) {
     const c = Math.cos(yaw), s = Math.sin(yaw), e = k * 16, rear = k & 1, row = Math.max(0, LINES.indexOf(o.line)) * 2, left = o.left || 0, right = o.right || 0;
-    E[e] = c; E[e + 2] = s; E[e + 5] = 1; E[e + 8] = -s; E[e + 10] = c; E[e + 12] = x; E[e + 13] = y; E[e + 14] = z; E[e + 15] = 1;
+    E[e] = c; E[e + 2] = s; E[e + 5] = 1; E[e + 8] = -s; E[e + 9] = -(o.climb || 0); E[e + 10] = c; E[e + 12] = x; E[e + 13] = y; E[e + 14] = z; E[e + 15] = 1;
     T[k * 3] = rear ? right : left; T[k * 3 + 1] = rear ? left : right;                       // the rear half is turned round
     T[k * 3 + 2] = (row + (DEST[o.line]?.[1] === o.dest ? 2 : 1)) * ((o.lead < 0) === !!rear ? 1 : -1);
+    if (aC) { aC.array[k * 2] = o.cut[0]; aC.array[k * 2 + 1] = o.cut[1]; aC.needsUpdate = true; }
     mesh.instanceMatrix.needsUpdate = aT.needsUpdate = true;
   }
   return {
