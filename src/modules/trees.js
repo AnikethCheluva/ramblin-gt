@@ -344,7 +344,14 @@ async function place(ctx) {
   }
   // A trunk or a post inside a carriageway (to its edge + 0.3 m) moves out to edge + 0.8 m along the normal; null when
   // that lands in another carriageway or a building. Vehicles collide with both (wreck.pushOut).
-  function offRoad(x, z) {
+  const inStreet = (x, z) => { for (let a = 0; a < TAU; a += TAU / 8) if (ctx.ground?.paved?.(x + Math.cos(a) * 0.5, z + Math.sin(a) * 0.5)) return true; return false; };
+  function offRoad(x, z) {   // off the drawn corners and tapers too (ground.js paved): to the nearest place behind the kerb
+    const o = offLine(x, z);
+    if (!o || !inStreet(o[0], o[1])) return o;
+    for (let r = 0.4; r < 6; r += 0.4) for (let a = 0; a < TAU; a += TAU / 12) { const X = o[0] + Math.cos(a) * r, Z = o[1] + Math.sin(a) * r; if (!inStreet(X, Z) && !onHard(X, Z, 0.3, true)) return (clsAt(X, Z) & 15) === K_BLDG ? null : [X, Z]; }
+    return null;
+  }
+  function offLine(x, z) {
     for (let pass = 0; pass < 3; pass++) {
       const l = segs.get(Math.floor(x / SG) * 65536 + Math.floor(z / SG));
       let moved = false;

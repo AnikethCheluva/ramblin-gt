@@ -51,14 +51,14 @@ Plain ES modules + three.js r187 (import map: `three`, `three/addons/`). No buil
 ## Frame and memory budgets (High, whole game)
 | What | Limit | December 2026, worst of the standard views |
 |---|---|---|
-| Main pass at spawn | 170 calls, 2.2M triangles | 152 calls, 1.91M (night, day) |
-| Main pass anywhere | 260 calls, 3.2M triangles | 253 calls, 3.00M (far west); at the map's corners up to 265 calls and 3.34M |
+| Main pass at spawn | 170 calls, 2.2M triangles | 161 calls, 1.54M (night, day) |
+| Main pass anywhere | 264 calls, 3.2M triangles | 264 calls, 2.85M (far west); downtown up to 263 and 2.72M |
 | Shadow pass | 90 calls, 0.60M triangles | 61 calls, 0.52M; with a low sun (18:36) up to 90 and 0.61M. Other players come on top, about 2,500 triangles each and no calls: 0.79M with 38 in view |
-| Different GL programs in a frame | 85 (the M1's frame time jumps at about 95) | 54 |
+| Different GL programs in a frame | 85 (the M1's frame time jumps at about 95) | 51 |
 | Frame at 2433x1520 on an M1 Pro | 5 ms on a street, 8 ms anywhere | 3.7 to 5.0 ms; the Fox 6.0 ms |
 | GPU buffers / textures | 220 MB / 340 MB | 201 / 324 MB; 229 / 327 MB after a tour of the whole map. A room's sign textures leave the GPU when you leave it |
-| JS heap after a collection (MiB: CDP HeapProfiler.collectGarbage four times, then Runtime.getHeapUsage usedSize / 1048576) / live canvases | 140 MiB / 75 MB | 133 MiB, 140 MiB after a 4.5-minute tour with all six interiors / 57 MB |
-| Download, gzipped | JavaScript up to the first frame 1.35 MB (rooms and MARTA load on the first visit and do not count), data 0.95 MB | 1.302 MB in 116 files up to the first frame (gzip -9) / 0.948 MB |
+| JS heap after a collection (MiB: CDP HeapProfiler.collectGarbage four times, then Runtime.getHeapUsage usedSize / 1048576) / live canvases | 140 MiB, 165 MiB with downtown / 75 MB | 114 MiB, 146 MiB with downtown / 57 MB |
+| Download, gzipped | JavaScript up to the first frame 1.35 MB (rooms, MARTA, downtown and the outer roads load later and do not count: `AFTER` in tools/build.mjs), data 0.95 MB | 1.344 MB in 15 files (gzip -9) / 0.957 MB; downtown 0.22 MB of data on top |
 
 Standard views: spawn by day and night, Tech Tower, street level at (725,755) and (210,268), the Fox
 `cam=1180,50,300,1105,36,225`, `cam=1150,55,600,1050,40,500`, `cam=1300,110,2000,1100,20,1200`, the far west
@@ -85,6 +85,22 @@ How the frame stays inside them (main.js, `src/core/share.js`, `src/core/shadow.
   once, in `build`; it cannot be repainted later.
 - **Textures.** A mask of which the shader reads one channel gets `tex.format = THREE.RedFormat` (a quarter of the memory).
 
+## Graphics settings (`src/core/quality.js`, tested by `test/quality.test.js`)
+- One table of presets (`presets`), one list of what Auto takes away (`STEPS`), and `resolve()`, which makes `ctx.quality` of
+  them and of the rows set by hand. A row set by hand always wins. Auto never steps under `?snap`; `?q=low` sets a preset for that page only.
+- Auto starts with High on every computer (phones: `startPreset`). It goes down only under 25 frames a second for 4 s. It
+  comes up a step after 20 s at 45 frames a second or more, or 40 s at 29 or more (a screen held at 30). Where that step was
+  too much within a minute, the next try waits 60 s, then 180 s; a step that lasted a minute sets this back to 20 s, so a slow
+  spell never leaves the game stuck low. It saves nothing but how many visits in a row failed at once.
+- Lost graphics (main.js) write the save key `quality`: the next visit starts at Low and says so in a toast, also where a
+  Quality was chosen by hand. That choice stays saved and counts again in the visit after, or at once when Quality is set.
+- Sharpness by hand: 100 % is the full picture on every preset, 75 % and 50 % are a share of what the preset shows.
+  `ctx.quality.seen` is what is shown now as a share of the full sharpness.
+- People off: no crowd (npcs.js); students that a game takes (`ctx.npcs.take`) are still there. Traffic off: no street cars and
+  no highway vehicles. Both stay loaded, so they come back at once. New crowds and vehicles must read `ctx.quality.people` / `.traffic`.
+- Trees `simple`: lower tree tiers nearer, small tufts, short tree shadows, and street ribbons and signals further off than 350 m
+  are not drawn (meshes with `userData.thin`, cells.js), except in squares with a bridge, whose deck has no paint of its own.
+
 ## Coordinates and conventions
 - Metres. Origin = centre of Tech Green (33.77466, -84.39733), ground there y ≈ 0.3 (datum: y = NAVD88 elevation − 284.1 m). +x east, +z south, y up.
   `ctx.proj(lat, lon) -> [x, z]`, `ctx.unproj(x, z) -> [lat, lon]`.
@@ -101,7 +117,9 @@ How the frame stays inside them (main.js, `src/core/share.js`, `src/core/shadow.
 The game loads `data/world.v2.bin.gz` and `data/terrain.v2.bin.gz`, packed from `data/world.json` and
 `data/terrain.bin.gz` by `python3 tools/bake.py pack`: run that after every edit of world.json by hand.
 `python3 tools/bake.py world` rebakes only the world from `data/raw` (`osm_street.json` and `osm_parts.json`, each with
-its query in a `.q` file, hold the street details and the building parts). A change of the packed layout needs a new
+its query in a `.q` file, hold the street details and the building parts). `python3 tools/bake.py streets` (needs shapely)
+adds the streets round downtown that `data/downtown.json` and `data/eastside.json` have and the world lacks, and the
+streetcar's streets east of it (`TRACK_STREETS`); it ends a full bake by itself, and running it twice changes nothing. A change of the packed layout needs a new
 number in `V` (bake.py), in the `manifest.v2.json` name (data.js) and in `MANIFEST` (tools/build.mjs), so that no old
 cached file meets the new decoder.
 
@@ -146,7 +164,8 @@ area `0.5 * sum(x_i z_{i+1} - x_{i+1} z_i)`, holes negative. Outward normal of a
 | `cameraDrivers` | `{ title, play, pause, editor }`: functions `(dt, ctx)` that place `ctx.camera` for that state |
 | `state` / `setState(s)` | `'title' | 'play' | 'pause' | 'editor'`; emits `'state'` `{from, to}` |
 | `clock` | `{ hour (0..24), speed (game hours per real second, default 1/180), paused, prevHour }` |
-| `quality` / `setQuality(name, auto)` | `{ name, dpr, maxPixels, shadowSize, shadowHalf, shadowEvery, detail (0.45 / 0.7 / 1), auto }`; emits `'quality'` |
+| `quality` | what is drawn now: `{ name, auto, dpr, maxPixels, sharp, seen, shadowSize, shadowHalf, shadowEvery, detail (0.45 / 0.7 / 1), trees ('full' / 'simple'), people, traffic }`; a change emits `'quality'` (not one of the resolution alone). Read it when you need it, do not copy it |
+| `graphics` / `setQuality(row, value)` | the rows of Settings > Graphics set by hand (`quality, sharp, shadows, trees, traffic, people`), see "Graphics settings" |
 | `isTouch` | touch-first device |
 | `save.get(key, default)`, `save.set(key, value)` | localStorage (JSON), namespaced |
 | `on(name, fn)` -> off fn, `emit(name, data)` | events: `ready`, `state`, `modeChange` `{from,to}`, `quality`, `resize`, `teleport`, plus your own (prefix them with your module name) |
@@ -191,6 +210,11 @@ Lamps light what stands near them through `uLampMap` (trees.js fills it, `lampLi
 light pools on the ground to place. `src/core/cars.js` has the car bodies (`carGeometries`, `carColor`, `CAR_TYPES`).
 For casters with custom vertex code or cut-outs, pass a `ctx.look.depthMaterial({...same vertex options,
 depthMain: 'if (...) discard;'})` as the second argument of `castShadow`.
+- **Depth.** Where the browser can, depth is reversed (near 1, far 0): a point behind the camera has `z < 0` after `project`, not
+  `z > 1`. Other browsers get 24 bits and flicker sooner: look at a new thing with `?olddepth` too. A `polygonOffset` unit of -1
+  moves a face by about 0.01 % of its distance. Two faces never share a plane: give one 2 cm and more, or run `apart(mesh)`
+  (`src/landmarks/_apart.js`; a landmark's `build` gets it anyway).
+- Read every texture before the first `discard`, or its mip level is undefined there. The texels of the shadow map stand still on the ground.
 
 ### Collision (`ctx.collide`)
 - `addPolygon(ring, {holes, top, bottom, id, walkable=true})`, `addBox(cx, cz, halfW, halfD, yaw, opts)`,
@@ -219,8 +243,10 @@ setMode(name), look (saved character look), buffs: Map name -> { speedMul, until
   shows the mode's own model; leaving restores it.
 
 ### Input (`ctx.input`)
-Actions: forward back left right sprint jump down interact (Q) inventory (E, owned by ui.js) transform (B) fire (F / left click) ability (G /
-right click) ability2 (X) map (M) scan (Tab / T) menu (Esc) horn (H) reset (R) camera (V) logbook (J) slot1-3.
+Actions: forward back left right sprint jump down (X) interact (Q) inventory (E, owned by ui.js) transform (B) fire (F / left click) ability (G /
+right click) map (M) scan (Tab / T) menu (Esc) horn (H) reset (R) chat (C / Enter) party (P) logbook (J) slot1-3. `KEYMAP` is the only list of
+keys; `src/ui/controls.js` says what they do in each mode and minigame, for the line at the bottom of the screen and the Controls sheet: a new
+mode, game or key gets its row there.
 `held(a)`, `pressed(a)` (one frame), `press(a)` (as if its key had been tapped), `move {x: right, y: forward}` (keys or stick, length <= 1), `look {dx, dy}`
 (pixels this frame), `zoom`, `state.touch`, `state.arrowLook` (the arrows turn the view: on foot and as Buzz), `setButtons([{action, label, hidden}])`, `showButton(action, on)`.
 Gameplay modules tell the UI which touch buttons they need through `ctx.emit('ui:buttons', {owner, buttons})`;
@@ -276,8 +302,12 @@ Shared named things. The owner sets them; readers must cope with them missing.
   `marta:shift`, not `teleport`). Only `src/marta/doors.js` (names, doors, map lines) loads at boot. `ctx.marta` (missing before the
   first visit) = `{ train: id | null, clock: pinned seconds | null, place(object, pose), onMap(pose, out) }`; a rider's pose has the mode
   `veh:marta_<train>`, the avatar stays in `walk`. `ctx.mapPos` `{ x, z } | null`: where the maps show you while you ride.
+- Mercedes-Benz Stadium inside is the room `stadium` (`src/interiors/stadium.js`, its numbers in `stadium_plan.js`, its shaders,
+  boards and signs in `stadium_look.js`). Field at room y 0 = world 26. Its four doors in `INTERIORS` must equal `GATES` of the
+  plan; `test/stadium.test.js` checks that, walks every floor, and fails if a slit or an edge to fall from appears. `rb.room().extra.field`
+  is the middle of the field, `extra.rows` the rows of seats. At night the room dims in its own shaders, not in `meta.light`, so players stay bright. Our own boards and generic signs only, no club, league or sponsor marks.
 - Chat and names pass `server/moderation.js`. Keep it mild: strong swearing becomes stars, slurs are refused.
-- Save keys in use: look, hour, quality, autoQuality, settings, hotbar, pin, log, pos, guide, hints, games, dining, traditions, rockets,
+- Save keys in use: look, hour, graphics, graphicsFails, quality (the preset for the next run only, after the graphics were lost), settings, hotbar, pin, log, pos, guide, games, dining, traditions, rockets,
   teamVehicles.
 - `ctx.wreck` (wreck.js): `{ object, pos, yaw, speed, occupied, park(pos, yaw) }`.
 - `ctx.buzz` (buzz.js): `{ active, carry(object3d), drop() -> object3d | null, carrying }`. `carry` reparents the
@@ -307,6 +337,7 @@ export function update(dt, ctx) {}   // optional, keep it tiny
 | File(s) | Owner | Frame budget |
 |---|---|---|
 | `src/modules/ground.js` | ground | 1.5 ms, <= 30 calls |
+| `src/modules/outer_roads.js` | the streets of the far map, beyond ground.js's ribbons; built after `ready` in 5 ms slices (`ctx.outerRoads.settle()` for tests; `?noor` without). What runs into downtown waits for its ground | no work per frame, <= 3 calls |
 | `src/modules/buildings.js` | buildings | 2.5 ms, <= 45 calls |
 | `src/modules/trees.js` | trees, grass, street props | 2.5 ms, <= 20 calls |
 | `src/modules/player.js` | player, camera rig, characters | 0.4 ms |

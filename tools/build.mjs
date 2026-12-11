@@ -22,15 +22,16 @@ const PACK = 10, opts = { absWorkingDir: root, outdir: 'dist/js', bundle: true, 
 const THREE = ['three', 'three/addons/utils/BufferGeometryUtils.js'];
 const three = path.basename(Object.keys((await build({ ...opts, stdin: { contents: THREE.map((m) => `export * from '${m}';`).join(''), resolveDir: root }, entryNames: 'three-[hash]' })).metafile.outputs)[0]);
 
-const main = 'src/main.js', LISTS = [main, 'src/landmarks/index.js'];   // the files whose import() calls all run at boot
+const main = 'src/main.js', LISTS = [main, 'src/landmarks/index.js'];   // the files whose import() calls all run at boot,
+const AFTER = ['src/regions/downtown.js', 'src/modules/outer_roads.js'];   // but for these: they come while you play
 const app = { ...opts, entryPoints: [main], splitting: true, entryNames: '[name]-[hash]', chunkNames: 'c-[hash]' };
 const keepThree = { name: 'three', setup(b) { b.onResolve({ filter: /^three/ }, (a) => (THREE.includes(a.path) ? { path: './' + three, external: true } : null)); } };
 
 // Who imports what: shared is all that the boot needs and more than one pack (or a later part) uses.
 const { inputs } = (await build({ ...app, write: false, plugins: [keepThree] })).metafile;
 const calls = (f) => inputs[f].imports.filter((i) => i.kind === 'dynamic-import' && i.path.startsWith('src/')).map((i) => i.path);
-const packs = LISTS.flatMap((f) => { const a = calls(f); return Array.from({ length: Math.ceil(a.length / PACK) }, (_, i) => a.slice(i * PACK, (i + 1) * PACK)); });
-const later = Object.keys(inputs).filter((f) => !LISTS.includes(f)).flatMap(calls);
+const packs = LISTS.flatMap((f) => { const a = calls(f).filter((c) => !AFTER.includes(c)); return Array.from({ length: Math.ceil(a.length / PACK) }, (_, i) => a.slice(i * PACK, (i + 1) * PACK)); });
+const later = Object.keys(inputs).filter((f) => !LISTS.includes(f)).flatMap(calls).concat(AFTER);
 const users = new Map();
 for (const roots of [[main], ...packs, ...later.map((f) => [f])]) {
   const seen = new Set();
@@ -49,7 +50,7 @@ const packer = { name: 'packs', setup(b) {
     const text = fs.readFileSync(a.path, 'utf8');
     const contents = text.replace(/\bimport\('(\.[^']+)'\)/g, (_, p) => {
       const f = path.relative(root, path.resolve(path.dirname(a.path), p)), i = packs.findIndex((k) => k.includes(f));
-      return LISTS.includes(file) ? `import('pack:${i}').then((m) => m.${name(f)})` : `import('pack:${f}').catch(rbGone)`;   // rbGone: index.html
+      return i >= 0 && LISTS.includes(file) ? `import('pack:${i}').then((m) => m.${name(f)})` : `import('pack:${f}').catch(rbGone)`;   // rbGone: index.html
     });
     return { contents: (file === main ? useShared.replaceAll('"./src/', '"./') : '') + contents };
   });

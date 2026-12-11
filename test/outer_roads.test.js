@@ -21,7 +21,7 @@ async function lay(box, seam, roads = w.roads, extra = {}) {
   const ground = (x, z) => (x < seam ? H(x, z) : h20(x, z)), mine = (x, z) => x > box[0] && z > box[1] && x < box[2] && z < box[3];
   const r = await layRoads({ roads, style: (q) => roadStyle(q, H, () => false), ground, grid: (x) => (x < seam ? 5 : 20), mine, lin: () => ({ r: 1, g: 1, b: 1 }), ...extra });
   const tris = [], cells = new Map();
-  for (const b of r.batches.values()) for (let i = 0; i < b.idx.length; i += 3) {
+  for (const b of [...r.batches.values()].flat()) for (let i = 0; i < b.idx.length; i += 3) {
     const v = [0, 1, 2].map((k) => b.idx[i + k]), p = v.map((k) => b.pos.slice(k * 3, k * 3 + 3)), road = b.road[v[0] * 4 + 2], layer = b.misc[v[0] * 2 + 1];
     const det = (p[1][2] - p[2][2]) * (p[0][0] - p[2][0]) + (p[2][0] - p[1][0]) * (p[0][2] - p[2][2]);
     if (layer < 2 || layer > 3 || Math.abs(det) < 1e-3 || v.every((k) => b.road[k * 4] === b.road[v[0] * 4] && road && b.road[k * 4])) continue;   // walks, paint, slivers, kerb faces
@@ -74,8 +74,8 @@ test('a strip is as wide as its road, and a side street ends at the edge of the 
 test('no step along a street where the 5 m tiles meet the 20 m mesh, nor where it goes on as another way', async () => {
   for (let z = Z - 200; z <= Z + 200; z += 50) {
     const r = await lay(box, X, [way('a', [X - 100, z, X + 33, z]), way('b', [X + 33, z, X + 100, z], { width: 11 })]);
-    assert.equal(r.chains.length, 1);
-    for (let x = X - 80, was = r.up(x + 0.013, z + 0.017)[0]; x < X + 80; x += 0.5) { const y = r.up(x + 0.013, z + 0.017)[0]; assert.ok(Math.abs(y - was) < 0.3, `${x},${z}: ${y - was}`); was = y; }
+    assert.equal(r.chains.length, 1);   // (the ground itself rises by up to 0.30 in half a metre here)
+    for (let x = X - 80, was = r.up(x + 0.013, z + 0.017)[0]; x < X + 80; x += 0.5) { const y = r.up(x + 0.013, z + 0.017)[0]; assert.ok(Math.abs(y - was) < 0.35, `${x},${z}: ${y - was}`); was = y; }
   }
 });
 
@@ -93,4 +93,26 @@ test('a street that goes on from a deck, or ends on it, climbs to it without a s
     assert.ok(Math.abs(h - was) < 0.3, `${dx ? 'on' : 'side'} ${s}: ${h - was}`);
     was = h;
   }
+});
+
+test('no triangle under one of the ground', async () => {
+  const r = await lay([3400, 300, 3700, 900], 3560), g = r.ground;   // the seam of the two grids runs through it
+  let n = 0;
+  for (const b of [...r.batches.values()].flat()) for (let i = 0; i < b.idx.length; i += 3) {
+    const [p, q, s] = [0, 1, 2].map((k) => b.pos.slice(b.idx[i + k] * 3, b.idx[i + k] * 3 + 3)), long = Math.max(Math.hypot(p[0] - q[0], p[2] - q[2]), Math.hypot(q[0] - s[0], q[2] - s[2]), Math.hypot(s[0] - p[0], s[2] - p[2]));
+    if (Math.abs((q[2] - s[2]) * (p[0] - s[0]) + (s[0] - q[0]) * (p[2] - s[2])) < 0.08 * long) continue;   // a kerb's face
+    for (let a = 0, N = Math.ceil(long); a <= N; a++) for (let c = 0; c <= N - a; c++) {
+      const [x, y, z] = [0, 1, 2].map((k) => (p[k] * a + q[k] * c + s[k] * (N - a - c)) / N);
+      if (r.mine(x, z)) { n++; assert.ok(y > g(x, z), `${x.toFixed(1)},${z.toFixed(1)}: ${(y - g(x, z)).toFixed(3)}`); }
+    }
+  }
+  assert.ok(n > 10000, n + ' samples');
+});
+
+test('what runs into ground that comes late waits for it', async () => {
+  let up = 0;
+  const roads = [way('main', [X - 100, Z, X, Z, X + 100, Z], { kind: 'secondary', width: 12 }), way('side', [X, Z, X, Z + 100])];
+  const r = await lay(box, 9999, roads, { ground: (x, z) => H(x, z) + (x > X + 60 ? up : 0), late: (x, z) => x > X + 60 && z < Z + 50, known: async () => { up = 1.5; } });
+  const y = (x, z) => r.up(x + 0.013, z + 0.017)[0] - H(x, z);
+  assert.ok(y(X + 80, Z) > 1.5 && y(X - 80, Z) < 0.3);
 });

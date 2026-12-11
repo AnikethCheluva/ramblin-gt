@@ -70,10 +70,12 @@ export function createCells(gl) {
   }
 
   // Once per frame, when the camera is in its place. reach: metres beyond which meshes with userData.thin are left out.
-  let was = Infinity;
+  let was = Infinity, reaches = 0;
   function look(camera, reach = Infinity) {
-    if (meshes.length && !view.stale(camera) && reach === was) return;
-    view.set(camera); was = reach;
+    let sum = 0;
+    for (const e of meshes) sum += e.o.userData.reach || 0;
+    if (meshes.length && !view.stale(camera) && reach === was && sum === reaches) return;
+    view.set(camera); was = reach; reaches = sum;
     const { x, z } = camera.position;
     for (const e of meshes) {
       let n = 0, sum = 0, last = -1;
@@ -92,5 +94,7 @@ export function createCells(gl) {
       } else e.o.layers.disable(0);
     }
   }
-  return { cut, look };
+  // a mesh that is gone for good
+  const drop = (o) => { const i = meshes.findIndex((e) => e.o === o); if (i >= 0) meshes.splice(i, 1); };
+  return { cut, look, drop };
 }
