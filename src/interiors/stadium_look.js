@@ -144,33 +144,38 @@ const BIG = /* glsl */ `
     emissive = albedo; albedo = vec3(0.0);
   }
   bool hall = k == 2 || k == 11 || k != 4 && vP.y < 25.6 && length(vP.xz / vec2(97.0, 74.0)) > 1.0, turf = abs(vP.x) < 61.0 && abs(vP.z) < 37.5 && vP.y < 14.0;
-  albedo *= mix(1.0, k == 16 ? 1.65 : turf ? 1.2 : hall ? 0.85 : k == 3 ? 0.06 : 0.13, uNight);`;
+  albedo *= mix(1.0, k == 16 ? 1.65 : turf ? 1.2 : hall ? 0.85 : k == 3 ? 0.06 : 0.13, uDusk);`;
 
-// At night (its last lines) only the field is lit, and the halls and concourses by their own lamps.
+// At night (uDusk) only the field is lit, and the halls and concourses by their own lamps. Not in an arena, where the lamps are always on.
 
-// Seats are two leaning strips a row (aK: seats along it, height 0..1, part, row) with the gaps cut out while you can see them.
-// b: 0..1 up the shell itself; below it the back strip is legs.
+// Seats are two leaning strips a row (aK: row, seats along it, height 0..1, part) with the gaps cut out while you can see them.
+// Whole seats within 3 m of the camera are left out: it goes through them behind you, as you walk down an aisle. Part 2 is no seat:
+// any plain thing that has to give way to the camera in the same manner.
 const SEAT = /* glsl */ `
   float f = fract(vK.y), far = clamp(fwidth(vK.y) * 3.2 - 0.6, 0.0, 1.0), x = abs(f - 0.5), y = vK.z;
   bool back = vK.w < 0.5;
-  float b = back ? (y - 0.46) / 0.54 : y;
-  vec2 c = vec2(x - 0.34, max(b - 0.72, 0.28 - b));
+  vec3 al = normalize(cross(vec3(0.0, 1.0, 0.0), n) + 1e-5), at = vWorld;   // along the row; at: the middle of this seat
+  if (vK.w < 1.5) { at -= al * (f - 0.5) * 0.52 * sign(dot(al, dFdx(vWorld)) * dFdx(vK.y) + dot(al, dFdy(vWorld)) * dFdy(vK.y)); at.y += back ? 0.45 - 0.86 * y : 0.03 - 0.3 * y; }
+  if (distance(at, uCamPos) < 3.0) discard;
+  float b = back ? (y - 0.46) / 0.54 : y;                       // 0..1 up the shell itself; below it the back strip is legs
+  vec2 c = vec2(x - 0.34, max(b - 0.72, 0.28 - b) - 0.0) ;
   bool on = b > 0.0 && x < 0.455 && !(c.x > 0.0 && c.y > 0.0 && length(c / vec2(0.115, 0.28)) > 1.0), leg = back && b <= 0.0 && x > 0.46;
-  if (far < 0.6 && !on && !leg) discard;
-  if (leg) albedo = vec3(0.05); else {
+  if (vK.w < 1.5 && far < 0.6 && !on && !leg) discard;
+  if (vK.w > 1.5) {} else if (leg) albedo = vec3(0.05); else {
     albedo *= 0.93 + 0.14 * hash2(vec2(floor(vK.y), floor(vP.y * 7.0)));
     albedo *= back ? 0.8 + 0.28 * b : 0.72 + 0.2 * b;
     albedo *= mix(1.0 - 0.25 * smoothstep(0.36, 0.455, x), 0.74, far);
     if (far >= 0.6 && back && b <= 0.0) albedo *= 0.3;
   }
-  albedo *= 1.0 - 0.8 * uNight;`;
+  albedo *= 1.0 - 0.8 * uDusk;`;
 
 // Nine boxes a person, sitting, arms in the lap or up. Twice as tall in its matrix: somebody standing, legs and arms turned down, at true height again.
 const CROWD_V = /* glsl */ `
   vec2 id = floor(instanceMatrix[3].xz * 7.0);
   float h1 = texelFetch(uNoise, ivec2(mod(id, 256.0)), 0).r, h2 = texelFetch(uNoise, ivec2(mod(id * 3.0 + 17.0, 256.0)), 0).r;
   float beat = abs(fract(uTime * (0.22 + 0.2 * h1) + h2) - 0.5) * 2.0, up = step(0.93, h1) * smoothstep(0.3, 0.8, beat);
-  if (aP == 3.0) transformed = vec3(position.x * 1.1, mix(position.y, 1.75 - position.y * 0.55, up), position.z * mix(1.0, 0.4, up));
+  if (distance((modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz + vec3(0.0, 0.8, 0.0), uCamPos) < 3.0) transformed *= 0.0;   // as the seats
+  else if (aP == 3.0) transformed = vec3(position.x * 1.1, mix(position.y, 1.75 - position.y * 0.55, up), position.z * mix(1.0, 0.4, up));   // arms: in the lap, or up
   transformed.x += (beat - 0.5) * 0.05 * max(0.0, position.y - 0.4);
   if (aP == 1.0 || aP == 3.0) vColor = mix(mix(vec3(0.62, 0.36, 0.23), vec3(0.16, 0.075, 0.04), step(0.5, h2)), vec3(0.36, 0.19, 0.11), step(0.75, h1));
   if (aP == 2.0) vColor = mix(vec3(0.03, 0.04, 0.08), vec3(0.12, 0.11, 0.09), step(0.6, h2));
@@ -182,11 +187,11 @@ const CROWD_V = /* glsl */ `
     else if (aP == 3.0) transformed = p.x * (h1 - 0.3) > 0.0 ? vec3(p.x, 1.2 + p.z, 0.76 - p.y) : p + vec3(0.0, 0.35, 0.0);
     else transformed.y += 0.36;
     transformed.y *= (tall - 1.0) / tall;
-  } else vColor *= 1.0 - 0.72 * uNight;`;
+  } else vColor *= 1.0 - 0.72 * uDusk;`;
 
 // The glass: panes; rails (a post every 1.6 m, a bar on top, fine wires); the glare round the floodlights; the window's foil in a white frame.
-export function materials(ctx, uBoard, uAtlas) {
-  const { litMaterial } = ctx.look, pars = 'varying vec4 vK; varying vec3 vP;' + line;
+export function materials(ctx, uBoard, uAtlas, dusk = true) {
+  const litMaterial = (o) => ctx.look.litMaterial({ ...o, vertexMain: o.vertexMain.replace('uDusk', dusk ? 'uNight' : '0.0'), fragmentMain: o.fragmentMain?.replace('uDusk', dusk ? 'uNight' : '0.0') }), pars = 'varying vec4 vK; varying vec3 vP;' + line;
   return {
     big: litMaterial({ vertexColors: true, vertexPars: PARS, vertexMain: MAIN, fragmentPars: pars + 'uniform sampler2D uBoard, uAtlas;', fragmentMain: BIG, uniforms: { uBoard, uAtlas } }),
     seat: litMaterial({ vertexColors: true, side: THREE.DoubleSide, vertexPars: PARS, vertexMain: MAIN, fragmentPars: pars, fragmentMain: SEAT }),
@@ -196,7 +201,7 @@ export function materials(ctx, uBoard, uAtlas) {
       if (vK.x < 0.5) { alpha = 0.16 + 0.75 * max(ln(per(q.x, 2.4), 0.04, fw.x), ln(per(q.y, 3.3), 0.04, fw.y)); albedo *= 0.5; emissive = film() * 0.05; }
       else if (vK.x < 1.5) {
         float a = max(ln(per(q.x, 1.6), 0.03, fw.x), ln(abs(q.y - vK.w), 0.06, fw.y)), m = max(ln(per(q.y, 0.11), 0.004, fw.y), ln(per(q.x, 0.11), 0.004, fw.x));
-        alpha = max(a, m * 0.8); albedo *= 1.0 - 0.6 * uNight; if (alpha < 0.02) discard;
+        alpha = max(a, m * 0.8); albedo *= 1.0 - 0.6 * uDusk; if (alpha < 0.02) discard;
       } else if (vK.x > 2.5) {
         vec2 g = 1.0 - q * q; alpha = pow(max(g.x * g.y, 0.0), 2.5) * (0.22 + 0.4 * uNight); albedo = vec3(0.0); emissive = vec3(0.95, 0.98, 1.0);
       } else {
@@ -234,8 +239,8 @@ export function makeBoards() {
 }
 
 // ---------------------------------------------------------------- signs: packed from the top as they are asked for; the bottom row keeps the field's digits
-export function makeAtlas() {
-  const W = 2048, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H;
+export function makeAtlas(W = 2048, H = 1024) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d'), tex = new THREE.CanvasTexture(c), have = new Map();
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   g.fillStyle = '#000'; g.fillRect(0, H - 64, W, 64); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '900 66px Rockwell, Georgia, serif';

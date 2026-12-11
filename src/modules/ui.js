@@ -38,7 +38,7 @@ const ARRIVE = {
   stamps_field: [-591.1, -195.8, 3], ece: [16.9, -111.2, 342], nav: [540.5, 385.2, 127], west_village: [-675.3, -547.2, 198], exhibition_hall: [-321.5, -35.1, 225],
 };
 const OPEN = ['tech_green', 'tech_tower', 'student_center'];   // can be travelled to from the start
-const ROOMS = [['tech_tower', 'Tech Tower'], ['culc', 'Clough Commons'], ['student_center', 'Student Center'], ['library', 'Price Gilbert Library', 'crosland_pg'], ['klaus', 'Klaus Building'], ['crc', 'CRC'], ['stadium', 'Mercedes-Benz Stadium', 'dt_stadium']];   // landmarks/interiors.js
+const ROOMS = [['tech_tower', 'Tech Tower'], ['culc', 'Clough Commons'], ['student_center', 'Student Center'], ['library', 'Price Gilbert Library', 'crosland_pg'], ['klaus', 'Klaus Building'], ['crc', 'CRC'], ['mccamish', 'McCamish Pavilion'], ['stadium', 'Mercedes-Benz Stadium', 'dt_stadium']];   // landmarks/interiors.js
 // Full-map pin colours (Okabe-Ito sky blue and reddish purple: they stay apart for colour-blind players, and each kind
 // also has its own shape).
 const PIN = { collect: '#56B4E9', game: '#CC79A7', station: '#009E73', streetcar: '#A6DCFF' };
@@ -998,7 +998,7 @@ export async function init(ctx) {
     if (act === 'settings' || act === 'controls' || act === 'credits') { if (sheetName === act) return closeSheet(); sfx.select(); return openSheet(act, b.classList.contains('rb-mi') ? b : null); }
     if (act === 'back') return closeSheet();
     if (act === 'customize') { sfx.select(); closeSheet(false); editorFrom = ctx.state === 'pause' ? 'pause' : 'title'; return ctx.setState('editor'); }
-    if (act === 'quit') { sfx.back(); stopActivity(); return ctx.setState('title'); }   // a game ends here, and a visit indoors at the door: the title shows the campus
+    if (act === 'quit') { sfx.back(); stopActivity(); if (ctx.activity === ctx.interiors?.visit) stopActivity(); return ctx.setState('title'); }   // a game ends here, and a visit indoors at the door: the title shows the campus
     if (act === 'done') return editorDone();
     if (act === 'random') return editorRandom();
   });
@@ -1269,7 +1269,7 @@ export async function init(ctx) {
     for (const list of owners.values()) for (const b of list) if (b && b.action) by.set(b.action, { ...(by.get(b.action) || {}), hidden: false, ...b });
     Object.assign(by.get('interact'), { hidden: !at || !!at.out, label: at?.label || 'USE' });
     let n = 0;
-    for (const a of THUMB) if (by.has(a) && !by.get(a).hidden) by.get(a).slot = n++;
+    for (const late of [false, true]) for (const a of THUMB) if (by.has(a) && !by.get(a).hidden && !!by.get(a).late === late) by.get(a).slot = n++;   // late: after the others
     input.setButtons([...by.values()]);
   }
   ctx.on('ui:buttons', (d) => {
@@ -1621,7 +1621,7 @@ export async function init(ctx) {
   const shownAt = new Map();
   function placeLines() {
     if (ctx.inside?.key === 'marta' && !ctx.mapPos) return [null, ctx.inside.name, 'MARTA'];   // its name, not that of what stands above
-    const best = places.best >= 0 ? places.list[places.best] : null, imp = places.imp >= 0 ? places.list[places.imp] : null;
+    const imp = places.imp >= 0 ? places.list[places.imp] : null, best = ctx.inside && imp?.lm === ctx.inside.key ? imp : places.best >= 0 ? places.list[places.best] : null;   // in a landmark's room: the landmark, not a part of it
     const P = here(), st = (!best || best.kind === 'district') && streetAt(P.x, P.z);
     if (st) return [null, st, best ? best.name : 'Atlanta, Georgia'];
     return [best, best ? best.name : 'Atlanta', imp && imp !== best ? imp.name : best ? best.sub || (imp ? '' : 'Atlanta, Georgia') : 'Georgia, USA'];
@@ -1667,7 +1667,7 @@ export async function init(ctx) {
     places.query(P.x, P.z);
     const [best, l1, l2] = placeLines();
     setText(pw.a, `${best && best.letters ? `${best.letters} ` : ''}${l1}${l2 ? ` · ${l2}` : ''}`);
-    if (ctx.activity) setText(row('stop').querySelector('.rb-mi-t'), ctx.inside ? `Leave ${ctx.inside.name}` : `Quit ${ctx.activity.name}`);   // a train takes you to the next station while you pause
+    if (ctx.activity) setText(row('stop').querySelector('.rb-mi-t'), ctx.inside && ctx.activity === ctx.interiors?.visit ? `Leave ${ctx.inside.name}` : `Quit ${ctx.activity.name}`);   // a train takes you to the next station while you pause
     setText(pw.b, `${clockStr()} EDT · ${DATE} · ${coordStr(P.x, P.z)}`);
   }
 
@@ -2338,7 +2338,8 @@ export async function init(ctx) {
     if (input.pressed('inventory') && !modal) { if (overlay === 'inv') closeInv(); else if (ctx.state === 'play' && !overlay) openInv(); }
     if (input.pressed('logbook') && !modal) { if (overlay === 'log') closeLog(); else openLog(); }
     if (input.pressed('map') && !modal) { if (overlay === 'map') closeMap(); else if (ctx.state === 'play' || (ctx.state === 'pause' && !sheetName)) openMap(); }
-    if (ctx.state === 'play' && input.pressed('scan')) setScan(!scan.on);
+    if (ctx.activity?.still) setScan(false);   // a match: the cards would lie over the players
+    else if (ctx.state === 'play' && input.pressed('scan')) setScan(!scan.on);
     if (ctx.state === 'play' && input.pressed('exit')) { const it = ctx.interact.current; if (it?.out) it.use(ctx); else selectTransport('walk'); }
     if (ctx.state === 'play') {
       resetHold(dt);
