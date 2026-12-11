@@ -57,9 +57,28 @@ export function create(ctx) {
   const pool = new THREE.Mesh(new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ ...soft, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -10 }));
   pool.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(12), 3));
   pool.position.y = 0.12; shine.add(pool);
-  function light(i) {   // in step with the lamps in the shader of team_vehicles.js: left and right in turn
-    const t = ctx.U.uTime.value * 9.42, k = (right) => { if (ui.reducedMotion) return 0.6; const s = clamp((0.15 + 0.5 * Math.sin(t + (right ? Math.PI : 0))) / 0.3, 0, 1); return 0.1 + 0.9 * s * s * (3 - 2 * s); };
-    const R = k(true), L = k(false), night = ctx.U.uNight.value, paint = (o, m) => { const C = o.geometry.attributes.color, P = o.geometry.attributes.position; for (let n = 0; n < C.count; n++) { const v = (P.getX(n) > 0 ? R : L) * m; C.setXYZ(n, 0.1 * v, 0.28 * v, v); } C.needsUpdate = true; };
+  function beat(right) {   // in step with the lamps in the shader of team_vehicles.js: left and right in turn, each 1.5 times a second
+    if (ui.reducedMotion) return 0.6;
+    const s = clamp((0.15 + 0.5 * Math.sin(ctx.U.uTime.value * 9.42 + (right ? Math.PI : 0))) / 0.3, 0, 1);
+    return 0.1 + 0.9 * s * s * (3 - 2 * s);
+  }
+  // The blue lights on the edges of the picture while a stop lasts, so that nobody misses it: in step with the lamps, never
+  // dark in between, half as strong once the car stands.
+  const glow = document.createElement('div'), sides = ['0%', '100%'].map((x) => {
+    const el = glow.appendChild(document.createElement('i'));
+    el.style.cssText = `position:absolute;inset:0;background:radial-gradient(42% 95% at ${x} 60%,rgba(40,120,255,.95),rgba(28,96,255,.42) 40%,transparent)`;
+    return el;
+  });
+  glow.setAttribute('aria-hidden', 'true');
+  glow.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .5s;z-index:-1';
+  document.getElementById('ui').prepend(glow);
+  function shineIn() {
+    const k = !S.blue || ctx.state !== 'play' ? 0 : S.state === 'hold' || S.state === 'leave' ? 0.5 : 1;
+    if (+glow.style.opacity !== k) glow.style.opacity = k;
+    if (k) sides.forEach((el, i) => { el.style.opacity = 0.3 + 0.7 * beat(i === 1); });
+  }
+  function light(i) {
+    const R = beat(true), L = beat(false), night = ctx.U.uNight.value, paint = (o, m) => { const C = o.geometry.attributes.color, P = o.geometry.attributes.position; for (let n = 0; n < C.count; n++) { const v = (P.getX(n) > 0 ? R : L) * m; C.setXYZ(n, 0.1 * v, 0.28 * v, v); } C.needsUpdate = true; };
     halos.forEach((o, n) => { o.visible = n === i; }); paint(halos[i], 1); paint(pool, 0.1 + 0.4 * night);
   }
   const looks = ['gtpd', 'gtpd_suv'].map((key) => {
@@ -329,12 +348,13 @@ export function create(ctx) {
         step(dt);
         for (const c of tr.list) if (c.on && c.own && c !== S.cop) tr.rejoin(c);   // one that stood beside the street
       }
-      draw(dt);
+      draw(dt); shineIn();
     } catch (e) {   // never with the player's car in hand
       broken = true; tr.cops = 0;
       try { stop(0); } catch { free(); }
       for (const c of tr.list) if (c.cop) c.on = c.own = false;
       for (const L of looks) L.o.visible = false;
+      glow.remove();
       ctx.report('gtpd', e);
     }
   }
