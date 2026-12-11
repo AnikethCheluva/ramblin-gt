@@ -250,6 +250,21 @@ function rbBootStuck() {
   if (e && e.hidden) { e.hidden = false; e.textContent = 'The game did not start. Reload the page (Cmd+Shift+R or Ctrl+Shift+R).'; }
 }
 setTimeout(() => { if (!window.rb) rbBootStuck(); }, 30000);
+// A part that loads later (a room, the trains, the Baja course) is not there any more once a newer release is out, or
+// the connection is gone. tools/build.mjs sends every such import here; whoever asked for it still gets the error.
+function rbGone(e) {
+  const u = /https?:\S+\.js/.exec(e && e.message);
+  if (u) fetch(u[0], { cache: 'reload' }).catch(() => {});   // Vercel lets browsers keep a 404 for a year: forget it, the file may be back
+  if (!document.getElementById('rb-gone')) {
+    const b = document.body.appendChild(document.createElement('button'));
+    b.id = 'rb-gone';
+    b.style.cssText = 'position:fixed;left:50%;top:calc(16px + env(safe-area-inset-top));transform:translateX(-50%);z-index:60;max-width:calc(100% - 32px);box-sizing:border-box;padding:12px 16px;border:1px solid #B3A369;background:#003057;color:#fff;font:14px/1.4 "RB Mono",ui-monospace,Menlo,monospace;cursor:pointer';
+    b.textContent = 'This part did not load. There may be a newer version of the game: reload the page.';
+    b.onclick = () => location.reload();
+    setTimeout(() => b.remove(), 20000);
+  }
+  throw e;
+}
 </script>
 <script type="module" src="./src/main.js" onerror="rbBootRetry()"></script>
 </body>

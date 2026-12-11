@@ -3,6 +3,7 @@
 // that every litMaterial reads through sunShadow().
 import * as THREE from 'three';
 import { U, depthMaterial, shadowTexture } from './look.js';
+import { createView } from './view.js';
 
 export const SHADOW_LAYER = 1;
 function free() { this.array = null; }   // (out here: made inside bake it would keep all of bake's work arrays)
@@ -19,6 +20,9 @@ export function createShadow(renderer, scene) {
   const casters = [], index = new Map();
   let calls = 0, tris = 0;   // of the last shadow pass
   let rt = null, size = 0, half = 100, every = 1, frame = 0, enabled = true;
+  // Only what the camera sees, or whose shadow it sees, is cast. Where the map is kept for a few frames the view gets some
+  // slack (3 m, 8 degrees), and a faster turn draws the map at once.
+  const exact = createView(), loose = createView(3, 0.14), ball = new THREE.Sphere();
   const right = new THREE.Vector3(), up = new THREE.Vector3(), back = new THREE.Vector3(), c = new THREE.Vector3();
   const bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 
@@ -36,6 +40,13 @@ export function createShadow(renderer, scene) {
     });
     rt.depthTexture = shadowTexture(size);
     U.uShadowMap.value = rt.depthTexture;
+    // Depth alone: without its colour picture the pass writes 16 MB less per frame at High.
+    const before = renderer.getRenderTarget(), gl = renderer.getContext();
+    renderer.setRenderTarget(rt);
+    const colour = renderer.properties.get(rt.texture).__webglTexture, attach = (t) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    attach(null);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) gl.deleteTexture(colour); else attach(colour);
+    renderer.setRenderTarget(before);
     frame = -1;   // draw it on the very next update: an unfilled map is not a depth texture yet, and a sampler2DShadow draw fails on it
   }
 
@@ -106,7 +117,7 @@ export function createShadow(renderer, scene) {
         drop(o);
         for (const [k, ids] of cells) (bins.get(k) || bins.set(k, []).get(k)).push([w, ids]);
       } else if (n > 18000) {   // a small one is one call, whole
-        o.layers.disable(SHADOW_LAYER);
+        drop(o);
         for (const ids of cells.values()) {
           const c = new THREE.BufferGeometry();
           for (const name in g.attributes) c.setAttribute(name, g.attributes[name]);
@@ -157,10 +168,17 @@ export function createShadow(renderer, scene) {
   // Does the box (centre m, half size e) reach across `axis` into the map's square round c? Tighter than a sphere test.
   const reaches = (m, e, axis) => Math.abs(m.dot(axis) - c.dot(axis)) < half + e.x * Math.abs(axis.x) + e.y * Math.abs(axis.y) + e.z * Math.abs(axis.z);
 
-  function update(focus, force = false) {
+  function seen(o, view, sun) {
+    const g = o.isInstancedMesh ? o : o.geometry;
+    if (!g.boundingSphere) g.computeBoundingSphere();
+    return view.sees(ball.copy(g.boundingSphere).applyMatrix4(o.matrixWorld), sun);
+  }
+
+  function update(focus, camera) {
     if (!enabled || !rt) return;
-    frame++;
-    if (!force && frame % every !== 0) return;
+    const view = every > 1 ? loose : exact;
+    if (++frame % every !== 0 && !view.stale(camera)) return;
+    view.set(camera);
     const L = U.uSunDir.value;
     cam.position.copy(L).multiplyScalar(1500);
     cam.up.set(0, 1, 0);
@@ -183,12 +201,13 @@ export function createShadow(renderer, scene) {
 
     for (let i = 0; i < casters.length; i++) {
       const e = casters[i], o = e.o;   // kind read every pass: instanceColor can appear after registration
-      if (e.mid) o.visible = e.set.on && reaches(e.mid, e.ext, right) && reaches(e.mid, e.ext, up);
+      if (e.mid) o.visible = e.set.on && reaches(e.mid, e.ext, right) && reaches(e.mid, e.ext, up) && view.seesBox(e.mid, e.ext, L);
+      else if (o.visible) { if (!o.frustumCulled || seen(o, view, L)) o.layers.enable(SHADOW_LAYER); else o.layers.disable(SHADOW_LAYER); }
       e.prev = o.material; o.material = e.d || DEPTH[o.isInstancedMesh ? (o.instanceColor ? 2 : 1) : 0];
     }
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(rt);
-    renderer.clear(true, true, false);
+    renderer.clear(false, true, false);
     renderer.render(scene, cam);
     calls = renderer.info.render.calls; tris = renderer.info.render.triangles;
     renderer.setRenderTarget(prev);
@@ -198,5 +217,8 @@ export function createShadow(renderer, scene) {
     U.uShadowParams.value.set(1 / size, 0.1 / (cam.far - cam.near), size > 1024 ? 4 : 1, 0.06);   // Low: one read
   }
 
-  return { configure, add, remove, bake, baking, update, camera: cam, get casters() { return casters.length; }, get calls() { return calls; }, get tris() { return tris; } };
+  // Every caster with the material it wears in the shadow pass, and the map: warm.js draws each once before the game starts.
+  const worn = () => casters.map(({ o, d }) => [o, d || DEPTH[o.isInstancedMesh ? (o.instanceColor ? 2 : 1) : 0]]);
+
+  return { configure, add, remove, bake, baking, update, worn, redraw() { frame = -1; }, get target() { return rt; }, camera: cam, get casters() { return casters.length; }, get calls() { return calls; }, get tris() { return tris; } };
 }

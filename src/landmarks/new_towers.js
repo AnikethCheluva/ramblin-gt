@@ -74,7 +74,7 @@ export const meta = {
     { name: 'The Juniper', sub: '36 floors, 122 m, 2024', ring: JN_N },
     { name: 'The Reserve at Juniper', sub: '33 floors, 116 m, 2024', ring: JN_S },
     { name: 'Signia by Hilton Atlanta', sub: 'GWCC hotel, 131 m, 2024', ring: SG_T },
-    { name: 'Cosm Atlanta', sub: 'Shared Reality dome, 2026', ring: CO_LOW },
+    { name: 'Cosm Atlanta', sub: 'Shared Reality dome, 2026', ring: rect(4, 52, 2073, 2135) },
     { name: 'The Legacy at Centennial', sub: 'Apartments, 109 m, 2025', ring: LG_T },
   ],
 };
@@ -230,6 +230,7 @@ export async function build(ctx) {
     }
   }
 
+  const far0 = [I.length];   // Signia and Cosm as seen from the campus: src/downtown/ has its own for near by
   // ================================================================ Signia by Hilton
   {
     const yb = seat([-367, 1697, -248, 1697, -248, 1822, -367, 1822]);
@@ -333,6 +334,7 @@ export async function build(ctx) {
     poly(upper, Y(TOP + 0.2), Y(LOW), 'cosm-dome');
     treeless(offset(CO_LOW, 14));
   }
+  far0.push(I.length);
 
   // ================================================================ Ascent Peachtree and The Legacy at Centennial
   {
@@ -360,9 +362,16 @@ export async function build(ctx) {
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
   geo.setAttribute('aW', new THREE.Float32BufferAttribute(A, 4));
-  geo.setIndex(nv > 65535 ? new THREE.Uint32BufferAttribute(I, 1) : new THREE.Uint16BufferAttribute(I, 1));
-  geo.computeBoundingSphere();
-  const mesh = new THREE.Mesh(geo, facadeMaterial(ctx));
+  const [f0, f1] = far0, part = (J) => {   // a geometry of the vertices the triangles J use
+    const at = new Map(), idx = J.map((i) => { let k = at.get(i); if (k === undefined) at.set(i, (k = at.size)); return k; }), g = new THREE.BufferGeometry();
+    for (const [name, a] of Object.entries(geo.attributes)) { const n = a.itemSize, o = new Float32Array(at.size * n); for (const [i, k] of at) for (let c = 0; c < n; c++) o[k * n + c] = a.array[i * n + c]; g.setAttribute(name, new THREE.BufferAttribute(o, n)); }
+    g.setIndex(idx);
+    g.computeBoundingSphere();
+    return g;
+  };
+  const mat = facadeMaterial(ctx), mesh = new THREE.Mesh(part(I.slice(0, f0).concat(I.slice(f1))), mat), dt = new THREE.Mesh(part(I.slice(f0, f1)), mat), farGroup = new THREE.Group();
+  farGroup.name = 'landmark:signia_cosm'; dt.name = 'new_towers:downtown'; dt.matrixAutoUpdate = false;
+  farGroup.add(dt); ctx.castShadow(dt);
   mesh.name = 'new_towers';
   mesh.matrixAutoUpdate = false;
   const group = new THREE.Group();
@@ -435,7 +444,9 @@ emissive += vColor * 0.95 * uNight;`,
   }));
   signs.name = 'new_towers:signs';
   signs.matrixAutoUpdate = false;
-  group.add(signs);
+  farGroup.add(signs);
+  ctx.scene.add(farGroup);
+  ctx.landmarks.set('signia_cosm', { meta: { key: 'signia_cosm', far: true, keepNames: true }, group: farGroup, update: null, colliders: ['tower', 'podium', 'spa', 'pool', 'link'].map((k) => `new_towers:signia-${k}`).concat(['low', 'deck', 'dome'].map((k) => `new_towers:cosm-${k}`)) });
   return group;
 }
 

@@ -30,7 +30,7 @@ const CLS = Object.fromEntries(CLASSES.map((c, i) => [c, i]));
 // Land-cover palette (sRGB) and the class each paint reports through coverAt().
 const COVER = {
   yard: ['#6F9646', 'grass'], lawn: ['#6B9A45', 'grass'], mulch: ['#5E4A34', 'grass'], wood: ['#4E5431', 'wood'],
-  clay: ['#A8553A', 'dirt'], sand: ['#D3C39B', 'dirt'], urban: ['#A39E94', 'paved'], industrial: ['#8E8A82', 'paved'],
+  clay: ['#A8553A', 'dirt'], lot: ['#9A9078', 'dirt'], sand: ['#D3C39B', 'dirt'], urban: ['#A39E94', 'paved'], industrial: ['#8E8A82', 'paved'],
   ballast: ['#7A7268', 'paved'], concrete: ['#B9B4A8', 'paved'], plaza: ['#C3BDAF', 'paved'], brick: ['#9C5B45', 'paved'],
   gravel: ['#A39A86', 'paved'], boards: ['#8A6A48', 'paved'], play: ['#9A6A48', 'paved'], parking: ['#5E5F61', 'parking'],
   turf: ['#4C7740', 'pitch'], tennis: ['#3E7A5A', 'pitch'], court: ['#8E5A44', 'pitch'], track: ['#A4553F', 'pitch'],
@@ -1314,7 +1314,11 @@ export async function init(ctx) {
     .filter((a) => !(a.kind.startsWith('lu_') && a.ring.length > 16 && selfCrosses(a.ring)))   // broken multipolygons
     // The ballpark (russ_chandler landmark) builds its own field, walls, stands and plazas: its stadium area is lawn
     // here, not concrete under the outfield and the left-field plaza.
-    .map((a) => ({ a, key: a.id === BALLPARK_AREA ? 'lawn' : REG && /campus|institutional/.test(a.kind) ? 'urban' : areaKey(a), o: orderOf(a), A: Math.abs(ringArea(a.ring)) }))
+    .map((a) => ({ a, key: a.id === BALLPARK_AREA ? 'lawn' : REG && /campus|institutional/.test(a.kind) ? 'urban' : REG && a.kind === 'dirt' ? 'lot' : areaKey(a), o: orderOf(a), A: Math.abs(ringArea(a.ring)) }))
+    // Georgia Aquarium: paved from the sidewalks of Ivan Allen Blvd and Luckie St to its walls (street photos)
+    .concat(REG ? [[116, 1104, 262, 1104, 262, 1142, 116, 1142], [110, 1104, 126, 1104, 126, 1365, 110, 1365]].map((r) => ({ a: { id: 'aquarium', kind: 'plaza', ring: Float32Array.from(r) }, key: 'concrete', o: 2.9, A: 1 }))
+      // the small car park beside International Plaza (aerials; its bays are lines in src/downtown/arena_district.js)
+      .concat([{ a: { id: 'plazalot', kind: 'plaza', ring: Float32Array.from([-19.8, 1859, -3.4, 1859, -3.4, 1917, -19.8, 1917]) }, key: 'parking', o: 5.5, A: 1 }]) : [])
     .sort((p, q) => p.o - q.o || q.A - p.A);
   // Short street tunnels under a plaza or footbridge (6th St in Tech Square, 16 m) are drawn at grade: under a real
   // building the mass hides them. Service and foot tunnels (drives under plazas) stay hidden.
@@ -1776,9 +1780,9 @@ export async function init(ctx) {
     const rnd = mulberry(1234567);
     for (const { a, key } of areas) {
       if (!vis(a.ring)) continue;
-      if (key === 'wood' || key === 'clay') {
+      if (key === 'wood' || key === 'clay' || key === 'lot') {
         const [bx0, bz0, bx1, bz1] = bbox(a.ring), N = Math.min(6000, ((bx1 - bx0) * (bz1 - bz0)) / 5);
-        const cols = key === 'wood' ? ['#5E4A2E', '#6B5A36', '#3F4626', '#5B633A', '#71603C'] : ['#97492F', '#B8694A', '#8A4430', '#B0603F'];
+        const cols = key === 'wood' ? ['#5E4A2E', '#6B5A36', '#3F4626', '#5B633A', '#71603C'] : key === 'lot' ? ['#8A8468', '#7C7F58', '#A89C84', '#6F7A4C'] : ['#97492F', '#B8694A', '#8A4430', '#B0603F'];
         g.save(); g.beginPath(); trace(g, a.ring); g.clip();
         g.globalAlpha = 0.45;
         for (let i = 0; i < N; i++) {
@@ -3364,7 +3368,7 @@ export async function init(ctx) {
     }
     const clear = (x, z) => { storey = 1; const d = nearVeh(x, z)?.d ?? 9; storey = 0; return d > 1.2 && !RAILS.some((r) => distToLine(x, z, r.pts) < 3); };
     const crosses = (x, z, ux, uz, d) => { const n = nearVeh(x, z), q = n?.q; return !!q && n.d < 3 && (d < 2.2 || !!deckAt(x + uz * 1.5, z - ux * 1.5)) && (n.d < -0.5 || Math.abs((q[2] - q[0]) * ux + (q[3] - q[1]) * uz) < 0.8 * Math.hypot(q[2] - q[0], q[3] - q[1])); };
-    await DK.build({ vert: (x, y, z, u, v, hw, code, col) => vert(DB, x, y, z, u, v, hw, code || plain, 1, 0.5, col), tri: (a, b, c) => DB.idx.push(a, b, c), collide: ctx.collide, lin: linCol, bents, clear, crosses, rail, roofs: W.buildings.filter((b) => b.id === 'w501389325'), due, rest: ctx.rest });
+    await DK.build({ vert: (x, y, z, u, v, hw, code, col) => vert(DB, x, y, z, u, v, hw, code || plain, 1, 0.5, col), tri: (a, b, c) => DB.idx.push(a, b, c), collide: ctx.collide, lin: linCol, bents, clear, crosses, rail, roofs: W.buildings.filter((b) => b.id === 'w501389325' || b.id === 'w270497377'), due, rest: ctx.rest });
     const top = new THREE.Mesh(await DK.topGeometry({ due, rest: ctx.rest }), terrainMat);
     top.name = 'ground:plaza';
     freeAfterUpload(top.geometry);

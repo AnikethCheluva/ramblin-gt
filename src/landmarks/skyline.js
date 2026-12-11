@@ -225,6 +225,7 @@ export function kit(ctx) {
     g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
     g.setAttribute('aW', new THREE.Float32BufferAttribute(A, 4));
     g.setIndex(nv > 65535 ? new THREE.Uint32BufferAttribute(I, 1) : new THREE.Uint16BufferAttribute(I, 1));
+    P.length = N.length = C.length = A.length = I.length = nv = 0;   // copied: the landmark's other functions keep this kit alive
     g.computeBoundingSphere();
     const m = new THREE.Mesh(g, facadeMaterial(ctx));
     m.name = name;

@@ -512,8 +512,8 @@ export async function build(ctx) {
       }
     };
     steps(306, 1301, 4.2, 7, -1.06, -.2); steps(320.5, 1315.3, 6.3, 3.6, 2.1, 2.72);
-    // a cream kerb with a silver rail on the open edge between the two flights
-    { const E = [[310.15, 1300.55], [312, 1303.5], [314.2, 1308], [315.4, 1313], [315.25, 1317.4]].map(([x, z]) => [x - .18, z + .04]);
+    // a cream kerb with a silver rail on the open edge beside the two flights
+    for (const E of [[[296.4, 1292.7], [299.3, 1296.8], [302.45, 1299.8], [303, 1298.65], [304.05, 1297.45], [306, 1297], [307.9, 1297.4]], [[309.97, 1300.59], [311.82, 1303.54], [314.02, 1308.04], [315.22, 1313.04], [315.07, 1317.44]]]) {
       for (let i = 0; i + 1 < E.length; i++) {
         const [a, b] = [E[i], E[i + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], w = Math.atan2(b[1] - a[1], b[0] - a[0]), R = turned(m[0], m[1], l / 2 + .08, .14, w);
         wall(ring(orient(R)), TR - .6, TR + .35, C.cream); cap(R, TR + .35, C.cream); solid(R, TR + 1.05, TR - 2.5, { walkable: false });

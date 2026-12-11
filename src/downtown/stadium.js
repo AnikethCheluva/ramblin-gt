@@ -524,7 +524,7 @@ export async function build(ctx) {
   const under = BR_E.slice(0, 18 * 3), tail = BR_E.slice(17 * 3);
   ribbon(under, true, true); ribbon(tail, true, false);
   // the planted inside of the loop
-  style(PAVE, '#6A5540', 2); { const c = [-452, 28.6, 1964]; for (let i = 1; i < 17; i++) { const p = (k) => [BR_E[k * 3], BR_E[k * 3 + 2] - 0.3, BR_E[k * 3 + 1]]; tri(p(i), p(i + 1), c, UP); } tri([BR_E[51], 27.7, BR_E[52]], [BR_E[3], 30, BR_E[4] - 3], c, UP); }
+  style(PAVE, '#6A5540', 2); { const c = [-452, 28.6, 1964]; for (let i = 1; i < 17; i++) { const p = (k) => [BR_E[k * 3], BR_E[k * 3 + 2] - 0.3, BR_E[k * 3 + 1]], a = p(i), b = p(i + 1); tri(a, b, c, UP); poly([a[0], a[2], b[0], b[2], c[0], c[2]], 15, (a[1] + b[1] + 2 * c[1]) / 4, true, 'bed'); } tri([BR_E[51], 27.7, BR_E[52]], [BR_E[3], 30, BR_E[4] - 3], c, UP); poly([BR_E[51], BR_E[52], BR_E[3], BR_E[4], c[0], c[2]], 15, 28.7, true, 'bed'); poly([BR_E[51], BR_E[52], BR_E[0], BR_E[1], BR_E[3], BR_E[4]], 15, 28.2, true, 'bed'); }
   // round piers
   for (const [x, z] of [[-536, 1979.6], [-521, 1978.1], [-489, 1976.6], [-471, 1977.4]]) { const y = gY(x, z) - 0.5, r = Array.from({ length: 10 }, (_, k) => [x + 0.9 * Math.cos(k * Math.PI / 5), z + 0.9 * Math.sin(k * Math.PI / 5)]).flat(); style(CONC, '#A9A49B'); slab(r, y, 31.2, { top: false }); C.addCircle(x, z, 0.95, { bottom: y, top: 31, walkable: false, id: name('pier') }); }
   // the tube: grey perforated metal in a diamond pattern, waving in height
@@ -537,21 +537,27 @@ export async function build(ctx) {
   if (ctx.due()) await ctx.rest();
 
   // ------------------------------------------------------------------ parking: the deck north of the plaza and the Silver Deck
-  function deck(ring, levels, base) {
+  function deck(ring, levels, base, gaps = []) {   // gaps [z0, z1]: no parapet on the east side, where a bridge leaves
     ring = ccw(ring);
     const n = ring.length / 2;
     for (const y of levels) { style(CONC, '#CFCBC2', y === levels[levels.length - 1] ? 2 : 3); slab(ring, y - 0.6, y, { under: true }); }
     style(CONC, '#D2CEC4');
-    for (const y of levels) for (let i = 0; i < n; i++) { const j = (i + 1) % n, a = [ring[i * 2], y + 0.35, ring[i * 2 + 1]], b = [ring[j * 2], y + 0.35, ring[j * 2 + 1]]; beam(a, b, 0.22, 1.5); }
+    const T = levels[levels.length - 1], sides = Array.from({ length: n }, (_, i) => { const j = (i + 1) % n; return [ring[i * 2], ring[i * 2 + 1], ring[j * 2], ring[j * 2 + 1]]; });
+    const edge = sides.flatMap((e) => {   // the top parapet
+      if (!gaps.length || e[0] !== e[2] || e[0] < -230) return [e];
+      const z = Math.min(e[1], e[3]), end = Math.max(e[1], e[3]);
+      return [z, ...gaps.map((g) => g[1])].map((a, i) => [e[0], a, e[0], gaps[i]?.[0] ?? end]);
+    });
+    for (const y of levels) for (const [x, z, x1, z1] of y === T ? edge : sides) beam([x, y + 0.35, z], [x1, y + 0.35, z1], 0.22, 1.5);
     style(CONC, '#B5B1A7');
     for (let i = 0; i < n; i++) { const j = (i + 1) % n, l = Math.hypot(ring[j * 2] - ring[i * 2], ring[j * 2 + 1] - ring[i * 2 + 1]), m = Math.max(1, Math.round(l / 9)); for (let k = 0; k < m; k++) { const x = ring[i * 2] + (ring[j * 2] - ring[i * 2]) * k / m, z = ring[i * 2 + 1] + (ring[j * 2 + 1] - ring[i * 2 + 1]) * k / m; post(x, z, base, levels[levels.length - 1], 0.7); } }
     // dark inside, so the floors read against shade
     const c = [0, 1].map((o) => ring.filter((_, i) => (i & 1) === o).reduce((s, v) => s + v, 0) / n), inn = ring.map((v, i) => v + (c[i & 1] - v) * 0.22);
     style(PLAIN, '#3A3B3B'); slab(inn, base, levels[levels.length - 1] - 0.6, { top: false });
     poly(ring, base - 2, levels[levels.length - 1], true, 'deck');
-    for (let i = 0; i < n; i++) { const j = (i + 1) % n, t = levels[levels.length - 1]; wall(ring[i * 2], ring[i * 2 + 1], ring[j * 2], ring[j * 2 + 1], t, t + 1.1, 0.3, 'par'); }
+    for (const [x, z, x1, z1] of edge) wall(x, z, x1, z1, T, T + 1.1, 0.3, 'par');
   }
-  deck(rect(-251, 1822, -213, 1943), [18, 22.9, 27.8, 32.6, 37.5], 12);
+  deck(rect(-251, 1822, -213, 1943), [18, 22.9, 27.8, 32.6, 37.5], 12, [[1841.2, 1846.8], [1882.2, 1887.8], [1912.2, 1917.8]]);
   style(CONC, '#D2CEC4', 1);
   for (const [z, x1] of [[1844, -202.6], [1885, -192.6], [1915, -193.6]]) { const r = rect(-213.2, z - 3, x1, z + 3); slab(r, 36.7, 37.55, { under: true }); poly(r, 36.7, 37.55, true, 'link'); rail([-213, z - 2.9, x1, z - 2.9], 37.55); rail([-213, z + 2.9, x1, z + 2.9], 37.55); }
   style(PLAIN, '#DADAD6'); slab(rect(-232, 1822.5, -214, 1830), 37.4, 43); poly(rect(-232, 1822.5, -214, 1830), 36, 43, false, 'core');

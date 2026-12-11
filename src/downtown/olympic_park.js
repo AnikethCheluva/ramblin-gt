@@ -282,7 +282,7 @@ export async function build(ctx) {
       // the fan: a solid plate 24 cm thick that leans back 14 degrees, its rim rolled
       const V = (u, w, s) => [x + u, Y + w, z + s * 0.12 - (w - 0.7) * 0.25], arc = [[0, 0.7]]; for (let q = 0; q <= 8; q++) { const a = -1 + q * 0.25; arc.push([Math.sin(a) * 2.9, 0.7 + Math.cos(a) * 3]); }
       for (let q = 0; q < 10; q++) {
-        const A = arc[q], B = arc[(q + 1) % 10], O = arc[0]; style(M.BRONZE, BRONZE, 1);
+        const A = arc[q], B = arc[(q + 1) % 10], O = arc[0]; style(M.BRONZE, '#5C4A36', 0.4);
         if (q % 2 && q < 9) for (const s of [-1, 1]) { const D = arc[q + 2]; quad([V(...O, s), V(...A, s), V(...B, s), V(...D, s)], [0, 0.24 * s, s], [O, A, B, D]); }
         quad([V(...A, -1), V(...B, -1), V(...B, 1), V(...A, 1)], [A[1] - B[1], B[0] - A[0], 0], [[0, 0], [1, 0], [1, 0.24], [0, 0.24]]);
         style(M.BRONZE, '#8A8A78', 0.3); beam(V(...A, 0), V(...B, 0), 0.27);

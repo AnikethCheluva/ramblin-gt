@@ -570,6 +570,9 @@ STREET_ID = {
     "w750019484b": {"_ln": 3, "_li": 3, "_wt": 9}, "w970097385": {"_ln": 3, "_li": 3, "_wt": 9},   # a turn lane before 10th St and Ponce
 }
 if DT:     # Andrew Young Blvd's last block to Spring St as the rest of it; State Farm Dr is a marked street
+    # International Plaza: grey concrete walks in a grid, red-brown paving along its east and south sides (aerials)
+    STREET_ID.update({**{"w" + i: {"s": "concrete"} for i in ("668112842", "668112844", "668112847", "668112848", "668112849", "668112854", "1292706037",
+        "1545305917", "1545305919", "1545305921", "1545305923")}, **{"w" + i: {"s": "paving_stones"} for i in ("311534094", "1378133507", "1378133508")}})
     STREET_ID.update({"w1040543348_1": {"_wt": 9.1, "pk": 2}, "w562444411": {"k": "unclassified"}, "w1545451832": {"k": "unclassified"}, "w9258033": {"s": "paving_stones"},
                       "w562648383": {"s": "concrete"}, "w623089490": {"s": "concrete"}})   # (the ramps off Ted Turner Dr's viaduct are concrete as it is)
 SPLIT_ID = {234900122: 91.7, 750019484: -60}   # cut in two this far along (negative: from the end); the second piece is id + "b"

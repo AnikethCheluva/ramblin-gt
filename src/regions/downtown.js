@@ -29,10 +29,15 @@ export const LANDMARKS = [
 ];
 
 const NEAR = 420, FAR = 520;   // metres from RECT: shown inside, put away outside
-const STREETS = 900;           // from downtown, campus street blocks further off than this are not drawn
+const STREETS = 500;           // from downtown, campus street blocks further off than this are not drawn
 const LOW = ['sculptures', 'scc', 'wreck_home', 'stingers'];   // nor are these low things of the campus: 15 draw calls for a few pixels
 const WALK_IN = 750;           // phones: the download starts here
 const BUDGET = 5;              // ms of building per frame
+
+const STATIONS = [   // [box x0 z0 x1 z1, the door x z, towards the street]
+  [910, 850, 940, 972, 915.7, 928.9, -2, 0], [880, 850, 907.5, 962, 904.9, 905, 2, 0],      // Civic Center, east and west of West Peachtree St
+  [20, 1968, 80, 2030, 54.1, 1998, -1.5, -1.5], [-158, 2022, -122, 2060, -140, 2041.1, -2, 0],   // SEC District, by the arena and by the stadium
+];
 
 export const inRect = (x, z) => x > RECT[0] && x < RECT[2] && z > RECT[1] && z < RECT[3];
 export const distance = (x, z) => Math.hypot(Math.max(RECT[0] - x, 0, x - RECT[2]), Math.max(RECT[1] - z, 0, z - RECT[3]));
@@ -63,8 +68,8 @@ export function start(ctx, { shadow, farSet, updaters, small }) {
     const s0 = performance.now(), mark = (k) => { D.stats[k] = Math.round(performance.now() - s0); };
     const mods = LANDMARKS.map((L) => L.load().then((mod) => ({ key: L.key, mod }), (e) => { ctx.report(`landmark ${L.key} import`, e); return null; }));
     // The same module objects main.js loaded: no second download.
-    const [world, ground, buildings, trees, ...lms] = await Promise.all([
-      loadRegion('./' + FILE, ctx.terrain, makeDecks, rest), import('../modules/ground.js'), import('../modules/buildings.js'), ctx.trees, ...mods]);
+    const [world, ground, buildings, trees, south, ...lms] = await Promise.all([
+      loadRegion('./' + FILE, ctx.terrain, makeDecks, rest), import('../modules/ground.js'), import('../modules/buildings.js'), ctx.trees, import('./south.js'), ...mods]);
     mark('decoded');
     await rest();
     const W = ctx.world;
@@ -98,6 +103,7 @@ export function start(ctx, { shadow, farSet, updaters, small }) {
     await buildings.init(bctx);
     rctx.buildings = bctx.buildings;
     mark('buildings');
+    await south.build(rctx);
     for (const { key, mod } of landmarks) {
       if (due()) await rest();
       try {
@@ -138,6 +144,11 @@ export function start(ctx, { shadow, farSet, updaters, small }) {
     queue.length = 0;
     ctx.ground.join(rctx.ground);
     ctx.buildings.join(rctx.buildings);
+    if (there && !ctx.inside) {   // whoever stands on the old ground stands on the new one now, not under it
+      const p = ctx.avatar.pos, y = world.decks.on(p.x, p.z) ? world.decks.over(p.x, p.z) : rctx.ground.surfaceAt(p.x, p.z);
+      if (y > p.y + 0.3 && y < p.y + 25) { p.y = y + 0.05; ctx.emit('teleport', { x: p.x, z: p.z }); }
+    }
+    liftStations(rctx.ground.surfaceAt);
     await plant();
     group.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && o.frustumCulled && o.layers.mask & 1) small.push(o); });
     rctx.ground.waterWall();
@@ -151,6 +162,26 @@ export function start(ctx, { shadow, farSet, updaters, small }) {
       pois: W.pois.filter((p) => !inRect(p.x, p.z)).concat(world.pois.filter((p) => inRect(p.x, p.z))),
     } });
     mark('done');
+  }
+
+  // MARTA's street houses (src/landmarks/marta.js) were built on the first run's ground. Where the surveyed street lies
+  // higher, the house, its colliders and its door go up with it. Each: what belongs to the house, and the point in front of
+  // its door. (When marta.js asks for this surface itself, this finds nothing to lift.)
+  function liftStations(surfaceAt) {
+    const mesh = [];
+    ctx.landmarks.get('marta')?.group?.traverse((o) => { if (o.isMesh && o.geometry.attributes.position.array.length) mesh.push(o); });
+    for (const [x0, z0, x1, z1, x, z, fx, fz] of STATIONS) {
+      const d = ctx.anchors.martaDoors?.find((q) => q.x === x && q.z === z), dy = d ? surfaceAt(x + fx, z + fz) - d.pos.y : 0;
+      if (!(dy > 0.6)) continue;
+      d.y = d.pos.y += dy;
+      for (const { geometry: g } of mesh) {
+        const a = g.attributes.position;
+        for (let i = 0; i < a.count; i++) { const X = a.getX(i), Z = a.getZ(i); if (X > x0 && X < x1 && Z > z0 && Z < z1) a.setY(i, a.getY(i) + dy); }
+        a.needsUpdate = true;
+        g.computeBoundingSphere(); g.computeBoundingBox();
+      }
+      collide.forEach((p) => { const X = (p.minx + p.maxx) / 2, Z = (p.minz + p.maxz) / 2; if (p.id === 'marta' && X > x0 && X < x1 && Z > z0 && Z < z1) { p.top += dy; p.bottom += dy; } });
+    }
   }
 
   // Draws one mesh outside the picture: its buffers go to the graphics card now, not all together in the first frame
@@ -181,7 +212,7 @@ export function start(ctx, { shadow, farSet, updaters, small }) {
     if (D.state === 'idle') { wait -= dt; if (d < WALK_IN || (!lazy && wait < 0)) load(); }
     if (D.state !== 'ready') return;
     if (D.shown !== d < (D.shown ? FAR : NEAR)) show(!D.shown);
-    const low = !D.shown || p.z < ctx.world.core[3] + STREETS / 2;
+    const low = !D.shown || p.z < ctx.world.core[3] + 450;
     if (low !== lowOn) { lowOn = low; for (const k of LOW) { const g = ctx.landmarks.get(k)?.group || ctx.layers.get(k); if (g) g.visible = low; } }
     // From downtown the campus' far streets are the paint on the ground: their ribbons, a million triangles, rest.
     for (const { m, box: b } of ctx.ground.blocks) m.visible = !D.shown || Math.hypot(Math.max(b[0] - p.x, 0, p.x - b[2]), Math.max(b[1] - p.z, 0, p.z - b[3])) < STREETS;
