@@ -58,7 +58,7 @@ test('full: single player, asks seldom and ever less, then offers and does not j
   assert.deepEqual([S.state, S.why, S.offer], ['alone', 'full', null]);
 });
 
-test('a slow server: in the game after 6 s, and its late answer is an offer', () => {
+test('a slow server: one line says so, and its late answer is an offer', () => {
   const { S, wait } = setup();
   S.start(false); wait(SLOW + 1);
   assert.equal(S.slow, true);

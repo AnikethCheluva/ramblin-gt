@@ -27,15 +27,31 @@ export const PARTY = {
   value: 1e6,         // results are between 0 and this
   numbers: 240, rate: 45, burst: 90,   // relayed messages: numbers in one, messages per second and player, saved up
 };
+/** A 'pm' as the bytes of its message, with fractions in 4 bytes where the usual packing takes 8. Only for 'state', which comes
+ *  five times a second with a hundred numbers in it: a round of it costs more data than all walking about. */
+export function packState([from, type, numbers]) {
+  const b = Buffer.allocUnsafe(16 + from.length + type.length + numbers.length * 5);
+  let o = b.writeUInt8(13);   // Protocol.ROOM_DATA
+  const text = (s) => { b[o++] = 0xd9; b[o++] = s.length; o += b.write(s, o, 'latin1'); };
+  b[o++] = 0xa2; o += b.write('pm', o); b[o++] = 0x93;
+  text(from); text(type);
+  b[o++] = 0xdc; o = b.writeUInt16BE(numbers.length, o);
+  for (const n of numbers) {
+    if (!Number.isInteger(n) || n < -32768 || n > 32767) { b[o++] = 0xca; o = b.writeFloatBE(n, o); }
+    else if (n >= -32 && n < 128) b[o++] = n & 255;
+    else { b[o++] = 0xd1; o = b.writeInt16BE(n, o); }
+  }
+  return b.subarray(0, o);
+}
 const GAME = /^[A-Za-z0-9_-]{1,20}$/, TYPE = /^[a-z]{1,8}$/;
 const teamOf = (t) => (t === 1 ? 1 : 0);
 const optsOf = (o) => (Number.isInteger(o) && o >= 0 && o < 1000 ? o : 0);
 
 export class Parties {
   // send(id, type, message), everyone(type, message), active(id, now): is that player's game running,
-  // browserOf(id): what a kick and the limit on invitations remember
-  constructor({ send, everyone, active = () => true, browserOf = (id) => id }) {
-    Object.assign(this, { send, everyone, active, browserOf });
+  // browserOf(id): what a kick and the limit on invitations remember, state(ids, message): the world of a live game, to several
+  constructor({ send, everyone, active = () => true, browserOf = (id) => id, state = (ids, message) => { for (const id of ids) send(id, 'pm', message); } }) {
+    Object.assign(this, { send, everyone, active, browserOf, state });
     this.list = new Map();
     this.of = new Map();       // player id -> party
     this.budget = new Map();   // player id -> { left, t }
@@ -209,7 +225,11 @@ export class Parties {
     const out = [from, type, numbers];
     if (from === party.host) { party.heard = now; if (type === 'state') party.last = out; }
     else if (type === 'state') return;   // only the host speaks for the world
-    if (to === 'all') { for (const [id, m] of party.members) if (id !== from && !m.wait && !m.off) this.send(id, 'pm', out); return; }
+    if (to === 'all') {
+      const ids = [...party.members].filter(([id, m]) => id !== from && !m.wait && !m.off).map(([id]) => id);
+      if (type === 'state') this.state(ids, out); else for (const id of ids) this.send(id, 'pm', out);
+      return;
+    }
     const target = to === 'host' ? party.host : to;
     if (target !== from && party.members.has(target)) this.send(target, 'pm', out);
   }

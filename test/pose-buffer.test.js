@@ -42,3 +42,9 @@ test('far players move smoothly although their poses come seldom', () => {
   assert.ok(stalls < 20, 'hardly ever stops: ' + stalls + ' frames');
   assert.ok(lateNear < LATE[0] + 30, 'near again: shown as before, ' + lateNear.toFixed(0) + ' ms late');
 });
+
+test('someone who joins far away: their very first pose is a seldom one', () => {
+  const buffer = new PoseBuffer(LATE[2]), out = {};
+  assert.equal(buffer.add({ seq: 1, x: 900, y: 0, z: 0, yaw: 0, mode: 'walk', teleport: false, late: LATE[2] }, 60000), true);
+  assert.equal(buffer.sample(60001, out) && out.x, 900);
+});

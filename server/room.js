@@ -1,6 +1,6 @@
 import { Room } from '@colyseus/core';
 import { cleanText, moderate, nameAllowed } from './moderation.js';
-import { Parties } from './party.js';
+import { packState, Parties } from './party.js';
 import { stats } from './stats.js';
 import { Stream } from './stream.js';
 
@@ -12,6 +12,7 @@ export const cleanName = (value) => cleanText(value, 20);
 // Chat safety. A record belongs to a browser (the random id it joins with), so a page refresh does not lift a mute.
 const MIN = 60000;
 export const SAFETY = { strikes: 3, strikeMute: 5 * MIN, reports: 3, reportMute: 10 * MIN, window: 10 * MIN, burst: 6, burstWindow: 10000, repeat: 10000 };
+const records = new Map();   // browser id -> record, kept only for players with a strike or a report; another lobby does not lift a mute
 const newRecord = () => ({ mutedUntil: 0, strikes: [], reports: new Map() });
 const VALID_MODES = new Set(['walk', 'rocket-bike', 'wreck', 'buzz', 'trike']);
 // A passenger's mode names the driver and the seat. SEATS: free seats beside the driver's, per mode (src/modules/multiplayer.js has the same).
@@ -34,13 +35,12 @@ export class CampusRoom extends Room {
   maxMessagesPerSecond = 300;   // beyond this the sender is cut off; play sends up to 60, and a phone's stalled connection delivers seconds of it at once
   autoDispose = false;
   players = new Map();
-  records = new Map();   // browser id -> record, kept only for players with a strike or a report
 
   recordOf(player) {
-    let record = this.records.get(player.browser);
+    let record = records.get(player.browser);
     if (!record) {
-      if (this.records.size >= 2000) this.records.delete(this.records.keys().next().value);   // oldest first
-      this.records.set(player.browser, record = newRecord());
+      if (records.size >= 2000) records.delete(records.keys().next().value);   // oldest first
+      records.set(player.browser, record = newRecord());
     }
     return record;
   }
@@ -55,7 +55,7 @@ export class CampusRoom extends Room {
 
   // Null when the message may go out; else the reason, told only to its sender.
   chatProblem(player, text, now) {
-    const mutedUntil = this.records.get(player.browser)?.mutedUntil || 0;
+    const mutedUntil = records.get(player.browser)?.mutedUntil || 0;
     if (mutedUntil > now) return `You are muted for ${Math.ceil((mutedUntil - now) / MIN)} more min.`;
     player.chats = player.chats.filter((t) => now - t < SAFETY.burstWindow);
     if (player.chats.length >= SAFETY.burst) return 'Slow down a little. Message not sent.';
@@ -81,6 +81,7 @@ export class CampusRoom extends Room {
     const roundOf = (id) => { const party = this.parties.of.get(id); return party?.state === 'play' ? party : null; };
     this.parties = new Parties({
       send: (id, type, message) => this.clients.getById(id)?.send(type, message),
+      state: (ids, message) => { const bytes = packState(message); for (const id of ids) this.clients.getById(id)?.enqueueRaw(bytes); },
       everyone: (type, message) => this.broadcast(type, message),
       active: (id, now) => now - (this.players.get(id)?.lastUpdate || 0) < 4000,   // a running game sends a pose at least every 2 s
       browserOf: (id) => this.players.get(id)?.browser || id,
@@ -119,7 +120,7 @@ export class CampusRoom extends Room {
       player.lastName = now;
       const name = cleanName(value);
       if (!name || name === player.name) return;
-      if (this.records.get(player.browser)?.mutedUntil > now) { client.send('notice', { text: 'You are muted. Others still see your old name.' }); return; }
+      if (records.get(player.browser)?.mutedUntil > now) { client.send('notice', { text: 'You are muted. Others still see your old name.' }); return; }
       if (!nameAllowed(name)) { client.send('notice', { text: 'That name is not allowed here. Others still see your old name.' }); return; }
       player.name = name;
       this.broadcast('name', { id: client.sessionId, name });
@@ -179,14 +180,17 @@ export class CampusRoom extends Room {
       pose: null, look: null, name: '', lite: options?.lite === 1, joined: Date.now(), lastUpdate: Date.now(), lastChat: 0, lastLook: 0, lastName: 0, lastSnapshot: 0,
       browser, lastReport: 0, lastText: '', chats: [], said: [],   // chat safety; `browser` is never sent to anyone
     });
-    this.stream.join(client.sessionId, options?.lite === 1);
+    this.stream.join(client.sessionId, false);
     stats.join(this.key, browser);
-    this.sendSnapshot(client);
+    if (options?.lite !== 1) this.sendSnapshot(client);   // the others ask for it as soon as they listen: one is enough, it is big
     this.broadcast('joined', { id: client.sessionId }, { except: client });
     this.broadcastCount();
   }
 
   async onDrop(client) {
+    const player = this.players.get(client.sessionId);
+    if (player) player.lastSnapshot = 0;
+    this.stream.reset(client.sessionId, false);
     this.parties.connection(client.sessionId, false);
     try {
       await this.allowReconnection(client, 30);
@@ -197,7 +201,7 @@ export class CampusRoom extends Room {
 
   onReconnect(client) {
     this.parties.connection(client.sessionId, true);
-    this.sendSnapshot(client);
+    if (!this.players.get(client.sessionId)?.lite) this.sendSnapshot(client);
     this.broadcastCount();
   }
 
@@ -210,7 +214,7 @@ export class CampusRoom extends Room {
   }
 
   sendSnapshot(client) {
-    this.stream.reset(client.sessionId);
+    this.stream.reset(client.sessionId, this.players.get(client.sessionId)?.lite);
     client.send('snapshot', [...this.players].filter(([id, player]) => id !== client.sessionId && player.pose)
       .map(([id, player]) => ({ id, ...player.pose, ...(player.look ? { look: player.look } : {}), ...(player.name ? { name: player.name } : {}) })));
     // The page drops every name and look it knows with a snapshot. Those without a pose yet are not in it: they would stay nameless.

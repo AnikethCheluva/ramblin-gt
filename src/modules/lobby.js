@@ -11,7 +11,7 @@
 //              'gone'    was in a lobby and lost it
 //            Asks again seldom. When there is room it offers it ('gone' goes back by itself: that player had a place).
 //   old      the server is newer than this page: only a reload helps
-export const SLOW = 6000;      // ms on the way in before it counts as 'away'. The answer is still good when it comes
+export const SLOW = 12000;     // ms on the way in before it counts as 'away': a slow phone gets in within this, a server that sleeps does not
 export const KEEP = 30000;     // ms the server keeps a lost place (allowReconnection in room.js)
 const ASK = 60000, MOST = 5;   // asks again after 1 to 2 minutes, then 2 to 4, up to 5 to 10
 

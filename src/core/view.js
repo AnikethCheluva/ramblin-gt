@@ -8,6 +8,7 @@ const m4 = new THREE.Matrix4(), frustum = new THREE.Frustum();
 export function createView(move = 0, turn = 0) {   // slack: metres of travel, radians of turn
   const P = new Float64Array(16), eye = new THREE.Vector3(), aim = new THREE.Quaternion(), wide = turn && Math.sin(turn * 1.1 + 0.005), still = Math.cos(turn / 2);
   let fx = 0, fy = 0;
+  const away = (x, y, z) => { const a = x - eye.x, b = y - eye.y, c = z - eye.z; return Math.sqrt(a * a + b * b + c * c); };   // (Math.hypot leaves garbage)
   const view = {
     set(camera) {
       frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -22,7 +23,7 @@ export function createView(move = 0, turn = 0) {   // slack: metres of travel, r
     },
     // Is the ball (THREE.Sphere) in view? With `sun` (unit vector to the light): is it, or the shadow it casts?
     sees(ball, sun) {
-      const { x, y, z } = ball.center, r = ball.radius, far = sun ? (y + r - LOWEST) / sun.y : 0, s = move + r + (wide && wide * (Math.hypot(x - eye.x, y - eye.y, z - eye.z) + r + far));
+      const { x, y, z } = ball.center, r = ball.radius, far = sun ? (y + r - LOWEST) / sun.y : 0, s = move + r + (wide && wide * (away(x, y, z) + r + far));
       for (let i = 0; i < 16; i += 4) {
         let d = P[i] * x + P[i + 1] * y + P[i + 2] * z + P[i + 3];
         if (sun) d -= Math.min(0, P[i] * sun.x + P[i + 1] * sun.y + P[i + 2] * sun.z) * far;
@@ -32,7 +33,7 @@ export function createView(move = 0, turn = 0) {   // slack: metres of travel, r
     },
     // The same for a box (middle m, half size e).
     seesBox(m, e, sun) {
-      const far = sun ? (m.y + e.y - LOWEST) / sun.y : 0, s = move + (wide && wide * (Math.hypot(m.x - eye.x, m.y - eye.y, m.z - eye.z) + e.x + e.y + e.z + far));
+      const far = sun ? (m.y + e.y - LOWEST) / sun.y : 0, s = move + (wide && wide * (away(m.x, m.y, m.z) + e.x + e.y + e.z + far));
       for (let i = 0; i < 16; i += 4) {
         const a = P[i], b = P[i + 1], c = P[i + 2];
         let d = a * m.x + b * m.y + c * m.z + P[i + 3] + Math.abs(a) * e.x + Math.abs(b) * e.y + Math.abs(c) * e.z;

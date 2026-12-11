@@ -4,6 +4,7 @@
 // The decoded shapes are the contract every module reads; see AGENTS.md "World data".
 import { makeTerrain } from './terrain.js';
 import { carveTrench } from './trench.js';
+import { breathe } from './breathe.js';
 
 // Per-building corrections where OSM is wrong or missing (sources: the landmark research notes and photos).
 // h / mh: metres above the pad; color: wall colour; arch: forces the buildings.js archetype; n: name ('' drops it);
@@ -359,14 +360,20 @@ function centroidArea(ring) {
 }
 
 export async function loadData(base, onProgress) {
-  const manifest = await (await fetch(base + 'manifest.v2.json')).json();
+  const inPage = document.getElementById('pack');   // put there by tools/build.mjs
+  const manifest = inPage ? JSON.parse(inPage.textContent) : await (await fetch(base + 'manifest.v2.json')).json();
   const total = manifest.files.reduce((s, f) => s + f.bytes, 0);
   let got = 0;
   const [wb, tb] = await Promise.all(manifest.files.map(async (f) =>
     gunzip(await fetchBytes(base + f.name, (n) => { got += n; onProgress(Math.min(1, got / total)); }))));
-  const w = unpackWorld(wb), H = unpackTerrain(tb, w.terrain.nx);
+  const w = unpackWorld(wb);
+  await breathe();
+  const H = unpackTerrain(tb, w.terrain.nx);
+  await breathe();
   fixTerrain(w.terrain, H);
+  await breathe();
   carveTrench(w, H);
+  await breathe();
   const terrain = makeTerrain(w.terrain, H);
 
   const buildings = w.buildings.map((b) => {
@@ -390,6 +397,7 @@ export async function loadData(base, onProgress) {
     if (!o) continue;
     b.pad = o.pad; b.y0 = Math.min(b.y0, o.y0); b.top = b.pad + b.h; b.bottom = b.pad + b.mh;
   }
+  await breathe();
   const roads = w.roads.map((r) => {
     const f = ROAD_FIX[r.id] || {}, bl = f.bl ?? (r.bl || 0), pk = r.pk || 0, cy = r.cy || 0;
     return {

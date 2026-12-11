@@ -10,10 +10,12 @@ const SIZE = 128, LEAST = 3000, WIDE = 150;   // m a square; triangles and radiu
 // W: x y z of the corners in the world.
 export function sortBySquare(idx, W, size = SIZE) {
   const n = idx.length / 3, at = new Uint16Array(n), ids = new Map(), count = [], box = [];
-  for (let t = 0; t < n; t++) {
+  for (let t = 0, last = NaN, c = 0; t < n; t++) {
     const a = idx[t * 3] * 3, k = Math.floor(W[a] / size) * 4096 + Math.floor(W[a + 2] / size);
-    let c = ids.get(k);
-    if (c === undefined) { ids.set(k, (c = count.length)); count.push(0); box.push([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]); }
+    if (k !== last) {
+      last = k; c = ids.get(k);
+      if (c === undefined) { ids.set(k, (c = count.length)); count.push(0); box.push([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]); }
+    }
     at[t] = c; count[c]++;
   }
   // neighbours next to each other, so that squares in view join into few stretches
@@ -36,22 +38,29 @@ export function createCells(gl) {
   let live = null;   // the mesh being drawn
   if (ext) gl.drawElements = (mode, n, type, at) => (live ? ext.multiDrawElementsWEBGL(mode, live.counts, 0, type, live.starts, 0, live.n) : draw.call(gl, mode, n, type, at));
 
+  const hook = (e) => { e.o.onBeforeRender = () => { live = e; }; e.o.onAfterRender = () => { live = null; }; };   // (out here: made inside cut they would keep its work array)
+
   // Before the first frame (geometry arrays may be freed after it), once every mesh under `roots` has its place.
   function cut(roots) {
+    let W = new Float32Array(0);   // one work array for all of them
     for (const root of roots) root.traverse((o) => {
       const g = o.geometry, idx = g?.index?.array, pos = g?.attributes.position;
-      if (!o.isMesh || o.isInstancedMesh || !idx || idx.length < LEAST * 3 || g.drawRange.count !== Infinity || g.groups.length || o.material.transparent || o.layers.mask !== 1) return;   // (what casts its own shadow stays whole)
+      if (!o.isMesh || o.isInstancedMesh || !idx || idx.length < LEAST * 3 || pos.isInterleavedBufferAttribute || g.drawRange.count !== Infinity || g.groups.length || o.material.transparent || o.layers.mask !== 1) return;   // (what casts its own shadow stays whole)
       if (!g.boundingSphere) g.computeBoundingSphere();
       if (g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis() < WIDE) return;
-      const w = new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3), v = new THREE.Vector3();
-      for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); w.array[i * 3] = v.x; w.array[i * 3 + 1] = v.y; w.array[i * 3 + 2] = v.z; }
-      const { start, box } = sortBySquare(idx, w.array);
+      const m = o.matrixWorld.elements, a = pos.array, step = pos.itemSize, k = pos.normalized ? THREE.MathUtils.denormalize(1, a) : 1;
+      if (W.length < pos.count * 3) W = new Float32Array(pos.count * 3);
+      for (let i = 0, j = 0; j < pos.count * 3; i += step, j += 3) {
+        const x = a[i] * k, y = a[i + 1] * k, z = a[i + 2] * k;
+        W[j] = m[0] * x + m[4] * y + m[8] * z + m[12]; W[j + 1] = m[1] * x + m[5] * y + m[9] * z + m[13]; W[j + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+      }
+      const { start, box } = sortBySquare(idx, W, g.boundingSphere.radius > 5000 ? SIZE * 4 : SIZE);   // (the land around the map is coarse)
       const e = {
         o, bytes: idx.BYTES_PER_ELEMENT * 3, start, n: 1, starts: new Int32Array(box.length), counts: new Int32Array(box.length).fill(idx.length),   // all of it, until look()
         mid: box.map((b) => new THREE.Vector3((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2)),
         ext: box.map((b) => new THREE.Vector3((b[3] - b[0]) / 2 + 1, (b[4] - b[1]) / 2 + 1, (b[5] - b[2]) / 2 + 1)),   // + 1: what a shader moves
       };
-      if (ext) { o.onBeforeRender = () => { live = e; }; o.onAfterRender = () => { live = null; }; }
+      if (ext) hook(e);
       o.frustumCulled = false;
       meshes.push(e);
     });

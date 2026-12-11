@@ -51,8 +51,29 @@ test('the doors close when all are full, the server is overloaded or the data is
   assert.deepEqual([ask('/lobbies').open, ask('/session')], [false, { roomId: null, full: true }]);
   for (let i = 0; i < 12; i++) lobbies.check(1, calm);
   assert.equal(join(lobbies, 'room1'), null);
-  lobbies.check(100, calm);
+});
+
+test('the data allowance: no new players, then no lobbies, and a share of it back each day', async () => {
+  const { lobbies, closed } = setup(), calm = { cpu: 100, lag: 1 }, day = 86400000;
+  await lobbies.adjust(0);
+  lobbies.check(0, calm, 1);
+  lobbies.check(99, calm, 1);
+  assert.equal(join(lobbies, 'room1'), null);
+  lobbies.check(101, calm, 1);
   assert.equal(join(lobbies, 'room1'), 'data');
+  assert.deepEqual(closed, []);
+  lobbies.check(121, calm, 1);
+  assert.deepEqual([closed, lobbies.list.length], [['room1'], 0]);
+  await lobbies.adjust(0);
+  assert.equal(lobbies.list.length, 0);
+  lobbies.check(121, calm, 3 * day);   // 30 of 100 came back
+  assert.equal(lobbies.shut, 'data');
+  lobbies.check(121, calm, 3.5 * day);
+  await lobbies.adjust(0);
+  assert.equal(join(lobbies, 'room2'), null);
+  lobbies.check(121, calm, 60 * day);
+  lobbies.check(221, calm, 60 * day);
+  assert.equal(lobbies.shut, 'data', 'never more than the allowance at once');
 });
 
 test('overload needs to last, and so does the calm after it', () => {

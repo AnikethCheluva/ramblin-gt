@@ -1,5 +1,6 @@
 # Render Blueprint for the multiplayer server (Colyseus). One free web service; the static game stays on Vercel.
-# The free plan sleeps after 15 minutes with no traffic and takes about a minute to wake; clients reconnect on their own.
+# The free plan sleeps after 15 minutes with no traffic and takes about a minute to wake; until then pages play alone.
+# How many players, how much data: the defaults in server/lobbies.js are for this plan. For a bigger one see server/README.md.
 services:
   - type: web
     name: ramblin-multiplayer

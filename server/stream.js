@@ -13,7 +13,7 @@ export class Stream {
     Object.assign(this, { send, players: [], of: new Map(), tick: 0, buf: new Uint8Array(SIZE * 700) });
   }
 
-  // lite: this player reads the stream. Others are only told about.
+  // lite: this player reads the stream from now on. Others are only told about.
   join(id, lite) {
     let n = 0;
     while (this.players.some((p) => p.n === n)) n++;
@@ -32,8 +32,11 @@ export class Stream {
     this.players.splice(this.players.indexOf(p), 1);
   }
 
-  // This page starts anew (a snapshot, a new connection): tell it everything again.
-  reset(id) { this.of.get(id)?.sent.fill(0); }
+  // This page starts anew, after a snapshot (lite): tell it everything again. Or its connection is lost: tell it nothing.
+  reset(id, lite) {
+    const p = this.of.get(id);
+    if (p) { p.lite = lite; p.sent.fill(0); }
+  }
 
   // Of those that arrive within one tick the newest goes out; a jump in an older one still counts.
   add(id, pose, t) {

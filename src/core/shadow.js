@@ -43,8 +43,9 @@ export function createShadow(renderer, scene) {
     // Depth alone: without its colour picture the pass writes 16 MB less per frame at High.
     const before = renderer.getRenderTarget(), gl = renderer.getContext();
     renderer.setRenderTarget(rt);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
-    gl.deleteTexture(renderer.properties.get(rt.texture).__webglTexture);
+    const colour = renderer.properties.get(rt.texture).__webglTexture, attach = (t) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    attach(null);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) gl.deleteTexture(colour); else attach(colour);
     renderer.setRenderTarget(before);
     frame = -1;   // draw it on the very next update: an unfilled map is not a depth texture yet, and a sampler2DShadow draw fails on it
   }
@@ -210,5 +211,8 @@ export function createShadow(renderer, scene) {
     U.uShadowParams.value.set(1 / size, 0.1 / (cam.far - cam.near), size > 1024 ? 4 : 1, 0.06);   // Low: one read
   }
 
-  return { configure, add, remove, bake, update, camera: cam, get casters() { return casters.length; }, get calls() { return calls; }, get tris() { return tris; } };
+  // Every caster with the material it wears in the shadow pass, and the map: warm.js draws each once before the game starts.
+  const worn = () => casters.map(({ o, d }) => [o, d || DEPTH[o.isInstancedMesh ? (o.instanceColor ? 2 : 1) : 0]]);
+
+  return { configure, add, remove, bake, update, worn, redraw() { frame = -1; }, get target() { return rt; }, camera: cam, get casters() { return casters.length; }, get calls() { return calls; }, get tris() { return tris; } };
 }

@@ -106,7 +106,7 @@ try {
   // Safety: stars for both, a refusal only for the sender, and mute and report from a player's name.
   const say = async (text) => { await sleep(1100); await second.locator('input[aria-label="Message"]').fill(text); await second.locator('input[aria-label="Message"]').press('Enter'); };
   const log = first.getByRole('log'), theirs = first.locator('[data-from]'), tagShown = () => first.evaluate(() =>
-    window.rb.ctx.scene.children.find((child) => child.name === 'remote-player').children.find((part) => part.isSprite).visible);
+    window.rb.ctx.scene.children.find((child) => child.name === 'remote-player').userData.tag.visible);
   await say('well shit');
   await log.getByText('well ****').waitFor({ timeout: 10000 });
   await say('well shit');
@@ -135,13 +135,28 @@ try {
   for (const page of [first, second]) {
     assert.deepEqual(await page.evaluate(() => window.rb.ctx.errors), []);
   }
+  // Out of the lobby and back in without a reload: single player has no connection, and the other player sees the place empty.
+  const openLobbies = async () => {
+    await second.evaluate(() => window.rb.ctx.setState('pause'));
+    await second.locator('[data-menu="pause"] [data-act="lobbies"]').click();
+  };
+  const others = () => window.rb.ctx.scene.children.filter((child) => child.name === 'remote-player').length;
+  await openLobbies();
+  await second.locator('.rb-lob [data-k="-solo"]').click();
+  await second.waitForFunction(() => window.rb.ctx.state === 'play' && window.rb.ctx.multiplayer.lobby.state === 'solo');
+  assert.equal(await second.evaluate(others), 0);
+  await first.waitForFunction(() => !window.rb.ctx.scene.children.some((child) => child.name === 'remote-player'), null, { timeout: 10000 });
+  await openLobbies();
+  await second.locator('.rb-lob button').filter({ hasText: 'Tech Green' }).click();
+  await first.waitForFunction(() => window.rb.ctx.scene.children.some((child) => child.name === 'remote-player'), null, { timeout: 15000 });
+  assert.equal(await second.evaluate(() => window.rb.ctx.multiplayer.lobby.state), 'online');
   await firstContext.close();
   await secondContext.close();
   const offlineContext = await browser.newContext({ viewport: { width: 640, height: 360 } });
   const offline = await offlineContext.newPage();
   await offline.goto('http://localhost:5192/?play&q=low&multiplayerServer=http%3A%2F%2Flocalhost%3A1');
   await offline.waitForFunction(() => window.rb?.ready && window.rb.ctx.state === 'play' &&
-    document.querySelector('[data-status]')?.textContent.includes('Solo'), null, { timeout: 120000 });
+    document.querySelector('[data-status]')?.textContent === 'Single player', null, { timeout: 120000 });
   const initialX = await offline.evaluate(() => window.rb.ctx.avatar.pos.x);
   await offline.keyboard.down('w');
   await offline.waitForFunction((x) => Math.abs(window.rb.ctx.avatar.pos.x - x) > 0.2,

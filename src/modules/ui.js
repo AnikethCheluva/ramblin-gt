@@ -442,7 +442,7 @@ export async function init(ctx) {
     const best = mp.list?.open ? bestLobby(mp.list.lobbies, mp.invite) : null, here = mp.state === 'online';
     for (const l of mp.list?.lobbies || []) {
       const me = here && l.key === mp.key;
-      rows.push({ k: l.key, t: l.name, x: me ? `You are here · ${online({ ...l, n: mp.online || l.n })}` : `${hasRoom(l) ? '' : 'Full · '}${online(l)}`, on: me, best: l === best, off: me || !mp.list.open || !hasRoom(l), go: { key: l.key } });
+      rows.push({ k: l.key, t: l.name, x: [me ? 'You are here' : hasRoom(l) ? '' : 'Full', online(me ? { ...l, n: mp.online || l.n } : l)].filter(Boolean).join(' · '), on: me, best: l === best, off: me || !mp.list.open || !hasRoom(l), go: { key: l.key } });
     }
     rows.push({ k: '-solo', t: 'Single player', x: mp.state === 'solo' ? 'You are here' : 'Just you', on: mp.state === 'solo', off: mp.state === 'solo', go: { solo: true } });
     const key = JSON.stringify(rows);
@@ -605,14 +605,14 @@ export async function init(ctx) {
     root.dataset.sheet = name;
     const body = $('.rb-sheet-body');
     body.textContent = '';
+    root.querySelectorAll('.rb-mi.sel').forEach((b) => b.classList.remove('sel'));
+    if (from) from.classList.add('sel');
     const [k, t] = { settings: ['System', 'Settings'], controls: ['Reference', 'Controls'], credits: ['About', 'Credits'], lobbies: ['Multiplayer', 'Lobbies'] }[name];
     setText($('.rb-sheet-k'), k); setText($('.rb-sheet-t'), t);
     if (name === 'settings') buildSettings(body);
     else if (name === 'controls') buildControls(body);
     else if (name === 'lobbies') buildLobbies(body);
     else buildCredits(body);
-    root.querySelectorAll('.rb-mi.sel').forEach((b) => b.classList.remove('sel'));
-    if (from) from.classList.add('sel');
     body.scrollTop = 0;
     focusFirst(name === 'lobbies' && $('.rb-lob [data-best]') ? '.rb-lob [data-best]' : '.rb-sheet [data-act="back"]');
   }

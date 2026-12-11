@@ -77,6 +77,7 @@ export async function init(ctx) {
     .rb-mp-dot { flex: none; width: 9px; height: 10.4px; margin-right: 7px; clip-path: var(--rb-hexclip); background: #54585A; }
     .rb-mp-bar > * { white-space: nowrap; }
     .rb-mp.on:not(:has([data-online]:empty)) [data-status] { position: absolute; clip-path: inset(50%); }   /* the count says it */
+    .rb-mp:not(.on) [data-online] { display: none; }
     .rb-mp.on .rb-mp-dot { background: var(--rb-buzz); }
     .rb-mp [data-chat] { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 12px; background: #01203d; max-height: calc(100dvh / var(--ui) - var(--mp-top) - 58px - var(--sat, 0px) - var(--sab, 0px)); box-sizing: border-box; }
     .rb-mp [data-chat][hidden] { display: none; }

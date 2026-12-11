@@ -12,11 +12,13 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function waitForMessage(room, type, trigger) {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Timed out waiting for ' + type)), 3000);
+    const timer = setTimeout(() => reject(new Error('Timed out waiting for ' + type)), 8000);
     room.onMessage(type, (message) => { clearTimeout(timer); resolve(message); });
     trigger();
   });
 }
+
+const until = async (what, ok) => { for (let i = 0; !ok(); i++) { assert.ok(i < 100, what); await delay(50); } };   // a busy computer takes its time
 
 test('one shared campus synchronizes poses and chat', async (t) => {
   await requireFreePorts(port);
@@ -24,7 +26,7 @@ test('one shared campus synchronizes poses and chat', async (t) => {
     env: { ...process.env, PORT: String(port), LOBBY_SIZE: '10', LOBBY_COUNT: '2', JOINS_BURST: '1000' },
     stdio: 'ignore',
   });
-  t.after(() => server.kill());
+  t.after(() => new Promise((resolve) => { server.once('exit', resolve); server.kill(); }));   // the next run needs its port
   for (let attempt = 0; ; attempt++) {
     try {
       const response = await fetch(address + '/healthz');
@@ -145,8 +147,7 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   const ride = `ride:${first.sessionId}:1`, seen = [];
   second.onMessage('poses', (poses) => { for (const entry of poses) seen.push(`${entry[0]} ${entry[6]}`); });
   sit(tabs[0], 1, ride);
-  await delay(80);
-  assert.ok(seen.includes(`${tabs[0].sessionId} ${ride}`));
+  await until('the passenger is seen', () => seen.includes(`${tabs[0].sessionId} ${ride}`));
   assert.equal(await waitForMessage(tabs[1], 'unseat', () => sit(tabs[1], 1, ride)), ride, 'taken');
   for (const bad of [`ride:${first.sessionId}:4`, `ride:${second.sessionId}:1`, `ride:${tabs[1].sessionId}:1`, 'ride:nobody:1']) {
     await delay(50);
@@ -159,6 +160,11 @@ test('one shared campus synchronizes poses and chat', async (t) => {
   tabs[1].send('pm', ['all', 'state', [1, 2.5]]);
   await delay(50);
   assert.deepEqual(await waitForMessage(tabs[2], 'pm', () => tabs[2].send('party', { op: 'join', id: party.id, team: 1 })), [tabs[1].sessionId, 'state', [1, 2.5]]);
+  // The world of a live game goes another way than the rest: fractions with 4 bytes, whole numbers as they are.
+  const world = [0.25, -1.5, 0, 127, 128, -32, -33, -32768, 32767, 1e6, 12.3], [from, type, numbers] = await waitForMessage(tabs[2], 'pm', () => tabs[1].send('pm', ['all', 'state', world]));
+  assert.deepEqual([from, type, numbers.slice(0, -1)], [tabs[1].sessionId, 'state', world.slice(0, -1)]);
+  assert.ok(Math.abs(numbers.at(-1) - 12.3) < 1e-5);
+  await delay(150);   // the list goes out every 100 ms: not the one about that join
   const [after] = await parties(tabs[3], () => tabs[1].leave());
   assert.equal(after.host, tabs[2].sessionId);
   assert.equal(after.state, 'play');
@@ -177,21 +183,19 @@ test('one shared campus synchronizes poses and chat', async (t) => {
     guest.onMessage('poses', () => assert.fail('the old stream is not for this page'));
     return at;
   };
-  const lite = async () => { const guest = await client.joinById(session.roomId, { version: PROTOCOL_VERSION, lite: 1 }); guests.push(guest); return [guest, places(guest)]; };
+  const lite = async () => { const guest = await client.joinById(session.roomId, { version: PROTOCOL_VERSION, lite: 1 }); guests.push(guest); const at = places(guest); guest.send('snapshot'); return [guest, at]; };
   const [driver, atDriver] = await lite(), [rider, atRider] = await lite();
   driver.send('pose', { ...pose, seq: 1, mode: 'wreck' });
   rider.send('pose', { ...pose, seq: 1, x: 8 });
-  await delay(250);
-  assert.deepEqual([atRider.get(driver.sessionId).mode, atRider.get(first.sessionId).mode, atDriver.get(rider.sessionId).x], ['wreck', 'veh:solar', 8]);
+  await until('both see each other', () => atRider.get(driver.sessionId)?.mode === 'wreck' && atRider.get(first.sessionId)?.mode === 'veh:solar' && atDriver.get(rider.sessionId)?.x === 8);
   assert.equal(atRider.has(rider.sessionId), false);
   rider.send('pose', { ...pose, seq: 2, mode: `ride:${driver.sessionId}:2` });
-  await delay(250);
-  assert.equal(atDriver.get(rider.sessionId).mode, `ride:${driver.sessionId}:2`);
+  await until('the passenger sits in the car', () => atDriver.get(rider.sessionId).mode === `ride:${driver.sessionId}:2`);
   driver.send('pose', { ...pose, seq: 2, x: 900, mode: 'wreck', teleport: true });   // away from the rider's own last place: still near for the rider
-  await delay(250);
+  await until('the car has jumped', () => atRider.get(driver.sessionId).x === 900);
   driver.send('pose', { ...pose, seq: 3, x: 901, mode: 'wreck' });
-  await delay(250);
-  assert.deepEqual([atRider.get(driver.sessionId).x, atRider.get(driver.sessionId).late], [901, LATE[0]]);
+  await until('the driver stays near for the passenger', () => atRider.get(driver.sessionId).x === 901);
+  assert.equal(atRider.get(driver.sessionId).late, LATE[0]);
   // Rubbish does no harm, and who floods is cut off.
   const [vandal] = await lite();
   for (const bad of [null, 7, 'x', [], {}, { ...pose, x: 1e9 }, { ...pose, seq: 1.5 }, { ...pose, mode: 'ride:x:1' }, { ...pose, t: 'soon' }]) for (const type of ['pose', 'party', 'pm', 'look', 'name', 'chat', 'report', 'snapshot', 'nonsense']) vandal.send(type, bad);

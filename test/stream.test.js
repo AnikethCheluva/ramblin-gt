@@ -71,7 +71,7 @@ test('who stands still is told once; jumps and modes are not lost at any distanc
   l.stream.add('new', { x: 1, y: 2, z: 3, yaw: 0, mode: 'buzz', teleport: false, seq: 0 }, 5);
   l.run(200);
   assert.equal(l.last('me', 'new').mode, 'buzz');
-  l.stream.reset('me');
+  l.stream.reset('me', true);
   l.run(200);
   assert.equal(l.got.get('me').filter((p) => p.id === 'statue').length, 2);
 });

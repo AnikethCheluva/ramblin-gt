@@ -11,10 +11,11 @@
 //           has stood still (who stands still is not sent, so someone you walk up to still has the delay of a far one).
 //
 // What the server sends (stream.js): everyone's place once; after that only players who moved. Near (RANGE): every pose they
-// sent, but not those on a straight line between two others. Middle, and members of your party's round anywhere: the newest, some 3 times a second. Far: the newest, every 1.8 s.
+// sent, but not those on a straight line between two others. Middle, and members of your party's round anywhere: the newest,
+// some 3 times a second. Far: the newest, every 1.8 s.
 // A jump (teleport) and the last change of mode are never lost. Passengers only when they get in or out, and as far ones.
-// Names, looks, joins and leaves are messages of their own; a player's look always comes before the first pose. A 'snapshot'
-// starts the stream anew: everyone's place once more.
+// Names, looks, joins and leaves are messages of their own; a player's look always comes before the first pose. The
+// stream begins when the page asks for a 'snapshot', right after it: ask after joining and after every reconnect.
 //
 // Layout: entries back to back, as many as there are bytes.
 //   u8 number      the player's number in this lobby. It is given to somebody else after a 'left'.
