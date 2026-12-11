@@ -56,9 +56,9 @@ export async function init(ctx) {
     });
     const prompt = (id, pos, r, when) => ctx.interact.add({ id: `${P.id}:${id}`, pos, r, label: `Play basketball: ${P.title}`, when: () => A.mode === 'walk' && when(), use: () => play(P) });
     prompt('start', new THREE.Vector3(at.x, at.y ?? ctx.heightAt(at.x, at.z), at.z), 2.4, () => !ctx.activity);
-    const pos = new THREE.Vector3(0, -1e4, 0);   // on the court, in front of the scorer's table
-    ctx.on('interiors:enter', ({ key }) => { const f = key === P.room && ctx.interiors.room.extra.field; if (f) pos.set(f.x - Math.cos(f.yaw) * 6.5, f.y, f.z - Math.sin(f.yaw) * 6.5); });
-    prompt('court', pos, 5, () => ctx.inside?.key === P.room && ctx.activity === ctx.interiors.visit);
+    const pos = new THREE.Vector3(0, -1e4, 0);   // the middle of the court, from sideline to sideline
+    ctx.on('interiors:enter', ({ key }) => { const f = key === P.room && ctx.interiors.room.extra.field; if (f) pos.set(f.x, f.y, f.z); });
+    prompt('court', pos, 8, () => ctx.inside?.key === P.room && ctx.activity === ctx.interiors.visit);
   }
 
   ctx.party?.on('state', (from, n) => { last = n; game?.hear(from, n); });   // here, not in the game: one that comes while the game loads is not lost

@@ -13,8 +13,8 @@ export const meta = {
   name: 'Antico and Hemphill Avenue',
   osmIds: ['w230598227', 'w230598228', 'w269845712', 'w269845443', 'w360619293', 'w269845674', 'r5369287', 'w269845512', 'w269845676',
     'w269845505', 'w973196731', 'w269845475', 'w269845665', 'w269845672', 'w269845799',
-    // drives and walks inside the lots that are paved here: McDonald's (the old building's loop and the walk to its door) and Krystal's red lane
-    'w560703549', 'w560703550', 'w560703551', 'w560703552', 'w1301615882', 'w1301615883', 'w1213396464', 'w560701965'],
+    // drives and walks inside the lots that are paved here: McDonald's (the old building's loop) and Krystal's red lane
+    'w560703549', 'w560703550', 'w560703551', 'w560703552', 'w560701965'],
   anchor: [-768, -1105],
   keepNames: true,
   minor: true,
@@ -370,7 +370,7 @@ export function shops(ctx, k, G, K) {
 // from the aerial and OSM, heights by eye.
 const WOOD = {
   south: [[-853.5, -1270.6], [-842, -1270.3], [-821, -1269.85], [-799.5, -1269.5], [-764.3, -1269.5], [-744, -1269.5], [-723, -1269.8], [-690, -1269.8], [-656, -1269.8]],
-  north: [[-869.5, -1288.5], [-831, -1288.1], [-792.3, -1288], [-752, -1288.1]],
+  north: [[-869.5, -1286.4], [-831, -1286], [-792.3, -1286], [-752, -1286]],
   hemphill: [[-890, -1250.3], [-864.2, -1240.7], [-848.3, -1208.7], [-832.5, -1176.7], [-822.1, -1155.7], [-813, -1139], [-796.1, -1103.6], [-779.9, -1072.6], [-764.2, -1040.7]],
 };
 const STEEL = [
