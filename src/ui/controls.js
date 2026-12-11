@@ -1,16 +1,18 @@
 // All controls, once. The line at the bottom of the screen shows the rows of what you do now, the Controls sheet shows every
 // row (ui.js). The keys are read from KEYMAP: move one there and both follow.
-import { KEYMAP } from '../core/input.js';
+import { CARDS, HANDS, KEYMAP } from '../core/input.js';
 
 export const CHUTE_MAX = 600;   // m above the ground: higher up the rockets' parachute stays in (it would hang for half an hour)
 
-// A row: [actions of KEYMAP (or a text, where it is no key of it; SLOT is the hotbar number that puts you back on foot), its
-// word on the line, its words on the sheet]. The sheet shows a row once, where it comes first.
+// A row: [actions of KEYMAP or key codes (or a text, where it is no key of it; SLOT is the hotbar number that puts you back on foot), its
+// word on the line, its words on the sheet, actions whose keys the sheet shows beside]. The sheet shows a row once, where it comes first.
 const SLOT = 'walk', WASD = ['forward', 'left', 'back', 'right'];
 const LOOK = ['Mouse', 'look', 'Look'], MOVE = [WASD, 'move', 'Move'], RUN = [['sprint'], 'run', 'Run'], JUMP = [['jump'], 'jump', 'Jump'], USE = [['interact'], 'use', 'Use doors, cars and signs'];
 const DRIVE = [WASD, 'drive', 'Drive'], FAST = [['sprint'], 'fast', 'Fast'], DRIFT = [['jump'], 'drift', 'Drift'], PEDAL = [WASD, 'pedal', 'Pedal and steer'], OFF = [['interact'], 'get off', 'Get off'];
 const CHAT = [['chat'], 'chat', 'Chat'], MAP = [['map'], 'map', 'Campus map'], GARAGE = [['inventory'], 'garage', 'Garage: all your vehicles'], PAUSE = [['menu'], 'pause', 'Pause. Also to quit a minigame'];
 const BACK = [['reset'], 'back on course', 'Autocross, Baja, Parade: back on course'];
+// The team sports: the right hand's keys on the line (HANDS, CARDS), the old ones beside them on the sheet
+const hand = (...a) => a.flatMap((x) => Object.keys(HANDS).filter((c) => HANDS[c] === x)), THROW = ['slot1', 'slot2', 'slot3'];
 
 // mode -> [its heading on the sheet, its rows, the most needed first: a narrow window shows fewer]
 export const CONTROLS = {
@@ -34,10 +36,12 @@ export const CONTROLS = {
   food: ['', [MOVE, RUN, [['fire'], 'throw', 'Dining Wars: throw food'], USE, CHAT, PAUSE, JUMP]],
   kick: ['', [[['jump'], 'aim, then kick', 'Eighteen Straight: aim, then kick'], CHAT, PAUSE]],
   shoot: ['', [[['jump'], 'hold, let go on green', 'Rooftop hoops: hold, let go on green'], CHAT, PAUSE]],
-  ball: ['', [MOVE, RUN, [['jump'], 'act', 'Football: snap, kick, dive at the runner'], CHAT, ['1 2 3', 'throw', 'Football: throw to a player, pick a play'], [['interact'], 'switch', 'Football: switch player'], PAUSE]],
-  court: ['', [MOVE, RUN, [['jump'], 'shoot', 'Basketball: hold, let go on green. Without the ball: jump and block'], CHAT, [['interact'], 'pass', 'Basketball: pass. Without the ball: switch player'],
-    [['fire'], 'steal', 'Basketball: reach for the ball'], PAUSE, ['1 2', 'pass to', 'Basketball: pass to that player']]],
-  bat: ['', [[WASD, 'aim', 'Baseball: aim. The mouse does it, too'], [['jump'], 'swing, throw, dive', 'Baseball: swing, throw, dive for the ball. Or click'], CHAT, ['1 to 4', 'pitch', 'Baseball: pick a pitch'], PAUSE]],
+  ball: ['', [MOVE, RUN, [hand('jump'), 'act', 'Football: snap, kick, dive at the runner', ['jump']], CHAT, [hand(...THROW), 'throw', 'Football: throw to that player. A play: the key on its card', THROW],
+    [hand('interact'), 'switch', 'Football: switch player', ['interact']], PAUSE]],
+  court: ['', [MOVE, RUN, [hand('jump'), 'shoot', 'Basketball: hold, let go on green. Without the ball: jump and block', ['jump']], CHAT, [hand('interact'), 'pass', 'Basketball: pass. Without the ball: switch player', ['interact']],
+    [hand('fire'), 'steal', 'Basketball: reach for the ball', ['fire']], PAUSE, [hand('slot1', 'slot2'), 'pass to', 'Basketball: pass to that player', ['slot1', 'slot2']]]],
+  bat: ['', [[WASD, 'aim', 'Baseball: aim. The mouse does it, too'], [hand('jump'), 'swing, throw, dive', 'Baseball: swing, throw, dive for the ball. Or click', ['jump']], CHAT,
+    [CARDS.slice(0, 4), 'pitch', 'Baseball: throw that pitch (the key on its card). 1 to 4 only pick it'], PAUSE]],
   mini: ['', [PEDAL, [['sprint'], 'stand up', 'Mini 500: stand up, 1.5 s at most'], [['interact'], 'pit stop', 'Mini 500: hold in the pit box'], CHAT, [['reset'], 'last gate', 'Mini 500: back to the last gate'], PAUSE]],
   course: ['', [DRIVE, FAST, CHAT, BACK, DRIFT, PAUSE]],
   parade: ['', [DRIVE, [['horn'], 'klaxon', 'Wreck Parade: klaxon at the crowds'], BACK, CHAT, PAUSE]],
@@ -60,10 +64,11 @@ export function controlsNow({ avatar: { mode }, activity, inside, marta, rockets
   return m;
 }
 
-const NAMES = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: 'Left', ArrowRight: 'Right', ShiftLeft: 'Shift', ShiftRight: 'Shift', NumpadEnter: 'Enter', Escape: 'Esc' };
+const NAMES = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: 'Left', ArrowRight: 'Right', ShiftLeft: 'Shift', ShiftRight: 'Shift', NumpadEnter: 'Enter', Escape: 'Esc', Semicolon: ';', Quote: "'" };
 // The game reads keys by their place, so a letter is named as it is printed there (AZERTY: ZQSD), where the browser tells.
-try { globalThis.navigator?.keyboard?.getLayoutMap?.().then((m) => { for (const c of Object.keys(KEYMAP)) if (/^Key/.test(c) && /^[!-~]$/.test(m.get(c) || '')) NAMES[c] = m.get(c).toUpperCase(); }, () => {}); } catch {}
-const codes = (action) => Object.keys(KEYMAP).filter((c) => KEYMAP[c] === action), name = (code) => NAMES[code] || code.replace(/^(Key|Digit)/, '');
+try { globalThis.navigator?.keyboard?.getLayoutMap?.().then((m) => { for (const c of [...Object.keys(KEYMAP), ...Object.keys(HANDS), ...CARDS]) if (/^(Key|Semicolon|Quote)/.test(c) && /^[!-~]$/.test(m.get(c) || '')) NAMES[c] = m.get(c).toUpperCase(); }, () => {}); } catch {}
+const codes = (a) => (/^[A-Z]/.test(a) ? [a] : Object.keys(KEYMAP).filter((c) => KEYMAP[c] === a)), name = (code) => NAMES[code] || code.replace(/^(Key|Digit)/, '');   // a: an action or a code
+export const keyName = name;
 // The keys of a row: all of them for the sheet (not the arrows beside WASD: a setting), the first of each action for the line.
-export const keysOf = ([what], slot) => (Array.isArray(what) ? [...new Set(what.flatMap((a) => codes(a).filter((c) => !c.startsWith('Arrow')).map(name)))] : [what === SLOT ? slot : what]);
-export const capOf = ([what], slot) => (Array.isArray(what) ? what.map((a) => name(codes(a)[0])).join('') : keysOf([what], slot)[0]);
+export const keysOf = ([what, , , old = []], slot) => (Array.isArray(what) ? [...new Set([...what, ...old].flatMap((a) => codes(a).filter((c) => !c.startsWith('Arrow')).map(name)))] : [what === SLOT ? slot : what]);
+export const capOf = ([what], slot) => (Array.isArray(what) ? what.map((a) => name(codes(a)[0])).join(/^[A-Z]/.test(what[0]) ? ' ' : '') : keysOf([what], slot)[0]);   // WASD, but U I O

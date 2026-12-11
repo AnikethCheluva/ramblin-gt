@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { KEYMAP } from '../src/core/input.js';
+import { CARDS, HANDS, KEYMAP } from '../src/core/input.js';
 import { capOf, CONTROLS, controlsNow, GAMES, keysOf } from '../src/ui/controls.js';
 
 const now = (mode, more) => controlsNow({ avatar: { mode }, ...more });
@@ -10,13 +10,28 @@ const caps = (mode) => CONTROLS[mode][1].map((r) => capOf(r, '1'));
 test('every row names real keys, and no key means two things at once', () => {
   const actions = new Set(Object.values(KEYMAP));
   for (const [mode, [, rows]] of Object.entries(CONTROLS)) {
-    for (const [what] of rows) if (Array.isArray(what)) for (const a of what) assert.ok(actions.has(a), `${mode}: ${a}`);
+    for (const [what, , , old = []] of rows) if (Array.isArray(what)) for (const a of [...what, ...old]) assert.ok(actions.has(a) || a in HANDS || CARDS.includes(a), `${mode}: ${a}`);
     assert.equal(new Set(caps(mode)).size, rows.length, mode);
     if (mode !== 'any') assert.ok(rows.length >= 3 && rows.length <= 8 && caps(mode).includes('C') && rows.every((r) => r[1]), mode);
   }
   assert.deepEqual(caps('walk'), ['WASD', 'Shift', 'Space', 'Q', 'C', 'E', 'M']);
   assert.deepEqual(keysOf([['chat']]), ['C', 'Enter']);
   assert.ok(!Object.keys(KEYMAP).some((c) => c.startsWith('Control')), 'Ctrl+W closes the tab');
+});
+
+test('the team sports show the right hand on the line, and the old keys beside it on the sheet', () => {
+  assert.deepEqual(caps('court'), ['WASD', 'Shift', 'K', 'C', 'J', 'L', 'Esc', 'U I']);
+  assert.deepEqual(caps('ball'), ['WASD', 'Shift', 'K', 'C', 'U I O', 'J', 'Esc']);
+  assert.deepEqual(caps('bat'), ['WASD', 'K', 'C', 'J K L ;', 'Esc']);
+  const sheet = (mode, word) => keysOf(CONTROLS[mode][1].find((r) => r[1] === word));
+  assert.deepEqual(sheet('court', 'shoot'), ['K', 'Space']);
+  assert.deepEqual(sheet('court', 'pass'), ['J', 'Q']);
+  assert.deepEqual(sheet('court', 'steal'), ['L', 'F']);
+  assert.deepEqual(sheet('court', 'pass to'), ['U', 'I', '1', '2']);
+  assert.deepEqual(sheet('ball', 'throw'), ['U', 'I', 'O', '1', '2', '3']);
+  assert.deepEqual(sheet('bat', 'pitch'), ['J', 'K', 'L', ';']);
+  // what a lent key does is what its old key does, and no lent key is a key of the left hand's
+  for (const [c, a] of Object.entries(HANDS)) { assert.ok(Object.values(KEYMAP).includes(a), c); assert.ok(!['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'Escape', 'KeyM', 'KeyC', 'KeyP', 'Enter'].includes(c), c); }
 });
 
 test('the chat key is on the line in a window 800 px wide', () => {   // 356 px there (.rb-ctl in style.js), 7.2 px a letter

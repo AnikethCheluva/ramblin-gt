@@ -16,7 +16,7 @@ export async function init(ctx) {
     const my = ++run, gone = () => my !== run;
     last = null;
     const stop = () => { run++; if (game?.on) game.stop(); else G.release(); };
-    if (!(await G.claim(NAME, stop, { allow: [], still: true, digits: true, room: P.room }))) return;
+    if (!(await G.claim(NAME, stop, { allow: [], still: true, digits: true, hands: true, room: P.room }))) return;
     const slow = setTimeout(() => ui.toast('Getting the teams ready', 2400), 700);
     if (A.mode !== 'walk') A.setMode('walk');
     try {

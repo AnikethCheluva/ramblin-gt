@@ -10,6 +10,7 @@ import * as Sim from './basketball_sim.js';
 import { createStage } from './basketball_stage.js';
 import { banner, matchTeams } from './basketball_teams.js';
 import { meterRing } from './ball_parts.js';
+import { keyName } from '../ui/controls.js';
 
 const { PHASE, BALL, WHY, ACT, OUT, HZ, codeOf } = Sim, TAU = Math.PI * 2;
 const TOP = [Sim.INPUT, 31, 3, 1000, 7, 3], LOW = [Sim.INPUT, -1, 0, 0, 0, 0];
@@ -77,6 +78,7 @@ export function create(ctx) {
   const touch = () => ctx.isTouch || input.state.touch, el = (tag, cls, parent) => { const e = document.createElement(tag); e.className = cls; parent.appendChild(e); return e; };
   const set = (e, t) => { if (e._t !== t) { e._t = t; e.textContent = t; } };
   const _p = { x: 0, y: 0, on: false }, names = new Map();
+  const key = (a) => keyName(Object.keys(input.HANDS).find((c) => input.HANDS[c] === a));   // the right hand's keys (input.js): K shoots, J passes, L steals, U I pass to 1 2
   let M = null, css = null, ring = null;   // M: the match that is on
 
   // ---------------------------------------------------------------- start and end
@@ -199,7 +201,7 @@ export function create(ctx) {
   }
 
   // ---------------------------------------------------------------- keys, mouse, fingers
-  const mine = () => Sim.mineOf(M.s, M.me), HOLD = () => (touch() ? 'Hold SHOOT, let go on green.' : 'Hold Space, let go on green.');
+  const mine = () => Sim.mineOf(M.s, M.me), HOLD = () => (touch() ? 'Hold SHOOT, let go on green.' : `Hold ${key('jump')}, let go on green.`);
   function read() {
     const s = M.s, I = M.in, mv = input.move, m = mine(), b = s.ball, ball = m >= 0 && Sim.holder(s) === m && (s.phase === PHASE.LIVE || s.phase === PHASE.FREE), down = input.held('jump') || input.held('fire');
     M.dir = Math.hypot(mv.x, mv.y) > 0.25 ? (Math.round((Math.atan2(-mv.y, mv.x) * 32) / TAU) + 32) % 32 : -1;   // right on the screen is +x, up is -y: the camera stands at +y
@@ -231,7 +233,7 @@ export function create(ctx) {
     const home = team(M.teams[0]); M.clock = el('span', 'c', line); M.line = [home, team(M.teams[1])];
     M.shotEl = el('div', 'rb-bb-shot', top);
     M.say = el('div', 'rb-bb-say', top); M.say.setAttribute('role', 'status');
-    for (let i = 0; i < 2; i++) { const t = el('div', 'rb-bb-tag', hud); el('b', '', t).textContent = i + 1; t.hidden = true; M.tags.push(t); }
+    for (let i = 0; i < 2; i++) { const t = el('div', 'rb-bb-tag', hud); el('b', '', t).textContent = key(`slot${i + 1}`); t.hidden = true; M.tags.push(t); }
     M.to = el('div', 'rb-bb-to', hud); M.to.hidden = true;
   }
   const say = (text, secs = 0) => { set(M.say, text); M.sayT = secs ? ctx.time + secs : 0; };
@@ -307,8 +309,8 @@ export function create(ctx) {
     if (M.sayT) return;
     const T = M.teach, t = touch();
     say(w === 'out' ? 'You come in at the next whistle.' : w === 'ball' && T.shot ? `${HOLD()} Near the basket: run and tap it.`
-      : w === 'ball' && T.pass ? (t ? 'PASS gives it to the player you steer at.' : 'Q passes to the player you steer at, 1 and 2 to that player.')
-        : w === 'guard' && T.steal ? (t ? 'STEAL reaches for the ball, BLOCK jumps at a shot.' : 'F reaches for the ball, Space jumps at a shot, Q changes the player.') : w === 'tip' ? (t ? 'Tap JUMP when the ball comes down.' : 'Press Space when the ball comes down.') : '');
+      : w === 'ball' && T.pass ? (t ? 'PASS gives it to the player you steer at.' : `${key('interact')} passes to the player you steer at, ${key('slot1')} and ${key('slot2')} to that player.`)
+        : w === 'guard' && T.steal ? (t ? 'STEAL reaches for the ball, BLOCK jumps at a shot.' : `${key('fire')} reaches for the ball, ${key('jump')} jumps at a shot, ${key('interact')} changes the player.`) : w === 'tip' ? (t ? 'Tap JUMP when the ball comes down.' : `Press ${key('jump')} when the ball comes down.`) : '');
   }
 
   // ---------------------------------------------------------------- what happens, seen from the state. m: who you were before this step

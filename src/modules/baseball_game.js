@@ -10,6 +10,7 @@ import * as Sim from './baseball_sim.js';
 import { createStage } from './baseball_stage.js';
 import { GEORGIA, TECH } from './baseball_teams.js';
 import { PARK } from '../landmarks/russ_chandler.js';
+import { keyName } from '../ui/controls.js';
 
 const { PHASE, WHY, HZ, ZONE, PITCHES, codeOf } = Sim, KIND = { HERE: 0, PITCH: 1, SWING: 2, DIVE: 3, CHEER: 4 }, YAW = (9.8 * Math.PI) / 180;
 const TOP = [[0, 0, 0, 0], [3, 900, 1800, 100], [1, 400, 2000, 3000], [1200, 0, 0, 0], [0, 0, 0, 0]], LOW = [[0, 0, 0, 0], [0, -900, 100, 0], [0, -400, -2000, -2000], [1, 0, 0, 0], [0, 0, 0, 0]];
@@ -234,10 +235,12 @@ export function create(ctx) {
   const typing = (t) => /^(INPUT|TEXTAREA|SELECT)$/.test(t?.tagName) || t?.isContentEditable || host.dataset.modal;
   const bats = () => M.s.who[1] === M.me && M.s.phase <= PHASE.PITCH, pitches = () => M.s.who[0] === M.me && M.s.phase === PHASE.PICK;
   const menu = () => ctx.state !== 'play' || document.documentElement.classList.contains('rb-mp-open');
+  // The right hand: J K L ; throw the pitch of their card, and swing and dive like Space. 1 to 4 only pick a pitch.
+  const hand = (e) => { const i = input.CARDS.indexOf(e.code); return i < PITCHES.length ? i : -1; };
   function key(e) {
     if (typing(e.target) || ctx.state !== 'play' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-    const m = /^(?:Digit|Numpad)([1-4])$/.exec(e.code), a = input.KEYMAP[e.code];
-    if (m) { e.stopPropagation(); if (pitches()) choose(m[1] - 1); } else if ((a === 'jump' || a === 'fire') && !(e.target.tagName === 'BUTTON' && a === 'jump' && !e.target.closest('.rb-bl'))) press(e.timeStamp);
+    const m = /^(?:Digit|Numpad)([1-4])$/.exec(e.code), a = input.KEYMAP[e.code], i = hand(e);
+    if (m) { e.stopPropagation(); if (pitches()) choose(m[1] - 1); } else if (i >= 0) { e.stopPropagation(); if (pitches()) choose(i); press(e.timeStamp); } else if ((a === 'jump' || a === 'fire') && !(e.target.tagName === 'BUTTON' && a === 'jump' && !e.target.closest('.rb-bl'))) press(e.timeStamp);
   }
   // When the button went down counts, not the frame in which it is noticed: the window of a swing is 40 to 62 ms wide.
   function pointer(e) {
@@ -312,7 +315,7 @@ export function create(ctx) {
     M.say = el('div', 'rb-bl-say', top); M.say.setAttribute('role', 'status');
     const low = M.low = el('div', 'rb-bl-low', hud); M.mark = el('b', '', M.bar = el('div', 'rb-bl-bar', low));
     const box = el('div', 'rb-bl-cards', low); box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Pick a pitch');
-    M.cards = PITCHES.map((p, i) => { const b = el('button', i ? '' : 'on', box); b.type = 'button'; b.innerHTML = `<kbd>${i + 1}</kbd>${p.name}<small>${p.say}</small>`; b.setAttribute('aria-label', `${p.name}. ${p.say}`); b.onclick = () => { choose(i); ctx.canvas.focus?.({ preventScroll: true }); }; return b; });
+    M.cards = PITCHES.map((p, i) => { const b = el('button', i ? '' : 'on', box); b.type = 'button'; b.innerHTML = `<kbd>${keyName(input.CARDS[i])}</kbd>${p.name}<small>${p.say}</small>`; b.setAttribute('aria-label', `${p.name}. ${p.say}`); b.onclick = () => { choose(i); ctx.canvas.focus?.({ preventScroll: true }); }; return b; });
   }
   const say = (text, secs = 0) => { set(M.say, text); M.sayT = secs ? ctx.time + secs : 0; };
   const circle = (e, x, y, r) => { e.setAttribute('cx', x.toFixed(1)); e.setAttribute('cy', y.toFixed(1)); if (r != null) e.setAttribute('r', Math.max(0, r).toFixed(1)); };
@@ -372,7 +375,7 @@ export function create(ctx) {
     if (w !== M.word) {
       M.word = w;
       ctx.emit('ui:buttons', { owner: 'baseball', buttons: [{ action: 'jump', label: w || 'GO', hidden: !w }, ...['ability', 'transform', 'slot1', 'scan', 'map', 'fire', 'interact'].map((action) => ({ action, hidden: true }))] });
-      if (w === 'DIVE!' && M.seen.dive < 2) say(touch() ? 'Now: DIVE!' : 'Now: Space or click, and he dives!', 1.2);
+      if (w === 'DIVE!' && M.seen.dive < 2) say(touch() ? 'Now: DIVE!' : `Now: ${keyName('KeyK')} or click, and he dives!`, 1.2);
     }
     if (M.sayT && ctx.time > M.sayT) say(M.hint);
   }
@@ -402,7 +405,7 @@ export function create(ctx) {
       ui.banner(`${WHO[s.off].toUpperCase()} BATS`, s.inning > Sim.INNINGS && !s.half ? 'A draw so far: one more inning' : mine ? 'Hit the ball between the white lines' : `Get ${Sim.OUTS} of them out`, 2800);
     } else if (s.phase === PHASE.PICK) {
       const wait = Sim.waits(s, me), name = names.get(s.who[mine ? 1 : 0]);
-      if (field) { if (M.seen.pitch < 4) M.hint = M.seen.pitch ? 'Aim at the edge of the box: harder to hit than the middle.' : t ? 'Drag to aim. THROW when the marker is in the green.' : 'Aim with the mouse. Click when the marker is in the green. 1 to 4 pick the pitch.'; } else if (bat) { if (M.seen.bat < 4) M.hint = `${t ? 'Drag' : 'Move'} the ring to the ball. ${t ? 'SWING' : 'Click'} when ${s.level < 2 ? 'the white ring has closed on it' : 'it is over the plate: no white ring helps you here'}.`; } else if (name) M.hint = `${name} ${mine ? 'bats' : 'pitches'}. ${wait === 1 ? 'You are next.' : wait > 1 ? `You are in ${wait} turns.` : 'You come in with the next batter.'}`;
+      if (field) { if (M.seen.pitch < 4) M.hint = M.seen.pitch ? 'Aim at the edge of the box: harder to hit than the middle.' : t ? 'Drag to aim. THROW when the marker is in the green.' : `Aim with the mouse. When the marker is in the green, click, or press the key on a card (${input.CARDS.slice(0, PITCHES.length).map(keyName).join(' ')}) to throw that pitch.`; } else if (bat) { if (M.seen.bat < 4) M.hint = `${t ? 'Drag' : 'Move'} the ring to the ball. ${t ? 'SWING' : `Click or press ${keyName('KeyK')}`} when ${s.level < 2 ? 'the white ring has closed on it' : 'it is over the plate: no white ring helps you here'}.`; } else if (name) M.hint = `${name} ${mine ? 'bats' : 'pitches'}. ${wait === 1 ? 'You are next.' : wait > 1 ? `You are in ${wait} turns.` : 'You come in with the next batter.'}`;
       if (!M.sayT) say(M.hint);   // what happened last can be read to its end
       if (bat) M.seen.bat++;
     } else if (s.phase === PHASE.PLAY) { if (Sim.playOf(s).why !== WHY.FOUL || !bat) say(bat ? swingWords(s) : ''); } else if (s.phase === PHASE.END && was !== PHASE.END) { const [a, b] = s.score; say(''); ui.banner(a === b ? 'DRAW' : `${WHO[a > b ? 0 : 1].toUpperCase()} WINS`, `${a} – ${b}`, 2800); }

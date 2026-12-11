@@ -96,3 +96,19 @@ test('a traffic stop drives for one frame at a time, then the player has the key
   assert.ok(input.move.y === 1 && input.held('sprint') && input.held('jump'));
   for (const k of ['KeyW', 'ShiftLeft', 'Space']) key('keyup', k);
 });
+
+test('a team sport lends the keys of the right hand, and gives them back without a stuck key', () => {
+  const canvas = el(), input = createInput(canvas), key = (type, code) => win.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { code }));
+  const tap = (code) => { key('keydown', code); input.update(); const on = ['jump', 'interact', 'fire', 'slot1', 'slot2', 'slot3', 'logbook'].filter((a) => input.pressed(a)); key('keyup', code); input.update(); return on.join(); };
+  assert.equal(tap('KeyJ'), 'logbook');   // outside a game J is the logbook, K and L nothing
+  assert.equal(tap('KeyK'), '');
+  input.state.keys = input.HANDS;
+  assert.deepEqual(['KeyK', 'KeyJ', 'KeyL', 'KeyU', 'KeyI', 'KeyO'].map(tap), ['jump', 'interact', 'fire', 'slot1', 'slot2', 'slot3']);
+  assert.deepEqual(['Space', 'KeyQ', 'KeyF', 'Digit1', 'Digit2', 'Digit3'].map(tap), ['jump', 'interact', 'fire', 'slot1', 'slot2', 'slot3']);   // the old keys too
+  key('keydown', 'KeyK'); input.update();
+  assert.ok(input.held('jump'));   // held: the shot of basketball
+  input.state.keys = null;   // the game ends under the finger
+  key('keyup', 'KeyK'); input.update();
+  assert.ok(!input.held('jump'));
+  assert.equal(tap('KeyJ'), 'logbook');
+});

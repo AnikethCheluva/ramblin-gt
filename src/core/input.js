@@ -11,12 +11,16 @@ export const KEYMAP = {
   KeyC: 'chat', Enter: 'chat', NumpadEnter: 'chat', KeyP: 'party',   // multiplayer.js and party.js open them: the text field needs the focus before the key is over
   KeyJ: 'logbook', Digit1: 'slot1', Digit2: 'slot2', Digit3: 'slot3',
 };
+// Football, basketball and baseball lend the right hand's keys while they run (games.js: claim with hands, state.keys): K does what
+// Space does, J what Q does, L what F does, U I O what 1 2 3 do. The left hand keeps WASD and Shift, and the old keys still work.
+export const HANDS = { KeyK: 'jump', KeyJ: 'interact', KeyL: 'fire', KeyU: 'slot1', KeyI: 'slot2', KeyO: 'slot3' };
+export const CARDS = ['KeyJ', 'KeyK', 'KeyL', 'Semicolon', 'Quote'];   // the cards of football's plays and baseball's pitches, in order
 
 // With state.arrowLook (ui.js: on foot and as Buzz) the arrows turn the view instead, so the mouse is not needed.
 const ARROWS = { ArrowLeft: 'lookLeft', ArrowRight: 'lookRight', ArrowUp: 'lookUp', ArrowDown: 'lookDown' };
 
 export function createInput(canvas) {
-  const held = new Set(), queued = new Set(), now = new Set();
+  const held = new Set(), queued = new Set(), now = new Set(), byKey = new Map();   // byKey: code -> the action its press started
   const move = { x: 0, y: 0 }, look = { dx: 0, dy: 0 };
   let zoom = 0, zoomQ = 0;
   const state = {
@@ -28,6 +32,7 @@ export function createInput(canvas) {
     arrowLook: false,
     runLock: false,   // the stick pushed far up and let go keeps running (ui.js: on foot)
     lefty: false, haptics: true,
+    keys: null,   // code -> action over KEYMAP: HANDS while a team sport runs
     auto: null,   // { x, y, hold }: a traffic stop drives this frame, as stick (x null: the player steers) and handbrake (modules/gtpd_patrol.js)
   };
   // It lasts one frame: whoever wants to go on driving sets it again, so a car can never stay without a driver.
@@ -70,19 +75,20 @@ export function createInput(canvas) {
   addEventListener('click', (e) => { if (e.isTrusted && performance.now() - tappedAt < 500 && tapped?.contains(e.target)) { e.preventDefault(); e.stopPropagation(); } }, true);
 
   addEventListener('keydown', (e) => {
-    const a = (state.arrowLook && ARROWS[e.code]) || KEYMAP[e.code];
+    const a = (state.arrowLook && ARROWS[e.code]) || state.keys?.[e.code] || KEYMAP[e.code];
     if (!a) return;
     const t = e.target;
     if (t && (t.isContentEditable || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !/^(range|checkbox|radio|button|submit|color)$/.test(t.type)))) return;   // typing text is not playing; sliders still let Esc close menus
     if (!state.enabled && a !== 'menu' && a !== 'map' && a !== 'inventory' && a !== 'logbook') return;   // menus keep Tab / Space / arrows
     if (a === 'scan' || a === 'jump' || e.code.startsWith('Arrow')) e.preventDefault();
     if (e.repeat) return;
+    byKey.set(e.code, a);
     down(a);
   });
-  addEventListener('keyup', (e) => { const a = held.has(ARROWS[e.code]) ? ARROWS[e.code] : KEYMAP[e.code]; if (a) up(a); });
+  addEventListener('keyup', (e) => { const a = byKey.get(e.code) || (held.has(ARROWS[e.code]) ? ARROWS[e.code] : KEYMAP[e.code]); byKey.delete(e.code); if (a) up(a); });
   // A call, a notification or a menu in the middle: fingers that lift then are never reported, so let go of everything.
   function letGo() {
-    held.clear(); looks.clear(); fingers.clear();
+    held.clear(); byKey.clear(); looks.clear(); fingers.clear();
     for (const p of pointerAction.values()) p.b.classList.remove('on');
     pointerAction.clear();
     endStick();
@@ -235,7 +241,7 @@ export function createInput(canvas) {
   function endFrame() { look.dx = 0; look.dy = 0; }
 
   return {
-    state, move, look, KEYMAP, setButtons, showButton, labelButton, letGo, update, endFrame,
+    state, move, look, KEYMAP, HANDS, CARDS, setButtons, showButton, labelButton, letGo, update, endFrame,
     held: (a) => state.enabled && (taken(a) ? a === 'jump' && auto.hold : held.has(a) || (a === 'sprint' && (stick.sprint || (stick.lock && state.runLock)))),
     pressed: (a) => now.has(a) && !taken(a),
     press: (a) => queued.add(a),   // as if its key had been tapped (the UI's Walk slot lands Buzz)
