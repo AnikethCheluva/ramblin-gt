@@ -41,6 +41,7 @@ test('the rows follow what you do', () => {
   assert.equal(now('veh:solar'), 'drive');
   assert.equal(now('veh:skyview'), 'transit');
   assert.equal(now('rocket:vespula', { rockets: { state: () => ({ phase: 'fly' }) } }), 'flight');
+  assert.equal(now('rocket:vespula', { rockets: { state: () => ({ phase: 'fly', agl: 900 }) } }), 'high');
   assert.equal(now('something new'), '');
 });
 

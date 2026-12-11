@@ -2145,7 +2145,7 @@ export async function init(ctx) {
       if (t.here) { t.d = d; t.score = d - 1e4; picks.push(t); continue; }   // around you: a card under the bar, no brackets
       if (d > R || dx * _dir.x + dz * _dir.z < -20) continue;
       _v.set(mx, (t.y0 + t.y1) / 2, mz).project(camera);
-      if (_v.z > 1 || Math.abs(_v.x) > 1.05 || Math.abs(_v.y) > 1.1) continue;
+      if (_v.z > 1 || _v.z < 0 || Math.abs(_v.x) > 1.05 || Math.abs(_v.y) > 1.1) continue;
       t.d = d; t.score = d - (t.lm ? 160 : 0) - (t.p.kind === 'greek' ? 30 : 0);
       picks.push(t);
     }

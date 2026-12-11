@@ -47,9 +47,52 @@ const CAB_COLS = ['#E8E8E4', '#E8E8E4', '#8E1E1E', '#2C4A6E', '#1E1F22', '#C8C9C
 const HEAVY = { 4: [2, 0.88, 9], 5: [3, 1.0, 17], 6: [3, 0.9, 13.7] };
 const CHUNK = 120;              // road section that is drawn or skipped as a whole (m)
 const POOL_R = 250;             // light on the road within this distance (m)
+const CAR_HALF = 1;             // a car needs this much on either side of its lane's middle (m)
 
-export async function init(ctx) {
-  const look = ctx.look, H = ctx.heightAt, TR = ctx.terrain;
+// Two rows that come into one lane (a ramp at its merge, the last lane of a carriageway) would put their cars into each
+// other: of every such pair one row ends before the shared stretch or begins after it, whichever takes the least away.
+// Rows are { xs, zs, ys, off }, points STEP apart.
+export function endApart(rows) {
+  const CELL = 8, W = 2.2, all = new Map(), key = (x, z) => Math.floor(x / CELL) * 4096 + Math.floor(z / CELL);
+  rows.forEach((r, j) => r.xs.forEach((x, i) => { const k = key(x, r.zs[i]), l = all.get(k); if (l) l.push(j, i); else all.set(k, [j, i]); }));
+  const dir = (r, i) => { const a = Math.min(i, r.xs.length - 2), dx = r.xs[a + 1] - r.xs[a], dz = r.zs[a + 1] - r.zs[a], L = Math.hypot(dx, dz) || 1; return [dx / L, dz / L]; };
+  const from = rows.map(() => 0), to = rows.map((r) => r.xs.length), pairs = new Map();   // pair -> its shared points [i, j, i, j, ...]
+  rows.forEach((r, a) => r.xs.forEach((x, i) => {
+    const z = r.zs[i], [ux, uz] = dir(r, i);
+    for (let cx = -1; cx < 2; cx++) for (let cz = -1; cz < 2; cz++) {
+      const l = all.get(key(x + cx * CELL, z + cz * CELL));
+      if (l) for (let n = 0; n < l.length; n += 2) {
+        const b = l[n], j = l[n + 1], q = rows[b], dx = q.xs[j] - x, dz = q.zs[j] - z;
+        if (b <= a || Math.abs(q.ys[j] - r.ys[i]) > 1.8 || Math.abs(dx * ux + dz * uz) > STEP || Math.abs(dx * uz - dz * ux) > W) continue;
+        const k = a * 4096 + b, t = pairs.get(k);
+        if (t) t.push(i, j); else pairs.set(k, [i, j]);
+      }
+    }
+  }));
+  const PAD = 2;   // points: the cars at an end keep this much clear
+  for (const [k, l] of pairs) {
+    const a = Math.floor(k / 4096), b = k % 4096, span = (o, r) => {
+      const v = l.filter((_, n) => n % 2 === o).filter((i, n) => i >= from[r] && i < to[r]);
+      return v.length ? [Math.min(...v), Math.max(...v)] : null;
+    };
+    const still = l.some((_, n) => n % 2 === 0 && l[n] >= from[a] && l[n] < to[a] && l[n + 1] >= from[b] && l[n + 1] < to[b]);
+    if (!still) continue;
+    const [a0, a1] = span(0, a), [b0, b1] = span(1, b);
+    const least = [[a1 + PAD - from[a], () => { from[a] = a1 + PAD; }], [to[a] - a0 + PAD, () => { to[a] = a0 - PAD; }], [b1 + PAD - from[b], () => { from[b] = b1 + PAD; }], [to[b] - b0 + PAD, () => { to[b] = b0 - PAD; }]]
+      .sort((p, q) => p[0] - q[0])[0];
+    least[1]();
+  }
+  rows.forEach((r, j) => {
+    for (const k of ['xs', 'zs', 'ys']) r[k] = r[k].slice(from[j], Math.max(from[j], to[j]));
+    r.off += from[j] * STEP;
+  });
+}
+
+// The lanes the traffic drives in: { rows, rnd, hits }. landmarks/connector.js asks first, so that nothing it builds stands
+// in one; the second call gets the same.
+export function trafficRows(ctx) {
+  if (ctx.trafficRows) return ctx.trafficRows;
+  const H = ctx.heightAt, TR = ctx.terrain;
   const MW = ctx.ground?.MOTORWAY || { pad: 0, inner: 0 };
   let seed = 20240917;
   const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
@@ -471,6 +514,7 @@ export async function init(ctx) {
       i = j;
     }
   }
+  endApart(cut);
   for (const { rw, xs, zs, ys, off } of cut) {
     const P = [];
     let acc = 0, next = 0;
@@ -488,8 +532,27 @@ export async function init(ctx) {
     const P0 = rw.ramp ? rnd() * TAU : (phi0[rw.ci] + K * (D + off - cRef[rw.ci]) + (rnd() - 0.5) * 0.6) % TAU;
     rows.push({ P, n, Lr, nb: rw.nb, k: rw.k, hov: rw.k === 0, ramp: rw.ramp, K, vf: 0.96 + rnd() * 0.08, D, P0, lap: 0 });
   }
-  const NR = rows.length;
   window.__highway.rows = rows;   // (for the snapshot tool too)
+  // Does a car in one of the lanes touch the line from a to b, r metres thick and from y0 to y1 high?
+  const near8 = new Map();
+  rows.forEach((r) => { for (let i = 0; i < r.n; i++) { const [x, y, z] = r.P.slice(i * 3, i * 3 + 3), k = Math.floor(x / 8) * 4096 + Math.floor(z / 8), l = near8.get(k); if (l) l.push(x, y, z); else near8.set(k, [x, y, z]); } });
+  const hits = (ax, az, bx, bz, rad, y0, y1) => {
+    const R = rad + CAR_HALF, dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, m = R + 2;   // (m: samples are STEP apart)
+    for (let i = Math.floor((Math.min(ax, bx) - m) / 8); i <= Math.floor((Math.max(ax, bx) + m) / 8); i++) for (let j = Math.floor((Math.min(az, bz) - m) / 8); j <= Math.floor((Math.max(az, bz) + m) / 8); j++) {
+      const l = near8.get(i * 4096 + j);
+      if (l) for (let k = 0; k < l.length; k += 3) {
+        if (l[k + 1] + 0.4 > y1 || l[k + 1] + 1.6 < y0) continue;
+        const u = Math.max(0, Math.min(1, ((l[k] - ax) * dx + (l[k + 2] - az) * dz) / L2));
+        if (Math.hypot(ax + dx * u - l[k], az + dz * u - l[k + 2]) < R) return true;
+      }
+    }
+    return false;
+  };
+  return (ctx.trafficRows = { rows, rnd, hits });
+}
+
+export async function init(ctx) {
+  const look = ctx.look, { rows, rnd } = trafficRows(ctx), NR = rows.length;
   if (!NR) return;
   const TW = Math.max(...rows.map((r) => r.n));
   const tex = new Float32Array(TW * NR * 4);

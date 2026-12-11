@@ -27,8 +27,8 @@ test('a packet holds the whole match: what is unpacked goes on the same way', ()
   for (let n = 0; a.phase !== PHASE.END; n++) {
     F.step(a, none);
     if (n % 700) continue;
-    const p = F.pack(a); assert.ok(F.check(p), p.join()); assert.equal(p.length, 152); assert.ok(p.every((v) => v >= -32768 && v <= 32767));
-    F.unpack(b, p); const q = F.pack(b); p.forEach((v, i) => assert.ok(Math.abs(v - q[i]) <= (i >= 40 && i < 138 && (i - 40) % 7 === 5 ? 2 : 0), `place ${i}: ${v} ${q[i]}`));
+    const p = F.pack(a); assert.ok(F.check(p), p.join()); assert.equal(p.length, 154); assert.ok(p.every((v) => v >= -32768 && v <= 32767));
+    F.unpack(b, p); const q = F.pack(b); p.forEach((v, i) => assert.ok(Math.abs(v - q[i]) <= (i >= 42 && i < 140 && (i - 42) % 7 === 5 ? 2 : 0), `place ${i}: ${v} ${q[i]}`));
     const c = structuredClone(a);
     for (let k = 0; k < 120 && c.phase === b.phase; k++) { F.step(c, none); F.step(b, none); }
     assert.deepEqual([...c.score], [...b.score]);
@@ -40,10 +40,12 @@ test('a packet holds the whole match: what is unpacked goes on the same way', ()
 test('wrong packets are refused', () => {
   const s = play(3, 1), p = F.pack(s), bad = (i, v) => { const q = [...p]; q[i] = v; return q; };
   assert.ok(F.check(p));
-  for (const q of [null, 'x', {}, [], p.slice(1), [...p, 0], ...[0, 1, 4, 9, 20, 21, 40, 46, 151].flatMap((i) => [NaN, 1e9, -1e9, 0.5, '1', null, undefined, Infinity].map((v) => bad(i, v)))]) assert.equal(F.check(q), false);
+  for (const q of [null, 'x', {}, [], p.slice(1), [...p, 0], ...[0, 1, 4, 9, 20, 21, 40, 42, 48, 153].flatMap((i) => [NaN, 1e9, -1e9, 0.5, '1', null, undefined, Infinity].map((v) => bad(i, v)))]) assert.equal(F.check(q), false);
   assert.equal(F.check(bad(12, -1)), false, 'a play without a card'); assert.equal(F.check(bad(21, -1)), false, 'held by nobody'); assert.equal(F.check(bad(1, PHASE.KICK)), false);
+  { const q = bad(20, BALL.KICK); q[31] = 50; assert.equal(F.check(q), false, 'a kick in the middle of a play would never end'); }
+  { const t = F.create({ seed: 9 }); until(t, PHASE.FLY); const q = F.pack(t); assert.ok(F.check(q)); q[20] = BALL.HELD; q[21] = 3; q[31] = 0; assert.equal(F.check(q), false, 'a kick that somebody holds'); }
   const r = dice(4), t = F.create({ seed: 1 });   // whatever passes the check can be played on
-  for (let n = 0; n < 400; n++) { const q = [...p]; for (let k = 0; k < 4; k++) q[(r() * 152) | 0] = (r() * 80 - 20) | 0; if (!F.check(q)) continue; F.unpack(t, q); for (let k = 0; k < 30; k++) F.step(t, none, k % 2 > 0); assert.ok(t.px.every(Number.isFinite)); }
+  for (let n = 0; n < 400; n++) { const q = [...p]; for (let k = 0; k < 4; k++) q[(r() * 154) | 0] = (r() * 80 - 20) | 0; if (!F.check(q)) continue; F.unpack(t, q); for (let k = 0; k < 30; k++) F.step(t, none, k % 2 > 0); assert.ok(t.px.every(Number.isFinite)); }
 });
 
 test('two hosts in turn finish a match', () => {
@@ -85,12 +87,49 @@ test('the rare ends: safety, out of bounds, four failed downs, touchback, missed
   s = kick(30, 4, 9); assert.equal(s.res.why, WHY.MISSED); assert.ok(s.next.x <= GOAL - 20 * YD + 0.01); s = kick(30, 4, 0); assert.equal(s.res.why, WHY.GOOD); assert.deepEqual([...s.score], [3, 0]); assert.ok(Math.abs(s.next.x - 10 * YD) < 0.01);
 });
 
+test('a first down in the last metre before the goal line counts on every try', () => {
+  for (const down of [1, 2, 3, 4]) for (const ltg of [GOAL - 0.55, GOAL - 1, GOAL - 3]) {
+    const s = play(5, 0); while (s.ball.i === 0) F.step(s, none);
+    Object.assign(s, { down, ltg, los: ltg - 10 * YD, clock: 3000, grip: 13 }); s.px.fill(20); s.px[1] = GOAL - 0.2; s.py[1] = 0; s.px[8] = s.px[1] + 0.1; s.py[8] = 0.5; s.vx.fill(0);
+    until(s, PHASE.DEAD); assert.equal(s.res.why, WHY.TACKLE); assert.ok(F.gained(s)); until(s, PHASE.PICK);
+    assert.deepEqual([s.off, s.down, s.ltg], [0, 1, GOAL]); assert.ok(s.los < GOAL && F.check(F.pack(s)));
+  }
+});
+
+test('the last seconds: anybody may kick for 3 points on any down, and the clock stands after a pass that is not caught', () => {
+  const at = (down, clock, yd, men = []) => { const s = F.create({ seed: 4, level: 2 }); s.men[0] = men; until(s, PHASE.PICK); Object.assign(s, { down, clock, los: GOAL - yd * YD, ltg: GOAL - (yd - 10) * YD }); s.res.why = WHY.TACKLE; return s; };
+  assert.ok(F.mayKick(at(4, 7000, 80))); assert.ok(F.mayKick(at(1, 600, 20))); assert.ok(!F.mayKick(at(1, 600, 50))); assert.ok(!F.mayKick(at(1, 1300, 20)));
+  for (const [clock, ok] of [[600, true], [1500, false]]) { const inp = F.newInput(), s = at(2, clock, 20, [5]); inp.pick = 5; const m = new Map([[5, inp]]); F.step(s, m); assert.equal(s.play[0] === 4, ok); }
+  for (const half of [1, 2]) for (const diff of [0, -3]) { const s = at(1, 360, 20); s.half = half; s.score = [10 + diff, 10]; while (s.phase === PHASE.PICK && s.clock) F.step(s, none); assert.equal(s.phase, PHASE.KICK, `half ${half}, ${diff}`); }
+  for (const [why, clock, stop] of [[WHY.INCOMPLETE, 1500, true], [WHY.OUT, 1500, true], [WHY.TACKLE, 1500, false], [WHY.INCOMPLETE, 2500, false]]) { const s = at(2, clock, 50); s.res.why = why; for (let n = 0; n < 30; n++) F.step(s, none); assert.equal(s.clock === clock, stop); }
+});
+
+test('the keys 1 2 3 go from left to right at the line-up, whichever way the play is mirrored', () => {
+  for (const by of [-4, 4]) for (const off of [0, 1]) for (const card of [1, 2, 3]) {
+    const s = F.create({ seed: 2 }); until(s, PHASE.PICK); Object.assign(s, { off, by, los: 0, ltg: F.dir(off) * 9 }); s.side = by * F.dir(off) > 0.5 ? -1 : 1; s.play = [card, 1]; until(s, PHASE.SET);
+    const x = F.targets(s).map((k) => F.dir(off) * s.py[off * 7 + k]); assert.ok(x[0] < x[1] && x[1] < x[2], x.join());
+  }
+});
+
+test('more than seven on a side: nobody waits longer than he is told', () => {
+  for (const n of [8, 11, 14, 24]) {
+    const s = F.create({ seed: n, level: 0 }), all = Array.from({ length: n }, (_, i) => i + 1), due = new Map(); s.men[0] = all; let drive = 0;
+    while (s.phase !== PHASE.END) {
+      F.step(s, none); if (s.phase !== PHASE.PICK || s.tick !== 1) continue;
+      const now = s.poss[0] + s.poss[1]; if (now === drive) continue; drive = now;
+      for (const c of all) if (s.who.includes(c)) due.delete(c); else { const k = drive + F.waits(s, c); assert.ok(!due.has(c) || due.get(c) === k, 'the number he was told holds'); due.set(c, k); }
+      for (const [c, k] of due) assert.ok(k > drive, `${c} of ${n} waits too long`);
+    }
+    assert.equal(new Set(s.who.slice(0, 7)).size, 7);
+  }
+});
+
 test('a person: picks, snaps, throws to the man he named, becomes him, changes with Q, kicks, leaves', () => {
   const me = F.newInput(), inputs = new Map([[5, me]]), got = [];
   for (const pass of [1, 2, 3]) {
     const s = play(40 + pass, 1, 2, inputs, [5]); assert.equal(F.mineOf(s, 5), 0); assert.equal(F.caller(s, 0), 5);
     while (s.tick < 100) F.step(s, inputs);
-    me.pass = pass; F.step(s, inputs); assert.equal(me.pass, 0, 'the press is used'); assert.equal(s.act[0], ACT.THROW); const to = OFFENCE[1].targets[pass - 1]; assert.equal(s.ball.from, to);
+    me.pass = pass; F.step(s, inputs); assert.equal(me.pass, 0, 'the press is used'); assert.equal(s.act[0], ACT.THROW); const to = F.targets(s)[pass - 1]; assert.equal(s.ball.from, to);
     while (s.ball.st === BALL.HELD) F.step(s, inputs); assert.equal(s.ball.i, to); assert.equal(s.ball.from, 0);
     while (s.ball.st === BALL.PASS) F.step(s, inputs);
     if (s.ball.st === BALL.HELD && s.ball.i === to) { got.push(to); assert.equal(F.mineOf(s, 5), to); }
@@ -120,7 +159,7 @@ function person(seed) {
     if ((s.phase === PHASE.SET && s.tick > plan.snap) || (s.phase === PHASE.KICK && s.tick >= plan.kick)) inp.act = 1;
     if (s.phase !== PHASE.LIVE || me < 0 || b.st !== BALL.HELD) return;
     if (b.i === me && !s.off && !me && s.px[0] <= s.los) {
-      const t = OFFENCE[s.play[0]].targets; if (!t.length || plan.done || s.tick < plan.pass) return;
+      const t = F.targets(s); if (!t.length || plan.done || s.tick < plan.pass) return;
       plan.done = true; let best = -9; t.forEach((k, j) => { const g = F.openness(s, k) + (r() - 0.5) * 1.5; if (g > best) { best = g; inp.pass = j + 1; } });
     } else if (b.i === me) {
       let m = 7, o = -1; for (let j = 7; j < 14; j++) { const g = Math.hypot(P[j] - s.px[me], P[j + N] - s.py[me]); if (g < m && P[j] > s.px[me] - 1) { m = g; o = j; } }
@@ -168,7 +207,7 @@ test('a guest behind a line of 70 ms with lost packets sees a smooth match and t
     if (g.phase === PHASE.LIVE && me >= 0) if (g.ball.st === BALL.HELD && g.ball.i === me && me === 7) { if (g.tick === 130) gi.pass = 1 + (g.count % 3); } else { gi.x = g.off ? -1 : Math.sign(g.ball.x - g.px[me]); gi.y = Math.sign(Math.sin(t / 40)) * 0.6; gi.run = true; }
     up.push([t + 4, { ...gi }]); while (up[0]?.[0] <= t) { const i = up.shift()[1]; Object.assign(hi, { x: i.x, y: i.y, run: i.run }); for (const k of ['act', 'pass', 'pick']) if (i[k]) hi[k] = i[k]; }
     F.step(h, H); F.step(g, G, false);
-    if (h.phase !== last || t % (h.phase === PHASE.LIVE ? 6 : 15) === 0) { if (h.phase !== last || r() > 0.05) down.push([t + 4, F.pack(h)]); last = h.phase; }
+    if (h.phase !== last || t % (h.phase === PHASE.LIVE ? 8 : 15) === 0) { if (h.phase !== last || r() > 0.05) down.push([t + 4, F.pack(h)]); last = h.phase; }
     while (down[0]?.[0] <= t) F.sync(g, down.shift()[1], F.mineOf(g, 5));
     for (let i = 0; i < N; i++) { const x = g.px[i] + g.ox[i], y = g.py[i] + g.oy[i], d = Math.hypot(x - X[i], y - X[i + N]); X[i] = x; X[i + N] = y; if (t > 5) { assert.ok(d < 1, `${d.toFixed(1)} m in a frame, phase ${g.phase}`); if (d > 0.35) rough++; } }
     if (g.phase === h.phase && g.tick > 10) assert.deepEqual([...g.score], [...h.score]);

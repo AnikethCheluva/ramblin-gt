@@ -79,7 +79,7 @@ test('every gate leads to the field, all tiers and every other gate', () => {
     if (i) assert.ok(flood([cell(s)], 0, meta.spawns[0]).there, `gate ${i + 1} to gate 1`);
     assert.ok(Math.abs(col.groundAt(kit.toWorld(s.x, 0, s.z).x, kit.toWorld(s.x, 0, s.z).z, Y0 + s.y + 0.3) - Y0 - s.y) < 0.01, `floor at gate ${i + 1}`);
     for (const e of meta.exits) assert.ok(near(f, e.x, e.y, e.z, e.r), `gate ${i + 1} to ${e.label}`);
-    assert.ok(near(f, 0, 0, 0), 'the middle of the field'); assert.ok(near(f, 0, 7.4, 59), 'a seat downstairs');
+    assert.ok(near(f, 105, 15.8, 0), 'the block in front of the window'); assert.ok(near(f, 0, 0, 0), 'the middle of the field'); assert.ok(near(f, 0, 7.4, 59), 'a seat downstairs');
     for (let j = 1; j < TOP.n; j += 5) { const p = ring.at(sec(TOP, j) + 5, TOP.tread * 24.5); assert.ok(near(f, p[0], TOP.y + TOP.rise * 24, p[1]), `row 25 of section ${TOP.first + j}`); }
     for (let j = 1; j < MID.n; j += 5) { const p = ring.at(sec(MID, j) + 5, 4); assert.ok(near(f, p[0], MID.y + MID.rise * 4, p[1]), `section ${MID.first + j}`); }
   });
@@ -93,6 +93,17 @@ test('nobody gets out or is caught, jumping as well', () => {
   for (const [k, q] of odd) if (!walk.has(k) && !flood([q], JUMP, null, walk).there && !fine(q)) caught.push([q[0] * G, q[2], q[1] * G].map((v) => +v.toFixed(1)));
   assert.deepEqual(out, []); assert.deepEqual(falls, [], 'walked off an edge: x, y, z, down to');
   assert.deepEqual(caught, []);
+});
+
+// The grid of the search is too coarse for a gap in a corner, and takes no run-up
+test('nobody who runs at an edge goes over it, in steps of a slow computer as well', () => {
+  const run = (a, y, b, len) => {                                                    // from a towards b, len metres a frame: how deep he falls
+    kit.toWorld(a[0], 0, a[1], w); p.x = w.x; p.z = w.z; p.y = Y0 + y; kit.toWorld(b[0], 0, b[1], w);
+    for (let i = 0; i < 12 / len; i++) { const d = Math.hypot(w.x - p.x, w.z - p.z); if (d < len) break; p.x += (w.x - p.x) / d * len; p.z += (w.z - p.z) / d * len; col.resolve(p, R, TALL, STEP); p.y = col.groundAt(p.x, p.z, p.y, STEP); }
+    return Y0 + y - p.y;
+  };
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const x of [64, 65, 66]) for (const z of [31.5, 32.2, 33]) for (const to of [58, 60, 61.3]) assert.ok(run([x * sx, z * sz], 4.42, [to * sx, 30.5 * sz], 0.1) < 2.5, `the deck over the tunnel at ${[x * sx, z * sz]}`);
+  for (const [T, len] of [[MID, 0.6], [TOP, 0.6]]) for (let j = 0; j < T.n; j++) { const s = sec(T, j) + 3; assert.ok(run(ring.at(s, 0.5), T.y, ring.at(s, -9), len) < 0.1, `the front rail of section ${T.first + j}`); }
 });
 
 test('the camera has a ceiling everywhere on the floors', () => {

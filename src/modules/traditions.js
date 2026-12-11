@@ -15,6 +15,7 @@
 // Events: 'traditions:whistle' {hour}, 'traditions:done' {name, time, best}, 'traditions:burdell' {found, total}.
 // Listens: 'teleport' (trike speed), 'buzz:drop' (changing back at midfield plants the T).
 import { leave } from '../core/reap.js';
+import { apart } from '../landmarks/_apart.js';
 
 export async function init(ctx) {
   const { THREE, look, input, ui, audio, games: G } = ctx, { fmt, path, at, teleport } = G, A = ctx.avatar, col = ctx.collide, hAt = ctx.heightAt;
@@ -240,6 +241,7 @@ export async function init(ctx) {
     uniforms: { uAtlas: { value: atlas }, uGot, uBurdell: { value: linV('#BBE6F2') } },
   });
   const statMesh = new THREE.Mesh(sg, statMat);
+  apart(statMesh);   // no two faces in one plane
   statMesh.name = 'traditions:static';
   statMesh.matrixAutoUpdate = false;
   root.add(statMesh);

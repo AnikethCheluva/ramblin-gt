@@ -76,6 +76,8 @@ export async function init(ctx) {
     e.stopImmediatePropagation();
   });
   ctx.party?.on('state', (from, n) => { last = n; game?.hear(from, n); });   // here, not in the game: one that comes while the game loads is not lost
-  ctx.football = { start: (id, o = {}) => begin(PLACES.find((P) => P.id === id), { seed: 1, level: 0, team: 0, ...o }), state: () => game?.state };
+  // For the screens in the stadium: the time and the score of the match that is on
+  const board = () => { const s = game?.on && game.state, t = s && Math.ceil(s.clock / 60); return s ? { t: `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`, half: s.half, a: s.score[0], b: s.score[1] } : null; };
+  ctx.football = { get board() { return board(); }, start: (id, o = {}) => begin(PLACES.find((P) => P.id === id), { seed: 1, level: 0, team: 0, ...o }), state: () => game?.state };
   return { update(dt) { game?.update(dt); } };
 }

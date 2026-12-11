@@ -65,6 +65,7 @@ export function createCells(gl) {
       o.frustumCulled = false;
       meshes.push(e);
     });
+    was = NaN;   // look() again, even if the camera stands still: what is cut during the game is drawn whole until then
     return new Set(meshes.map((e) => e.o));
   }
 
@@ -76,8 +77,9 @@ export function createCells(gl) {
     const { x, z } = camera.position;
     for (const e of meshes) {
       let n = 0, sum = 0, last = -1;
+      const far = Math.min(reach, e.o.userData.reach ?? Infinity);   // (a mesh may ask for less)
       for (let i = 0; i < e.mid.length; i++) {
-        if (!view.seesBox(e.mid[i], e.ext[i]) || (e.thin[i] && Math.hypot(Math.max(0, Math.abs(x - e.mid[i].x) - e.ext[i].x), Math.max(0, Math.abs(z - e.mid[i].z) - e.ext[i].z)) > reach)) continue;
+        if (!view.seesBox(e.mid[i], e.ext[i]) || (e.thin[i] && Math.hypot(Math.max(0, Math.abs(x - e.mid[i].x) - e.ext[i].x), Math.max(0, Math.abs(z - e.mid[i].z) - e.ext[i].z)) > far)) continue;
         const c = e.start[i + 1] - e.start[i];
         if (last === i - 1 && n) e.counts[n - 1] += c * 3; else { e.starts[n] = e.start[i] * e.bytes; e.counts[n++] = c * 3; }
         sum += c; last = i;

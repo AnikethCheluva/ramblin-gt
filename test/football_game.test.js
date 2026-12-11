@@ -5,7 +5,7 @@ import { packState, Parties } from '../server/party.js';
 import * as Sim from '../src/modules/football_sim.js';
 import { checkIn, codeOf, situation, told } from '../src/modules/football_game.js';
 
-test('a match goes through the server: ten states a second to everybody, the sticks only to the host', () => {
+test('a match goes through the server: seven states a second to everybody, the sticks only to the host', () => {
   const sent = [], P = new Parties({ send: (to, type, m) => sent.push([to, type, m]), everyone: () => {} }), ids = Array.from({ length: 14 }, (_, i) => `player${i}`);
   const got = (to, type) => sent.filter((m) => m[0] === to && m[1] === 'pm' && m[2][1] === type);
   P.op(ids[0], { op: 'create', game: 'football_bd', live: true, opts: 1 }, 0);
@@ -16,17 +16,18 @@ test('a match goes through the server: ten states a second to everybody, the sti
   for (let i = 0; i < Sim.HZ * 8; i++) {
     Sim.step(s, new Map(), true);
     const now = 1000 + (i * 1000) / Sim.HZ;
-    if (i % 6 === 0) { P.relay(ids[0], ['all', 'state', Sim.pack(s)], now); for (const id of ids.slice(1)) P.relay(id, ['host', 'in', [8, 1, 0, 0, 0, 0]], now); }
+    if (i % 8 === 0) P.relay(ids[0], ['all', 'state', Sim.pack(s)], now);
+    if (i % 6 === 0) for (const id of ids.slice(1)) P.relay(id, ['host', 'in', [8, 1, 0, 0, 0, 0]], now);
   }
   const states = got(ids[5], 'state');
-  assert.equal(states.length, 80, 'none is dropped');
+  assert.equal(states.length, 60, 'none is dropped');
   assert.equal(got(ids[0], 'in').length, 80 * 13);
   assert.equal(got(ids[5], 'in').length, 0);
   assert.ok(packState(states.at(-1)[2]).length < 400, 'under 4 kB a second');
   assert.ok(Sim.check(states.at(-1)[2][2]));
   assert.equal(new Set(s.who.filter(Boolean)).size, 14, 'everybody has a place on the field');
   P.relay(ids[3], ['all', 'state', Sim.pack(s)], 20000);
-  assert.equal(got(ids[5], 'state').length, 80, 'only the host speaks for the match');
+  assert.equal(got(ids[5], 'state').length, 60, 'only the host speaks for the match');
   sent.length = 0;
   P.op('late', { op: 'join', id: 1, team: 0 }, 20000);
   assert.ok(Sim.check(got('late', 'state')[0][2][2]), 'who comes later gets the match at once');
@@ -47,10 +48,13 @@ test('the words say what happened', () => {
   assert.equal(after(WHY.TACKLE, 4, {}), '4 yards.');
   assert.equal(after(WHY.TACKLE, 1, {}, { caught: true }), 'Caught. 1 yard.');
   assert.equal(after(WHY.TACKLE, 12, {}, { caught: true }), 'Caught. 12 yards. First down.');
+  assert.equal(after(WHY.TACKLE, 12, {}, { fresh: true }), '12 yards. Past the yellow line: four new tries.');
   assert.equal(after(WHY.TACKLE, -3, {}), '3 yards lost.');
+  assert.equal(after(WHY.INCOMPLETE, 0, {}), 'Not caught. Same place, next try.');
+  assert.match(told({ ...s, clock: 900 }, who, {}), /The clock stops\.$/);
   assert.equal(after(WHY.TOUCHDOWN, 30, { kind: 1 }, { turned: true }), 'Touchdown, Georgia.');
   assert.equal(after(WHY.DOWNS, 2, { team: 1, kind: 2 }), 'Four tries are over. Georgia has the ball.');
-  assert.equal(situation(s), '2nd and 10');
+  assert.equal(situation(s), '2nd and 10'); assert.equal(situation(s, 'long'), '2nd try, 10 yards to go'); assert.equal(situation(s, 'short'), 'Try 2, 10 yards');
   Object.assign(s, { off: 1, los: -40, ltg: -Sim.GOAL, down: 1 });
   assert.equal(situation(s), '1st and goal');
   assert.equal(after(WHY.TACKLE, 3, { team: 1, x: -42.7 }), '3 yards.');

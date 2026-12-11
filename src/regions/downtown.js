@@ -46,10 +46,10 @@ export function start(ctx, { shadow, farSet, updaters, small }) {
   group.name = 'downtown'; group.visible = false;
 
   // ---------------------------------------------------------------- small steps
-  let t0 = performance.now(), hurry = false;
-  const due = () => performance.now() - t0 > (hurry ? 40 : BUDGET);
+  let t0 = performance.now(), hurry = false, share = BUDGET;   // share: ms now; a quarter of long frames, or a slow machine would never finish
+  const due = () => performance.now() - t0 > (hurry ? 40 : share);
   const rest = () => new Promise((r) => {   // the next frame; a hidden tab has none
-    const go = () => { t0 = performance.now(); r(); };
+    const go = () => { const t = performance.now(); share = Math.max(BUDGET, (t - t0) / 4); t0 = t; r(); };
     const id = setTimeout(() => { cancelAnimationFrame(f); go(); }, hurry ? 0 : 200), f = requestAnimationFrame(() => { clearTimeout(id); go(); });
   });
 

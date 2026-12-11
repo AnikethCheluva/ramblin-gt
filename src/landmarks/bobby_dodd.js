@@ -1002,8 +1002,8 @@ export async function build(ctx) {
   // gold gooseneck goalposts on the end lines
   for (const sg of [-1, 1]) {
     const ze = FZ + sg * 54.864, zb = ze + sg * 1.8, yc = FY + 3.05;
-    G.cyl(FX, zb, 0.16, FY - 0.2, yc - 0.3, 8, col.post, PLAIN);
-    G.beam([FX, yc - 0.35, zb], [FX, yc, ze], 0.2, 0.2, col.post, PLAIN);
+    G.cyl(FX, zb, 0.16, FY - 0.2, yc - 0.24, 8, col.post, PLAIN, true);   // closed on top, and the neck begins inside it
+    G.beam([FX, yc - 0.37, zb + sg * 0.1], [FX, yc, ze], 0.2, 0.2, col.post, PLAIN);
     G.beam([FX - 2.82, yc, ze], [FX + 2.82, yc, ze], 0.14, 0.14, col.post, PLAIN);
     for (const x of [FX - 2.82, FX + 2.82]) G.cyl(x, ze, 0.065, yc, yc + 9.14, 6, col.post, PLAIN, true);
     G.cyl(FX, zb, 0.32, FY - 0.2, FY + 1.9, 8, col.signNavy, PLAIN, true);

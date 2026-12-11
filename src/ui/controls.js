@@ -2,6 +2,8 @@
 // row (ui.js). The keys are read from KEYMAP: move one there and both follow.
 import { KEYMAP } from '../core/input.js';
 
+export const CHUTE_MAX = 600;   // m above the ground: higher up the rockets' parachute stays in (it would hang for half an hour)
+
 // A row: [actions of KEYMAP (or a text, where it is no key of it; SLOT is the hotbar number that puts you back on foot), its
 // word on the line, its words on the sheet]. The sheet shows a row once, where it comes first.
 const SLOT = 'walk', WASD = ['forward', 'left', 'back', 'right'];
@@ -25,6 +27,7 @@ export const CONTROLS = {
   transit: ['', [LOOK, OFF, CHAT, MAP]],
   pad: ['YJSP rockets', [[['jump'], 'launch', 'Launch: burns the engine'], [['left', 'right'], 'turn', 'Turn'], [['interact'], 'get out', 'Get out, on the ground'], CHAT, MAP]],
   flight: ['', [[['jump'], 'burn', 'Burn'], [WASD, 'steer', 'W noses over, S pulls up'], [['down'], 'parachute', 'Parachute. It also opens by itself near the ground'], CHAT]],
+  high: ['', [[['jump'], 'burn', 'Burn'], [WASD, 'steer', 'W noses over, S pulls up'], CHAT, PAUSE]],   // too high for the parachute
   chute: ['', [LOOK, CHAT, MAP]],
   // minigames where a key means something else
   race: ['Minigames', [MOVE, [['sprint'], 'sprint', 'Races on foot: sprint'], JUMP, CHAT, PAUSE]],
@@ -50,11 +53,13 @@ export function controlsNow({ avatar: { mode }, activity, inside, marta, rockets
   const m = MODES[mode] || (mode.startsWith('veh:') ? 'drive' : ''), game = GAMES[m]?.[activity?.name];
   if (game) return game;
   if (mode === 'walk' && inside) return inside.key === 'marta' && marta?.train != null ? 'train' : 'room';
-  if (mode.startsWith('rocket:')) return PHASES[rockets?.state(mode.slice(7))?.phase] || '';
+  if (mode.startsWith('rocket:')) { const r = rockets?.state(mode.slice(7)); return r?.phase === 'fly' && r.agl >= CHUTE_MAX ? 'high' : PHASES[r?.phase] || ''; }
   return m;
 }
 
-const NAMES = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: 'Left', ArrowRight: 'Right', ShiftLeft: 'Shift', ShiftRight: 'Shift', Escape: 'Esc' };
+const NAMES = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: 'Left', ArrowRight: 'Right', ShiftLeft: 'Shift', ShiftRight: 'Shift', NumpadEnter: 'Enter', Escape: 'Esc' };
+// The game reads keys by their place, so a letter is named as it is printed there (AZERTY: ZQSD), where the browser tells.
+try { globalThis.navigator?.keyboard?.getLayoutMap?.().then((m) => { for (const c of Object.keys(KEYMAP)) if (/^Key/.test(c) && /^[!-~]$/.test(m.get(c) || '')) NAMES[c] = m.get(c).toUpperCase(); }, () => {}); } catch {}
 const codes = (action) => Object.keys(KEYMAP).filter((c) => KEYMAP[c] === action), name = (code) => NAMES[code] || code.replace(/^(Key|Digit)/, '');
 // The keys of a row: all of them for the sheet (not the arrows beside WASD: a setting), the first of each action for the line.
 export const keysOf = ([what], slot) => (Array.isArray(what) ? [...new Set(what.flatMap((a) => codes(a).filter((c) => !c.startsWith('Arrow')).map(name)))] : [what === SLOT ? slot : what]);

@@ -22,6 +22,7 @@ export class PoseBuffer {
   add(pose, now) {
     const last = this.samples.at(-1);
     if (last && pose.seq <= last.seq) return false;
+    if (last) now = Math.max(now, last.time + 1);   // the clock it comes with can jump back after a hiccup: else the newest pose would never be shown
     const late = Math.max(pose.late || 0, last?.late || 0);
     if (pose.teleport) this.samples.length = 0;
     // Who stands still sends nothing: they set off one interval ago, not at their last pose.

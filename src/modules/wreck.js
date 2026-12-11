@@ -26,7 +26,7 @@ const CIRCLES = [0.95, -0.15, -1.25], CR = 0.83;
 const BOX_HW = 0.86, BOX_NOSE = 1.77, BOX_TAIL = 2.03;              // body outline from the axle midpoint (m)
 const TRUNK = 0.3, TCELL = 16, RIB = 0.05;                          // trunk radius, obstacle grid cell, road ribbon lift (m)
 // Solid street furniture from ctx.trees.props: [kind, radius, half spacing of two circles along its length (0: one)].
-const FURNITURE = [['lamp', 0.2, 0], ['banner', 0.2, 0], ['bin', 0.3, 0], ['bench', 0.3, 0.55], ['bikes', 0.35, 0.6]];
+const FURNITURE = [['lamp', 0.2, 0], ['banner', 0.2, 0], ['street', 0.2, 0], ['tear', 0.2, 0], ['kiosk', 0.45, 0], ['bin', 0.3, 0], ['bench', 0.3, 0.55], ['bikes', 0.35, 0.6]];
 const GEARS = [3.11, 1.77, 1.0], GEAR_NAME = ['1st', '2nd', '3rd'];
 const NP = 24;                                                      // exhaust / dust puffs
 // Fallback homes [x, z, yaw] while no wreckHome anchor exists: the turntable inside the Reck Garage's east door
@@ -558,31 +558,36 @@ export async function init(ctx) {
     home.yaw = h[2];
   }
 
-  // Tree trunks and street furniture: trees.js publishes positions only (ctx.trees), so gather them once as upright
-  // circles [x, z, base y, radius] (benches and bike racks as two along their length) and bucket them on a grid.
-  // ponytail: one trunk radius for every species, terrain height as the trunk base.
-  const T = ctx.trees, OB = [];
-  if (T) {
-    for (let i = 0; i < T.count; i++) OB.push(T.x[i], T.z[i], ctx.heightAt(T.x[i], T.z[i]), TRUNK);
-    for (const [k, r, half] of FURNITURE) {
-      const L = (T.props && T.props[k]) || [];
-      for (let i = 0; i + 3 < L.length; i += 4) {
-        const ax = Math.cos(L[i + 3]) * half, az = Math.sin(L[i + 3]) * half;   // a prop's length runs along (cos yaw, sin yaw)
-        OB.push(L[i] + ax, L[i + 2] + az, L[i + 1], r);
-        if (half) OB.push(L[i] - ax, L[i + 2] - az, L[i + 1], r);
+  // Tree trunks and street furniture, gathered from ctx.trees as upright circles [x, z, base y, radius] (benches and bike
+  // racks as two along their length) and bucketed on a grid: at boot, and again when downtown's take their place.
+  // ponytail: one trunk radius for every species.
+  let O = null, OG = null;
+  function gather() {
+    const T = ctx.trees, OB = [];
+    if (T) {
+      for (let i = 0; i < T.count; i++) if (T.y[i] > -1e3) OB.push(T.x[i], T.z[i], T.y[i], TRUNK);   // (below: a slot left empty)
+      for (const [k, r, half] of FURNITURE) {
+        const L = (T.props && T.props[k]) || [];
+        for (let i = 0; i + 3 < L.length; i += 4) {
+          const ax = Math.cos(L[i + 3]) * half, az = Math.sin(L[i + 3]) * half;   // a prop's length runs along (cos yaw, sin yaw)
+          OB.push(L[i] + ax, L[i + 2] + az, L[i + 1], r);
+          if (half) OB.push(L[i] - ax, L[i + 2] - az, L[i + 1], r);
+        }
       }
     }
-  }
-  const O = new Float32Array(OB), ON = O.length / 4, OG = ON ? (() => {
-    const t = ctx.terrain, nx = Math.ceil((t.xMax - t.x0) / TCELL), nz = Math.ceil((t.zMax - t.z0) / TCELL);
+    O = new Float32Array(OB);
+    const ON = O.length / 4, t = ctx.terrain, nx = Math.ceil((t.xMax - t.x0) / TCELL), nz = Math.ceil((t.zMax - t.z0) / TCELL);
+    if (!ON) return;
     const cell = (i) => clamp(Math.floor((O[i * 4] - t.x0) / TCELL), 0, nx - 1) + clamp(Math.floor((O[i * 4 + 1] - t.z0) / TCELL), 0, nz - 1) * nx;
     const start = new Uint32Array(nx * nz + 1), idx = new Uint32Array(ON);
     for (let i = 0; i < ON; i++) start[cell(i) + 1]++;
     for (let c = 0; c < nx * nz; c++) start[c + 1] += start[c];
     const fill = start.slice(0, nx * nz);
     for (let i = 0; i < ON; i++) idx[fill[cell(i)]++] = i;
-    return { nx, nz, x0: t.x0, z0: t.z0, start, idx };
-  })() : null;
+    OG = { nx, nz, x0: t.x0, z0: t.z0, start, idx };
+  }
+  gather();
+  ctx.on('region', gather);
   // The same trunks and furniture for every other vehicle (team cars, rocket bike, trike): moves p (a Vector3, feet)
   // off any post within r and returns true on a hit. ctx.trees.pushOut only knows trunks.
   function pushOut(p, r) {

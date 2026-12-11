@@ -1488,7 +1488,7 @@ export async function init(ctx) {
   }
   // Read-only positions for other modules. extend(rctx): downtown's trees and furniture take the place of the far ones
   // that stood there (the same meshes draw them: no more calls), in small steps; show() puts them in the picture.
-  ctx.trees = { count: n, x: TX, z: TZ, species: TS, props: PROPS, pushOut, async extend(rctx) {
+  ctx.trees = { count: n, x: TX, y: TY, z: TZ, species: TS, props: PROPS, pushOut, async extend(rctx) {
     const P = await place(rctx), keep = P.tx.map((x, i) => inRect(x, P.tz[i]));
     P.th.length = P.tx.length;
     for (const k of ['tx', 'tz', 'tsp', 'tsc', 'ty', 'th']) { const a = P[k].filter((_, i) => keep[i]); P[k].length = 0; for (const v of a) P[k].push(v); }
@@ -1510,7 +1510,7 @@ export async function init(ctx) {
       lastPick.set(1e9, 0, 0);
       if (rctx.due()) await rctx.rest();
       lampMap(); chunks.clear(); lastGrass.set(1e9, 0, 0);
-      Object.assign(ctx.trees, { count: n, x: TX, z: TZ, species: TS });
+      Object.assign(ctx.trees, { count: n, x: TX, y: TY, z: TZ, species: TS });
     };
   } };
 

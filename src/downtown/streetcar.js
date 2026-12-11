@@ -149,7 +149,7 @@ export async function build(ctx) {
   const side = (i, o, y) => { i = at(i); return [X[i] - DZ[i] * o, y, Z[i] + DX[i] * o]; };   // o metres right of the middle
   const yAt = (i, o) => { i = at(i); return Y[i] + (o < 0 ? (YL[i] - Y[i]) * (-o / SLAB) : (YR[i] - Y[i]) * (o / SLAB)); };
   // pieces as long as the street stays flat and straight to 2.5 cm (12 samples at most)
-  const bars = [[-SLAB, SLAB, 0.012, C.slab], [-0.79, -0.645, 0.03, C.rail], [0.645, 0.79, 0.03, C.rail]];
+  const bars = [[-SLAB, SLAB, 0.03, C.slab], [-0.79, -0.645, 0.045, C.rail], [0.645, 0.79, 0.045, C.rail]];   // (3 cm: the asphalt may bulge that much between two samples)
   const fits = (a, b) => {
     for (let k = a + 1; k < b; k++) {
       const f = (k - a) / (b - a), x = X[at(a)] + (X[at(b)] - X[at(a)]) * f, z = Z[at(a)] + (Z[at(b)] - Z[at(a)]) * f, i = at(k);

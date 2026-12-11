@@ -66,8 +66,10 @@ const FMAIN = /* glsl */ `
     float cell = floor(vUv2.x / 0.045), h = hash2(vec2(cell, floor(vLocal.y * 3.0) + 5.0)), h2 = hash2b(vec2(cell, 9.0));
     vec3 c = h < 0.2 ? vec3(0.28, 0.04, 0.04) : h < 0.4 ? vec3(0.03, 0.07, 0.2) : h < 0.55 ? vec3(0.06, 0.18, 0.08)
            : h < 0.7 ? vec3(0.55, 0.42, 0.25) : h < 0.85 ? vec3(0.5, 0.36, 0.06) : vec3(0.32, 0.32, 0.3);
-    float gap = min(fract(vUv2.x / 0.045), 1.0 - fract(vUv2.x / 0.045));
-    albedo = vUv2.y < 0.6 + 0.36 * h2 ? c * (0.8 + 0.3 * h2) * smoothstep(0.02, 0.09, gap) : albedo * 0.35;
+    // an edge is as soft as a pixel is wide, and books thinner than three pixels run together: no shimmer
+    float gap = min(fract(vUv2.x / 0.045), 1.0 - fract(vUv2.x / 0.045)), w = fwidth(vUv2.x / 0.045);
+    vec3 near = mix(albedo * 0.35, c * (0.8 + 0.3 * h2) * smoothstep(0.02, 0.09 + 0.5 * w, gap), clamp((0.6 + 0.36 * h2 - vUv2.y) / max(fwidth(vUv2.y), 1e-4) + 0.5, 0.0, 1.0));
+    albedo = mix(near, mix(vec3(0.234, 0.181, 0.128), albedo * 0.35, clamp((vUv2.y - 0.6) / 0.36, 0.0, 1.0)), smoothstep(0.25, 0.6, w));
   }`;
 
 // The second mesh: glass, and contact shadows (aKind 20 + strength; uv = metres from the middle of the footprint, colour

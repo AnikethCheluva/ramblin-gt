@@ -1,8 +1,8 @@
 // Football, the match as you play it: keys, mouse and fingers go into football_sim.js, its state goes to football_stage.js, and
 // this file draws the few words on the screen. Loaded by football.js at the first start.
 //
-// In a party every browser runs the whole match. The host's decides (catches, tackles, score) and sends `state` (pack, 152
-// numbers) 10 times a second in a play and 4 between plays; the others send `in` [dir, run, act, pass, swap, pick] to the host.
+// In a party every browser runs the whole match. The host's decides (catches, tackles, score) and sends `state` (pack, 154
+// numbers) 7 times a second in a play and 4 between plays (the server passes on 8); the others send `in` [dir, run, act, pass, swap, pick] to the host.
 //   dir -1 or 0-31 (32nds of a turn in the field's frame), run 0 1, act 0 or pressed (for a kick: at which tick), pass 1-3, swap 1, pick 1-5
 // A person is a number in there: codeOf(id, round).
 import * as Sim from './football_sim.js';
@@ -22,16 +22,16 @@ const yards = (n) => `${Math.abs(n)} yard${Math.abs(n) === 1 ? '' : 's'}`;
 
 const has = (team) => `${team} ${team.endsWith('s') ? 'have' : 'has'} the ball`, wins = (team) => `${team} ${team.endsWith('s') ? 'win' : 'wins'}`;   // the Falcons have, Georgia has
 
-// What happened, in plain words. P: { caught, turned } this play; who: the team names.
+// What happened, in plain words. P: { caught, turned } this play, fresh: his first match; who: the team names.
 export function told(s, who, P) {
   const { why } = s.res, off = who[s.off], def = who[1 - s.off], to10 = (x) => Math.max(1, Math.round((Sim.dir(s.off) * (s.ltg - x)) / YD));
   let { yd } = s.res;
-  const first = s.next.kind === 0 && Sim.dir(s.off) * (s.next.x - s.ltg) > -0.02 ? ' First down.' : '';
+  const first = !Sim.gained(s) ? '' : P.fresh ? ' Past the yellow line: four new tries.' : ' First down.', clock = s.clock && s.clock < 30 * HZ ? ' The clock stops.' : '';
   if (!first && s.next.kind === 0 && yd > 0) yd = Math.min(yd, to10(s.los) - to10(s.next.x));   // 9.6 yards are 9 when one more is needed
   const gain = yd > 0 ? `${yards(yd)}.` : yd < 0 ? `${yards(yd)} lost.` : 'No gain.', to = who[s.next.team];
   switch (why) {
-    case WHY.TACKLE: case WHY.OUT: return `${P.caught ? 'Caught. ' : why === WHY.OUT ? 'Out of bounds. ' : ''}${gain}${first}`;
-    case WHY.INCOMPLETE: return 'Not caught. Same place, next try.';
+    case WHY.TACKLE: case WHY.OUT: return `${P.caught ? 'Caught. ' : why === WHY.OUT ? 'Out of bounds. ' : ''}${gain}${first}${why === WHY.OUT ? clock : ''}`;
+    case WHY.INCOMPLETE: return `Not caught. Same place, next try.${clock}`;
     case WHY.TOUCHDOWN: return `Touchdown, ${P.turned ? def : off}.`;
     case WHY.INTERCEPTED: return `Intercepted. ${has(def)}.`;
     case WHY.SAFETY: return `Tackled in the own end zone: 2 points for ${def}.`;
@@ -43,11 +43,14 @@ export function told(s, who, P) {
     default: return '';
   }
 }
-export function situation(s) {   // the right end of the line at the top
+// The right end of the line at the top. plain: in somebody's first match 'Try 2, 7 yards' in place of '2nd and 7'; 'long' where there is room
+export function situation(s, plain = '') {
   if (s.phase === PHASE.BREAK || s.phase === PHASE.END) return '';
   if (!s.down) return 'Kick';
   const d = Sim.dir(s.off), need = Math.max(1, Math.round((d * (s.ltg - s.los)) / YD));
-  return `${['1st', '2nd', '3rd', '4th'][s.down - 1]} and ${d * s.ltg >= GOAL - 0.2 ? 'goal' : need}`;
+  const goal = d * s.ltg >= GOAL - 0.2, nth = ['1st', '2nd', '3rd', '4th'][s.down - 1];
+  if (plain) return plain === 'long' ? `${nth} try, ${need} yard${need === 1 ? '' : 's'} to ${goal ? 'the end zone' : 'go'}` : `Try ${s.down}, ${yards(need)}`;
+  return `${nth} and ${goal ? 'goal' : need}`;
 }
 
 // A play as a small drawing: the goal is up, 2.4 px a metre across; `up` px a metre ahead, so that it fills its card.
@@ -57,11 +60,11 @@ const dots = (spots, side, r, cls) => spots.map((p) => { const [x, y] = at(p, si
 function drawing(card, defence, side) {
   const line = '<path d="M0 66H120" class="l"/>';
   if (card === 4) return `${line}<path d="M60 22V12M44 12H76M44 12V0M76 12V0" class="t"/><path d="M60 64Q50 24 58 6" class="r"/>`;
-  const O = Sim.OFFENCE[card];
+  const O = Sim.OFFENCE[card], keys = Sim.targets({ play: [card], side });
   if (defence) return line + dots(Sim.OFFENCE[0].spots, side, 2.2, 'f') + dots(Sim.DEFENCE[card].spots, side, 3.6, 'd');
   const up = 52 / Math.min(26, Math.max(...O.routes.flat().map((p) => p[0])));
   return line + O.routes.map((r, k) => {
-    const n = O.targets.indexOf(k) + 1;
+    const n = keys.indexOf(k) + 1;
     if (!r.length) return '';
     const pts = [O.spots[k], ...r].map((p) => at([Math.min(p[0], 26), p[1]], side, up));
     const [x, y] = pts.at(-1).split(' ').map(Number);
@@ -103,10 +106,15 @@ const CSS = `
 @media (max-width: 1000px), (max-height: 520px) {
   .rb-fb-cards { gap: 5px; } .rb-fb-cards button { width: 124px; padding: 5px; font-size: 13px; } .rb-fb-cards small { display: none; } .rb-fb-cards svg { width: 100px; height: 70px; margin-bottom: 3px; }
 }
-.rb-touchui .rb-fb-cards { bottom: calc(30px + env(safe-area-inset-bottom)); }
+.rb-touchui .rb-fb-cards { bottom: calc(var(--tb, env(safe-area-inset-bottom)) + 30px); }
 .rb-touchui .rb-fb-cards kbd { display: none; }
+@media (orientation: portrait) and (max-width: 760px), (max-height: 520px) {
+  body:has(.rb-fb-on) .rb-gquit { top: var(--tt, 8px); right: var(--te, 16px); }   /* beside the pause button, where the map was: lower it covers the words */
+}
+@media (max-height: 520px) { .rb-touchui .rb-fb-say { max-width: calc(100vw - 316px); } body:has(.rb-fb-on) .rb-banner { top: calc(48px + env(safe-area-inset-top)); } }   /* the words stay clear of the pause button, the big words (TOUCHDOWN) of the score */
 @media (orientation: portrait) and (max-width: 760px) {
   .rb-fb-top { top: calc(62px + env(safe-area-inset-top)); } .rb-fb-line { font-size: 13px; } .rb-fb-line > span { padding: 6px 7px; }
+  .rb-touchui .rb-fb-cards { bottom: calc(var(--tb, 8px) + 52px); }   /* over the chat bar */
   .rb-fb-cards { left: 8px; right: 8px; transform: none; } .rb-fb-cards button { flex: 1; width: auto; min-width: 0; padding: 4px 2px; font-size: 12px; line-height: 1.2; text-align: center; }
   .rb-fb-cards svg { width: 100%; height: auto; }
 }`;
@@ -133,7 +141,7 @@ export function create(ctx) {
     M = {
       P, o, place, stage, teams, party, round, team: o.team, who: teams.map((t) => t.name), me: codeOf(party ? net.id : 'me', round), s: Sim.create({ seed: o.seed & 0xffffff, level: o.level }),
       inputs: new Map(), others: new Map(), acc: 0, off, dir: -1, run: false, synced: false, rivals: false, rollT: 0, sendT: 0, sentPhase: -1, sentKey: '', pickT: -9, choice: 0, cards: '',
-      phase: -1, count: -1, passed: false, caught: false, turned: false, own: { yd: 0, caught: 0, thrown: 0, picks: 0 }, score: '', word: null, sayT: 0, endT: 0, openT: 0, fresh: !G.get(P.id).plays, taught: [0, 0], ran: false, tags: [], names: [],
+      phase: -1, count: -1, passed: false, caught: false, turned: false, own: { yd: 0, caught: 0, thrown: 0, picks: 0 }, score: '', word: null, sayT: 0, endT: 0, openT: 0, fresh: !G.get(P.id).plays, taught: [0, 0], ran: false, near: false, tags: [], names: [], now: 0, heard: new Map(), quiet: 0, cut: false, sy, cy,
       bench: new ctx.THREE.Vector3(place.x + sy * along + cy * across, place.y, place.z - cy * along + sy * across),
     };
     M.inputs.set(M.me, M.in = Sim.newInput()); M.out = Sim.newInput();
@@ -183,22 +191,29 @@ export function create(ctx) {
   // ---------------------------------------------------------------- who is in
   const runs = () => !M.party || !ctx.party.mine || ctx.party.isHost;   // this browser decides
   function roll() {   // twice a second
-    const s = M.s, list = M.party ? ctx.party.others() : [], order = M.party ? ctx.party.mine?.members || [] : [];
+    const s = M.s, boss = runs(), away = new Set(), list = M.party ? ctx.party.others() : [], order = M.party ? ctx.party.mine?.members || [] : [];
     const men = [[], []];
     M.others.clear(); names.clear();
     for (const o of list) { const code = codeOf(o.id, M.round); M.others.set(o.id, code); names.set(code, o.name); }
-    for (const m of order) { const c = m.id === net.id ? M.me : M.others.get(m.id); if (c) men[m.team].push(c); }
-    if (!men[M.team].includes(M.me)) men[M.team].push(M.me);   // alone, or out of reach of the server: you play on
+    // The host leaves out whom he has not heard for 3 s (a hidden tab, a locked phone, an open menu), himself too: the computer plays on for him.
+    if (!boss) M.heard.clear();
+    else if (M.party) for (const [id, code] of [...M.others, [net.id, M.me]]) {
+      if (!M.heard.has(id)) M.heard.set(id, M.now);
+      if (M.now - M.heard.get(id) > 3) { away.add(code); if (code !== M.me) M.inputs.delete(code); }
+    }
+    for (const m of order) { const c = m.id === net.id ? M.me : M.others.get(m.id); if (c && !away.has(c)) men[m.team].push(c); }
+    if (!men[M.team].includes(M.me) && !away.has(M.me)) men[M.team].push(M.me);   // alone, or out of reach of the server: you play on
     if (men[1 - M.team].length) M.rivals = true;
     s.men = men;
     for (const code of M.inputs.keys()) if (code !== M.me && !names.has(code)) M.inputs.delete(code);
-    if (M.party) peers(M.others);
+    peers(M.others);
   }
-  // The others' avatars wait on the bench beside yours: hidden, with their names, while they play.
+  const onField = (p) => { const x = p.x - M.place.x, z = p.z - M.place.z; return Math.abs(x * M.sy - z * M.cy) < 57 && Math.abs(x * M.cy + z * M.sy) < 27 && Math.abs(p.y - M.place.y) < 8; };
+  // The others' avatars wait on the bench beside yours: hidden, with their names, while they play. So is, for the players, whoever walks into the match.
   function peers(ids) {
     for (const o of ctx.scene.children) {
       if (o.name !== 'remote-player') continue;
-      const id = o.userData.playerId, show = !ids?.has(id);
+      const id = o.userData.playerId, show = !ids?.has(id) && !(M && onField(o.position));
       if (o.visible === show) continue;
       o.visible = show;
       if (o.userData.tag) o.userData.tag.visible = show && !net.muted(id);
@@ -209,7 +224,7 @@ export function create(ctx) {
   function hear(from, n) {   // the host's state
     if (!M?.party || runs() || from !== ctx.party.mine.host || !Sim.check(n)) return;
     if (M.synced) Sim.sync(M.s, n, Sim.mineOf(M.s, M.me)); else Sim.unpack(M.s, n);
-    M.synced = true;
+    M.synced = true; M.quiet = 0;
     // the others' sticks stay with the host: here they go on the way they went
     const s = M.s;
     for (let i = 0; i < Sim.N; i++) {
@@ -224,6 +239,7 @@ export function create(ctx) {
     const code = M?.party && M.others.get(from);
     if (!code || !checkIn(n)) return;
     const I = inputOf(code), [dir, run, act, pass, swap, pick] = n;
+    M.heard.set(from, M.now);
     steer(I, dir); I.run = !!run;
     I.act ||= act; I.pass ||= pass; I.swap ||= swap; I.pick ||= pick;
   });
@@ -237,11 +253,11 @@ export function create(ctx) {
     const s = M.s;
     M.sendT += dt;
     if (runs()) {
-      const wait = !M.others.size ? 1 : s.phase === PHASE.LIVE || s.phase === PHASE.KICK || s.phase === PHASE.FLY ? 0.099 : 0.249;
+      const wait = !M.others.size ? 1 : s.phase === PHASE.LIVE || s.phase === PHASE.KICK || s.phase === PHASE.FLY ? 0.13 : 0.249;
       if (s.phase === M.sentPhase && M.sendT < wait) return;
       ctx.party.send('state', Sim.pack(s));
       M.sentPhase = s.phase;
-    } else {
+    } else if (ctx.state === 'play') {
       const key = `${M.dir} ${M.run}`, O = M.out;
       if (M.sendT < (O.act || O.pass || O.swap || O.pick ? 0.066 : key !== M.sentKey ? 0.1 : 1)) return;
       ctx.party.send('in', [M.dir, M.run ? 1 : 0, O.act, O.pass, O.swap, O.pick], 'host');
@@ -302,12 +318,12 @@ export function create(ctx) {
   function cardTick() {
     const s = M.s, off = s.off === M.team;
     const on = s.phase === PHASE.PICK && s.down > 0 && Sim.caller(s, M.team) === M.me && s.play[off ? 0 : 1] < 0 && ctx.time - M.pickT > 1.5;
-    showCards(on ? `${off ? 'o' : 'd'}${off && s.down === 4 ? 5 : ''}${s.side}` : '');
+    showCards(on ? `${off ? 'o' : 'd'}${off && Sim.mayKick(s) ? 5 : ''}${s.side}` : '');
     if (on) M.bar.style.transform = `scaleX(${Math.max(0, 1 - s.tick / (8 * HZ)).toFixed(3)})`;
   }
   function showCards(is) {
     if (is === M.cards) return;
-    const box = M.box, s = M.s, defence = is[0] === 'd';
+    const box = M.box, s = M.s, defence = is[0] === 'd', more = M.cards[0] === is[0];   // more: the Kick card comes to the others
     M.cards = is;
     if (box.contains(document.activeElement)) ctx.canvas.focus?.({ preventScroll: true });
     box.hidden = !is;
@@ -324,7 +340,8 @@ export function create(ctx) {
       return b;
     });
     M.bar = el('i', '', box);
-    M.choice = 0; mark();
+    if (!more) M.choice = 0;
+    mark();
   }
 
   // ---------------------------------------------------------------- what is on the screen
@@ -352,7 +369,7 @@ export function create(ctx) {
   };
   const tagged = new Map();
   function tags(dt) {
-    const s = M.s, on = passer(), list = on ? Sim.OFFENCE[s.play[0]].targets : [], look = (M.openT -= dt) < 0;
+    const s = M.s, on = passer(), list = on ? Sim.targets(s) : [], look = (M.openT -= dt) < 0;
     if (look) { M.openT = 0.12; M.x = on && touch() ? document.querySelector('.rb-gquit')?.getBoundingClientRect() : null; }
     M.tags.forEach((t, j) => {
       if (!(j < list.length)) { if (!t.hidden) t.hidden = true; return; }
@@ -389,7 +406,7 @@ export function create(ctx) {
     const at = s.phase === PHASE.BREAK || s.phase === PHASE.END ? -1 : s.ball.st === BALL.HELD ? (s.ball.i < 7 ? 0 : 1) : s.off;
     M.line.forEach(([e, b], i) => { set(b, String(s.score[i])); if (e._b !== (at === i)) { e._b = at === i; e.classList.toggle('ball', e._b); } });
     set(M.clock, `${s.half === 3 ? 'Extra ' : ''}${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`);
-    set(M.need, situation(s));
+    set(M.need, situation(s, !M.fresh ? '' : innerWidth > 760 ? 'long' : 'short'));
     if (sc !== M.score) { M.score = sc; G.progress(s.score[M.team]); }
     const w = word();
     if (w !== M.word) {
@@ -411,26 +428,29 @@ export function create(ctx) {
     }
     if (s.phase === M.phase && s.count === M.count) return;
     M.phase = s.phase; M.count = s.count;
-    const mine = s.off === M.team, caller = Sim.caller(s, M.team), i = Sim.mineOf(s, M.me), t = touch();
+    const mine = s.off === M.team, caller = Sim.caller(s, M.team), i = Sim.mineOf(s, M.me), t = touch(), out = i < 0 && (M.synced || runs());
     if (s.phase === PHASE.PICK) M.taught[mine ? 0 : 1]++;
     const help = M.fresh && M.taught[mine ? 0 : 1] < 3;   // the first two plays with the ball, and the first two without
     if (s.phase === PHASE.PICK) {
       M.passed = M.caught = M.turned = false;
-      if (i < 0 && M.synced) say('You come in with the next drive.');
+      if (out) { const k = Sim.waits(s, M.me); say(s.men[M.team].length < 8 ? 'You come in with the next play.' : k > 1 ? `You come in after ${k} drives.` : 'You are next: you come in with the next drive.'); }
       else if (caller && caller !== M.me && names.has(caller)) say(`${names.get(caller)} calls the ${mine ? 'play' : 'defence'}.`);
-      else if (help) say(mine ? 'Choose a play.' : `${has(M.who[1 - M.team])}. Choose a defence.`);
+      else if (M.fresh && mine && !M.near && GOAL - Sim.dir(s.off) * s.los < 20 * YD) { M.near = true; say('Carry the ball into the end zone: 6 points. Choose a play.'); }
+      else if (help) say(!mine ? `${has(M.who[1 - M.team])}. Choose a defence.` : s.down === 1 ? 'Four tries to reach the yellow line. Choose a play.' : 'Choose a play.');
     } else if (s.phase === PHASE.SET) {
       const run = s.play[0] === 0;
+      if (out) return;   // he still reads when he comes in
       if (!help) say('');
-      else if (!mine) say(t ? 'Chase the ball. TACKLE dives at the runner.' : 'Chase the ball. Space dives at the runner.');
-      else if (i === s.off * 7) say(run ? (t ? 'Tap SNAP, then run with the stick.' : 'Press Space, then run with WASD or the arrows.') : t ? 'Tap SNAP, then tap a player to throw.' : 'Press Space, then 1, 2 or 3 to throw.');
+      else if (!mine) say(`Wait until somebody has the ball, then chase him. ${t ? 'TACKLE' : 'Space'} dives at him.`);
+      else if (i === s.off * 7) say(run ? (t ? 'Tap SNAP, then run with the stick.' : 'Press Space, then run with WASD or the arrows.') : t ? 'Tap SNAP, then tap a number to throw.' : 'Press Space, then 1, 2 or 3 to throw.');
       else if (i >= 0) say(`${names.get(s.who[s.off * 7]) || 'The computer'} has the ball first. Get free of your man.`);
       else say('');
     } else if (s.phase === PHASE.LIVE) {
-      say(help && i === s.off * 7 && s.play[0] ? (t ? 'Tap a player to throw.' : 'Press 1, 2 or 3 to throw.') : '');
+      if (!out) say(help && i === s.off * 7 && s.play[0] ? (t ? 'Tap a number to throw.' : 'Press 1, 2 or 3 to throw.') : '');
     } else if (s.phase === PHASE.KICK) {
       say(Sim.caller(s, s.off) === M.me && !Sim.punting(s) ? (t ? 'Tap KICK when the arrow points between the posts.' : 'Press Space when the arrow points between the posts.') : '');
-    } else if (s.phase === PHASE.DEAD) {
+    } else if (s.phase === PHASE.FLY) say('');
+    else if (s.phase === PHASE.DEAD) {
       const own = M.own;
       say(s.res.why === WHY.TOUCHDOWN ? '' : told(s, M.who, M), 4);   // a touchdown has the big word
       if (s.play[0] < 4) {
@@ -448,14 +468,22 @@ export function create(ctx) {
   }
 
   function update(dt) {
+    if (M && A.object) A.object.visible = ctx.state === 'editor';   // Customize from the pause menu shows him
     if (!M || !G.live) return;
     if (A.mode !== 'walk' || (M.P.room && !ctx.inside)) { stop(); return; }
     input.state.arrowLook = false;   // the arrows run
-    A.pos.copy(M.bench); A.vel.set(0, 0, 0); A.grounded = true; A.object.visible = false;
+    A.pos.copy(M.bench); A.vel.set(0, 0, 0); A.grounded = true;
+    M.now += Math.min(dt, 0.25);   // a pause of this browser is not a silence of the others
+    if (ctx.state === 'play') M.heard.set(net?.id, M.now);
     if ((M.rollT -= dt) < 0) { M.rollT = 0.5; roll(); }
     read();
     if (M.party) talk(dt);
     const boss = runs(), s = M.s;
+    // No word from the host for 2 s: stand still and say so, until his next state, another host, or the end of the party (then you play on alone)
+    if (boss) M.quiet = 0;
+    const cut = !boss && M.synced && (M.quiet += dt) > 2 && s.phase !== PHASE.END;
+    if (cut !== M.cut) { M.cut = cut; say(cut ? 'Connection lost. Waiting…' : ''); }
+    if (cut) { M.acc = 0; M.stage.draw(s, { mine: Sim.mineOf(s, M.me), team: M.team, names: tagged }, 0); showCards(''); return; }
     M.acc = Math.min(M.acc + dt * HZ, 6);
     for (; M.acc >= 1; M.acc--) { Sim.step(s, M.inputs, boss); watch(); }
     if (s.phase === PHASE.END && (M.endT += dt) > 3) { result(); return; }

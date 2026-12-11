@@ -14,6 +14,14 @@ test('interpolates position and takes the shortest path across north', () => {
   assert.equal(buffer.add({ seq: 1 }, 201), false);
 });
 
+test('the last pose is shown also when its clock jumped back', () => {
+  const buffer = new PoseBuffer(100), out = {}, pose = { y: 0, z: 0, yaw: 0, teleport: false };
+  buffer.add({ ...pose, seq: 1, x: 0, mode: 'ride:a:1' }, 1000);
+  buffer.add({ ...pose, seq: 2, x: 2, mode: 'walk' }, 700);
+  buffer.sample(5000, out);
+  assert.deepEqual([out.x, out.mode], [2, 'walk']);
+});
+
 test('teleports discard older samples', () => {
   const buffer = new PoseBuffer();
   buffer.add({ seq: 1, x: 0, y: 0, z: 0, yaw: 0, mode: 'walk', teleport: false }, 100);

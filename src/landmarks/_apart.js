@@ -2,6 +2,7 @@
 // the face that was added first sinks 2.3 cm behind the one that lies over it. Nothing is added, removed or recoloured.
 // (The later one could rise instead, but it would then cover the thin details that stand 1 or 2 cm off a wall.)
 // Where a material shows both sides, the back of a ledge also fights with the wall it hangs on: it goes 3.5 cm into the wall.
+// Of two whole walls back to back one goes 1.2 cm the way it looks: more would open a slit at its corner.
 const STEP = 0.023, SAME = 0.004, LAYERS = 4;   // 2.3 cm: builders like to set a pane back by a round 2
 const flat = (m) => !m.transparent && !m.polygonOffset && m.depthWrite;
 
@@ -61,15 +62,15 @@ function drawn(f, x, y) {
 function backs(list) {
   if (list.length < 2) return 0;
   const a = list[0].n, dot = (f) => a[0] * f.n[0] + a[1] * f.n[1] + a[2] * f.n[2] < 0 ? -1 : 1;
-  const up = Math.abs(a[1]) > 0.7, x = up || Math.abs(a[2]) > Math.abs(a[0]) ? 0 : 2, y = up ? 2 : 1, size = (f) => (f.x1 - f.x0) * (f.y1 - f.y0), moved = new Set();
+  const up = Math.abs(a[1]) > 0.7, x = up || Math.abs(a[2]) > Math.abs(a[0]) ? 0 : 2, y = up ? 2 : 1, size = (f) => (f.x1 - f.x0) * (f.y1 - f.y0), moved = new Map();
   for (const f of list) drawn(f, x, y);
   const [A, B] = [1, -1].map((s) => list.filter((f) => dot(f) === s));
   for (const f of A) for (const g of B) {
     if (Math.abs(f.d + g.d) > SAME || f.x0 > g.x1 - 0.01 || g.x0 > f.x1 - 0.01 || f.y0 > g.y1 - 0.01 || g.y0 > f.y1 - 0.01 || moved.has(f) || moved.has(g) || !fights(f, g)) continue;
     const s = size(f) < size(g) ? f : g;
-    if (Math.min(s.x1 - s.x0, s.y1 - s.y0) < 0.6) moved.add(s);   // ledges only: a whole wall that moves opens a slit at its corner
+    moved.set(s, Math.min(s.x1 - s.x0, s.y1 - s.y0) < 0.6 ? 0.035 : 0.012);
   }
-  for (const f of moved) for (const i of new Set(f.v)) for (let k = 0; k < 3; k++) f.mesh.p[i * 3 + k] += f.n[k] * 0.035;
+  for (const [f, by] of moved) for (const i of new Set(f.v)) for (let k = 0; k < 3; k++) f.mesh.p[i * 3 + k] += f.n[k] * by;
   return moved.size;
 }
 

@@ -36,7 +36,7 @@ const INTERIORS = [
   { key: 'marta', name: 'MARTA', frame: { x: 0, z: 0, rot: 0 }, doors: MARTA_DOORS, load: () => import('../interiors/marta.js') },
   // The doors are the true gates on the wall under the sill (stadium_plan.js GATES): Gate 1 at the street, 2 to 4 on the plaza.
   { key: 'stadium', name: 'Mercedes-Benz Stadium', frame: { x: -325.7, z: 2128.1, rot: 0.164 }, load: () => import('../interiors/stadium.js'),
-    doors: [[-425.3, 2048.47, 26.1, -0.4978], [-230.31, 2026.87, 39.2, 0.9931], [-187.51, 2092.51, 39.2, 0.9931], [-200.58, 2175.86, 39.2, 1.8429]].map(([x, z, y, yaw], i) => ({ x, z, y, yaw, label: `Enter the stadium (Gate ${i + 1})` })) },
+    doors: [[-425.3, 2048.47, 26.1, -0.4978], [-230.31, 2026.87, 39.2, 0.9931], [-187.51, 2092.51, 39.2, 0.9931], [-195.83, 2158.82, 39.2, 1.8429]].map(([x, z, y, yaw], i) => ({ x, z, y, yaw, label: `Enter the stadium (Gate ${i + 1})` })) },
 ];
 
 export const meta = { key: 'interiors', name: 'Interiors', osmIds: [], minor: true };

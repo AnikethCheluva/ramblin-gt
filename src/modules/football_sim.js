@@ -19,7 +19,7 @@ export const OFFENCE = [
   { name: 'Run', say: 'Hand it over and follow the blockers', spots: SPOTS, routes: [[], [[-2, 2.5], [6, 3], [20, 4]], [], [], [], [], []], targets: [], run: true, fake: false },
   { name: 'Short pass', say: 'Safe: 5 to 10 yards', spots: SPOTS, routes: [[], [], [], [], [[5, -16], [9, -7]], [[5, 7], [5.2, 13]], [[11, 18], [9.5, 17]]], targets: [4, 5, 6], run: false, fake: false },
   { name: 'Long pass', say: 'Wait for it: far down the field', spots: SPOTS, routes: [[], [], [], [], [[12, -17.5], [45, -18]], [[12, 8], [32, 0]], [[14, 17], [14.5, 2]]], targets: [4, 5, 6], run: false, fake: false },
-  { name: 'Fake run', say: 'Show the run, then throw', spots: SPOTS, routes: [[], [[-2, 2.5], [0, 5], [3, 14]], [], [], [[12, -17], [40, -10]], [[3, 6], [7, -14]], [[30, 17]]], targets: [4, 5, 1], run: false, fake: true },
+  { name: 'Fake run', say: 'Show the run, then throw', spots: SPOTS, routes: [[], [[-2, 2.5], [0, 5], [3, 14]], [], [], [[12, -17], [40, -10]], [[3, 6], [7, -14]], [[30, 17]]], targets: [4, 1, 5], run: false, fake: true },
 ];
 // Defence k: 0 1 rushers, 2 3 linebackers, 4 6 corners, 5 safety
 export const DEFENCE = [
@@ -27,6 +27,9 @@ export const DEFENCE = [
   { name: 'Guard short', say: 'Stay on your man', spots: [[1, -0.9], [1, 1.9], [4.5, -3], [4.5, 7], [3, -16.5], [14, 0], [3, 16.5]] },
   { name: 'Guard deep', say: 'Keep them in front', spots: [[1, -0.9], [1, 1.9], [7, -5], [7, 6], [8, -16], [18, 0], [8, 16]] },
 ];
+// Whom the keys 1 2 3 throw to: from left to right at the line-up, as the offence sees it, also when the play is mirrored.
+const MIRRORED = OFFENCE.map((p) => [...p.targets].reverse());
+export const targets = (s) => (s.play[0] < 0 || s.play[0] > 3 ? [] : s.side < 0 ? MIRRORED[s.play[0]] : OFFENCE[s.play[0]].targets);
 const BEATS = [0, 1, 2, 1];   // the defence card that suits each offence card best
 const KICKS = { try: [[-8, -1], [-6.5, 0.6], [-0.7, 0], [-0.7, 1.4], [-0.7, -1.4], [-0.7, -2.8], [-0.7, 2.8]], wall: [[1, -0.7], [1, 0.7], [1, -2.1], [1, 2.1], [2.5, -5], [5, 0], [2.5, 5]],
   punt: [[-11, 0], [-5, 2], [-0.7, 0], [-0.7, 1.7], [-0.5, -17], [-0.7, -1.7], [-0.5, 17]], back: [[1, -0.9], [1, 1.9], [4, -4], [4, 5], [4, -16.5], [36, 0], [4, 16.5]] };
@@ -34,14 +37,14 @@ const KICKS = { try: [[-8, -1], [-6.5, 0.6], [-0.7, 0], [-0.7, 1.4], [-0.7, -1.4
 // ---------------------------------------------------------------- numbers to tune
 // [run, sprint] m/s by place
 const FAST = [[5.6, 7.2], [6.6, 8.6], [4.6, 6], [4.6, 6], [6.8, 8.9], [6.8, 8.9], [6.8, 8.9]], CHASE = [[5, 6.6], [5, 6.6], [6.1, 7.9], [6.1, 7.9], [6.6, 8.6], [6.5, 8.5], [6.6, 8.6]];
-// v speed; guess how often the defence has the right card; read seconds until a run or a fake is seen; gap metres behind the receiver;
+// v speed; guess how often the defence has the right card, learn: how much more often for each of the last two plays that was the same; read seconds until a run or a fake is seen; gap metres behind the receiver;
 // pick interceptions; err, first, least: the quarterback's error (m), first throw (s), least gap he throws into (m); kick: kicker's error, degrees
 const LEVEL = [
-  { v: 0.9, guess: 0.1, read: 0.4, gap: 2.6, pick: 0.5, err: 1.5, first: 1.6, least: 2.2, kick: 3.4 },
-  { v: 0.95, guess: 0.25, read: 0.27, gap: 2.4, pick: 0.8, err: 1, first: 1.4, least: 1.7, kick: 2.2 },
-  { v: 0.98, guess: 0.35, read: 0.18, gap: 1.5, pick: 1, err: 0.75, first: 1.3, least: 1.5, kick: 1.6 },
+  { v: 0.9, guess: 0.1, learn: 0.1, read: 0.4, gap: 2.6, pick: 0.5, err: 1.5, first: 1.6, least: 2.2, kick: 3.4 },
+  { v: 0.95, guess: 0.25, learn: 0.2, read: 0.27, gap: 2.4, pick: 0.8, err: 1, first: 1.4, least: 1.7, kick: 2.2 },
+  { v: 0.98, guess: 0.35, learn: 0.2, read: 0.18, gap: 1.5, pick: 1, err: 0.75, first: 1.3, least: 1.5, kick: 1.6 },
 ];
-const OPEN = -10 * YD, RANGE = 35 * YD, HALF = 120 * HZ, EXTRA = 60 * HZ, SNAP = 15, HAND = 30, ARM = 11, AIM = 75;
+const OPEN = -10 * YD, REACH = 2.1, EAGER = 1.1, FARSWAP = 9, RANGE = 35 * YD, HALF = 120 * HZ, EXTRA = 60 * HZ, SNAP = 15, HAND = 30, ARM = 11, AIM = 75;
 const LAST = { THROW: 24, CATCH: 30, DODGE: 21, DIVE: 18, DOWN: 54, KICK: 40 };   // ticks
 const FIRST = { off: [0, 4, 6, 5, 1, 2, 3], def: [3, 5, 2, 4, 6, 0, 1] };            // the places people take, in this order
 
@@ -63,15 +66,20 @@ export function create({ seed = 1, level = 1 } = {}) {
   const f = () => new Float32Array(N), s = {
     px: f(), py: f(), vx: f(), vy: f(), ox: f(), oy: f(), hd: f(), en: f().fill(100), act: new Uint8Array(N), at: new Int16Array(N), who: new Int16Array(N), men: [[], []],
     seed: seed & 0xffffff, level: clamp(level | 0, 0, 2), phase: PHASE.BREAK, tick: 0, half: 1, clock: HALF, score: [0, 0], off: 0, down: 1, los: OPEN, ltg: OPEN + 10 * YD, by: 0, side: 1,
-    play: [-1, -1], poss: [0, 0], count: 0, ball: { st: 0, i: -1, from: -1, x: OPEN, y: 0, z: 0.15, x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, T: 0, t: 0 }, grip: 0,
+    play: [-1, -1], poss: [0, 0], past: [0, 0], count: 0, ball: { st: 0, i: -1, from: -1, x: OPEN, y: 0, z: 0.15, x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, T: 0, t: 0 }, grip: 0,
     res: { why: 0, yd: 0, i: -1 }, next: { team: 0, x: OPEN, kind: 2 },
   };
-  for (let i = 0; i < N; i++) { stand(s, i); s.hd[i] = i < 7 ? 0 : PI; }
+  for (let i = 0; i < N; i++) { stand(s, i); s.ox[i] = s.oy[i] = 0; s.hd[i] = i < 7 ? 0 : PI; }
   return s;
 }
 export const mineOf = (s, code) => (code ? s.who.indexOf(code) : -1);
 export const caller = (s, team) => s.who[team * 7 + (team === s.off ? FIRST.off : FIRST.def)[0]];
-export const punting = (s) => s.play[0] === 4 && s.down > 0 && GOAL - dir(s.off) * s.los > RANGE + 0.01;
+const toGoal = (s) => GOAL - dir(s.off) * s.los;
+// May the offence kick now? On the 4th down always (too far for the posts: a punt), before it only for 3 points in the last seconds of a half.
+export const mayKick = (s) => s.down === 4 || (s.down > 0 && toGoal(s) <= RANGE && s.clock < 20 * HZ);
+// Was the last play a first down? (next: what follows it)
+export const gained = (s) => s.next.kind === 0 && dir(s.off) * (s.next.x - s.ltg) > -0.02;
+export const punting = (s) => s.play[0] === 4 && s.down > 0 && toGoal(s) > RANGE + 0.01;
 const swing = (tick) => (14 * PI / 180) * sin(((tick - AIM) * 2 * PI) / 114);
 export const kickAngle = (s) => (s.phase !== PHASE.KICK || s.tick < AIM || punting(s) ? 0 : swing(s.tick));
 
@@ -86,17 +94,17 @@ function spot(i, off, los, by, card, dcard, punt) {
 const nowSpot = (s, i) => spot(i, s.off, s.los, s.by, s.play[0], s.play[1], punting(s));
 function stand(s, i) { const p = nowSpot(s, i); s.ox[i] += s.px[i] - p.x; s.oy[i] += s.py[i] - p.y; s.px[i] = p.x; s.py[i] = p.y; s.vx[i] = s.vy[i] = 0; }
 
-// ---------------------------------------------------------------- the packet: 152 whole numbers of 16 bits
-const cm = (v) => round(v * 100), A0 = 40, W0 = 138;
+// ---------------------------------------------------------------- the packet: 154 whole numbers of 16 bits
+const cm = (v) => round(v * 100);
 export function pack(s) {
-  const b = s.ball, n = [1, s.phase, min(s.tick, 32000), s.half, s.clock, s.score[0], s.score[1], s.off, s.down, cm(s.los), cm(s.ltg), cm(s.by), s.play[0], s.play[1], s.poss[0], s.poss[1], s.count, s.level, s.seed & 32767, s.seed >> 15,
-    b.st, b.i, b.from, cm(b.x), cm(b.y), cm(b.z), cm(b.x0), cm(b.y0), cm(b.z0), cm(b.x1), cm(b.y1), b.T, b.t, s.grip, s.res.why, s.res.yd, s.res.i, s.next.team, cm(s.next.x), s.next.kind];
+  const b = s.ball, n = [2, s.phase, min(s.tick, 32000), s.half, s.clock, s.score[0], s.score[1], s.off, s.down, cm(s.los), cm(s.ltg), cm(s.by), s.play[0], s.play[1], s.poss[0], s.poss[1], s.count, s.level, s.seed & 32767, s.seed >> 15,
+    b.st, b.i, b.from, cm(b.x), cm(b.y), cm(b.z), cm(b.x0), cm(b.y0), cm(b.z0), cm(b.x1), cm(b.y1), b.T, b.t, s.grip, s.res.why, s.res.yd, s.res.i, s.next.team, cm(s.next.x), s.next.kind, s.past[0], s.past[1]];
   for (let i = 0; i < N; i++) n.push(cm(s.px[i]), cm(s.py[i]), round((s.hd[i] * 32) / PI) & 63, min(127, round(hypot(s.vx[i], s.vy[i]) * 10)), s.act[i], min(127, (s.at[i] / 3) | 0), round(s.en[i]));
   for (let i = 0; i < N; i++) n.push(s.who[i]);
   return n;
 }
-const X = 6000, Y = 3500, R = [[1, 1], [0, 7], [0, 32000], [1, 3], [0, HALF], [0, 999], [0, 999], [0, 1], [0, 4], [-X, X], [-X, X], [-700, 700], [-1, 4], [-1, 2], [0, 999], [0, 999], [0, 9999], [0, 2], [0, 32767], [0, 511],
-  [0, 3], [-1, 13], [-1, 13], [-X, X], [-Y, Y], [-100, 3000], [-X, X], [-Y, Y], [-100, 3000], [-7000, 7000], [-7000, 7000], [0, 600], [0, 600], [0, 14], [0, 11], [-120, 120], [-1, 13], [0, 1], [-X, X], [0, 4]];
+const X = 6000, Y = 3500, R = [[2, 2], [0, 7], [0, 32000], [1, 3], [0, HALF], [0, 999], [0, 999], [0, 1], [0, 4], [-X, X], [-X, X], [-700, 700], [-1, 4], [-1, 2], [0, 999], [0, 999], [0, 9999], [0, 2], [0, 32767], [0, 511],
+  [0, 3], [-1, 13], [-1, 13], [-X, X], [-Y, Y], [-100, 3000], [-X, X], [-Y, Y], [-100, 3000], [-7000, 7000], [-7000, 7000], [0, 600], [0, 600], [0, 14], [0, 11], [-120, 120], [-1, 13], [0, 1], [-X, X], [0, 4], [0, 24], [0, 24]];
 for (let i = 0; i < N; i++) R.push([-X, X], [-Y, Y], [0, 63], [0, 127], [0, 9], [0, 127], [0, 100]);
 for (let i = 0; i < N; i++) R.push([0, 32767]);
 export function check(n) {
@@ -104,6 +112,7 @@ export function check(n) {
   for (let i = 0; i < R.length; i++) if (!Number.isInteger(n[i]) || n[i] < R[i][0] || n[i] > R[i][1]) return false;
   const [, phase, , , , , , , , , , , p0, p1] = n, [st, i, from, , , , , , , , , T] = n.slice(20);   // what the steps take for granted
   if (phase === PHASE.SET || phase === PHASE.LIVE ? p0 < 0 || p0 > 3 || p1 < 0 : (phase === PHASE.KICK || phase === PHASE.FLY) && p0 !== 4) return false;
+  if (phase === PHASE.FLY ? st !== BALL.KICK : st === BALL.KICK && phase !== PHASE.DEAD) return false;   // in a play a kick would never come down
   return st === BALL.HELD ? i >= 0 : st === BALL.GROUND || (T > 0 && (st === BALL.KICK || from >= 0));
 }
 export function unpack(s, n) {
@@ -111,7 +120,7 @@ export function unpack(s, n) {
   s.phase = n[k++]; s.tick = n[k++]; s.half = n[k++]; s.clock = n[k++]; s.score[0] = n[k++]; s.score[1] = n[k++]; s.off = n[k++]; s.down = n[k++]; s.los = n[k++] / 100; s.ltg = n[k++] / 100; s.by = n[k++] / 100;
   s.play[0] = n[k++]; s.play[1] = n[k++]; s.poss[0] = n[k++]; s.poss[1] = n[k++]; s.count = n[k++]; s.level = n[k++]; s.seed = n[k++] + n[k++] * 32768; s.side = sideOf(s.off, s.by);
   b.st = n[k++]; b.i = n[k++]; b.from = n[k++]; for (const q of ['x', 'y', 'z', 'x0', 'y0', 'z0', 'x1', 'y1']) b[q] = n[k++] / 100;
-  b.T = n[k++]; b.t = n[k++]; s.grip = n[k++]; s.res.why = n[k++]; s.res.yd = n[k++]; s.res.i = n[k++]; s.next.team = n[k++]; s.next.x = n[k++] / 100; s.next.kind = n[k++];
+  b.T = n[k++]; b.t = n[k++]; s.grip = n[k++]; s.res.why = n[k++]; s.res.yd = n[k++]; s.res.i = n[k++]; s.next.team = n[k++]; s.next.x = n[k++] / 100; s.next.kind = n[k++]; s.past[0] = n[k++]; s.past[1] = n[k++];
   for (let i = 0; i < N; i++) {
     s.px[i] = n[k++] / 100; s.py[i] = n[k++] / 100;
     const a = s.hd[i] = turn((n[k++] * PI) / 32), v = n[k++] / 10; s.vx[i] = cos(a) * v; s.vy[i] = sin(a) * v;
@@ -321,7 +330,7 @@ function steer(s, i, inputs) {
   W.x = W.y = 0;
   const b = s.ball, t = teamOf(i), h = human(s, i, inputs), c = b.st === BALL.HELD ? b.i : -1;
   if (h && (h.x || h.y)) {
-    const r = max(1, hypot(h.x, h.y)), v = pace(s, i)[h.run && s.en[i] > 5 ? 1 : 0];
+    const r = max(1, hypot(h.x, h.y)), v = pace(s, i)[h.run && s.en[i] > 5 ? 1 : 0] * (t === s.off ? 1 : EAGER);
     W.x = (h.x / r) * v; W.y = (h.y / r) * v;
   } else if (h && c === i) {
     if (t !== s.off) carry(s, i); else if (i % 7 || dir(t) * (s.px[i] - s.los) > 0) offence(s, i);   // he finds his own way, but never sprints. The quarterback stands and looks
@@ -346,7 +355,7 @@ function press(s, i, inputs) {   // sidestep, dive, throw
   if (!h || a === ACT.DOWN || a === ACT.DIVE || a === ACT.DODGE || a === ACT.THROW) return;
   const d = dir(s.off);
   if (b.st === BALL.HELD && b.i === i) {
-    if (h.pass && i === s.off * 7 && d * (s.px[i] - s.los) <= 0) { const k = OFFENCE[s.play[0]].targets[h.pass - 1]; if (k) { does(s, i, ACT.THROW); b.from = s.off * 7 + k; return; } }
+    if (h.pass && i === s.off * 7 && d * (s.px[i] - s.los) <= 0) { const k = targets(s)[h.pass - 1]; if (k) { does(s, i, ACT.THROW); b.from = s.off * 7 + k; return; } }
     if (h.act) dodge(s, i, h.y);
   } else if (h.act && b.st !== BALL.PASS && teamOf(b.i) !== teamOf(i)) dive(s, i, b.i);
 }
@@ -468,7 +477,7 @@ function over(s, why, i, x, y) {   // the play is dead at (x, y); i: whose play 
   else if (why === WHY.PUNT) drive(other, x);
   else if (why === WHY.INTERCEPTED) { if (dir(other) * x < -GOAL) { drive(other, own(other, 20)); s.by = 0; } else drive(other, x); }
   else if (s.down >= 4 && d * (x - s.ltg) < 0) { res.why = WHY.DOWNS; drive(other, x); }
-  else { drive(s.off, x); n.kind = 0; }
+  else { drive(s.off, x); n.kind = 0; if (d * (x - s.ltg) >= 0) n.x = d * max(d * n.x, d * s.ltg); }   // past the line to gain counts, also in the last metre, where drive() sets the ball back
   if (s.half === 3 && s.score[0] !== s.score[1]) n.kind = 4;
   else if (!s.clock && n.kind !== 1) timeUp(s);
   enter(s, PHASE.DEAD);
@@ -476,14 +485,25 @@ function over(s, why, i, x, y) {   // the play is dead at (x, y); i: whose play 
   for (let j = 0; j < N; j++) if (teamOf(j) === won) does(s, j, ACT.CHEER); else if (s.act[j] === ACT.BLOCK || s.act[j] === ACT.DODGE) does(s, j, ACT.NONE);
 }
 function timeUp(s) { s.next.kind = s.half === 1 || (s.half === 2 && s.score[0] === s.score[1]) ? 3 : 4; }
-const scored = (s) => s.res.why === WHY.NONE || s.res.why === WHY.TOUCHDOWN || s.res.why === WHY.SAFETY || s.res.why === WHY.GOOD || (s.res.why === WHY.MISSED && !s.down);   // the clock stands until the next snap
-// People take the places in the order of FIRST, and the list turns by one with each possession of their team
+// The clock stands until the next snap: after a score, and in the last half minute after everything but a tackle
+const LATE = 30 * HZ;
+export const stands = (s) => { const { why } = s.res; return s.clock < LATE ? why !== WHY.TACKLE : why === WHY.NONE || why === WHY.TOUCHDOWN || why === WHY.SAFETY || why === WHY.GOOD || (why === WHY.MISSED && !s.down); };
+// People take the places in the order of FIRST, and the list turns by one with each possession of their team. More than seven on a side: with
+// every drive of either team those who wait come in, at most seven at a time.
+// ponytail: with 14 on a side the two halves of it take turns, so one mostly attacks and the other mostly defends; swap them at half time if it matters
+const turn7 = (s, t, drive = s.poss[0] + s.poss[1]) => { const n = s.men[t].length; return n > 7 ? (max(0, drive - 1) * min(7, n - 7)) % n : 0; };
 function assign(s) {
   s.who.fill(0);
   for (let t = 0; t < 2; t++) {
-    const m = s.men[t], list = t === s.off ? FIRST.off : FIRST.def, turns = max(0, s.poss[t] - 1);
-    for (let j = 0; j < min(7, m.length); j++) s.who[t * 7 + list[j]] = m[(j + turns) % m.length];
+    const m = s.men[t], list = t === s.off ? FIRST.off : FIRST.def, n = min(7, m.length), from = turn7(s, t), turns = max(0, s.poss[t] - 1);
+    for (let j = 0; j < n; j++) s.who[t * 7 + list[j]] = m[(from + (j + turns) % n) % m.length];
   }
+}
+// How many drives somebody without an athlete still waits: 1 = he comes in with the next one
+export function waits(s, code) {
+  const t = s.men[0].includes(code) ? 0 : 1, n = s.men[t].length, at = s.men[t].indexOf(code), drive = s.poss[0] + s.poss[1];
+  for (let k = 1; k < n; k++) if ((at - turn7(s, t, drive + k) + n) % n < 7) return k;
+  return 1;
 }
 function next(s) {   // after DEAD, and after BREAK
   const n = s.next, d = dir(n.team);
@@ -509,19 +529,21 @@ function next(s) {   // after DEAD, and after BREAK
 }
 function kickOff(s) { enter(s, PHASE.KICK); const d = dir(s.off); if (punting(s)) { put(s, s.los - d * 10.7, s.by, 1); s.ball.st = BALL.HELD; s.ball.i = s.off * 7; } else lay(s, s.los - d * 7 * YD, s.by); }
 function callOffence(s) {
-  const d = dir(s.off), go1 = d * (s.ltg - s.los) / YD, goal = GOAL - d * s.los, behind = s.score[s.off] < s.score[1 - s.off];
+  const d = dir(s.off), go1 = d * (s.ltg - s.los) / YD, goal = toGoal(s), need = s.score[1 - s.off] - s.score[s.off];
   if (s.down === 4) {
-    const late = behind && s.half > 1 && s.clock < 30 * HZ, need = s.score[1 - s.off] - s.score[s.off];
+    const late = need > 0 && s.half > 1 && s.clock < 30 * HZ;
     if (!(late && (goal > RANGE || need > 3)) && !(go1 <= 2 && d * s.los > 0 && goal > RANGE)) return 4;
-  } else if (goal <= RANGE && s.clock < 8 * HZ && s.half !== 1 === (s.score[1 - s.off] - s.score[s.off] <= 3 && s.score[s.off] <= s.score[1 - s.off])) return 4;   // the last seconds
+  } else if (goal <= RANGE && s.clock < 8 * HZ && (s.half === 1 || (need >= 0 && need <= 3))) return 4;   // the last seconds
   const w = go1 >= 8 ? [17, 31, 32, 20] : go1 <= 3 ? [45, 25, 13, 17] : [32, 28, 23, 17];
   let r = luck(s, 11) * 100, k = 0; while (k < 3 && (r -= w[k]) >= 0) k++;
   return k;
 }
-const callDefence = (s) => (luck(s, 12) < LV[1 - s.off].guess && s.play[0] >= 0 && s.play[0] < 4 ? BEATS[s.play[0]] : (luck(s, 13) * 3) | 0);
+// The defence remembers the last two cards of each team (past: two digits to the base 5, 0 = none): who repeats himself is found out.
+const same = (s) => { const p = s.past[s.off], c = s.play[0] + 1; return (p % 5 === c) + (((p / 5) | 0) === c); };
+const callDefence = (s) => (s.play[0] >= 0 && s.play[0] < 4 && luck(s, 12) < LV[1 - s.off].guess + LV[1 - s.off].learn * same(s) ? BEATS[s.play[0]] : (luck(s, 13) * 3) | 0);
 function pick(s, inputs) {
   const a = caller(s, s.off), b = caller(s, 1 - s.off), d = 1 - s.off, ia = inputs.get(a), ib = inputs.get(b);
-  if (a && ia?.pick && (ia.pick < 5 || s.down === 4)) s.play[0] = ia.pick - 1;
+  if (a && ia?.pick && (ia.pick < 5 || mayKick(s))) s.play[0] = ia.pick - 1;
   if (b && ib?.pick && ib.pick < 4) s.play[1] = ib.pick - 1;
   const last = s.tick >= 8 * HZ;
   if (s.play[0] < 0 && (last || (!a && s.tick > 60))) s.play[0] = callOffence(s);
@@ -529,7 +551,7 @@ function pick(s, inputs) {
   if (s.play[0] >= 0 && s.play[1] < 0 && (last || !b)) s.play[1] = s.who[d * 7 + 3] ? (luck(s, 13) * 3) | 0 : callDefence(s);
   if (s.play[0] < 0 || s.play[0] > 3 || s.play[1] < 0 || s.tick < 90) return;
   if (s.tick < 200) for (let i = 0; i < N; i++) { const p = nowSpot(s, i); if (hypot(p.x - s.px[i], p.y - s.py[i]) > 0.4) return; }
-  enter(s, PHASE.SET);
+  enter(s, PHASE.SET); s.past[s.off] = (s.past[s.off] % 5) * 5 + s.play[0] + 1;
   for (let i = 0; i < N; i++) { stand(s, i); s.hd[i] = teamOf(i) ? PI : 0; s.en[i] = 100; const k = i % 7; does(s, i, (teamOf(i) === s.off ? k === 2 || k === 3 : k < 2) ? ACT.STANCE : ACT.NONE); }
 }
 // The computer quarterback. Looks every sixth tick.
@@ -558,10 +580,11 @@ function judge(s, inputs) {   // catches, tackles, ends
   let held = 0, touch = false;
   for (let j = opp; j < opp + 7; j++) {
     const g = gap(s, j, c), a = s.act[j];
-    if (g > 1.6) continue;
+    const me = s.who[j] !== 0;   // a person's tackle counts for more, or chasing would be worth no more than leaving the stick alone
+    if (g > 2.3) continue;
     const front = (x - s.px[j]) * cos(s.hd[j]) + (y - s.py[j]) * sin(s.hd[j]) > 0;
-    if (a === ACT.DIVE) { if (g < 1.5 && front && s.act[c] !== ACT.DODGE) { s.grip += 12; does(s, j, ACT.DOWN); held++; } }
-    else if (a === ACT.DOWN ? s.at[j] < 12 && g < 1.5 : g < 1.05 && (!SLOW[j] || luck(s, 90 + j) < 0.5)) { touch = true; if (!SLOW[j] || s.tick % 3 === 0) held++; }   // some get a hand on him past their blocker: that slows him
+    if (a === ACT.DIVE) { if (g < (me ? REACH : 1.5) && front && s.act[c] !== ACT.DODGE) { s.grip += me ? 14 : 12; does(s, j, ACT.DOWN); held++; } }
+    else if (a === ACT.DOWN ? s.at[j] < 12 && g < 1.5 : g < 1.05 && (!SLOW[j] || luck(s, 90 + j) < 0.5)) { touch = true; if (!SLOW[j] || s.tick % 3 === 0) held += me ? 2 : 1; }   // some get a hand on him past their blocker: that slows him
     else if (!s.who[j] && g < 1.4 && a !== ACT.DOWN && !SLOW[j] && s.en[j] >= 25 && hypot(s.vx[c], s.vy[c]) > 4.5 && front && rnd(s, 20 + j) < 0.12) dive(s, j, c);
     if (!s.who[c] && front && s.en[c] >= 30 && a !== ACT.DOWN && !SLOW[j] && (c % 7 || !mine || d * (x - s.los) > 0) && s.act[c] === ACT.NONE && !s.grip && rnd(s, 40 + j) < 0.05) dodge(s, c, 0);
   }
@@ -573,9 +596,10 @@ function judge(s, inputs) {   // catches, tackles, ends
   }
   if (mine) { if (s.act[c] === ACT.THROW && s.at[c] >= ARM) release(s); else if (s.act[c] !== ACT.THROW) { b.from = -1; look(s); } }
 }
-function swap(s, inputs) {   // Q: the nearest computer team-mate to the ball
+function swap(s, inputs) {   // Q: the nearest computer team-mate to the ball. Of itself when a pass is caught far from you
+  const b = s.ball, caught = b.st === BALL.HELD && s.act[b.i] === ACT.CATCH && s.at[b.i] === 1;
   for (let i = 0; i < N; i++) {
-    const h = human(s, i, inputs), b = s.ball; if (!h?.swap || (b.st === BALL.HELD ? teamOf(b.i) : s.off) === teamOf(i)) continue;
+    const h = human(s, i, inputs); if (!(h?.swap || (h && caught && gap(s, i, b.i) > FARSWAP)) || (b.st === BALL.HELD ? teamOf(b.i) : s.off) === teamOf(i)) continue;
     h.swap = 0;
     let m = 99, o = -1;
     for (let j = teamOf(i) * 7, e = j + 7; j < e; j++) if (!s.who[j] && !isDown(s, j)) { const g = hypot(s.px[j] - b.x, s.py[j] - b.y); if (g < m) { m = g; o = j; } }
@@ -598,6 +622,7 @@ function kick(s, inputs) {
     fly(s, BALL.KICK, b.x + r * cos(a), clamp(b.y + r * sin(a), -60, 60), 0.15, 84); b.from = q;
   }
   does(s, q, ACT.KICK); enter(s, PHASE.FLY);
+  if (!punt) for (let i = 0; i < N; i++) if (teamOf(i) === s.off ? i % 7 > 1 : i % 7 < 4) does(s, i, ACT.BLOCK);
 }
 function landed(s) {   // the kick has come down
   const b = s.ball, d = dir(s.off), q = b.from;
@@ -619,11 +644,11 @@ export function step(s, inputs, boss = true) {
   }
   const m = [0, 0]; for (let i = 0; i < N; i++) if (s.who[i]) m[teamOf(i)] = 1;
   LV[0] = LEVEL[m[0] && !m[1] ? 1 : s.level]; LV[1] = LEVEL[m[1] && !m[0] ? 1 : s.level];
-  if (s.clock && (phase === PHASE.LIVE || ((phase === PHASE.PICK || phase === PHASE.SET || phase === PHASE.DEAD) && !scored(s)))) s.clock--;
+  if (s.clock && (phase === PHASE.LIVE || ((phase === PHASE.PICK || phase === PHASE.SET || phase === PHASE.DEAD) && !stands(s)))) s.clock--;
 
   if (phase === PHASE.PICK) {
     walkAll(s, 100 - s.tick);
-    if (boss) { if (!s.clock && !scored(s)) { timeUp(s); next(s); } else pick(s, inputs); }
+    if (boss) { if (!s.clock && !stands(s)) { timeUp(s); next(s); } else pick(s, inputs); }
   } else if (phase === PHASE.SET) {
     const h = human(s, s.off * 7, inputs);
     if (boss && s.tick >= 36 && (h ? h.act || s.tick >= 5 * HZ : s.tick >= 40 + 35 * luck(s, 15))) { enter(s, PHASE.LIVE); for (let i = 0; i < N; i++) does(s, i, ACT.NONE); fly(s, BALL.GROUND, 0, 0, 0.15, 0); clear(inputs); return; }
@@ -652,7 +677,9 @@ export function step(s, inputs, boss = true) {
     const q = s.off * 7, d = dir(s.off), punt = punting(s);
     for (let i = 0; i < N; i++) {
       if (punt && i !== q) go(s, i, b.x1 + d * (teamOf(i) === s.off ? -3 : 2) * (i % 7 - 2), s.py[i] * 0.6 + b.y1 * 0.4, jog(s, i));
-      else if (i === q && s.tick < 14) { W.x = d * 4; W.y = punt ? 0 : (b.y0 - s.py[q]) * 3; } else W.x = W.y = 0;
+      else if (i === q && s.tick < 14) { W.x = d * 4; W.y = punt ? 0 : (b.y0 - s.py[q]) * 3; }
+      else if (!punt && teamOf(i) !== s.off && i % 7 < 4 && s.tick < 50) { W.x = d * (s.los - s.px[i]) < -0.22 ? -d * 1.6 : 0; W.y = 0; }   // the rushers push against the line
+      else W.x = W.y = 0;
       advance(s, i, 11);
     }
     if (punt || s.tick >= 10) flight(s);
