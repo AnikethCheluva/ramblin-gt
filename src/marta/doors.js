@@ -40,5 +40,7 @@ export const DOORS = STOPS.flatMap((s) => s.doors.map((d, k) => ({ ...d, stop: s
 // Centre lines for the maps, metres, 4 m tolerance, cut at the edges of the map: [colour, colour], [x, z, ...]
 export const MAP_LINES = [
   { colors: ['Red', 'Gold'], pts: [875,-2720,882,-1884,996,-1077,1038,-279,1029,-169,919,406,914,457,896,1858,836,1988,812,2022,598,2206,524,2300,297,2640] },
-  { colors: ['Blue', 'Green'], pts: [3680,2214,3603,2237,3136,2336,2978,2379,2764,2448,2471,2557,963,2628,762,2479,638,2364,343,2160,265,2112,207,2085,94,2055,-194,2001,-341,1983,-1194,2028,-2023,2006,-2400,2007] },
+  // it leaves over the south edge and comes back further east: between them lie Georgia State and King Memorial
+  { colors: ['Blue', 'Green'], pts: [3680,2214,3549,2250,3304,2299,3136,2336,2978,2379,2764,2449,2249,2640] },
+  { colors: ['Blue', 'Green'], pts: [976,2640,892,2571,762,2479,638,2364,343,2161,265,2112,207,2085,161,2071,94,2055,-194,2001,-278,1988,-341,1983,-426,1984,-796,2005,-1004,2022,-1194,2028,-1296,2028,-1897,2008,-2400,2006] },
 ];

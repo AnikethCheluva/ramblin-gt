@@ -284,6 +284,10 @@ Shared named things. The owner sets them; readers must cope with them missing.
   `marta:shift`, not `teleport`). Only `src/marta/doors.js` (names, doors, map lines) loads at boot. `ctx.marta` (missing before the
   first visit) = `{ train: id | null, clock: pinned seconds | null, place(object, pose), onMap(pose, out) }`; a rider's pose has the mode
   `veh:marta_<train>`, the avatar stays in `walk`. `ctx.mapPos` `{ x, z } | null`: where the maps show you while you ride.
+- MARTA in the open: `src/marta/open.js` (loaded by `src/landmarks/marta.js` within 1.5 km) builds viaduct, cuts and portals along
+  `TRACK` and draws the trains of `outdoor()`, the same ones you can ride. Positions are s (metres along `TRACK.wb`) and b (metres to
+  its right). New track above ground: add its levels to `RAIL` and its span to `OPEN`; the cuts and
+  the strips that cover their bent-down edges follow from `CUTS` in `src/marta/cuts.js` (a boot module: `core/data.js` grades by it).
 - Chat and names pass `server/moderation.js`. Keep it mild: strong swearing becomes stars, slurs are refused.
 - Save keys in use: look, hour, quality, autoQuality, settings, hotbar, pin, log, pos, guide, hints, games, dining, traditions, rockets,
   teamVehicles, welcome.

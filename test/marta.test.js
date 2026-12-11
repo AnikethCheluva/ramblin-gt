@@ -54,12 +54,12 @@ test('map position and street trains follow the real track', () => {
   let most = 0;
   for (let t = 0; t < 480; t += 0.5) {
     const a = new Map(), b = new Map(); let n = 0;
-    outdoor(t, (k, s, v, line, j) => { n++; a.set(k + j, s); assert.ok(s >= -1 && s <= TRACK[k].L + 1); });
+    outdoor(t, (k, s, v, line, j) => { n++; a.set(k + j, s); assert.ok(s >= TRACK[k].s[0] - 1 && s <= TRACK[k].L + 1); });
     outdoor(t + 0.5, (k, s, v, line, j) => b.set(k + j, s));
     for (const [k, s] of a) if (b.has(k)) assert.ok(b.get(k) - s >= -1e-6 && b.get(k) - s < VMAX * 0.5 + 0.2, `${k} at ${t}`);
     most = Math.max(most, n);
   }
-  assert.ok(most <= 8, `${most} trains outdoors`);
+  assert.ok(most <= 12, `${most} trains outdoors`);
 });
 test('a street train stands at Vine City with the train you can ride', () => {
   for (let t = 0; t < 480; t += 1) for (const id of ['ew0', 'ew1', 'ew2', 'ew3']) {

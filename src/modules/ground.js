@@ -2084,8 +2084,8 @@ export async function init(ctx) {
   ctx.on('quality', () => { lx = 1e9; });
 
   // Outer: one 20 m grid over the whole map with the fine regions cut out, their skirts, and a far ring to ~9 km.
-  // What lies inside RECT comes last in its index, so showFar() leaves it out by the draw range.
-  let outer = null, nearCount = 0;
+  // What lies inside RECT is a mesh of its own, for showFar() to hide (a draw range would not do: cells.js sets its own).
+  let rectLand = null;
   if (!REG) {
     const go = T.gridGeometry(0, 0, T.nx - 1, T.nz - 1, 4);
     const cols = (T.nx - 1) / 4, rows = (T.nz - 1) / 4, src = go.index.array, keep = new Uint32Array(src.length);
@@ -2128,22 +2128,21 @@ export async function init(ctx) {
     ring.setIndex(new THREE.BufferAttribute(new Uint32Array(ri), 1));
     parts.push(ring);
     const geo = ctx.utils.mergeGeometries(parts);
-    geo.computeBoundingSphere();
-    {
-      const ix = geo.index.array, P = geo.attributes.position.array, inside = [];
-      for (let i = 0; i < ix.length; i += 3) {
-        const x = (P[ix[i] * 3] + P[ix[i + 1] * 3] + P[ix[i + 2] * 3]) / 3, z = (P[ix[i] * 3 + 2] + P[ix[i + 1] * 3 + 2] + P[ix[i + 2] * 3 + 2]) / 3;
-        if (x > RECT[0] + 0.5 && x < RECT[2] - 0.5 && z > RECT[1] + 0.5 && z < RECT[3] - 0.5) inside.push(ix[i], ix[i + 1], ix[i + 2]);
-        else { ix[nearCount] = ix[i]; ix[nearCount + 1] = ix[i + 1]; ix[nearCount + 2] = ix[i + 2]; nearCount += 3; }
-      }
-      ix.set(inside, nearCount);
+    const ix = geo.index.array, P = geo.attributes.position.array, split = [[], []];
+    for (let i = 0; i < ix.length; i += 3) {
+      const x = (P[ix[i] * 3] + P[ix[i + 1] * 3] + P[ix[i + 2] * 3]) / 3, z = (P[ix[i] * 3 + 2] + P[ix[i + 1] * 3 + 2] + P[ix[i + 2] * 3 + 2]) / 3;
+      split[+(x > RECT[0] + 0.5 && x < RECT[2] - 0.5 && z > RECT[1] + 0.5 && z < RECT[3] - 0.5)].push(ix[i], ix[i + 1], ix[i + 2]);
     }
-    freeAfterUpload(geo);
-    const m = new THREE.Mesh(geo, terrainMat);
-    m.name = 'ground:outer';
-    outer = m;
-    m.frustumCulled = false;
-    group.add(m);
+    for (const idx of split) {   // (they share the vertices)
+      const g = new THREE.BufferGeometry(), m = new THREE.Mesh(g, terrainMat);
+      for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]);
+      g.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
+      g.computeBoundingSphere();
+      freeAfterUpload(g);
+      m.name = 'ground:outer';
+      m.frustumCulled = false;
+      group.add(rectLand = m);
+    }
   }
   const tTerrain = performance.now();
   await new Promise((r) => setTimeout(r, 0));   // let the boot bar repaint between the long phases
@@ -3730,7 +3729,7 @@ export async function init(ctx) {
       const l = ctx.ground.decks, own = l.filter((d) => !d.dt);
       l.length = 0; l.push(...own, ...g.decks.filter((d) => d.dt));
     },
-    showFar(on) { for (const m of far) m.visible = on; outer.geometry.setDrawRange(0, on ? Infinity : nearCount); },
+    showFar(on) { for (const m of far) m.visible = on; rectLand.visible = on; },
     // plaza (the 5th Street Bridge lid only): its frame (centre on the street's centreline, unit vector along the street)
     // and PLAZA (real deck ends x0 / x1, edges s0 / s1 and the bands, s metres to the right of (dx, dz): north, since
     // the street runs west); cut: the line [ax, az, bx, bz] along the back of Williams St's west sidewalk where the north

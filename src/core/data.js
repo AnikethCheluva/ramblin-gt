@@ -5,6 +5,7 @@
 import { makeTerrain } from './terrain.js';
 import { carveTrench } from './trench.js';
 import { breathe } from './breathe.js';
+import { gradeCuts, besideCuts } from '../marta/cuts.js';
 
 // Per-building corrections where OSM is wrong or missing (sources: the landmark research notes and photos).
 // h / mh: metres above the pad; color: wall colour; arch: forces the buildings.js archetype; n: name ('' drops it);
@@ -86,13 +87,16 @@ const FIX = {
   w1451201961: { h: 120.4, rh: 5.4, cw: false, color: '#DAD9D4', rc: '#3E4248' }, w1451201962: { h: 120.4, rh: 5.4, cw: false, color: '#DAD9D4', rc: '#3E4248' },
 };
 // now: construction dirt where buildings are finished (1072 West Peachtree; Peterson Hall and Stella, built as landmarks)
-// Per-road corrections at decode: w = width (m), ln = lanes, lb = lanes running backwards, bl = painted bike lanes, tw = centre turn lane.
+// Per-road corrections at decode: w = width (m), ln = lanes, lb = lanes running backwards, bl = painted bike lanes, tw = centre turn lane, br = on a bridge.
 const ROAD_FIX = {
   // State St's last block before 10th: the bike lane moves in between the turn lanes (green, drawn by ground.js STRIPS).
   w62605955: { bl: 0 },
+  // Two streets, a drive and their walks over the tracks at Pryor Street: the ground is filled up to them there (src/marta/cuts.js), and
+  // without a gap below a walk tagged as a bridge would climb over the drives it crosses.
+  ...Object.fromEntries(['w54032747', 'w54032756', 'w800878283', 'w1051522723', 'w1051522725', 'w1051522726', 'w1390731413'].map((id) => [id, { br: 0 }])),
 };
 export const CY_W = [0, 3.6, 3.6, 2.8];   // width of a road's cycle zone by its `cycle` code (bake.py has the same)
-const DROP_AREAS = new Set(['w1429394320', 'w1451249433', 'w1209228407']);
+const DROP_AREAS = new Set(['w1429394320', 'w1451249433', 'w1209228407', 'w1193404270']);   // the last: woods where the rail cut west of Forsyth Street is
 // Points of interest by OSM source id: '' drops one, a string renames it. POI_ADD: places OSM does not have yet (metres).
 const POI_FIX = {
   w447782439: '', n8533230593: '', n12198020683: '', n12979290346: '', w1427404724: '',   // closed
@@ -268,6 +272,7 @@ function fixTerrain(t, H) {
       }
     }
   }
+  gradeCuts(H, nx, x0, z0, dx);   // MARTA's tracks in the open
   // The Spring-Techwood Connector's west walk (ground.js carries it on to its rim) ends 0.56 m over the bank at (756, 866):
   // lift the bank's grid vertex beside the road (13.8) to 14.15, so the walk steps up onto its deck.
   { const k = Math.round((865 - z0) / dx) * nx + Math.round((755 - x0) / dx); H[k] = Math.max(H[k], 14.15); }
@@ -429,7 +434,7 @@ function decode(w, terrain) {
   const roads = w.roads.map((r) => {
     const f = ROAD_FIX[r.id] || {}, bl = f.bl ?? (r.bl || 0), pk = r.pk || 0, cy = r.cy || 0;
     return {
-      id: r.id, kind: r.k, name: r.n || '', width: f.w ?? r.w * 0.1, pts: m(r.p), surface: r.s || '', bridge: !!r.br,
+      id: r.id, kind: r.k, name: r.n || '', width: f.w ?? r.w * 0.1, pts: m(r.p), surface: r.s || '', bridge: !!(f.br ?? r.br),
       tunnel: !!r.tn, low: !!r.lo, layer: r.ly || 0, lanes: f.ln ?? (r.ln || 0), oneway: !!r.ow, footway: r.fw || '',
       // An odd count with no split tagged and no centre turn lane: the extra lane runs forward.
       lanesBack: f.lb ?? (r.lb || (!r.ow && !r.tw && r.ln > 2 && r.ln % 2 ? r.ln >> 1 : 0)), bike: bl, park: pk, marking: r.cm || '',
@@ -442,7 +447,7 @@ function decode(w, terrain) {
       track: r.ct || 0, buffer: r.cb || 0, sharrow: r.cs || 0, diagonal: r.pd || 0, busLanes: r.bu || 0,
       signal: !!r.xs, island: !!r.ci, calming: r.tc || '',   // crossings: signalised, refuge island; traffic_calming
     };
-  });
+  }).flatMap(besideCuts);
   const areas = w.areas.filter((a) => !DROP_AREAS.has(a.id)).map((a) => ({ id: a.id, kind: a.k, name: a.n || '', ring: m(a.r), holes: a.hl ? a.hl.map(m) : null, tag: a.tg || '' }));
   // heading: compass degrees of the traffic the sign faces.
   const stops = (w.stops || []).map((s) => ({ x: s.x * 0.1, z: s.z * 0.1, heading: s.d, all: !!s.a, yield: !!s.y, way: s.w }));
