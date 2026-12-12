@@ -8,6 +8,7 @@
 import * as Sim from './football_sim.js';
 import { createStage } from './football_stage.js';
 import { matchTeams } from './football_teams.js';
+import { keyName } from '../ui/controls.js';
 
 const { PHASE, BALL, WHY, YD, GOAL, HZ } = Sim, TAU = Math.PI * 2;
 // ponytail: two people of a match of 14 share a code in 0.3% of rounds and then steer one player; an agreed list if it matters
@@ -57,7 +58,7 @@ export function situation(s, plain = '') {
 // side: the ball lies left or right, so the play is mirrored.
 const at = ([u, v], side, up = 2.4) => [60 + v * side * 2.4, 66 - u * (u < 0 ? 2.4 : up)].map((p) => p.toFixed(1)).join(' ');
 const dots = (spots, side, r, cls) => spots.map((p) => { const [x, y] = at(p, side).split(' '); return `<circle cx="${x}" cy="${y}" r="${r}" class="${cls}"/>`; }).join('');
-function drawing(card, defence, side) {
+function drawing(card, defence, side, tags) {   // tags: the keys that throw to receivers 1 2 3
   const line = '<path d="M0 66H120" class="l"/>';
   if (card === 4) return `${line}<path d="M60 22V12M44 12H76M44 12V0M76 12V0" class="t"/><path d="M60 64Q50 24 58 6" class="r"/>`;
   const O = Sim.OFFENCE[card], keys = Sim.targets({ play: [card], side });
@@ -68,7 +69,7 @@ function drawing(card, defence, side) {
     if (!r.length) return '';
     const pts = [O.spots[k], ...r].map((p) => at([Math.min(p[0], 26), p[1]], side, up));
     const [x, y] = pts.at(-1).split(' ').map(Number);
-    return `<path d="M${pts.join('L')}" class="${n || O.run ? 'r' : 'l'}"/>${n ? `<text x="${Math.min(113, Math.max(7, x))}" y="${Math.max(11, y - 3)}">${n}</text>` : O.run ? `<path d="M${x - 4} ${y + 6}L${x} ${y - 1}L${x + 4} ${y + 6}" class="r"/>` : ''}`;
+    return `<path d="M${pts.join('L')}" class="${n || O.run ? 'r' : 'l'}"/>${n ? `<text x="${Math.min(113, Math.max(7, x))}" y="${Math.max(11, y - 3)}">${tags[n - 1]}</text>` : O.run ? `<path d="M${x - 4} ${y + 6}L${x} ${y - 1}L${x + 4} ${y + 6}" class="r"/>` : ''}`;
   }).join('') + dots(O.spots, side, 2.8, 'd');
 }
 
@@ -123,7 +124,8 @@ export function create(ctx) {
   const { ui, input, avatar: A, games: G } = ctx, net = ctx.multiplayer?.net, host = document.querySelector('.rb-root') || document.body;
   const touch = () => ctx.isTouch || input.state.touch, el = (tag, cls, parent) => { const e = document.createElement(tag); e.className = cls; parent.appendChild(e); return e; };
   const set = (e, t) => { if (e._t !== t) { e._t = t; e.textContent = t; } };
-  const _p = { x: 0, y: 0, on: false }, names = new Map();
+  const _p = { x: 0, y: 0, on: false }, names = new Map(), THROW = ['slot1', 'slot2', 'slot3'];
+  const key = (a) => keyName(Object.keys(input.HANDS).find((c) => input.HANDS[c] === a)), K = () => key('jump'), UIO = () => { const [a, b, c] = THROW.map(key); return `${a}, ${b} or ${c}`; };   // the right hand's keys (input.js)
   let M = null, css = null;   // M: the match that is on
 
   // ---------------------------------------------------------------- start and end
@@ -146,7 +148,7 @@ export function create(ctx) {
     };
     M.inputs.set(M.me, M.in = Sim.newInput()); M.out = Sim.newInput();
     const q = { signal: off.signal, capture: true };
-    addEventListener('keydown', key, q);
+    addEventListener('keydown', keys, q);
     addEventListener('pointerdown', press, q);
     addEventListener('click', (e) => { if (e.target === ctx.canvas && ctx.state === 'play') e.stopPropagation(); }, q);   // it would capture the mouse
     input.exitLock();
@@ -268,11 +270,11 @@ export function create(ctx) {
 
   // ---------------------------------------------------------------- keys, mouse, fingers
   const typing = (t) => /^(INPUT|TEXTAREA|SELECT)$/.test(t?.tagName) || t?.isContentEditable || host.dataset.modal;
-  function key(e) {
-    const m = /^(?:Digit|Numpad)([1-5])$/.exec(e.code);
-    if (!m || typing(e.target) || ctx.state !== 'play' || e.ctrlKey || e.metaKey || e.altKey) return;
-    e.stopPropagation();
-    if (!e.repeat) number(+m[1]);
+  function keys(e) {   // a card: 1 to 5 or J L ; ' H; a throw: 1 2 3 or U I O
+    const m = /^(?:Digit|Numpad)([1-5])$/.exec(e.code), n = m ? +m[1] : M.cards ? input.CARDS.indexOf(e.code) + 1 : THROW.indexOf(input.HANDS[e.code]) + 1;
+    if (!n || typing(e.target) || ctx.state !== 'play' || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.stopPropagation(); e.preventDefault();   // Firefox: ' would open its quick find
+    if (!e.repeat) number(n);
   }
   function number(n) {
     if (M.cards) choose(n - 1);
@@ -335,7 +337,7 @@ export function create(ctx) {
     M.list = list.map(([name, say], i) => {
       const b = el('button', '', box);
       b.type = 'button'; b.setAttribute('aria-label', `${name}. ${say}`);
-      b.innerHTML = `<kbd>${i + 1}</kbd><svg viewBox="0 0 120 84" aria-hidden="true">${drawing(i, defence, s.side)}</svg>${name}<small>${say}</small>`;
+      b.innerHTML = `<kbd>${keyName(input.CARDS[i])}</kbd><svg viewBox="0 0 120 84" aria-hidden="true">${drawing(i, defence, s.side, touch() ? ['1', '2', '3'] : THROW.map(key))}</svg>${name}<small>${say}</small>`;
       b.onclick = () => choose(i);
       return b;
     });
@@ -374,6 +376,7 @@ export function create(ctx) {
     M.tags.forEach((t, j) => {
       if (!(j < list.length)) { if (!t.hidden) t.hidden = true; return; }
       if (look) t.classList.toggle('open', Sim.openness(s, list[j]) > 2.5);
+      set(t.firstChild, touch() ? String(j + 1) : key(THROW[j]));   // a finger taps the number
       put(t, s.off * 7 + list[j], true);
     });
     tagged.clear();
@@ -424,7 +427,7 @@ export function create(ctx) {
       if (b.st === BALL.PASS) { if (!M.passed) { M.passed = true; say(''); } }
       else if (b.st === BALL.HELD && (b.i < 7 ? 0 : 1) === s.off) M.caught ||= M.passed;
       else if (b.st === BALL.HELD && !M.turned) { M.turned = true; ui.banner('INTERCEPTION', has(M.who[1 - s.off]), 1800); }
-      if (M.fresh && !M.ran && s.phase === PHASE.LIVE && b.st === BALL.HELD && s.at[b.i] > 12 && b.i === Sim.mineOf(s, M.me) && b.i !== s.off * 7) { M.ran = true; say(touch() ? 'Run with the stick. DODGE is a sidestep.' : 'Run! Shift is faster, Space is a sidestep.', 3); }
+      if (M.fresh && !M.ran && s.phase === PHASE.LIVE && b.st === BALL.HELD && s.at[b.i] > 12 && b.i === Sim.mineOf(s, M.me) && b.i !== s.off * 7) { M.ran = true; say(touch() ? 'Run with the stick. DODGE is a sidestep.' : `Run! Shift is faster, ${K()} is a sidestep.`, 3); }
     }
     if (s.phase === M.phase && s.count === M.count) return;
     M.phase = s.phase; M.count = s.count;
@@ -441,14 +444,14 @@ export function create(ctx) {
       const run = s.play[0] === 0;
       if (out) return;   // he still reads when he comes in
       if (!help) say('');
-      else if (!mine) say(`Wait until somebody has the ball, then chase him. ${t ? 'TACKLE' : 'Space'} dives at him.`);
-      else if (i === s.off * 7) say(run ? (t ? 'Tap SNAP, then run with the stick.' : 'Press Space, then run with WASD or the arrows.') : t ? 'Tap SNAP, then tap a number to throw.' : 'Press Space, then 1, 2 or 3 to throw.');
+      else if (!mine) say(`Wait until somebody has the ball, then chase him. ${t ? 'TACKLE' : K()} dives at him.`);
+      else if (i === s.off * 7) say(run ? (t ? 'Tap SNAP, then run with the stick.' : `Press ${K()}, then run with WASD or the arrows.`) : t ? 'Tap SNAP, then tap a number to throw.' : `Press ${K()}, then ${UIO()} to throw.`);
       else if (i >= 0) say(`${names.get(s.who[s.off * 7]) || 'The computer'} has the ball first. Get free of your man.`);
       else say('');
     } else if (s.phase === PHASE.LIVE) {
-      if (!out) say(help && i === s.off * 7 && s.play[0] ? (t ? 'Tap a number to throw.' : 'Press 1, 2 or 3 to throw.') : '');
+      if (!out) say(help && i === s.off * 7 && s.play[0] ? (t ? 'Tap a number to throw.' : `Press ${UIO()} to throw.`) : '');
     } else if (s.phase === PHASE.KICK) {
-      say(Sim.caller(s, s.off) === M.me && !Sim.punting(s) ? (t ? 'Tap KICK when the arrow points between the posts.' : 'Press Space when the arrow points between the posts.') : '');
+      say(Sim.caller(s, s.off) === M.me && !Sim.punting(s) ? (t ? 'Tap KICK when the arrow points between the posts.' : `Press ${K()} when the arrow points between the posts.`) : '');
     } else if (s.phase === PHASE.FLY) say('');
     else if (s.phase === PHASE.DEAD) {
       const own = M.own;
