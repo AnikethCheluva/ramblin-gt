@@ -5,7 +5,8 @@
 //   - The Freshman Cake Race: a timed run on foot along the 2025 route against five RAT-capped freshmen.
 //   - The Mini 500: 3 laps around Peters Parking Deck on a tiny trike (avatar mode 'trike') against four others, one pit
 //     stop, the seated rule. All three run on ctx.games (games.js): activity, countdown, results card, saved bests.
-//     In a party (party.js) the NPC rivals stay home, and the T, which everyone steals a copy of, gets a countdown too.
+//     In a party (party.js) the NPC rivals stay home. Steal the T in a party is Steal the T together: one T passed from
+//     Buzz to Buzz, a drop-off for each player, one spotted meter, F distracts (2b below, rules in steal_t_coop.js).
 //   - George P. Burdell's 12 hidden signatures, a penny on Sideways' grave for luck, a late-night taco for speed.
 // Draw calls: the merged static mesh and the trike always; gate arches, particles, searchlights and the rival trikes
 // (one instanced draw, built at the first race) only while in use.
@@ -17,6 +18,7 @@
 import { leave } from '../core/reap.js';
 import { apart } from '../landmarks/_apart.js';
 import { BEAM } from './beams.js';
+import * as Co from './steal_t_coop.js';
 
 export async function init(ctx) {
   const { THREE, look, input, ui, audio, games: G } = ctx, { fmt, path, at, teleport } = G, A = ctx.avatar, col = ctx.collide, hAt = ctx.heightAt;
@@ -361,8 +363,10 @@ export async function init(ctx) {
   beams.frustumCulled = false; beams.visible = false; beams.name = 'traditions:searchlights';
   root.add(beams);
   // Where campus police can put a searchlight: the drives south of Tech Tower and by the stadium, and the lawns around
-  // the photo stops (checked clear of buildings and trunks). Three beams move between them.
-  const LAMPS = [[226, 300], [290, 289], [335, 314], [372, 180], [-30, 150], [-95, 122], [-60, 5], [25, -30], [30, 28]].map(([x, z]) => [x, col.groundAt(x, z) + 0.9, z]);
+  // the photo stops (checked clear of buildings and trunks). Three beams move between them. The last three light the
+  // far drop-offs of Steal the T together (Freshman Hill, Peters Deck roof, Howey Physics); the solo heist does not use them.
+  const LAMPS = [[226, 300], [290, 289], [335, 314], [372, 180], [-30, 150], [-95, 122], [-60, 5], [25, -30], [30, 28], [432, 101], [301, -21], [-34, -280]].map(([x, z]) => [x, col.groundAt(x, z) + 0.9, z]);
+  const SOLO_LAMPS = LAMPS.slice(0, 9);
   const BEAM_R = 100;   // how far a light can see
   const LIGHTS = [[3, 0], [4, 0], [4, 0.8]].map(([v, lead], i) => ({ spot: null, next: 0, age: 0, ax: 0, ay: 0, az: 0, v, lead, ph: i * 2.1 }));
 
@@ -572,7 +576,7 @@ export async function init(ctx) {
     a.object.visible = false;
     B.carry(clone);
     Object.assign(heist, { on: true, t: 0, heat: 0, calm: CALM, lit: 0, clone, orig: a.object, seen: false, cue: 0, shots: SHOTS.map(() => 0) });
-    for (const L of LIGHTS) { L.spot = null; L.next = 0; L.tx = L.ty = L.tz = undefined; }
+    for (const L of LIGHTS) { L.spot = null; L.next = 0; L.tx = L.ty = L.tz = undefined; L.lure = 0; }
     sfx.siren(6);
     ui.banner('THE T IS YOURS', 'Three photo stops, then midfield. Walls hide you from the lights.', 3800);
     if (ctx.party?.playing) { heist.at = A.pos.clone(); G.countdown(4.2, null, 'Three photos, then midfield.'); }   // all fly off together
@@ -649,7 +653,7 @@ export async function init(ctx) {
   }
   // changing back from Buzz sets the load down: at midfield that plants it; anywhere else heistTick calls it lost next frame
   ctx.on('buzz:drop', (e) => { if (heist.on && e.auto && e.object === heist.clone && !heist.left && Math.hypot(A.pos.x - MID.x, A.pos.z - MID.z) < 16) deliver(); });
-  ctx.on('teleport', () => { if (heist.on) endHeist('lost'); });   // no shortcuts with the T
+  ctx.on('teleport', () => { if (heist.on) endHeist('lost'); if (team.on && !team.warping) endTeam('lost'); });   // no shortcuts with the T
   function heistTick(dt) {
     if (!heist.on) return;
     const B = ctx.buzz, p = A.pos, v = A.vel;
@@ -664,36 +668,7 @@ export async function init(ctx) {
       heistMarks();
       ui.toast(heist.left ? `${o.name}: got it. ${heist.left} to go.` : 'All three photos. To midfield!', 2200);
     });
-    // Each beam follows the light nearest to Buzz that no other beam uses, hunts him with a lag (the third one aims
-    // ahead of him, so straight lines get caught), and loses him behind walls.
-    let lit = false;
-    for (let i = 0; i < LIGHTS.length; i++) {
-      const L = LIGHTS[i];
-      if ((L.next -= dt) <= 0 || !L.spot) {
-        L.next = 0.7;
-        let best = L.spot, bd = best ? Math.hypot(best[0] - p.x, best[2] - p.z) - 40 : Infinity;
-        for (const q of LAMPS) if (q !== L.spot && q !== LIGHTS[(i + 1) % 3].spot && q !== LIGHTS[(i + 2) % 3].spot) { const d = Math.hypot(q[0] - p.x, q[2] - p.z); if (d < bd) { bd = d; best = q; } }
-        if (best !== L.spot) { L.spot = best; L.age = 0; L.ax = (best[0] + p.x) / 2 + G.rand() * 50 - 25; L.ay = p.y + 10; L.az = (best[2] + p.z) / 2 + G.rand() * 50 - 25; }
-      }
-      const [sx, sy, sz] = L.spot;
-      L.age += dt;
-      const see = Math.hypot(p.x - sx, p.z - sz) < BEAM_R && col.segmentHit(sx, sy, sz, p.x, p.y + 0.8, p.z) >= 1;
-      const w = see ? 10 * Math.abs(Math.sin(heist.t * 0.5 + L.ph)) : 14, lead = see ? L.lead : 0;   // it wavers on and off him; hidden, it sweeps wide around the last place it looked
-      if (see) { L.tx = p.x + v.x * lead; L.ty = p.y + 0.8; L.tz = p.z + v.z * lead; }
-      const dx = (L.tx ?? L.ax) + Math.sin(ctx.time * 0.7 + L.ph) * w - L.ax, dy = (L.ty ?? L.ay) - L.ay, dz = (L.tz ?? L.az) + Math.cos(ctx.time * 0.6 + L.ph) * w - L.az;
-      const d = Math.hypot(dx, dy, dz) || 1, step = Math.min(d, (L.v + 0.25 * d) * dt) / d;
-      L.ax += dx * step; L.ay += dy * step; L.az += dz * step;
-      _d.set(L.ax - sx, L.ay - sy, L.az - sz);
-      const len = (_d.length() + 30) * clamp(L.age / 0.8, 0.01, 1);   // a light that has just come on shoots its beam up
-      _d.normalize();
-      beams.setMatrixAt(i, _m.compose(_p.set(sx, sy, sz), _q.setFromUnitVectors(UP, _d), _s.set(1, len, 1)));
-      const px = p.x - sx, py = p.y + 0.5 - sy, pz = p.z - sz, t = px * _d.x + py * _d.y + pz * _d.z;
-      if (see && t > 0 && t < len) {
-        const r = BR0 + (BR1 * t) / len, ex = px - _d.x * t, ey = py - _d.y * t, ez = pz - _d.z * t;
-        if (ex * ex + ey * ey + ez * ez < r * r) lit = true;
-      }
-    }
-    beams.instanceMatrix.needsUpdate = true;
+    const lit = aimLights(dt, p, v, heist.t);
     const fade = clamp((heist.t - 0.8) / 1.2, 0, 1), seen = lit && fade > 0.5;
     uBeamK.value = fade * (0.12 + 0.33 * ctx.U.uNight.value);
     beams.visible = fade > 0;
@@ -703,6 +678,383 @@ export async function init(ctx) {
     heist.heat = clamp(heist.heat + (seen ? dt / 3 : -dt / 5), 0, 1);
     heist.calm = heist.heat < 0.15 ? heist.calm + dt : 0;
     if (heist.heat >= 1) endHeist('busted');
+  }
+
+  // Each beam follows the light nearest to Buzz (p) that no other beam uses, hunts him with a lag (the third one aims
+  // ahead of him, so straight lines get caught), and loses him behind walls. clock: the heist's. Together (lureAt given)
+  // the lights are quicker, so a holder flying straight is caught too, and a light can be lured (L.lure: until when,
+  // L.who: whom lureAt(who) finds): it turns to that Buzz and sees nobody. -> is p in a beam
+  function aimLights(dt, p, v, clock, lureAt) {
+    let lit = false;
+    for (let i = 0; i < LIGHTS.length; i++) {
+      const L = LIGHTS[i], lure = L.spot && L.lure > ctx.time ? lureAt(L.who) : null;
+      if (!lure && ((L.next -= dt) <= 0 || !L.spot)) {
+        L.next = 0.7;
+        let best = L.spot, bd = best ? Math.hypot(best[0] - p.x, best[2] - p.z) - 40 : Infinity;
+        for (const q of lureAt ? LAMPS : SOLO_LAMPS) if (q !== L.spot && q !== LIGHTS[(i + 1) % 3].spot && q !== LIGHTS[(i + 2) % 3].spot) { const d = Math.hypot(q[0] - p.x, q[2] - p.z); if (d < bd) { bd = d; best = q; } }
+        if (best !== L.spot) { L.spot = best; L.age = 0; L.ax = (best[0] + p.x) / 2 + G.rand() * 50 - 25; L.ay = p.y + 10; L.az = (best[2] + p.z) / 2 + G.rand() * 50 - 25; }
+      }
+      const [sx, sy, sz] = L.spot;
+      L.age += dt;
+      const see = !lure && Math.hypot(p.x - sx, p.z - sz) < BEAM_R && col.segmentHit(sx, sy, sz, p.x, p.y + 0.8, p.z) >= 1;
+      const w = lure ? 1.5 : see ? (lureAt ? 5 : 10) * Math.abs(Math.sin(clock * 0.5 + L.ph)) : 14, lead = see ? L.lead : 0;   // it wavers on and off him; hidden, it sweeps wide around the last place it looked
+      if (see) { L.tx = p.x + v.x * lead; L.ty = p.y + 0.8; L.tz = p.z + v.z * lead; }
+      if (lure) { L.tx = lure.x; L.ty = lure.y + 1.4; L.tz = lure.z; }
+      const dx = (L.tx ?? L.ax) + Math.sin(ctx.time * 0.7 + L.ph) * w - L.ax, dy = (L.ty ?? L.ay) - L.ay, dz = (L.tz ?? L.az) + Math.cos(ctx.time * 0.6 + L.ph) * w - L.az;
+      const v0 = lure ? L.v * 3 : lureAt ? L.v + 6 : L.v, k = lureAt ? 0.5 : 0.25;   // a lured one swings round fast
+      const d = Math.hypot(dx, dy, dz) || 1, step = Math.min(d, (v0 + k * d) * dt) / d;
+      L.ax += dx * step; L.ay += dy * step; L.az += dz * step;
+      const len = drawBeam(i, L);
+      const px = p.x - sx, py = p.y + 0.5 - sy, pz = p.z - sz, t = px * _d.x + py * _d.y + pz * _d.z;
+      if (see && t > 0 && t < len) {
+        const r = BR0 + (BR1 * t) / len, ex = px - _d.x * t, ey = py - _d.y * t, ez = pz - _d.z * t;
+        if (ex * ex + ey * ey + ez * ez < r * r) lit = true;
+      }
+    }
+    beams.instanceMatrix.needsUpdate = true;
+    return lit;
+  }
+  function drawBeam(i, L) {   // -> its length; _d: its direction
+    const [sx, sy, sz] = L.spot;
+    _d.set(L.ax - sx, L.ay - sy, L.az - sz);
+    const len = (_d.length() + 30) * clamp(L.age / 0.8, 0.01, 1);   // a light that has just come on shoots its beam up
+    _d.normalize();
+    beams.setMatrixAt(i, _m.compose(_p.set(sx, sy, sz), _q.setFromUnitVectors(UP, _d), _s.set(1, len, 1)));
+    return len;
+  }
+
+  // ---------------------------------------------------------------- 2b. Steal the T together (a party of two or more)
+  // One T for the party, passed from Buzz to Buzz (Q, to the teammate nearest the middle of the view), and as many
+  // drop-offs as players (steal_t_coop.js has the rules and their numbers). The lights hunt whoever holds it: one team
+  // meter, and when it fills the holder and the T are back at Tech Tower. The others are fast and may distract (F): Buzz
+  // waves, and the lights near him turn to him for a while. The host's browser runs the lights, the meter, catches,
+  // pick-ups and drop-offs (party.js, live) and sends it all as 'state' five times a second; the rest is drawn from that.
+  const TEAM = 'Steal the T together', RU = Co.RULE;
+  const team = { on: false, s: null, round: 0, me: 0, codes: new Map(), ids: new Map(), obj: null, sendT: 0, now: false, cool: 0, aim: null, was: null, at: null,
+    warping: false, last: null, wait: 0, won: null, most: 0, dist: new Map(), idle: { c: 0, t: 0 }, prev: { x: 0, y: 0, z: 0, c: 0 }, vel: new THREE.Vector3(), btn: '' };
+  const _w = new THREE.Vector3();
+  const myId = () => ctx.multiplayer?.net?.id || 'me';
+  const runs = () => !ctx.party?.mine || ctx.party.isHost;   // this browser runs the world
+  const nameOf = (c) => { const id = team.ids.get(c); return c === team.me ? 'You' : (id && ctx.multiplayer?.net?.nameOf(id)) || 'A teammate'; };
+  function roster() {   // the codes of those in the round now (party.js: not done, not waiting, connected), this player first
+    team.codes.clear(); team.ids.clear();
+    team.codes.set(myId(), team.me); team.ids.set(team.me, myId());
+    for (const o of ctx.party?.others() || []) { const c = Co.code(o.id, team.round); team.codes.set(o.id, c); team.ids.set(c, o.id); }
+    return [...team.ids.keys()];
+  }
+  const remote = (id) => ctx.scene.children.find((o) => o.name === 'remote-player' && o.userData.playerId === id) || null;
+  function where(c) {   // a player's place: this one's own; the others' as the network last gave it (host) or as drawn
+    if (c === team.me) return A.pos;
+    const id = team.ids.get(c), q = id && ctx.multiplayer?.net?.posOf(id);
+    return q || remote(id)?.position || null;
+  }
+  function towerSpot() {   // in front of the east T, as toT() puts you
+    const a = tAnchor(), f = a.face ?? PI / 2;
+    return { x: a.pos.x + Math.sin(f) * 4, z: a.pos.z - Math.cos(f) * 4, y: a.pos.y - 1.2, yaw: f + PI };
+  }
+
+  async function teamStart(seed, late) {
+    const p = ctx.party?.mine, a = tAnchor(), n = p ? p.members.filter((m) => !m.wait).length : 1;
+    if (!late && n < 2) return againT();   // a party of one plays the heist alone
+    if (!a || !p || !toT()) return false;
+    if (!(await G.claim(TEAM, () => endTeam('stop'), { party: 'stealT', fire: distract }))) return false;
+    restoreT();
+    const o = a.object.clone();
+    o.name = 'traditions:T'; o.visible = true;
+    a.object.updateWorldMatrix(true, false);
+    a.object.matrixWorld.decompose(o.position, o.quaternion, o.scale);
+    ctx.castShadow(o);
+    root.add(o);
+    const first = p.members.find((m) => !m.wait) || { id: myId() };
+    Object.assign(team, { on: true, round: p.round, me: Co.code(myId(), p.round), obj: o, sendT: 0, now: true, cool: 0, aim: null, at: A.pos.clone(), wait: 0, won: null, most: 0, btn: '' });
+    team.dist.clear(); team.idle.c = 0;
+    o.visible = false;   // the tower's own until GO
+    team.s = Co.fresh(Co.pickDrops(seed, n), Co.code(first.id, p.round), a.pos.x, a.pos.y, a.pos.z);
+    team.was = { ...team.s };
+    if (late) { team.s.want = 0; if (team.last?.[1] === team.round) hear(team.last[0], team.last[2], true); }   // the world as it is
+    for (const L of LIGHTS) { L.spot = null; L.next = 0; L.tx = L.ty = L.tz = undefined; L.lure = 0; }
+    roster();
+    sfx.siren(4);
+    if (!late) G.countdown(4.2, null, `${Co.count(team.s.want)} drop-offs. Pass the T with ${touch() ? 'the gold button' : 'Q'}.`);
+    ui.banner('STEAL THE T TOGETHER', `${team.s.holder === team.me ? 'You have the T.' : `${nameOf(team.s.holder)} has the T.`} Bring it to every drop-off.`, 3800);
+    teamMarks();
+    return true;
+  }
+  function endTeam(why) {
+    if (!team.on) return;
+    team.on = false;
+    const B = ctx.buzz, o = team.obj, s = team.s;
+    if (B?.carrying === o) { try { B.drop(); } catch (e) { ctx.report('traditions', e); } }
+    team.obj = null;
+    for (const [id, t] of theirs) { t.removeFromParent(); theirs.delete(id); }
+    beams.visible = false;
+    setGates([]); unmark('tloose', 'tholder', ...Co.DROPS.map((_, i) => `drop${i}`));
+    ui.panel('trad:race', null);
+    buttons('trad:team', []);
+    if (team.cool > 0 || B?.waving) B?.wave(0);
+    G.release();
+    if (why === 'won') {   // it stays in the last ring for a while, then goes home (the solo heist's way)
+      const d = Co.DROPS[team.won ?? 0];
+      heist.clone = o; heist.orig = tAnchor()?.object || null; heist.back = 45;
+      placeT(o, d[1], d[2]);
+      if (heist.orig) heist.orig.visible = false;
+      const y = col.groundAt(d[1], d[2]);
+      confetti(d[1], y + 1.5, d[2], 90);
+      sfx.fanfare(); sfx.cheer();
+      G.finish({
+        id: 'stealTteam', title: 'Every drop-off done', value: s.t, unit: 's', lowerIsBetter: true,
+        lines: [{ k: 'Team', v: `${team.most} Buzz` }, { k: 'Drop-offs', v: String(Co.count(s.want)) }, { k: 'Passes', v: String(s.passes) }, { k: 'Sent back', v: String(s.busts) }, TODAY],
+      });
+      ctx.emit('traditions:done', { name: TEAM, time: s.t, best: G.get('stealTteam').best });
+      return;
+    }
+    if (o) { ctx.uncastShadow(o); o.removeFromParent(); }
+    if (tAnchor()) tAnchor().object.visible = true;
+    if (why === 'lost') G.finish({ id: 'stealTteam', title: 'Out of the heist', lines: [{ k: 'Why', v: 'You stopped being Buzz, or left the place' }, { k: 'Drop-offs', v: `${Co.count(s.done)} of ${Co.count(s.want)}` }] });
+  }
+
+  // Q, by the holder: the T flies to the teammate nearest the middle of the view
+  function pass() {
+    const to = team.codes.get(team.aim);
+    if (!team.on || team.s.holder !== team.me || team.s.to) return;
+    if (!to) { ui.toast(`No teammate in view within ${RU.reach} m.`, 1500); sfx.beep(330, 0.2); return; }
+    if (runs()) hostPass(team.me, to); else ctx.party.send('tpass', [to], 'host');
+  }
+  // F, by the others: Buzz waves his arms and wags his stinger; the lights near him turn to him for RU.lure s
+  function distract() {
+    const s = team.s;
+    if (!team.on || G.counting > 0) return;
+    if (s.holder === team.me) { ui.toast('Whoever has the T cannot distract. Pass it first.', 2200); sfx.beep(330, 0.2); return; }
+    if (team.cool > 0) { ui.toast(`Distract again in ${Math.ceil(team.cool)} s.`, 1500); sfx.beep(330, 0.2); return; }
+    if (!LIGHTS.some((L) => L.spot && Math.hypot(L.spot[0] - A.pos.x, L.spot[2] - A.pos.z) < RU.lureR)) { ui.toast('No searchlight near enough. Get closer to the T.', 2200); sfx.beep(330, 0.2); return; }
+    team.cool = RU.cool;
+    ctx.buzz?.wave(RU.lure);
+    sfx.ref();
+    if (runs()) lure(team.me);
+    ctx.party?.send('tdist', [A.pos.x, A.pos.y, A.pos.z]);   // the others see him wave; the host turns the lights
+  }
+  function lure(c) {   // host
+    const p = where(c);
+    if (!p) return;
+    for (const L of LIGHTS) if (L.spot && Math.hypot(L.spot[0] - p.x, L.spot[2] - p.z) < RU.lureR) { L.lure = ctx.time + RU.lure; L.who = c; }
+    team.dist.set(c, ctx.time);   // the next state, at most 0.2 s on, carries the turned lights
+  }
+  function hostPass(from, to) {
+    const s = team.s, ros = roster(), a = where(from), b = where(to);
+    if (from !== s.holder || to === from || !ros.includes(to) || !a || !b || Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > RU.reach + 10) return;
+    Object.assign(s, { x: a.x, y: a.y, z: a.z, to, f: 0, holder: 0, hover: -1, hoverT: 0 });
+    s.passes++;
+    team.now = true;
+  }
+  ctx.party?.on('state', (from, n) => {
+    if (!Co.check(n)) return;
+    team.last = [from, n[1], n];   // one who joins late starts from it
+    hear(from, n);
+  });
+  ctx.party?.on('tpass', (from, n) => { if (team.on && runs() && team.s.holder === team.codes.get(from) && Number.isInteger(n[0])) hostPass(team.codes.get(from), n[0]); });
+  ctx.party?.on('tdist', (from) => {
+    if (!team.on) return;
+    const o = remote(from);
+    if (o) o.userData.wave = ctx.time + RU.lure;   // buzz.js waves that Buzz
+    const c = team.codes.get(from);   // the host keeps the cooldown too: a sender's own count is not to be trusted
+    if (runs() && c && c !== team.s.holder && !(ctx.time - team.dist.get(c) < RU.cool - 0.5)) lure(c);
+  });
+  function hear(from, n, first = false) {   // the host's world
+    if (!team.on || (!first && (runs() || from !== ctx.party?.mine?.host))) return;
+    const u = Co.unpack(n), late = !team.s.want;
+    if (u.round !== team.round) return;
+    delete u.round;
+    Object.assign(team.s, u);
+    if (late) team.was = { ...team.s };   // one who joins late hears nothing of what happened before
+    team.s.lights.forEach(([k, x, y, z], i) => {   // the lights as the host aims them: here they ease there
+      const L = LIGHTS[i];
+      if (!LAMPS[k]) { L.spot = null; return; }
+      if (L.spot !== LAMPS[k]) { L.spot = LAMPS[k]; L.age = 0; L.ax = x; L.ay = y; L.az = z; }
+      L.rx = x; L.ry = y; L.rz = z;
+    });
+  }
+
+  function hostTick(dt) {
+    const s = team.s, ros = roster();
+    s.t += dt;
+    s.grace = Math.max(0, s.grace - dt);
+    if (s.holder && !ros.includes(s.holder)) {   // the holder left or lost the connection: the T falls where they were
+      Object.assign(s, { holder: 0, loose: 0, hover: -1, hoverT: 0 });
+      s.y = col.groundAt(s.x, s.z, s.y);
+      team.now = true;
+    }
+    if (s.to && (s.f = Math.min(1, s.f + dt / RU.fly)) >= 1) {   // a pass lands
+      const b = ros.includes(s.to) && where(s.to);
+      if (b) Object.assign(s, { holder: s.to, x: b.x, y: b.y, z: b.z }); else Object.assign(s, { loose: 0, y: col.groundAt(s.x, s.z, s.y) });
+      s.to = 0; s.f = 0;
+      team.now = true;
+    }
+    let p = null;
+    if (s.holder) {
+      p = where(s.holder);
+      if (p) { s.x = p.x; s.y = p.y; s.z = p.z; }
+      // a holder who has not moved for RU.idle s (walked off, or hid the tab: the connection, and so the T, stays) lets a
+      // teammate right by them take it
+      const I = team.idle;
+      if (!p || I.c !== s.holder || Math.hypot(p.x - I.x, p.y - I.y, p.z - I.z) > 1) Object.assign(I, { c: s.holder, x: p?.x, y: p?.y, z: p?.z, t: 0 });
+      else if ((I.t += dt) > RU.idle) for (const c of ros) {
+        const q = c !== s.holder && where(c);
+        if (q && Math.hypot(q.x - p.x, q.z - p.z) < RU.pick && Math.abs(q.y - p.y) < 4) { Object.assign(s, { holder: c, hover: -1, hoverT: 0 }); p = q; team.now = true; break; }
+      }
+    } else if (!s.to) {   // loose: whoever comes near takes it; nobody for a while, and facilities take it home
+      const tower = s.loose < 0, a = tAnchor();
+      if (!tower && (s.loose += dt) > RU.loose && a) { Object.assign(s, { loose: -1, x: a.pos.x, y: a.pos.y, z: a.pos.z }); team.now = true; }
+      for (const c of ros) {
+        const q = where(c);
+        if (!q || Math.hypot(q.x - s.x, q.z - s.z) > (tower ? 8 : RU.pick) || q.y - s.y > (tower ? 10 : 8) || q.y - s.y < -4) continue;
+        Object.assign(s, { holder: c, loose: 0, x: q.x, y: q.y, z: q.z });
+        team.now = true;
+        break;
+      }
+    }
+    // the holder's speed, for the light that aims ahead of him
+    const P = team.prev;
+    if (p && P.c === s.holder && dt > 0) team.vel.set((p.x - P.x) / dt, 0, (p.z - P.z) / dt).multiplyScalar(0.3).add(team.vel.multiplyScalar(0.7));
+    else team.vel.set(0, 0, 0);
+    Object.assign(P, { x: s.x, y: s.y, z: s.z, c: s.holder });
+    // drop-offs: the holder hovers in a ring
+    let inRing = -1;
+    if (p) Co.DROPS.forEach(([, x, z], i) => { if ((s.want & ~s.done & (1 << i)) && Math.hypot(p.x - x, p.z - z) < RU.ring && p.y - hAt(x, z) < RU.high) inRing = i; });
+    if (inRing !== s.hover) { s.hover = inRing; s.hoverT = 0; }
+    if (inRing >= 0 && (s.hoverT += dt) >= RU.hover) {
+      s.done |= 1 << inRing; s.hover = -1; s.hoverT = 0; team.now = true;
+      if (s.done === s.want) { s.won = 1; s.t = Math.round(s.t * 100) / 100; team.won = inRing; }   // as pack() sends it: one time on every card
+    }
+    // the lights: after the T where it is, and the meter only for a holder
+    _w.set(s.x, s.y, s.z);
+    const lit = aimLights(dt, p || _w, team.vel, s.t, where), seen = !!p && lit && s.grace <= 0 && s.t > 1.5;
+    s.seen = seen ? 1 : 0;
+    s.heat = Co.heat(s.heat, seen, dt);
+    s.lured = LIGHTS.reduce((m, L, i) => m | (L.spot && L.lure > ctx.time ? 1 << i : 0), 0);
+    if (s.heat >= 1) {   // sent back: the holder and the T to the tower; what is done stays done
+      const a = tAnchor();
+      Object.assign(s, { heat: 0, grace: RU.grace, hover: -1, hoverT: 0 });
+      if (a) Object.assign(s, { x: a.pos.x, y: a.pos.y, z: a.pos.z });
+      s.busts++;
+      for (const L of LIGHTS) { L.spot = null; L.next = 0; L.tx = L.ty = L.tz = undefined; L.lure = 0; }
+      team.now = true;
+    }
+    s.lights = LIGHTS.map((L) => [L.spot ? LAMPS.indexOf(L.spot) : -1, L.ax, L.ay, L.az]);
+    if ((team.sendT += dt) >= 0.2 || team.now) { team.sendT = 0; team.now = false; ctx.party?.send('state', Co.pack(s, team.round)); }
+  }
+  function followTick(dt) {   // not the host: the clock, a pass in the air and the lights go on between the host's states
+    const s = team.s, k = 1 - Math.exp(-6 * dt);
+    if (!s.won) s.t += dt;
+    if (s.to) s.f = Math.min(1, s.f + dt / RU.fly);
+    LIGHTS.forEach((L, i) => {
+      if (!L.spot) { beams.setMatrixAt(i, _m.makeScale(0, 0, 0)); return; }
+      L.age += dt;
+      L.ax += (L.rx - L.ax) * k; L.ay += (L.ry - L.ay) * k; L.az += (L.rz - L.az) * k;
+      drawBeam(i, L);
+    });
+    beams.instanceMatrix.needsUpdate = true;
+  }
+
+  function teamTick(dt) {
+    if (!team.on) return;
+    const B = ctx.buzz, s = team.s;
+    if (A.mode !== 'buzz' || !B) { endTeam('lost'); return; }
+    if (G.counting > 0) { A.pos.copy(team.at); A.vel.set(0, 0, 0); return; }
+    if (!s.want) { if ((team.wait += dt) > 6) { ui.toast('That heist is played alone. Join the next round.', 3600); endTeam('stop'); } return; }   // late: no world from the host yet
+    if (runs()) hostTick(dt); else { roster(); followTick(dt); }
+    team.cool = Math.max(0, team.cool - dt);
+    team.most = Math.max(team.most, team.ids.size);
+    const mine = s.holder === team.me, act = ctx.activity;
+    if (act && act.name === TEAM) { act.maxSpeed = mine ? T_SPEED : 0; act.noSprint = mine; }
+    // the T: under this Buzz, under another one's, in the air, on the ground, or back on the tower
+    const o = team.obj, a = tAnchor();
+    if (mine && B.carrying !== o && !B.carrying) {
+      if (!o.parent) root.add(o);
+      o.visible = true;
+      o.position.set(A.pos.x, A.pos.y - 1.2, A.pos.z);
+      o.updateMatrixWorld(true);
+      B.carry(o);
+    } else if (!mine && B.carrying === o) B.drop();
+    if (!mine) {
+      if (!o.parent) root.add(o);
+      const holder = s.holder && !s.to ? remote(team.ids.get(s.holder)) : null;
+      o.visible = !holder && !(!s.holder && !s.to && s.loose < 0);
+      if (s.to) {
+        const b = where(s.to) || s;
+        Co.arc({ x: s.x, y: s.y - 1.4, z: s.z }, { x: b.x, y: b.y - 1.4, z: b.z }, s.f, _w);
+        o.position.copy(_w); o.rotation.set(0, PI / 2 + s.f * TAU, 0);
+      } else if (!s.holder && s.loose >= 0) placeT(o, s.x, s.z);
+      else if (s.holder && !holder) { o.position.set(s.x, s.y - 1.6, s.z); o.rotation.set(0, PI / 2, 0); }
+    }
+    if (a) a.object.visible = !s.holder && !s.to && s.loose < 0;
+    theirTs(s.holder && !s.to && !mine ? team.ids.get(s.holder) : null);
+    // whom a pass would go to
+    team.aim = null;
+    if (mine && !s.to && team.codes.size > 1) {
+      const mates = [];
+      for (const [id, c] of team.codes) { if (c === team.me) continue; const q = remote(id); if (q) mates.push({ id, x: q.position.x, y: q.position.y, z: q.position.z }); }
+      ctx.camera.getWorldDirection(_d);
+      team.aim = Co.passTarget(A.pos, ctx.camera.position, _d, mates, (m) => col.segmentHit(A.pos.x, A.pos.y + 0.5, A.pos.z, m.x, m.y + 0.5, m.z) >= 1);
+    }
+    const fade = clamp((s.t - 0.8) / 1.2, 0, 1);
+    uBeamK.value = fade * (0.12 + 0.33 * ctx.U.uNight.value);
+    beams.visible = fade > 0 && LIGHTS.some((L) => L.spot);
+    G.progress(Co.count(s.done) / Co.count(s.want));
+    react();
+  }
+  // What changed since the last frame, as this player sees and hears it
+  function react() {
+    const s = team.s, w = team.was, mine = s.holder === team.me;
+    if (s.holder !== w.holder && s.holder) {
+      if (mine) { ui.toast(`You have the T: slow, no sprint. ${touch() ? 'Look at a teammate and tap Pass.' : 'Look at a teammate and press Q to pass.'}`, 2600); sfx.gate(); }
+      else if (!w.to || w.to !== s.holder) ui.toast(`${nameOf(s.holder)} has the T.`, 1800);
+    }
+    if (s.passes > w.passes) audio.noise({ dur: 0.5, gain: 0.05, filter: 'bandpass', f: 900, f1: 2400, q: 1.2, attack: 0.05 });
+    if (s.busts > w.busts) {
+      sfx.siren(2.5);
+      if (mine) {
+        const t = towerSpot();
+        team.warping = true; teleport(t.x, t.z, t.yaw, t.y); team.warping = false;
+        ui.toast('Spotted too long: you and the T are back at Tech Tower.', 3200);
+      } else ui.toast(`${nameOf(s.holder)} was spotted too long: back at Tech Tower with the T.`, 3200);
+    }
+    if (s.done !== w.done) {
+      Co.DROPS.forEach(([name, x, z], i) => {
+        if (!(s.done & ~w.done & (1 << i))) return;
+        sfx.shutter(); _w.set(x, col.groundAt(x, z) + 2, z); sparkle(_w, C.white, 14, 1.2);
+        const left = Co.count(s.want & ~s.done);
+        if (left) ui.toast(`${name}: done. ${left} to go.`, 2200);
+      });
+      teamMarks();
+    }
+    if (!s.holder && !s.to && (w.holder || w.to || (w.loose < 0) !== (s.loose < 0))) ui.toast(s.loose < 0 ? 'Facilities took the T back to Tech Tower. Fetch it.' : 'The T fell. Fly over it to pick it up.', 2600);
+    if (!s.seen !== !w.seen && s.seen && mine) { sfx.beep(440, 0.25); }
+    team.was = { ...s };
+    if (s.won) { team.won = team.won ?? Co.DROPS.findIndex((_, i) => (s.done & (1 << i)) && !(w.done & (1 << i))); endTeam('won'); }
+  }
+  function teamMarks() {   // the rings still to do, the nearest four drawn (eight arch halves at most)
+    const s = team.s, left = Co.DROPS.map((d, i) => [d, i]).filter(([, i]) => s.want & ~s.done & (1 << i));
+    Co.DROPS.forEach(([name, x, z], i) => { if (left.some(([, j]) => j === i)) mark(`drop${i}`, x, z, `Drop-off · ${name}`, '#BBE6F2'); else unmark(`drop${i}`); });
+    left.sort((m, n) => Math.hypot(m[0][1] - s.x, m[0][2] - s.z) - Math.hypot(n[0][1] - s.x, n[0][2] - s.z));
+    setGates(left.slice(0, 4).flatMap(([[, x, z]]) => [0, PI].map((yaw) => [x, z, yaw, RU.ring, C.burdell, true])));
+  }
+  function teamHud() {
+    const s = team.s, mine = s.holder === team.me, key = (k) => (touch() ? '' : `<b>${k}</b> `);
+    if (!s.want) { ui.panel('trad:race', `${big(TEAM, '…')}<div>Waiting for the host</div>`); return; }
+    const q = s.holder && !mine && where(s.holder), near = q && Math.hypot(q.x - A.pos.x, q.z - A.pos.z) < 10;
+    const who = s.to ? `The T is in the air to ${nameOf(s.to)}` : mine ? 'You have the T: slow, no sprint' : near ? `${nameOf(s.holder)} has the T. If they stop playing, fly right up to take it` : s.holder ? `${nameOf(s.holder)} has the T` : s.loose < 0 ? 'The T is back on Tech Tower' : 'The T is loose: fly over it';
+    const drops = Co.DROPS.map(([name], i) => [name, i]).filter(([, i]) => s.want & (1 << i)).map(([name, i]) => {
+      const ok = s.done & (1 << i);
+      return `<div style="opacity:${ok ? 0.6 : 1}">${ok ? '✓' : '◇'} ${name}</div>${s.hover === i ? bar(s.hoverT / RU.hover, '#BBE6F2') : ''}`;
+    }).join('');
+    const lured = Co.count(s.lured), act = mine ? (team.aim ? `${key('Q')}Pass to ${nameOf(team.codes.get(team.aim))}` : `Pass: look at a teammate within ${RU.reach} m`)
+      : team.cool > 0 ? `Distract in ${Math.ceil(team.cool)} s` : `${key('F')}Distract: ready`;
+    ui.panel('trad:race', `${big(TEAM, fmt(s.t))}<div>${who}</div>${drops}<div style="margin-top:4px">Spotted ${Math.round(s.heat * 100)}%${lured ? ` · ${lured} light${lured > 1 ? 's' : ''} distracted` : ''}</div>${bar(s.heat, s.seen || s.heat > 0.6 ? '#FF6B5A' : GT.buzz)}<div style="margin-top:4px">${act}</div>`);
+    // where the T is, on the map and over the world
+    if (q) mark('tholder', Math.round(q.x), Math.round(q.z), `The T · ${nameOf(s.holder)}`, GT.buzz); else unmark('tholder');
+    if (!s.holder && !s.to) mark('tloose', s.x, s.z, 'The T', GT.buzz, s.y - 3); else unmark('tloose');
+    const label = mine ? '' : team.cool > 0 ? `WAIT ${Math.ceil(team.cool)}` : 'DISTRACT';
+    if (label !== team.btn) { team.btn = label; buttons('trad:team', [{ action: 'fire', label: label || 'DISTRACT', hidden: !label }]); }
   }
 
   // ---------------------------------------------------------------- 3. the Freshman Cake Race
@@ -1145,7 +1497,8 @@ export async function init(ctx) {
     id: 'stealT', title: 'Steal the T', x: 247.9, z: 256.4, unit: 's', lowerIsBetter: true,
     medals: { gold: 112, silver: 125, bronze: 150 }, hint: 'As Buzz on Tech Tower, or from its front door',
   });
-  for (const [id, title, start] of [['cake', 'Freshman Cake Race', startCakeRace], ['mini', 'Mini 500', startMini500], ['stealT', 'Steal the T', againT]]) G.party({ id, title, unit: 's', lowerIsBetter: true, start: () => start() });
+  for (const [id, title, start] of [['cake', 'Freshman Cake Race', startCakeRace], ['mini', 'Mini 500', startMini500]]) G.party({ id, title, unit: 's', lowerIsBetter: true, start: () => start() });
+  G.party({ id: 'stealT', title: 'Steal the T', unit: 's', lowerIsBetter: true, live: true, start: ({ seed, late }) => teamStart(seed, late) });   // together: one T, one world
   I.add({ id: 'trad:cake', pos: CAKE_E, r: 6, beam: BEAM.game, get label() { return `Cake Race · ${G.targets('cake')}`; }, when: () => walking() && !cake.on && !mini.on, use: () => startCakeRace() });
   I.add({ id: 'trad:mini', pos: CHECKIN, r: 3.4, beam: BEAM.game, get label() { return `Mini 500 · ${G.targets('mini')}`; }, when: () => (walking() || A.mode === 'trike') && !mini.on && !cake.on, use: () => startMini500() });
   I.add({ id: 'trad:trike', pos: trike.group.position, r: 2.4, label: 'Ride the trike', when: () => walking() && !ctx.activity && trike.group.position.distanceTo(CHECKIN) > 4, use: mount });
@@ -1154,12 +1507,16 @@ export async function init(ctx) {
   const offPos = () => { OFF.x = A.pos.x + 30; OFF.z = A.pos.z; return OFF; };
   I.add({
     id: 'trad:stealT', get pos() { return tAnchor()?.pos || FAR; }, r: 8, label: 'Steal the T',
-    when: () => A.mode === 'buzz' && !!ctx.buzz && !ctx.buzz.carrying && !heist.on && heist.back <= 0 && !!tAnchor()?.object.visible, use: () => stealT(),
+    when: () => A.mode === 'buzz' && !!ctx.buzz && !ctx.buzz.carrying && !heist.on && !team.on && heist.back <= 0 && !!tAnchor()?.object.visible, use: () => stealT(),
   });
   // on foot at the tower door: the farthest prompt again, so the door's own wins beside it
   I.add({
     id: 'trad:toT', get pos() { return offPos(); }, r: 31, beam: BEAM.game, beamAt: new THREE.Vector3(247.9, hAt(247.9, 256.4), 256.4), label: 'Steal the T as Buzz',
     when: () => walking() && !ctx.activity && !!ctx.buzz && heist.back <= 0 && Math.hypot(A.pos.x - DOOR[0], A.pos.z - DOOR[1]) < 25 && !!tAnchor()?.object.visible, use: toT,
+  });
+  I.add({   // where the holder is: no other prompt comes nearer
+    id: 'trad:pass', get pos() { return A.pos; }, r: 1, get label() { return `Pass the T to ${nameOf(team.codes.get(team.aim))}`; },
+    when: () => team.on && !!team.aim && team.s.holder === team.me, use: pass,
   });
   const MIDP = new THREE.Vector3();   // follows Buzz's height: the prompt needs only the 16 m radius, like the change-back plant
   I.add({
@@ -1190,12 +1547,14 @@ export async function init(ctx) {
       ui.panel('trad:race', `${big(`Mini 500 · Lap ${mini.lap}/${LAPS}`, `${fmt(mini.t)}${mini.party ? '' : ` <span style="float:right;margin-left:8px">P${mini.rank}<span style="opacity:.6;font-size:14px"> of ${rivals.length + 1}</span></span>`}`)}
 <div>${mini.pitted ? 'Pit stop done' : K.pit > 0 ? `Reversing wheel ${Math.round((K.pit / PIT_HOLD) * 100)}%` : 'Pit stop: to do'}</div>${K.pit > 0 ? bar(K.pit / PIT_HOLD, '#F2C230') : ''}
 <div style="margin-top:4px">${hexes(mini.warn, WARNINGS)}Seat</div>${bar(K.sit > 0 ? 1 : K.up / STAND, K.sit > 0 || K.up > 1 ? '#FF6B5A' : GT.buzz)}${bestRow('mini')}`);
-    } else if (heist.on) {
+    } else if (team.on) teamHud();
+    else if (heist.on) {
       const where = heist.left ? SHOTS.map((o, i) => `<div style="opacity:${heist.shots[i] >= SHOT_T ? 0.6 : 1}">${heist.shots[i] >= SHOT_T ? '✓' : '◇'} ${o.name}</div>${heist.shots[i] > 0 && heist.shots[i] < SHOT_T ? bar(heist.shots[i] / SHOT_T, '#BBE6F2') : ''}`).join('') : heist.calm < CALM ? '<div>Lose the lights first</div>' : '<div>Plant it at midfield</div>';
       ui.panel('trad:race', `${big('Steal the T', fmt(heist.t))}${where}<div style="margin-top:4px">${heist.seen ? 'Spotted! Weave or hide' : 'Out of the lights'}</div>${bar(heist.heat, heist.seen || heist.heat > 0.6 ? '#FF6B5A' : GT.buzz)}${bestRow('stealT')}`);
     }
   }
   function slow() {
+    if (team.on && team.s.want) teamMarks();
     const p = A.pos, free = !ctx.activity;
     const near = (x, z, r) => Math.hypot(p.x - x, p.z - z) < r;
     const a = tAnchor();
@@ -1219,17 +1578,15 @@ export async function init(ctx) {
     ui.panel('trad:buff', rows.length ? `<div class="rb-k">Boosts</div>${rows.join('')}` : null);
   }
 
-  // In a party's round everyone steals a copy, and the others see it too: a T under each member's Buzz, where Buzz carries
-  // one (buzz.js: 0.4 m below the feet), until they plant it or drop out. Nothing is sent for it: the round says who carries.
+  // Steal the T together: the T under another player's Buzz, where Buzz carries one (buzz.js: 0.4 m below the feet). Nothing
+  // is sent for it: the host's state says who has it.
   const theirs = new Map();   // player id -> the T under them
   let tPose = null;           // a carried T's place under the player who holds it
-  function theirTs() {
-    const p = ctx.party?.mine, on = p?.game === 'stealT' && p.state === 'play' && !p.ending;
-    const who = new Set(on ? p.members.filter((m) => m.id !== ctx.multiplayer?.net?.id && !m.done && !m.wait && !m.off).map((m) => m.id) : []);
-    for (const [id, o] of theirs) if (!who.has(id) || !o.parent?.parent) { o.removeFromParent(); theirs.delete(id); }
-    if (!who.size) return;
-    const a = tAnchor();
-    if (!a) return;
+  function theirTs(holder) {   // holder: the id of another player who has the T now, or null
+    for (const [id, o] of theirs) if (id !== holder || !o.parent?.parent) { o.removeFromParent(); theirs.delete(id); }
+    if (!holder || theirs.has(holder)) return;
+    const a = tAnchor(), r = remote(holder);
+    if (!a || !r) return;
     if (!tPose) {   // the T as Buzz holds it: turned as it was on the tower when he faced it (toT), its top 0.4 m below his feet
       const t = a.object.clone(), box = new THREE.Box3();
       t.visible = true;
@@ -1243,14 +1600,10 @@ export async function init(ctx) {
       t.position.set(-(box.min.x + box.max.x) / 2, -0.4 - box.max.y, -(box.min.z + box.max.z) / 2);
       tPose = t;
     }
-    for (const o of ctx.scene.children) {
-      const id = o.name === 'remote-player' && o.userData.playerId;
-      if (!id || !who.has(id) || theirs.has(id)) continue;
-      const t = tPose.clone();
-      t.name = 'traditions:theirT';
-      o.add(t);
-      theirs.set(id, t);
-    }
+    const t = tPose.clone();
+    t.name = 'traditions:theirT';
+    r.add(t);
+    theirs.set(holder, t);
   }
 
   // ---------------------------------------------------------------- frame
@@ -1258,8 +1611,7 @@ export async function init(ctx) {
   function update(dt) {
     const t0 = performance.now();
     whistleTick(dt);
-    if (G.live) { cakeTick(dt); miniTick(dt); heistTick(dt); }
-    if (ctx.party?.mine || theirs.size) theirTs();
+    if (G.live) { cakeTick(dt); miniTick(dt); heistTick(dt); teamTick(dt); }
     if (cake.runners.length) runnersTick(dt);
     if (rivals.length) rivalsTick(dt);
     if (heist.back > 0 && (heist.back -= dt) <= 0) { restoreT(); if (Math.hypot(A.pos.x - MID.x, A.pos.z - MID.z) < 250) ui.toast('Facilities took the T back to Tech Tower.', 3000); }
@@ -1291,6 +1643,7 @@ export async function init(ctx) {
     state: () => ({
       cake: { on: cake.on, count: cake.on ? G.counting : 0, t: cake.t, next: cake.next, gates: CAKE.gates.length, len: CAKE.len, runners: cake.runners.map((r) => +r.s.toFixed(1)) },
       mini: { on: mini.on, count: mini.on ? G.counting : 0, t: mini.t, lap: mini.lap, next: mini.next, gates: MINI.gates.length, len: MINI.len, pitted: mini.pitted, laps: mini.laps.slice(), v: K.v, pit: K.pit, spill: K.spill, warn: mini.warn, rank: mini.rank, rivals: rivals.map((r) => +r.s.toFixed(1)) },
+      team: team.on ? { on: true, host: runs(), me: team.me, ...team.s, lights: team.s.lights.map((l) => l.slice()), aim: team.aim, cool: team.cool, codes: Object.fromEntries(team.codes) } : { on: false },
       heist: { on: heist.on, t: heist.t, heat: heist.heat, seen: heist.seen, calm: heist.calm, left: heist.left, shots: heist.shots.slice(), lit: heist.lit, back: heist.back }, ms: perf.ms,
       whistle: { t: wh.t }, save: { ...S, burdell: S.burdell.slice() }, pit: [PIT.x, PIT.z], grid: [GRID.x, GRID.z, GRID.yaw], cake0: [CAKE_E.x, CAKE_E.z], trike: trike.group.position.toArray(),
     }),
