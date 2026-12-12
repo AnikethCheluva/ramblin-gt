@@ -1,0 +1,11 @@
+# Every change needs the owner's approval before it can be merged into main.
+* @AnikethCheluva
+
+# Deployment and repository setup: the owner's alone.
+/vercel.json @AnikethCheluva
+/render.yaml @AnikethCheluva
+/package.json @AnikethCheluva
+/package-lock.json @AnikethCheluva
+/tools/build.mjs @AnikethCheluva
+/server/ @AnikethCheluva
+/.github/ @AnikethCheluva
