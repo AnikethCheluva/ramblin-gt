@@ -15,13 +15,13 @@ test('as many drop-offs as players, midfield always, the same for everyone with 
   for (let i = 0; i < DROPS.length; i++) for (let j = 0; j < i; j++) assert.ok(Math.hypot(DROPS[i][1] - DROPS[j][1], DROPS[i][2] - DROPS[j][2]) > 2 * RULE.ring, 'rings apart');
 });
 
-test('the meter: 3 s in the lights fills it, it empties in 5 s out of them', () => {
+test('the meter: RULE.up s in the lights fills it, it empties in RULE.down s out of them', () => {
   let h = 0;
-  for (let i = 0; i < 29; i++) h = heat(h, true, 0.1);
+  for (let i = 0; i < RULE.up * 10 - 1; i++) h = heat(h, true, 0.1);
   assert.ok(h < 1);
   h = heat(h, true, 0.2);
   assert.equal(h, 1);
-  for (let i = 0; i < 50; i++) h = heat(h, false, 0.1);
+  for (let i = 0; i < RULE.down * 10; i++) h = heat(h, false, 0.1);
   assert.equal(Math.round(h * 1e6), 0);
 });
 

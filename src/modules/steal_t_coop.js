@@ -6,7 +6,8 @@
 // 'tpass' [to] (the holder throws the T) and 'tdist' [x, y, z] (Buzz waves: the lights near him turn to him).
 
 // Places to bring the T to: the solo heist's photo stops and midfield, and open places further round campus (checked in the
-// game: open ground or the open top of Peters Parking Deck, nothing overhead). Midfield is always one of them.
+// game: open ground or the open top of Peters Parking Deck, nothing overhead; each within 100 m of a searchlight's lamp,
+// traditions.js LAMPS, so the hover in a ring is the dangerous part). Midfield is always one of them.
 export const DROPS = [
   ['Midfield', 414, 239], ['Wreck garage', -58.5, 134.2], ['Campanile', -78.9, 39.3], ['Tech Green', 0, 0],
   ['Freshman Hill', 413.9, 83.8], ['Peters Deck roof', 340, -60], ['Howey Physics', -40, -304], ['Harrison Square', 189.3, 208.9],
@@ -17,9 +18,10 @@ export const DROPS = [
 export const RULE = {
   speed: 9.6,     // m/s with the T (the solo heist's), and no sprint
   ring: 12,       // m: a drop-off's ring
-  hover: 1.5,     // s in a ring
+  hover: 2.5,     // s in a ring
   high: 45,       // m above the ground at most, in a ring
   pick: 4.5,      // m: a teammate this near a loose T takes it
+  idle: 10,       // s a holder stays put before a teammate that near can take the T from him
   fly: 0.9,       // s a pass is in the air
   reach: 35,      // m: a pass goes this far
   cone: 0.6,      // rad from the middle of the view: a teammate there can be passed to
@@ -28,7 +30,7 @@ export const RULE = {
   lureR: 110,     // m from a light's lamp to him
   grace: 3,       // s after the start and after being sent back, the meter does not rise
   loose: 25,      // s a loose T lies there before facilities take it back to the tower
-  up: 3, down: 5, // s for the meter to fill in the lights, to empty out of them
+  up: 3.5, down: 5, // s for the meter to fill in the lights, to empty out of them
 };
 
 const MAGIC = 7301, N = 33;   // the state: a number nobody else's begins with, and its length
