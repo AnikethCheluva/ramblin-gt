@@ -904,12 +904,13 @@ export async function build(ctx) {
     const len0 = Math.max(a.s1 - a.s0, b.s1 - b.s0) + 1.5, yaw = Math.atan2(ca.tz, ca.tx);
     // The two carriageways need not run parallel under a long deck: the pier's ends come in until they stay 0.3 m off
     // every paved width (a box drawn on the median's middle line ran onto the NB shoulder under the Piedmont Ave deck).
-    const paved = (t) => waysAt(mx + ca.tx * t, mz + ca.tz * t).some((w) => close(w, mx + ca.tx * t, mz + ca.tz * t, w.hw + padOf(w) + 0.9));
+    // Where that leaves less than 3 m the median is narrow all along: the whole pier stands (the I-85 bridge at x 494).
+    const paved = (t) => waysAt(mx + ca.tx * t, mz + ca.tz * t).some((w) => close(w, mx + ca.tx * t, mz + ca.tz * t, w.hw + padOf(w) + 0.3));
     let t0 = -len0 / 2, t1 = len0 / 2;
     while (t0 < t1 && paved(t0)) t0 += 0.5;
     while (t1 > t0 && paved(t1)) t1 -= 0.5;
+    if (t1 - t0 < 3) { t0 = -len0 / 2; t1 = len0 / 2; }
     const len = t1 - t0;
-    if (len < 3) continue;
     mx += ca.tx * (t0 + t1) / 2; mz += ca.tz * (t0 + t1) / 2;
     const yb = Math.min(H(mx, mz), H(ca.x, ca.z)) - 0.8, yt = a.d.heightAt(mx, mz) - 1.24;
     if (yt - yb < 2 || hits(mx - ca.tx * len / 2, mz - ca.tz * len / 2, mx + ca.tx * len / 2, mz + ca.tz * len / 2, 0.6, yb, yt)) continue;

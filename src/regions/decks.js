@@ -41,7 +41,7 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T, seam = []) {
   const outline = [];
   for (const d of seam) if (d.area && d.ring) for (let i = 0, R = d.ring, n = R.length; i < n; i += 2) {
     const e = [R[i], R[i + 1], R[(i + 2) % n], R[(i + 3) % n]];
-    if (!(Math.abs(e[0] - XE) < 0.01 && Math.abs(e[2] - XE) < 0.01)) outline.push(e);   // (not the cut at the edge)
+    if (!(Math.abs(e[0] - e[2]) < 0.01 && e[0] > XE - 3.6)) outline.push(e);   // (not where it is cut, 3.5 m inside the edge)
   }
   const onOutline = (x, z) => {
     let b = [Infinity, x, z];
@@ -55,6 +55,11 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T, seam = []) {
     const [d, px, pz] = onOutline(R[i], R[i + 1]);
     if (d < 3.5) { R[i] = px; R[i + 1] = pz; }
   }
+  const inRing = (r, x, z) => {
+    let s = false;
+    for (let i = 0, n = r.length, j = n - 2; i < n; j = i, i += 2) if ((r[i + 1] > z) !== (r[j + 1] > z) && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) s = !s;
+    return s;
+  };
   const U = new Float32Array(nx * nz).fill(NaN), cell = new Int32Array(nx * nz).fill(-1);   // cell: -1 no deck, -2 all of it, else its place in `pieces`
   let q = 0;
   for (const [i, j, n] of rows) for (let k = 0; k < n; k++) {
@@ -62,17 +67,13 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T, seam = []) {
     U[j * nx + i + k] = g + d * Math.max(0, Math.min(1, (d - 0.6) / 0.7));
   }
   // where an edge was straightened the lidar may already see the road below: the deck goes on at its neighbours' height
+  // (by an outline, only inside the deck's own: outside it the road at the tunnel's mouth keeps its height)
   for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) {
-    const k = j * nx + i, up = (q) => U[q] - low(x0 + (q % nx) * CS, z0 + Math.floor(q / nx) * CS) > 4;
-    if (!(stray(x0 + i * CS, z0 + j * CS) || (outline.length && onOutline(x0 + i * CS, z0 + j * CS)[0] < 8)) || up(k)) continue;
+    const k = j * nx + i, x = x0 + i * CS, z = z0 + j * CS, up = (q) => U[q] - low(x0 + (q % nx) * CS, z0 + Math.floor(q / nx) * CS) > 4;
+    if (!(stray(x, z) || (outline.length && onOutline(x, z)[0] < 8 && rings.some((R) => inRing(R, x, z)))) || up(k)) continue;
     const near = [-nx - 1, -nx, 1 - nx, -1, 1, nx - 1, nx, nx + 1].filter((o) => up(k + o)).map((o) => U[k + o]);
     if (near.length) U[k] = Math.max(...near);
   }
-  const inRing = (r, x, z) => {
-    let s = false;
-    for (let i = 0, n = r.length, j = n - 2; i < n; j = i, i += 2) if ((r[i + 1] > z) !== (r[j + 1] > z) && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) s = !s;
-    return s;
-  };
   for (const d of seam) if (d.area && d.ring && d.heightAt) for (let j = 0; j < nz; j++) {
     const k = j * nx + nx - 1, z = z0 + j * CS, y = d.heightAt(XE, z);
     if (inRing(d.ring, XE + 0.5, z) && Math.abs(y - U[k]) < 1) U[k] = y - 0.2;

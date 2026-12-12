@@ -178,6 +178,8 @@ const AREA_DECKS = [{
     1398, 1410.1, 1376.8, 1385.9, 1369.3, 1377.6, 1360.2, 1366.9, 1364.7, 1362.1, 1379, 1346.7, 1387.7, 1337.3, 1373.9, 1324,
     1383.4, 1313.9, 1393.4, 1303],
 }];
+// Round it (60 m past its outline) the Connector's ground is fitted to its lanes (below).
+const AREA_BOX = bbox(AREA_DECKS[0].ring).map((v, i) => v + (i < 2 ? -60 : 60)), nearArea = (x, z) => x > AREA_BOX[0] && x < AREA_BOX[2] && z > AREA_BOX[1] && z < AREA_BOX[3];
 // p with the DECK_FROM points of way id joined at the end nearest them.
 const deckFrom = (id, p) => {
   const q = DECK_FROM[id];
@@ -970,6 +972,12 @@ export async function init(ctx) {
     gradeStreets(T, DK ? DK.low : T.heightAt, lines, [RECT[0] + 5, RECT[1] + 15, RECT[2] - 5, RECT[3] - 5], (x, z) => (!DK || !DK.on(x, z)) && !deep.some((r) => distToLine(x, z, r.pts) < r.width / 2 + 12));
     await REG.grade();   // what its landmarks dig
   }
+  // Under the Piedmont Ave deck (AREA_DECKS) and round its mouths the bake kept the ground of the streets over the
+  // Connector, so grass banks stood on its shoulders: every 5 m triangle its pavement touches goes down to the lanes'
+  // level there (where two claim a corner the higher has it: the Connector's two sides stand apart), as levelBeds() does
+  // for the surveyed part. connector.js walls what then stands beside them.
+  if (!REG) (await import('../regions/level.js')).levelArea(T, W.roads, nearArea, distToLine, NEVER_LIFT, RANK);
+
   // A way whose last metre turns back on itself (West Peachtree St at Simpson St) loses the point it turns at.
   for (const r of RD) for (const [a, b, c] of [[0, 2, 4], [r.pts.length - 2, r.pts.length - 4, r.pts.length - 6]]) {
     const p = r.pts, x = p[b] - p[a], z = p[b + 1] - p[a + 1];
@@ -993,7 +1001,7 @@ export async function init(ctx) {
   // Where the motorways run on past it: the Connector from Baker St to I-20 with its ramps, and I-75 and the Buford-Spring
   // Connector to the map's north edge. Streets there get the same ribbons, decks and 5 m ground (the cover stays coarse).
   // [x0, z0, x1, z1, street block]; the first is inside RECT: downtown's own streets take its place.
-  const MORE = REG ? [] : [[1080, FZ1, RECT[2], 1400, -1], [RECT[2], FZ1, 2140, T.zMax, 16], [-100, T.z0, 780, FZ0, 17]];
+  const MORE = REG ? [] : [[1080, FZ1, RECT[2], 1440, -1], [RECT[2], FZ1, 2140, T.zMax, 16], [-100, T.z0, 780, FZ0, 17]];
   // (they join the core and each other: 10 m over those edges)
   const OVER = MORE.map(([a, b, c, d], i) => [a - (i === 1 ? 10 : -2), b - (i < 2 ? 10 : -2), c + (i ? -2 : 10), d + (i === 2 ? 10 : -2)]);
   const inFine = (x, z, m = 1) => (x > FX0 + (WEST ? Math.min(m, -8) : m) && x < FX1 - (REG ? Math.min(m, -8) : m) && z > N0 + m && z < FZ1 - m) || OVER.some((b) => x > b[0] && x < b[2] && z > b[1] && z < b[3]);
@@ -3110,7 +3118,7 @@ export async function init(ctx) {
     const endH = (k, u) => { const E = S[S[k].s < L / 2 ? 0 : S.length - 1]; return H(E.x - E.tz * u, E.z + E.tx * u); };
     const yAt = (k, x, z, u = 0) => { const g = H(x, z); if (bedded) return laneAt(r.id, x, z, g); if (!level) return g; const w = lvW(S[k]), y = w * LY[k] + (1 - w) * Math.max(g, endH(k, u)); return Math.max(g, WEST ? Math.min(y, H(RECT[0], z) + (x - RECT[0]) * 0.3) : y); };   // (at the east side's edge it starts at the ground's height, as the campus has it)
     let rows = S.map((o, k) => {
-      if (DK && !storey) over = zebra ? onMiddle(o.x, o.z) : DK.on(o.x, o.z) ? DK.over : joinY;
+      if (DK && !storey) over = zebra ? onMiddle(o.x, o.z) : DK.on(o.x, o.z) ? (NEVER_LIFT.has(r.kind) && !r.onDeck && DK.over(o.x, o.z) - DK.low(o.x, o.z) > 3 ? DK.low : DK.over) : joinY;
       const bk = overBulge ? bump(k) : 0, sd = sds ? sds[k] : 1, xl = lift ? xLift(o.s) : 0;
       const on = ons[k];
       const jf = st.vehicle || paved ? jfAt(o.s) : 1;
@@ -3157,20 +3165,20 @@ export async function init(ctx) {
     // The 5 m grid creases between the rows: a street's piece goes up by what still stands over it there.
     // (along the top of a wall the grid lets the outer lane hang down its face: no more than 15 in 100 below the middle)
     if (tight) rows.forEach((R, k) => { const m = H(S[k].x, S[k].z) + st.lift; if (!ons[k]) for (const q of R.v) if (q[1] < m - 1) q[1] = m - 0.15 * Math.hypot(q[0] - S[k].x, q[2] - S[k].z); });
-    // (a motorway too, by up to 0.4 m: its 5 m grid is levelled under the lanes, but a corner past the shoulder still
-    // tilts the triangles that reach onto it, and grass showed through the shoulders by the Piedmont Ave deck)
-    const fit = tight || (NEVER_LIFT.has(r.kind) && !r.bridge), eMax = tight ? 2 : 0.4;
-    const up = fit ? rows.map((R) => R.v.map(() => 0)) : null;
+    // (a motorway too round the Piedmont Ave deck, over the ground drawn under it, by at most 0.25 m a corner: its lanes'
+    // 5 m triangles are level, but the grid still creases between them and grass showed through the shoulders; it keeps
+    // 6 cm over the ground, as 2 cm still let the grass flicker through)
+    const fit = tight || NEVER_LIFT.has(r.kind), up = fit ? rows.map((R) => R.v.map(() => 0)) : null, G = tight ? H : DK ? DK.low : T.heightAt;
     if (up) for (let k = 0; k + 1 < rows.length; k++) {
       const A = rows[k].v, B = rows[k + 1].v;
-      if (!rows[k].inside || !rows[k + 1].inside) continue;
+      if (!rows[k].inside || !rows[k + 1].inside || !(tight || (!r.bridge && nearArea(S[k].x, S[k].z)))) continue;
       for (let q = 0; q + 1 < A.length; q++) {
         for (const f of [0.1, 0.37, 0.63, 0.9]) for (const g of [0.1, 0.37, 0.63, 0.9]) {
           const at = (j) => (A[q][j] * (1 - g) + A[q + 1][j] * g) * (1 - f) + (B[q][j] * (1 - g) + B[q + 1][j] * g) * f;
           const C = [[k, q, (1 - f) * (1 - g)], [k, q + 1, (1 - f) * g], [k + 1, q, f * (1 - g)], [k + 1, q + 1, f * g]];
           const turn = WEST ? Math.abs(A[q][1] + B[q + 1][1] - A[q + 1][1] - B[q][1]) * Math.max(Math.min(f * (1 - g), g * (1 - f)), Math.min(f * g, (1 - f) * (1 - g))) * Math.max(0, Math.min(1, (S[k].x - RECT[0]) / 4)) : 0;   // a turned piece is two triangles, as much as this below what at() says (not at the edge: the campus' piece does not go up with it)
-          const e = H(at(0), at(2)) + 0.02 + turn - C.reduce((t, [a, b, w]) => t + w * up[a][b], at(1));   // what is still missing here
-          if (e > 0 && e < eMax) for (const [a, b, w] of C) up[a][b] += (e * w) / ((1 - 2 * f * (1 - f)) * (1 - 2 * g * (1 - g)));   // each corner by its share
+          const e = G(at(0), at(2)) + (tight ? 0.02 : 0.06) + turn - C.reduce((t, [a, b, w]) => t + w * up[a][b], at(1));   // what is still missing here
+          if (e > 0 && e < 2) for (const [a, b, w] of C) up[a][b] = Math.min(tight ? 9 : 0.25, up[a][b] + (e * w) / ((1 - 2 * f * (1 - f)) * (1 - 2 * g * (1 - g))));   // each corner by its share
         }
       }
     }
