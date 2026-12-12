@@ -21,7 +21,9 @@ const stray = (x, z) => STRAIGHT.some(([ax, az, bx, bz]) => {
   return t > 0.5 && t < l - 0.5 && Math.abs((x - ax) * dz - (z - az) * dx) / l < 8;
 });
 
-export function makeDecks({ rings, kinds, x0, z0, rows, h }, T) {
+// seam: the first run's decks (ctx.ground.decks): where one of its area decks goes on past the grid's east edge, the edge
+// takes its height, 0.2 m down: that deck starts 3.5 m inside the grid (ground.js, AREA_DECKS) and lies over it there.
+export function makeDecks({ rings, kinds, x0, z0, rows, h }, T, seam = []) {
   for (let n = 0; n < rings.length; n++) {
     const R = rings[n], keep = [];
     for (let i = 0; i < R.length; i += 2) if (!stray(R[i], R[i + 1])) keep.push(i);
@@ -33,6 +35,31 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T) {
   const low = T.heightAt;
   let nx = 0, nz = 0;
   for (const [i, j, n] of rows) { nx = Math.max(nx, i + n); nz = Math.max(nz, j + 1); }
+  const XE = x0 + (nx - 1) * CS, ZE = z0 + (nz - 1) * CS;   // the grid's last lines: the region's edge
+  // Where OSM maps the same deck as an outline (the Piedmont Ave deck, an area deck of the first run's that goes on past the
+  // edge), the lidar's 2 m steps beside it go onto that outline: corners within 3.5 m of it move to its nearest point.
+  const outline = [];
+  for (const d of seam) if (d.area && d.ring) for (let i = 0, R = d.ring, n = R.length; i < n; i += 2) {
+    const e = [R[i], R[i + 1], R[(i + 2) % n], R[(i + 3) % n]];
+    if (!(Math.abs(e[0] - e[2]) < 0.01 && e[0] > XE - 3.6)) outline.push(e);   // (not where it is cut, 3.5 m inside the edge)
+  }
+  const onOutline = (x, z) => {
+    let b = [Infinity, x, z];
+    for (const [ax, az, bx, bz] of outline) {
+      const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), px = ax + dx * t, pz = az + dz * t, d = Math.hypot(px - x, pz - z);
+      if (d < b[0]) b = [d, px, pz];
+    }
+    return b;
+  };
+  if (outline.length) for (const R of rings) for (let i = 0; i < R.length; i += 2) {
+    const [d, px, pz] = onOutline(R[i], R[i + 1]);
+    if (d < 3.5) { R[i] = px; R[i + 1] = pz; }
+  }
+  const inRing = (r, x, z) => {
+    let s = false;
+    for (let i = 0, n = r.length, j = n - 2; i < n; j = i, i += 2) if ((r[i + 1] > z) !== (r[j + 1] > z) && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) s = !s;
+    return s;
+  };
   const U = new Float32Array(nx * nz).fill(NaN), cell = new Int32Array(nx * nz).fill(-1);   // cell: -1 no deck, -2 all of it, else its place in `pieces`
   let q = 0;
   for (const [i, j, n] of rows) for (let k = 0; k < n; k++) {
@@ -40,16 +67,21 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T) {
     U[j * nx + i + k] = g + d * Math.max(0, Math.min(1, (d - 0.6) / 0.7));
   }
   // where an edge was straightened the lidar may already see the road below: the deck goes on at its neighbours' height
+  // (by an outline, only inside the deck's own: outside it the road at the tunnel's mouth keeps its height)
   for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) {
-    const k = j * nx + i, up = (q) => U[q] - low(x0 + (q % nx) * CS, z0 + Math.floor(q / nx) * CS) > 4;
-    if (!stray(x0 + i * CS, z0 + j * CS) || up(k)) continue;
+    const k = j * nx + i, x = x0 + i * CS, z = z0 + j * CS, up = (q) => U[q] - low(x0 + (q % nx) * CS, z0 + Math.floor(q / nx) * CS) > 4;
+    if (!(stray(x, z) || (outline.length && onOutline(x, z)[0] < 8 && rings.some((R) => inRing(R, x, z)))) || up(k)) continue;
     const near = [-nx - 1, -nx, 1 - nx, -1, 1, nx - 1, nx, nx + 1].filter((o) => up(k + o)).map((o) => U[k + o]);
     if (near.length) U[k] = Math.max(...near);
   }
+  for (const d of seam) if (d.area && d.ring && d.heightAt) for (let j = 0; j < nz; j++) {
+    const k = j * nx + nx - 1, z = z0 + j * CS, y = d.heightAt(XE, z);
+    if (inRing(d.ring, XE + 0.5, z) && Math.abs(y - U[k]) < 1) U[k] = y - 0.2;
+  }
   // The deck's surface at (x, z), run on a little past its edges.
   function deckAt(x, z) {
-    const fx = (x - x0) / CS, fz = (z - z0) / CS, i = Math.floor(fx), j = Math.floor(fz);
-    if (i < 0 || j < 0 || i + 1 >= nx || j + 1 >= nz) return NaN;
+    const fx = (x - x0) / CS, fz = (z - z0) / CS, i = Math.min(Math.floor(fx), nx - 2), j = Math.min(Math.floor(fz), nz - 2);
+    if (!(fx >= 0 && fz >= 0 && fx <= nx - 1 && fz <= nz - 1)) return NaN;   // (on the grid's last line too: the deck runs to the region's edge)
     const u = fx - i, v = fz - j, k = j * nx + i, b = U[k + 1], c = U[k + nx];
     if (u + v <= 1) { const a = U[k]; return a + (b - a) * u + (c - a) * v; }
     const d = U[k + nx + 1];
@@ -75,11 +107,6 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T) {
       if (l < 1e-4 || m < 1e-4 || (Math.abs(ux * vz - uz * vx) < 1e-4 * l * m && ux * vx + uz * vz < 0)) { r.splice(i, 2); i = Math.max(0, i - 2); } else i += 2;
     }
     return r;
-  };
-  const inRing = (r, x, z) => {
-    let s = false;
-    for (let i = 0, n = r.length, j = n - 2; i < n; j = i, i += 2) if ((r[i + 1] > z) !== (r[j + 1] > z) && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) s = !s;
-    return s;
   };
   for (const R of rings) {
     const cross = new Set(), n = R.length;
@@ -184,6 +211,7 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T) {
         const kind = +kinds[n][i];
         if (kind === 9) continue;   // the slit to a hole
         const ax = R[i * 2], az = R[i * 2 + 1], bx = R[(i * 2 + 2) % R.length], bz = R[(i * 2 + 3) % R.length], L = Math.hypot(bx - ax, bz - az), m = Math.ceil(L / 5);
+        if ((Math.abs(ax - XE) < 0.01 && Math.abs(bx - XE) < 0.01) || (Math.abs(az - ZE) < 0.01 && Math.abs(bz - ZE) < 0.01)) continue;   // the region's edge: the deck goes on past it
         const ix = -(bz - az) / L, iz = (bx - ax) / L;   // inward
         for (let k = 0; k < m; k++) {
           const px = ax + ((bx - ax) * k) / m, pz = az + ((bz - az) * k) / m, qx = ax + ((bx - ax) * (k + 1)) / m, qz = az + ((bz - az) * (k + 1)) / m;
