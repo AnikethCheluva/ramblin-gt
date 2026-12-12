@@ -154,13 +154,16 @@ const DECK_FROM = {
   w38976081: [779, 684.1, 776.8, 699.9, 776.3, 732.3],   // Spring St NW (w247954172)
   w636114863: [770.2, 677, 770.1, 682.5],                  // its west sidewalk (w1450813218) from where it meets the deck
   w1047515161: [792.5, 735.2],                             // the east sidewalk's top (w637321696)
+  w838446237: [1507, 1380.4],                              // Baker St: the bank falls away beside the NB exit (downtown's run)
   w115789929: [1742, 1698.9],                              // Ellis St, over the ramp below its bank
   w38978515: [546, -2660],                                 // Peachtree St over I-85, at the north edge
 };
-// Where bridges meet in the air: [x, z, height]. Ellis St crosses on a deck over the Connector, and West Peachtree St runs
-// on south of its bridge on one (lidar 2018/19). The NB entry flyover from Williams St comes down on its ramp there, on the
-// rim of the trench. Edgewood Ave crosses the BeltLine on two in a row. (Baker St and Piedmont Ave: AREA_DECKS.)
-const DECK_AT = [[1629.5, 1756.5, 21.7], [715.6, 620.6, 15.8], [467.1, -2770.3, -10.3], [2909, 2251.3, 30.2]];
+// Where bridges meet in the air: [x, z, height]. Baker St, Piedmont Ave and Ellis St cross on decks over the Connector,
+// and West Peachtree St runs on south of its bridge on one (lidar 2018/19). The NB entry flyover from Williams St comes
+// down on its ramp there, on the rim of the trench. Edgewood Ave crosses the BeltLine on two in a row. (The first run
+// lays Baker St and Piedmont Ave on AREA_DECKS; downtown's run still builds their bridges, whose ends its streets and
+// walks at the seam stand on.)
+const DECK_AT = [[1407.6, 1378, 15.9], [1474, 1379, 14.6], [1629.5, 1756.5, 21.7], [715.6, 620.6, 15.8], [467.1, -2770.3, -10.3], [2909, 2251.3, 30.2]];
 // Wide decks over a motorway that OSM maps as an outline (man_made=bridge) with the motorway a tunnel under it, which the
 // first run's data has only as the streets on top (bake.py keeps the motorway open). One deck each: the streets, ramps and
 // walks on it ride it, the motorway and its ramps run on underneath. Piedmont Ave and Baker St cross the Connector on one,
@@ -1171,12 +1174,14 @@ export async function init(ctx) {
   };
   const deckSrc = new Set(), fbSrc = new Set(), approachRide = new Set();
   const HW = RD.filter((r) => NEVER_LIFT.has(r.kind));
-  // OSM's wide decks (AREA_DECKS), in the first run: one plane, cut at downtown's edge so each side draws its own part.
+  // OSM's wide decks (AREA_DECKS), in the first run: one plane, cut near downtown's edge so each side draws its own part.
   // Every street, ramp and walk with a point on it rides it (where it leaves, the ground takes over); the motorways
   // and their ramps run on underneath. The streets' own bridges on it get no deck of their own. (The far part's id has no
-  // colon: the region's swap finds the collision it replaces by `ground:<kind>:<id>:`.)
+  // colon: the region's swap finds the collision it replaces by `ground:<kind>:<id>:`.) The near part starts 3.5 m inside
+  // downtown: its lidar deck stops up to 3 m short of its edge (Piedmont Ave's west sidewalk), where the first run's
+  // bridges used to carry on over the strip.
   if (!REG) for (const A of AREA_DECKS) {
-    const [x, z, y, gx, gz] = A.top, g = Math.hypot(gx, gz), X = RECTS[0][2], src = new Set();
+    const [x, z, y, gx, gz] = A.top, g = Math.hypot(gx, gz), X = RECTS[0][2] - 3.5, src = new Set();
     for (const r of RD) if (!r.tunnel && !NEVER_LIFT.has(r.kind) && !ctx.suppress.has(r.id)) for (let i = 0; i < r.pts.length; i += 2) if (inRing(r.pts[i], r.pts[i + 1], A.ring)) { src.add(r.id); deckSrc.add(r.id); break; }
     for (const [a, c, id] of [[1, -X, A.id], [-1, X, `${A.id}_w`]]) {
       const ring = clipHalf(A.ring, a, 0, c);
@@ -1490,8 +1495,10 @@ export async function init(ctx) {
     }
     return (d.panels = out);
   };
-  // Lawn strips on a lid (both sides of the road, in the deck's own frame) as rings.
+  // Lawn strips on a lid (both sides of the road, in the deck's own frame) as rings. An area deck's are its plots as
+  // mapped (Folk Art Park's on the Piedmont Ave deck), those wholly on it; its walks are drawn over them.
   const lawnRings = (d) => {
+    if (d.area) return W.areas.filter(({ kind, ring: q }) => kind === 'grass' && q.every((v, i) => i & 1 || inRing(v, q[i + 1], d.ring))).map((a) => a.ring);
     if (!d.lawn) return [];
     const { t0, t1, s0, s1 } = d.lawn, ex = -d.dz, ez = d.dx, out = [];
     for (const sg of [1, -1]) {
@@ -3959,8 +3966,18 @@ export async function init(ctx) {
       const st = styles.get(r);
       if (st?.vehicle && !r.low && !r.tunnel) for (const o of resample(r.pts, 15)) if (!o.corner && DK.on(o.x, o.z)) bents.push([o.x, o.z, o.tx, o.tz, st.hw + 2]);
     }
-    // (decks.js asks with the line and its heights; a car within 1 m of the line counts, so the lanes' cover has no gaps)
-    if (ctx.trafficRows) DK.lane((ax, az, bx, bz, y0, y1) => ctx.trafficRows.hits(ax, az, bx, bz, 1, y0, y1));
+    // (decks.js asks with the line and its heights; a car within 1 m of the line counts, so the lanes' cover has no gaps.
+    // A two-lane ramp has one traffic row, so the motorways' own pavement counts too, sampled every metre of the line.)
+    const paved = RD.filter((r) => r.kind.startsWith('motorway') && !r.bridge).map((r) => ({ r, bb: bbox(r.pts), w: r.width / 2 + 0.5 }));
+    const onPaved = (ax, az, bx, bz) => {
+      const n = Math.ceil(Math.hypot(bx - ax, bz - az)) + 1;
+      for (const { r, bb, w } of paved) {
+        if (Math.max(ax, bx) < bb[0] - w || Math.min(ax, bx) > bb[2] + w || Math.max(az, bz) < bb[1] - w || Math.min(az, bz) > bb[3] + w) continue;
+        for (let k = 0; k <= n; k++) if (distToLine(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, r.pts) < w) return true;
+      }
+      return false;
+    };
+    DK.lane((ax, az, bx, bz, y0, y1) => onPaved(ax, az, bx, bz) || !!ctx.trafficRows?.hits(ax, az, bx, bz, 1, y0, y1));
     const mw = RD.filter((r) => NEVER_LIFT.has(r.kind) && !r.bridge && !r.tunnel);
     const clear = (x, z) => { if (mw.some((r) => distToLine(x, z, r.pts) < r.width / 2 + (r.kind === 'motorway' ? 3 : 1.2))) return false; storey = 1; const d = nearVeh(x, z)?.d ?? 9; storey = 0; return d > 1.2 && !RAILS.some((r) => distToLine(x, z, r.pts) < 3); };
     const crosses = (x, z, ux, uz, d) => { const n = nearVeh(x, z), q = n?.q; return !!q && n.d < 3 && (d < 2.2 || !!deckAt(x + uz * 1.5, z - ux * 1.5)) && (n.d < -0.5 || Math.abs((q[2] - q[0]) * ux + (q[3] - q[1]) * uz) < 0.8 * Math.hypot(q[2] - q[0], q[3] - q[1])); };
