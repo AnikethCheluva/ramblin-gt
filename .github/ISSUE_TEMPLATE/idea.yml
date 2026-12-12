@@ -1,0 +1,14 @@
+name: Idea
+description: A new place, minigame or feature
+labels: [idea]
+body:
+  - type: textarea
+    attributes:
+      label: The idea
+      description: What it is and why it would make the game better.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Anything to go on
+      description: Where on the map, how it would play, links to what the real place looks like.
