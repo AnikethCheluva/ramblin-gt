@@ -154,14 +154,27 @@ const DECK_FROM = {
   w38976081: [779, 684.1, 776.8, 699.9, 776.3, 732.3],   // Spring St NW (w247954172)
   w636114863: [770.2, 677, 770.1, 682.5],                  // its west sidewalk (w1450813218) from where it meets the deck
   w1047515161: [792.5, 735.2],                             // the east sidewalk's top (w637321696)
-  w838446237: [1507, 1380.4],                              // Baker St: the bank falls away beside the NB exit
   w115789929: [1742, 1698.9],                              // Ellis St, over the ramp below its bank
   w38978515: [546, -2660],                                 // Peachtree St over I-85, at the north edge
 };
-// Where bridges meet in the air: [x, z, height]. Baker St, Piedmont Ave and Ellis St cross on decks over the Connector,
-// and West Peachtree St runs on south of its bridge on one (lidar 2018/19). The NB entry flyover from Williams St comes
-// down on its ramp there, on the rim of the trench. Edgewood Ave crosses the BeltLine on two in a row.
-const DECK_AT = [[1407.6, 1378, 15.9], [1474, 1379, 14.6], [1629.5, 1756.5, 21.7], [715.6, 620.6, 15.8], [467.1, -2770.3, -10.3], [2909, 2251.3, 30.2]];
+// Where bridges meet in the air: [x, z, height]. Ellis St crosses on a deck over the Connector, and West Peachtree St runs
+// on south of its bridge on one (lidar 2018/19). The NB entry flyover from Williams St comes down on its ramp there, on the
+// rim of the trench. Edgewood Ave crosses the BeltLine on two in a row. (Baker St and Piedmont Ave: AREA_DECKS.)
+const DECK_AT = [[1629.5, 1756.5, 21.7], [715.6, 620.6, 15.8], [467.1, -2770.3, -10.3], [2909, 2251.3, 30.2]];
+// Wide decks over a motorway that OSM maps as an outline (man_made=bridge) with the motorway a tunnel under it, which the
+// first run's data has only as the streets on top (bake.py keeps the motorway open). One deck each: the streets, ramps and
+// walks on it ride it, the motorway and its ramps run on underneath. Piedmont Ave and Baker St cross the Connector on one,
+// 140 m along it, with the two slip roads between them and Folk Art Park's plots on its corners (w953207661, in metres; it
+// runs on with Piedmont Ave north to z 1288 and with Baker St east to x 1507, where the ground comes up to it: the terrain
+// has the cut's slope under both). top: [x, z, y there, dy/dx, dy/dz], a plane through downtown's survey of the deck (USGS
+// 3DEP lidar 2018/19, x 1370..1400: rms 0.10 m), the streets' heights where they crossed it, and the end at x 1507.
+const AREA_DECKS = [{
+  id: 'w953207661', top: [1430, 1370, 15.355, -0.02038, 0.01342],
+  ring: [1397.3, 1298.9, 1397.5, 1288, 1414, 1288, 1414, 1313.9, 1419.6, 1318.9, 1478.5, 1371.3, 1507, 1372.3, 1507, 1388.4, 1503.2, 1394,
+    1499, 1398.8, 1488.1, 1411, 1478.5, 1421.8, 1451.7, 1397.2, 1440.3, 1409.5, 1423.3, 1427.7, 1419.5, 1431.8, 1406.4, 1418.6,
+    1398, 1410.1, 1376.8, 1385.9, 1369.3, 1377.6, 1360.2, 1366.9, 1364.7, 1362.1, 1379, 1346.7, 1387.7, 1337.3, 1373.9, 1324,
+    1383.4, 1313.9, 1393.4, 1303],
+}];
 // p with the DECK_FROM points of way id joined at the end nearest them.
 const deckFrom = (id, p) => {
   const q = DECK_FROM[id];
@@ -1158,9 +1171,22 @@ export async function init(ctx) {
   };
   const deckSrc = new Set(), fbSrc = new Set(), approachRide = new Set();
   const HW = RD.filter((r) => NEVER_LIFT.has(r.kind));
+  // OSM's wide decks (AREA_DECKS), in the first run: one plane, cut at downtown's edge so each side draws its own part.
+  // Every street, ramp and walk with a point on it rides it (where it leaves, the ground takes over); the motorways
+  // and their ramps run on underneath. The streets' own bridges on it get no deck of their own. (The far part's id has no
+  // colon: the region's swap finds the collision it replaces by `ground:<kind>:<id>:`.)
+  if (!REG) for (const A of AREA_DECKS) {
+    const [x, z, y, gx, gz] = A.top, g = Math.hypot(gx, gz), X = RECTS[0][2], src = new Set();
+    for (const r of RD) if (!r.tunnel && !NEVER_LIFT.has(r.kind) && !ctx.suppress.has(r.id)) for (let i = 0; i < r.pts.length; i += 2) if (inRing(r.pts[i], r.pts[i + 1], A.ring)) { src.add(r.id); deckSrc.add(r.id); break; }
+    for (const [a, c, id] of [[1, -X, A.id], [-1, X, `${A.id}_w`]]) {
+      const ring = clipHalf(A.ring, a, 0, c);
+      if (ring.length >= 6) addDeck({ id, kind: 'bridge', area: true, ring, cx: x, cz: z, dx: gx / g, dz: gz / g, h0: y, g, t0: -1e3, t1: 1e3, src, lawn: null, east: false, veh: true, layer: 1 });
+    }
+  }
   for (const r of [...RD, ...RAILS].filter((r) => r.bridge && !r.tunnel && bridgeIn(r) && !ctx.suppress.has(r.id)).sort((a, b) => b.width - a.width)) {
     if (due()) await ctx.rest();
     if (heldWalks.has(r.id)) { fbSrc.add(r.id); deckSrc.add(r.id); continue; }
+    if (decks.some((d) => d.area && d.src.has(r.id))) continue;
     const dy = !REG && DECK_Y.get(r.id);
     if (insideAnyDeck(r) && !DECK_HOST[r.id] && !dy && !FORK[r.id]) continue;
     const p = r.pts, n = p.length / 2;
@@ -3697,7 +3723,7 @@ export async function init(ctx) {
   if (due()) await ctx.rest();
   // East side: the walks, cycle tracks and stairs that reach a deck's edge at its height too (its streets meet their
   // bridges on slopes, and walks leave them anywhere along the way), and no parapet where there is no drop behind it.
-  const EASTSIDE = REG?.key === 'eastside', walkThrough = EASTSIDE ? through(RD.filter((r) => !r.tunnel && !r.bridge && RANK[r.kind] === undefined && r.footway !== 'crossing').map((r) => ({ r, bb: bbox(r.pts) }))) : () => false;
+  const EASTSIDE = REG?.key === 'eastside', walkThrough = EASTSIDE || decks.some((d) => d.area) ? through(RD.filter((r) => !r.tunnel && !r.bridge && RANK[r.kind] === undefined && r.footway !== 'crossing').map((r) => ({ r, bb: bbox(r.pts) }))) : () => false;
   const roadThrough = through(joins), crossThrough = through(joins.filter(({ r }) => r.footway === 'crossing'));
   // the streets that end on deck d's road: they come up to it, however low the bank is (Randolph St and Corley St at Highland Ave)
   const onto = (d) => through(d.fb || d.plank || !d.line ? [] : joins.filter(({ r: { kind, bridge, pts: p } }) => !bridge && RANK[kind] !== undefined && !NEVER_LIFT.has(kind)
@@ -3765,15 +3791,19 @@ export async function init(ctx) {
       // bridge mapped beside its road). ponytail: tests the edge midpoint only; partial overlaps keep the wall.
       // Footbridge pieces test every 0.25 m instead (below), and also rail the ends they extend past a bend (the outer
       // corner's nub), so a chain's bends stay open inside and closed outside.
-      const ox = (ax + bx) / 2 - nx * 0.6, oz = (az + bz) / 2 - nz * 0.6, along = Math.abs(ex * d.dx + ez * d.dz) > 0.64;
+      const ox = (ax + bx) / 2 - nx * 0.6, oz = (az + bz) / 2 - nz * 0.6, along = d.area || Math.abs(ex * d.dx + ez * d.dz) > 0.64;
       const joint = d.ends && !along && d.ends[((ax + bx) / 2 - d.cx) * d.dx + ((az + bz) / 2 - d.cz) * d.dz < (d.t0 + d.t1) / 2 ? 0 : 1] > 0;
       const beyond = (x, z) => (deckGrid.get(cellAt(x, z, DG)) || []).some((e) => e !== d && !e.side && x >= e.bb[0] && x <= e.bb[2] && z >= e.bb[1] && z <= e.bb[3] && inRing(x, z, e.ring) && Math.abs(deckH(e, x, z) - deckH(d, x, z)) < 0.6);
       const para = d.fb ? along || joint : along && !d.open && (d.plank || !beyond(ox, oz));   // (open: the landmark there builds the ends)
       // The plaza lid's faces beyond the real deck's ends (where it is only stretched over the banks to the rims) reach
       // down to the ground when it is within 5 m, so no slot of daylight shows under them; built in <= 2 m pieces.
-      const nPc = d.plaza ? Math.max(1, Math.ceil(L / 2)) : 1;
+      // An area deck's faces are its abutments where the ground rises away from it (the cut's banks): down to the ground.
+      // Over the trench floor (its portals, the median) and where another deck carries on (the cut at downtown's edge)
+      // they stay a fascia.
+      const nPc = d.plaza || d.area ? Math.max(1, Math.ceil(L / 2)) : 1, wall = d.area && !beyond(ox, oz);
       const lowE = (x, z) => {
         const y = low(x, z);
+        if (wall) { const g = H(x, z); return H(x - nx * 3, z - nz * 3) > g + 1 ? Math.min(y, g - 0.3) : y; }
         if (!d.plaza || (x > PLAZA.x0 - 1 && x < PLAZA.x1 + 1)) return y;
         const g = H(x, z) - 0.3;
         return g < y && g > y - 5 ? g : y;
@@ -3843,7 +3873,7 @@ export async function init(ctx) {
         const drop = DECK_HOST[d.id] && [0, 0.5, 1].some((a) => { const x = x0 + (x1 - x0) * a, z = z0 + (z1 - z0) * a; return h(x, z) - H(x - nx, z - nz) > 1.2; });
         {
           const hh = Math.max(h(x0, z0), h(x1, z1));
-          if (EASTSIDE && ([0, 0.5, 1].every((a) => { const x = x0 + (x1 - x0) * a, z = z0 + (z1 - z0) * a; return h(x, z) - H(x - nx, z - nz) < 0.6; })
+          if ((EASTSIDE || d.area) && ([0, 0.5, 1].every((a) => { const x = x0 + (x1 - x0) * a, z = z0 + (z1 - z0) * a; return h(x, z) - H(x - nx, z - nz) < 0.6; })
             || beyond((x0 + x1) / 2 - nx * 0.6, (z0 + z1) / 2 - nz * 0.6)
             || walkThrough(x0, z0, hh) || walkThrough((x0 + x1) / 2, (z0 + z1) / 2, hh) || walkThrough(x1, z1, hh))) continue;
           if (d.plank) {   // open where another plank runs on beside it, or a ramp on the ground
@@ -3929,7 +3959,8 @@ export async function init(ctx) {
       const st = styles.get(r);
       if (st?.vehicle && !r.low && !r.tunnel) for (const o of resample(r.pts, 15)) if (!o.corner && DK.on(o.x, o.z)) bents.push([o.x, o.z, o.tx, o.tz, st.hw + 2]);
     }
-    if (ctx.trafficRows) DK.lane(ctx.trafficRows.hits);
+    // (decks.js asks with the line and its heights; a car within 1 m of the line counts, so the lanes' cover has no gaps)
+    if (ctx.trafficRows) DK.lane((ax, az, bx, bz, y0, y1) => ctx.trafficRows.hits(ax, az, bx, bz, 1, y0, y1));
     const mw = RD.filter((r) => NEVER_LIFT.has(r.kind) && !r.bridge && !r.tunnel);
     const clear = (x, z) => { if (mw.some((r) => distToLine(x, z, r.pts) < r.width / 2 + (r.kind === 'motorway' ? 3 : 1.2))) return false; storey = 1; const d = nearVeh(x, z)?.d ?? 9; storey = 0; return d > 1.2 && !RAILS.some((r) => distToLine(x, z, r.pts) < 3); };
     const crosses = (x, z, ux, uz, d) => { const n = nearVeh(x, z), q = n?.q; return !!q && n.d < 3 && (d < 2.2 || !!deckAt(x + uz * 1.5, z - ux * 1.5)) && (n.d < -0.5 || Math.abs((q[2] - q[0]) * ux + (q[3] - q[1]) * uz) < 0.8 * Math.hypot(q[2] - q[0], q[3] - q[1])); };
