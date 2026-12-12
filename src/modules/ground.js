@@ -1178,8 +1178,8 @@ export async function init(ctx) {
   // Every street, ramp and walk with a point on it rides it (where it leaves, the ground takes over); the motorways
   // and their ramps run on underneath. The streets' own bridges on it get no deck of their own. (The far part's id has no
   // colon: the region's swap finds the collision it replaces by `ground:<kind>:<id>:`.) The near part starts 3.5 m inside
-  // downtown: its lidar deck stops up to 3 m short of its edge (Piedmont Ave's west sidewalk), where the first run's
-  // bridges used to carry on over the strip.
+  // downtown, so Piedmont Ave's west sidewalk is the same paving as its east one; downtown's lidar deck runs on under it
+  // to its edge (decks.js makeDecks, seam).
   if (!REG) for (const A of AREA_DECKS) {
     const [x, z, y, gx, gz] = A.top, g = Math.hypot(gx, gz), X = RECTS[0][2] - 3.5, src = new Set();
     for (const r of RD) if (!r.tunnel && !NEVER_LIFT.has(r.kind) && !ctx.suppress.has(r.id)) for (let i = 0; i < r.pts.length; i += 2) if (inRing(r.pts[i], r.pts[i + 1], A.ring)) { src.add(r.id); deckSrc.add(r.id); break; }
@@ -3157,7 +3157,10 @@ export async function init(ctx) {
     // The 5 m grid creases between the rows: a street's piece goes up by what still stands over it there.
     // (along the top of a wall the grid lets the outer lane hang down its face: no more than 15 in 100 below the middle)
     if (tight) rows.forEach((R, k) => { const m = H(S[k].x, S[k].z) + st.lift; if (!ons[k]) for (const q of R.v) if (q[1] < m - 1) q[1] = m - 0.15 * Math.hypot(q[0] - S[k].x, q[2] - S[k].z); });
-    const up = tight ? rows.map((R) => R.v.map(() => 0)) : null;
+    // (a motorway too, by up to 0.4 m: its 5 m grid is levelled under the lanes, but a corner past the shoulder still
+    // tilts the triangles that reach onto it, and grass showed through the shoulders by the Piedmont Ave deck)
+    const fit = tight || (NEVER_LIFT.has(r.kind) && !r.bridge), eMax = tight ? 2 : 0.4;
+    const up = fit ? rows.map((R) => R.v.map(() => 0)) : null;
     if (up) for (let k = 0; k + 1 < rows.length; k++) {
       const A = rows[k].v, B = rows[k + 1].v;
       if (!rows[k].inside || !rows[k + 1].inside) continue;
@@ -3167,7 +3170,7 @@ export async function init(ctx) {
           const C = [[k, q, (1 - f) * (1 - g)], [k, q + 1, (1 - f) * g], [k + 1, q, f * (1 - g)], [k + 1, q + 1, f * g]];
           const turn = WEST ? Math.abs(A[q][1] + B[q + 1][1] - A[q + 1][1] - B[q][1]) * Math.max(Math.min(f * (1 - g), g * (1 - f)), Math.min(f * g, (1 - f) * (1 - g))) * Math.max(0, Math.min(1, (S[k].x - RECT[0]) / 4)) : 0;   // a turned piece is two triangles, as much as this below what at() says (not at the edge: the campus' piece does not go up with it)
           const e = H(at(0), at(2)) + 0.02 + turn - C.reduce((t, [a, b, w]) => t + w * up[a][b], at(1));   // what is still missing here
-          if (e > 0 && e < 2) for (const [a, b, w] of C) up[a][b] += (e * w) / ((1 - 2 * f * (1 - f)) * (1 - 2 * g * (1 - g)));   // each corner by its share
+          if (e > 0 && e < eMax) for (const [a, b, w] of C) up[a][b] += (e * w) / ((1 - 2 * f * (1 - f)) * (1 - 2 * g * (1 - g)));   // each corner by its share
         }
       }
     }
@@ -3966,18 +3969,8 @@ export async function init(ctx) {
       const st = styles.get(r);
       if (st?.vehicle && !r.low && !r.tunnel) for (const o of resample(r.pts, 15)) if (!o.corner && DK.on(o.x, o.z)) bents.push([o.x, o.z, o.tx, o.tz, st.hw + 2]);
     }
-    // (decks.js asks with the line and its heights; a car within 1 m of the line counts, so the lanes' cover has no gaps.
-    // A two-lane ramp has one traffic row, so the motorways' own pavement counts too, sampled every metre of the line.)
-    const paved = RD.filter((r) => r.kind.startsWith('motorway') && !r.bridge).map((r) => ({ r, bb: bbox(r.pts), w: r.width / 2 + 0.5 }));
-    const onPaved = (ax, az, bx, bz) => {
-      const n = Math.ceil(Math.hypot(bx - ax, bz - az)) + 1;
-      for (const { r, bb, w } of paved) {
-        if (Math.max(ax, bx) < bb[0] - w || Math.min(ax, bx) > bb[2] + w || Math.max(az, bz) < bb[1] - w || Math.min(az, bz) > bb[3] + w) continue;
-        for (let k = 0; k <= n; k++) if (distToLine(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, r.pts) < w) return true;
-      }
-      return false;
-    };
-    DK.lane((ax, az, bx, bz, y0, y1) => onPaved(ax, az, bx, bz) || !!ctx.trafficRows?.hits(ax, az, bx, bz, 1, y0, y1));
+    // (decks.js asks with the line and its heights; a car within 1 m of the line counts, so the lanes' cover has no gaps)
+    if (ctx.trafficRows) DK.lane((ax, az, bx, bz, y0, y1) => ctx.trafficRows.hits(ax, az, bx, bz, 1, y0, y1));
     const mw = RD.filter((r) => NEVER_LIFT.has(r.kind) && !r.bridge && !r.tunnel);
     const clear = (x, z) => { if (mw.some((r) => distToLine(x, z, r.pts) < r.width / 2 + (r.kind === 'motorway' ? 3 : 1.2))) return false; storey = 1; const d = nearVeh(x, z)?.d ?? 9; storey = 0; return d > 1.2 && !RAILS.some((r) => distToLine(x, z, r.pts) < 3); };
     const crosses = (x, z, ux, uz, d) => { const n = nearVeh(x, z), q = n?.q; return !!q && n.d < 3 && (d < 2.2 || !!deckAt(x + uz * 1.5, z - ux * 1.5)) && (n.d < -0.5 || Math.abs((q[2] - q[0]) * ux + (q[3] - q[1]) * uz) < 0.8 * Math.hypot(q[2] - q[0], q[3] - q[1])); };
@@ -4099,7 +4092,7 @@ export async function init(ctx) {
     // and PLAZA (real deck ends x0 / x1, edges s0 / s1 and the bands, s metres to the right of (dx, dz): north, since
     // the street runs west); cut: the line [ax, az, bx, bz] along the back of Williams St's west sidewalk where the north
     // lawn and terraces end (null if unknown). host: the road deck a sidewalk deck is part of (null for the rest).
-    decks: decks.filter((d) => !d.fb).map((d) => ({ id: d.id, plank: d.plank && { line: d.line, hw: d.hw + 2.6, solid: d.fill }, dt: d.dt, kind: d.kind, ring: d.ring, dx: d.dx, dz: d.dz, heightAt: (x, z) => deckH(d, x, z), host: d.host || null,
+    decks: decks.filter((d) => !d.fb).map((d) => ({ id: d.id, area: !!d.area, plank: d.plank && { line: d.line, hw: d.hw + 2.6, solid: d.fill }, dt: d.dt, kind: d.kind, ring: d.ring, dx: d.dx, dz: d.dz, heightAt: (x, z) => deckH(d, x, z), host: d.host || null,
       plaza: d.plaza ? { cx: d.cx, cz: d.cz, dx: d.dx, dz: d.dz, ...PLAZA, cut: PLAZA_CUT } : null })),
     stats: {
       ms: { paint: +(tPaint - t0).toFixed(0), terrain: +(tTerrain - tPaint).toFixed(0), roads: +(tRoads - tTerrain).toFixed(0), total: +(performance.now() - t0).toFixed(0) },

@@ -83,7 +83,7 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
     const mods = R.landmarks.map((L) => L.load().then((mod) => ({ key: L.key, mod }), (e) => { ctx.report(`landmark ${L.key} import`, e); return null; }));
     // The same module objects main.js loaded: no second download.
     const [world, ground, buildings, trees, first, ...lms] = await Promise.all([
-      loadRegion('./' + R.file, ctx.terrain, makeDecks, rest), import('../modules/ground.js'), import('../modules/buildings.js'), ctx.trees, R.first?.(), ...mods]);
+      loadRegion('./' + R.file, ctx.terrain, (d, T) => makeDecks(d, T, ctx.ground.decks), rest), import('../modules/ground.js'), import('../modules/buildings.js'), ctx.trees, R.first?.(), ...mods]);
     mark('decoded');
     await rest();
     const W = ctx.world;

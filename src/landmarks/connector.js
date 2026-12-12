@@ -156,6 +156,8 @@ export async function build(ctx) {
     }
     return false;
   };
+  // (x, z) on the paved width of a way other than self, level with a stretch of it (past either end does not count).
+  const onPavement = (self, x, z) => waysAt(x, z).some((w) => { const q = w !== self && near(w, x, z); return q && q.d < w.hw + padOf(w) && q.s > 0.5 && q.s < w.len - 0.5; });
   const inZone = (x, z, self, slack = 0) => waysAt(x, z).some((r) => r !== self && close(r, x, z, r.e - slack));
 
   // ---------------------------------------------------------------- obstacles: building footprints and street ribbons
@@ -497,7 +499,9 @@ export async function build(ctx) {
     // 5-sample minimum, so the face never moves back behind its own toe (that left the slope in front of the wall).
     const omin = run.map((q, i) => { let t = Infinity; for (let j = Math.max(0, i - 2); j <= Math.min(run.length - 1, i + 2); j++) t = Math.min(t, run[j].o); return t; });
     const om = run.map((q, i) => { let t = 0, k = 0; for (let j = Math.max(0, i - 2); j <= Math.min(run.length - 1, i + 2); j++) { t += omin[j]; k++; } return t / k; });
-    run.forEach((q, i) => { if (!q.between) { q.x = q.cx + q.nx * om[i]; q.z = q.cz + q.nz * om[i]; } });
+    // (but its barrier's foot not onto another carriageway's pavement, level with it: where a ramp merges into the main
+    // line, the NB link under the Piedmont Ave deck, its outer wall's face stood across the main line's lanes; it steps back)
+    run.forEach((q, i) => { let o = om[i]; while (o < om[i] + 4 && onPavement(r, q.cx + q.nx * (o - 0.62), q.cz + q.nz * (o - 0.62))) o += 0.25; if (!q.between) { q.x = q.cx + q.nx * o; q.z = q.cz + q.nz * o; } });
     // where a bridge's walk deck runs on over the coping (North Ave's north walk at its east rim), keep the coping and
     // its top strip just under the deck, so no block of wall stands on the sidewalk (a sample's quads reach its
     // neighbours, so the whole of both segments counts)
@@ -895,8 +899,18 @@ export async function build(ctx) {
     const D = Math.hypot(cb.x - ca.x, cb.z - ca.z), ux = (cb.x - ca.x) / D, uz = (cb.z - ca.z) / D;
     const gap = D - a.r.hw - b.r.hw;
     if (gap < 0.8 || gap > 45) continue;
-    const off = a.r.hw + gap / 2, mx = ca.x + ux * off, mz = ca.z + uz * off;
-    const len = Math.max(a.s1 - a.s0, b.s1 - b.s0) + 1.5, yaw = Math.atan2(ca.tz, ca.tx);
+    const off = a.r.hw + gap / 2;
+    let mx = ca.x + ux * off, mz = ca.z + uz * off;
+    const len0 = Math.max(a.s1 - a.s0, b.s1 - b.s0) + 1.5, yaw = Math.atan2(ca.tz, ca.tx);
+    // The two carriageways need not run parallel under a long deck: the pier's ends come in until they stay 0.3 m off
+    // every paved width (a box drawn on the median's middle line ran onto the NB shoulder under the Piedmont Ave deck).
+    const paved = (t) => waysAt(mx + ca.tx * t, mz + ca.tz * t).some((w) => close(w, mx + ca.tx * t, mz + ca.tz * t, w.hw + padOf(w) + 0.9));
+    let t0 = -len0 / 2, t1 = len0 / 2;
+    while (t0 < t1 && paved(t0)) t0 += 0.5;
+    while (t1 > t0 && paved(t1)) t1 -= 0.5;
+    const len = t1 - t0;
+    if (len < 3) continue;
+    mx += ca.tx * (t0 + t1) / 2; mz += ca.tz * (t0 + t1) / 2;
     const yb = Math.min(H(mx, mz), H(ca.x, ca.z)) - 0.8, yt = a.d.heightAt(mx, mz) - 1.24;
     if (yt - yb < 2 || hits(mx - ca.tx * len / 2, mz - ca.tz * len / 2, mx + ca.tx * len / 2, mz + ca.tz * len / 2, 0.6, yb, yt)) continue;
     box(G, mx, mz, len / 2, 0.6, yb, yt, yaw, col.pier, [WALL, 0, yt]);
