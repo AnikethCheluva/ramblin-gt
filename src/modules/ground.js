@@ -976,7 +976,8 @@ export async function init(ctx) {
   // Connector, so grass banks stood on its shoulders: every 5 m triangle its pavement touches goes down to the lanes'
   // level there (where two claim a corner the higher has it: the Connector's two sides stand apart), as levelBeds() does
   // for the surveyed part. connector.js walls what then stands beside them.
-  if (!REG) (await import('../regions/level.js')).levelArea(T, W.roads, nearArea, distToLine, NEVER_LIFT, RANK);
+  const LV = await import('../regions/level.js');   // (kept out of the boot bundle)
+  if (!REG) LV.levelArea(T, W.roads, nearArea, distToLine, NEVER_LIFT, RANK);
 
   // A way whose last metre turns back on itself (West Peachtree St at Simpson St) loses the point it turns at.
   for (const r of RD) for (const [a, b, c] of [[0, 2, 4], [r.pts.length - 2, r.pts.length - 4, r.pts.length - 6]]) {
@@ -2971,6 +2972,7 @@ export async function init(ctx) {
     return out;
   }
   let tYield = performance.now();
+  const flats = [];   // the carriageways' rows laid flat (level.js flat), and their lift: the ground goes under them
   for (const r of drawn) {
     if (due()) await ctx.rest();
     const st = styles.get(r);
@@ -3085,7 +3087,7 @@ export async function init(ctx) {
     const near = lift && (zebra || (st.vehicle && st.rank > 1)) && !r.low ? bridgeEnds.filter((q) => distToLine(q[0], q[1], P) < 45) : [];
     const ridden = (o, x, z, g) => {
       let m = g;
-      if (bedded) return g;   // has the bridge's height already
+      if (bedded || DK?.on(x, z)) return g;   // has the bridge's height already (or lies on one of downtown's decks)
       for (const [ex, ez, y0, tx, tz, w, fall] of near) {
         const dx = x - ex, dz = z - ez, a = dx * tx + dz * tz, y = y0 + fall * Math.max(0, a), l = Math.abs(dx * tz - dz * tx);
         if (a > -12 && a < 25 && l < w + 15 && y < g + 5) m = Math.max(m, g + (y - g) * (Math.abs(zebra ? o.tx * tz - o.tz * tx : o.tx * tx + o.tz * tz) > 0.6 ? 1 : Math.max(0, Math.min(1, 3 - y + g))) * Math.min(1, (25 - a) / 16) * Math.min(1, (w + 15 - l) / 14));
@@ -3116,7 +3118,7 @@ export async function init(ctx) {
     // line, never under the ground: a sag inside those 9 m (the carved grid column under Williams St at 6th St) is
     // bridged instead of followed.
     const endH = (k, u) => { const E = S[S[k].s < L / 2 ? 0 : S.length - 1]; return H(E.x - E.tz * u, E.z + E.tx * u); };
-    const yAt = (k, x, z, u = 0) => { const g = H(x, z); if (bedded) return laneAt(r.id, x, z, g); if (!level) return g; const w = lvW(S[k]), y = w * LY[k] + (1 - w) * Math.max(g, endH(k, u)); return Math.max(g, WEST ? Math.min(y, H(RECT[0], z) + (x - RECT[0]) * 0.3) : y); };   // (at the east side's edge it starts at the ground's height, as the campus has it)
+    const yAt = (k, x, z, u = 0) => { const g = H(x, z); if (bedded) return laneAt(r.id, x, z, g); if (!level || DK?.on(x, z)) return g; const w = lvW(S[k]), y = w * LY[k] + (1 - w) * Math.max(g, endH(k, u)); return Math.max(g, WEST ? Math.min(y, H(RECT[0], z) + (x - RECT[0]) * 0.3) : y); };   // (at the east side's edge it starts at the ground's height, as the campus has it)
     let rows = S.map((o, k) => {
       if (DK && !storey) over = zebra ? onMiddle(o.x, o.z) : DK.on(o.x, o.z) ? (NEVER_LIFT.has(r.kind) && !r.onDeck && DK.over(o.x, o.z) - DK.low(o.x, o.z) > 3 ? DK.low : DK.over) : joinY;
       const bk = overBulge ? bump(k) : 0, sd = sds ? sds[k] : 1, xl = lift ? xLift(o.s) : 0;
@@ -3185,6 +3187,7 @@ export async function init(ctx) {
     // (it comes and goes by 1 in 12)
     if (up) for (const d of [1, -1]) for (let k = d > 0 ? 1 : up.length - 2; k >= 0 && k < up.length; k += d) up[k].forEach((e, q) => { up[k][q] = Math.max(e, up[k - d][q] - Math.abs(S[k].s - S[k - d].s) / 12); });
     up?.forEach((U, k) => U.forEach((e, q) => { rows[k].v[q][1] += e; }));
+    if (st.vehicle && !steps && !zebra) flats.push([LV.flat(rows, S, prof, ons, NEVER_LIFT.has(r.kind) ? null : (x, z) => LV.gap(vehicles[storey].get(cellAt(x, z, VC)), r, x, z), bedded && !nearArea(S[0].x, S[0].z) ? 0.08 : 0.03), st.lift]);
     over = null;
     if (tight || level) for (let k = 0; k < S.length - 1; k++) {
       const a = S[k], b = S[k + 1];
@@ -3676,6 +3679,7 @@ export async function init(ctx) {
     storey = 0;
   }
   if (REG) batches.delete(-1);
+  LV.under(T, flats.splice(0), tiles, LEVELS, freeAfterUpload);
   if (due()) await ctx.rest();
   const ribbon = await ribbonHeights([...batches.values()], wideB, ctx);
   // Feet and wheels stand on the drawn ribbons, not on the terrain 4-10 cm under them, and on the landmarks' paving
