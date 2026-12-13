@@ -3,8 +3,8 @@
 export default async ({ open, sleep, shot, log }) => {
   const mobile = process.env.MOBILE === '1', tag = mobile ? 'fx_phone' : 'fx_desk';
   const page = await open('play&paintfast&hour=14', mobile ? { mobile: true } : {});
-  // Traffic off as Settings leaves it (npcs.js / highway.js use the layer's visible), before the round
-  await page.ev(`for (const l of ['traffic', 'highway']) { const o = c.layers.get(l); if (o) o.visible = false; } return 1`);
+  // Traffic off as Settings does it (the 'quality' event: npcs.js / highway.js set their layer's visible), before the round
+  await page.ev(`c.quality.traffic = false; c.emit('quality', c.quality); return 1`);
   const layers = () => page.ev(`return ['traffic', 'highway', 'streetcar'].map((l) => { const o = c.layers.get(l); return o ? { v: o.visible, inScene: !!o.parent } : null; })`);
   log('layers before', await layers(), 'hotbar', await page.ev(`return getComputedStyle(document.querySelector('.rb-hotbar')).visibility`));
   await page.ev(`c.paint.start({ opt: 0, seed: 31337 }); return 1`);

@@ -848,10 +848,21 @@ export function create(ctx, { last }) {
 
   // ---------------------------------------------------------------- start, update, end
   const hidden = ['traffic', 'highway', 'stingers', 'streetcar', 'npcs'];   // room for the round's draw calls; no crowd to mistake for jackets
-  // out of the scene for the round, back where they were after it (their own visible is left alone: Settings, or streetcar.js each frame)
+  // hidden for the round (visible: what cells.js and the owners read) and out of the scene (streetcar.js sets its visible every frame);
+  // after it back in, as Settings has Traffic now, the rest as they were
   const putAway = new Map();
-  function hideLayers() { for (const l of hidden) { const o = ctx.layers.get(l); if (o?.parent && !putAway.has(o)) { putAway.set(o, o.parent); o.removeFromParent(); } } }
-  function showLayers() { for (const [o, parent] of putAway) if (!o.parent) parent.add(o); putAway.clear(); }
+  function hideLayers() {
+    for (const l of hidden) {
+      const o = ctx.layers.get(l);
+      if (!o) continue;
+      if (!putAway.has(o)) putAway.set(o, { l, parent: o.parent, visible: o.visible });
+      o.visible = false; o.removeFromParent();
+    }
+  }
+  function showLayers() {
+    for (const [o, w] of putAway) { if (w.parent && !o.parent) w.parent.add(o); o.visible = (w.l === 'traffic' || w.l === 'highway') && ctx.quality?.traffic != null ? ctx.quality.traffic : w.visible; }
+    putAway.clear();
+  }
   // phones: the touch USE button shows only while ctx.interact has something here (ui.js), so the round keeps one item on the player
   const useItem = (id, label, when) => ({ id, label, pos: A.pos, r: 2, when: () => !!O?.on && (ctx.isTouch || input.state.touch) && when(), use() {} });
   const useItems = [useItem('paint:use', 'USE', () => O.mode === 'foot' && O.life === 0 && !!O.useHint), useItem('paint:out', 'OUT', () => O.mode === 'car'), useItem('paint:leave', 'LEAVE', () => O.mode === 'out')];
