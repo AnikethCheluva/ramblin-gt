@@ -51,7 +51,7 @@ export function create(ctx, { last }) {
       tags: 0, dealt: 0, outBy: '', outAt: 0, watch: -1, drawn: [], items: new Map(), owner: new Map(), freeId: R.ID_FREE, opened: new Set(), benches: new Set(),
       balls: [], banners: [], booms: [], feedT: 0, vitT: 0, vitLast: '', stateK: 0, stateT: 0, stepT: 0, botsT: 0, keepT: 0, hudT: 0, pend: new Map(),
       seat: null, veh: null, air: { vx: 0, vy: 0, vz: 0, wing: false }, lastHurt: 0, frozen: null, splatT: 0, landX: 0, landZ: 0, stash: 0,
-      idOf: new Map(), gov: R.governor(), fit: {}, stats: { shots: 0, hits: 0 }, wasHost: !inParty || ctx.party?.isHost,
+      idOf: new Map(), gov: R.governor(), fit: {}, stats: { shots: 0, hits: 0, botShots: [0, 0, 0], botHits: [0, 0, 0], hurtAt: -1 }, wasHost: !inParty || ctx.party?.isHost,
     };
     o.mine = (i) => i === o.me;
     return o;
@@ -200,6 +200,8 @@ export function create(ctx, { last }) {
     if (O.life === 1) { O.grit -= dmg / 10; return; }
     const r = R.hurt(O, dmg * (O.mode === 'car' && O.seat?.k === 'truck' && O.seat.s < 2 ? 0.6 : 1));
     O.lastHurt = O.t;
+    if (by >= 0 && !isHuman(by)) O.stats.botHits[O.W.jackets[by].skill ?? 1]++;
+    if (O.stats.hurtAt < 0) O.stats.hurtAt = O.t;
     if (r.broke) ui.toast('Coat torn!', 1200);
     if (from) hud.edge(Math.atan2(from.x - A.pos.x, -(from.z - A.pos.z)) - A.camYaw);
     if (O.clean <= 0) ko(O.me, by, item);
@@ -219,7 +221,7 @@ export function create(ctx, { last }) {
   }
   function mineKnocked(by, item) {
     const J = O.W.jackets[O.me];
-    O.life = J.life;
+    O.life = J.life; O.reload = null; O.use = null;
     if (O.life === 1) { O.grit = R.GRIT; O.clean = 0; if (O.mode === 'car') leaveVehicle(); ui.banner('SPLATTED', 'Crawl to cover. A squadmate can rinse you.', 2600); return; }
     O.outBy = by >= 0 ? `${nameOf(by)}${isHuman(by) ? '' : ' (bot)'}${item ? ` · ${R.itemName(item)}` : ''}` : 'the Overspray';
     O.outAt = O.t;
@@ -403,13 +405,16 @@ export function create(ctx, { last }) {
     cam.getWorldDirection(dir);
     const o = cam.position, far = 400;
     let t = col.segmentHit(o.x, o.y, o.z, o.x + dir.x * far, o.y + dir.y * far, o.z + dir.z * far) * far;
+    // the range of a jacket at the crosshair or close beside it (a body and a bit, 3.5 % of the range): the arc is lifted for that range,
+    // so a ball aimed a hair off flies past the jacket rather than over its head toward the ground far behind
     for (const i of targetsNear(A.pos, 120)) {
+      if (i === O.me) continue;
       const p = posOf(i);
       if (!p) continue;
       const rx = p.x - o.x, rz = p.z - o.z, along = rx * dir.x + (p.y + 1.1 - o.y) * dir.y + rz * dir.z;
       if (along <= 0 || along >= t) continue;
-      const cx = o.x + dir.x * along - p.x, cz = o.z + dir.z * along - p.z, cy = o.y + dir.y * along - p.y;
-      if (cx * cx + cz * cz < 0.4 * 0.4 && cy > 0 && cy < 1.85) t = along;
+      const cx = o.x + dir.x * along - p.x, cz = o.z + dir.z * along - p.z, cy = o.y + dir.y * along - p.y - 1.1, near = Math.max(1, along * 0.035);
+      if (cx * cx + cz * cz + cy * cy < near * near) t = along;
     }
     return out.set(o.x + dir.x * t, o.y + dir.y * t, o.z + dir.z * t);
   }
@@ -434,7 +439,7 @@ export function create(ctx, { last }) {
     spawnShot(m, true, O.aim ? R.MARKERS[R.kindOf(h.code)].spread[1] / R.MARKERS[R.kindOf(h.code)].spread[0] : 1);
     sendNear('shot', m, A.pos.x, A.pos.z, 1);
     sound(R.kindOf(h.code));
-    O.stats.shots++;
+    O.stats.shots += R.MARKERS[R.kindOf(h.code)].pellets || 1;   // (balls, so hits / shots is a hit rate)
     if (h.hop <= 0 && hasAmmo(h)) startReload();
   }
   const hasAmmo = (h) => O.ammo[R.MARKERS[R.kindOf(h.code)].ammo] > 0;
@@ -1121,7 +1126,7 @@ export function create(ctx, { last }) {
     seen: seenId,
     hear(type, from, n) { if (type === 'state' && O?.on && !isHost()) hearState(n); },
     debug: {
-      state: () => O && { t: O.t, phase: O.W.phase, mode: O.mode, life: O.life, clean: O.clean, coat: O.coat, me: O.me, alive: O.W.alive, winner: O.W.winner, kept: kept.ids().length, host: isHost(), slots: O.slots, ammo: O.ammo, pouch: O.pouch, tags: O.tags, place: O.W.jackets[O.me]?.place, roster: O.W.roster.length, x: A.pos.x, z: A.pos.z, balls: O.balls.length },
+      state: () => O && { t: O.t, phase: O.W.phase, mode: O.mode, life: O.life, clean: O.clean, coat: O.coat, me: O.me, alive: O.W.alive, winner: O.W.winner, kept: kept.ids().length, host: isHost(), slots: O.slots, sel: O.sel, ammo: O.ammo, pouch: O.pouch, tags: O.tags, place: O.W.jackets[O.me]?.place, roster: O.W.roster.length, x: A.pos.x, z: A.pos.z, balls: O.balls.length, stats: O.stats, landX: O.landX, landZ: O.landZ },
       // a busy frozen round beside a place, for benches: every bot near, paint in the air, the Overspray in view
       freeze: (f) => {
         if (!O) return;
@@ -1139,11 +1144,18 @@ export function create(ctx, { last }) {
       load: async () => { if (!O?.on) await ctx.paint.start({ opt: 4, seed: 99 }); for (let i = 0; i < 100 && !O?.on; i++) await new Promise((r) => { setTimeout(r, 100); }); },
       fast: (k) => { if (O) O.t += k; },
       jacket: (i) => O?.W.jackets[i],
-      near: () => { const it = itemsNear(A.pos.x, A.pos.z, 70).filter((q) => q.cell != null || (q.code && R.isMarker(R.kindOf(q.code)))).sort((a, b) => a.d2 - b.d2)[0]; return it ? { x: it.x, z: it.z, d: Math.sqrt(it.d2), cell: it.cell != null } : null; },
+      near: (skip = [], r = 70) => { const it = itemsNear(A.pos.x, A.pos.z, r).filter((q) => !skip.includes(q.id) && (q.cell != null || (q.code && R.isMarker(R.kindOf(q.code))))).sort((a, b) => a.d2 - b.d2)[0]; return it ? { id: it.id, x: it.x, z: it.z, d: Math.sqrt(it.d2), cell: it.cell != null } : null; },
       W: () => O?.W,
       items: (r = 60) => O && itemsNear(A.pos.x, A.pos.z, r).map((q) => ({ d: Math.round(Math.sqrt(q.d2)), what: q.cell != null ? 'cell' : q.drop != null ? 'drop' : R.itemName(q.code), marker: q.cell != null || (!!q.code && R.isMarker(R.kindOf(q.code))) })),
       props: () => S.props.count,
       knock: (i) => ko(i, O.me, 0),
+      // a jacket back up and clean (tests: one duel after another); mine stands where it is
+      reset: (i) => {
+        const W = O.W, J = W.jackets[i];
+        Object.assign(J, { life: 0, clean: 100, coat: 0, place: 0, grit: R.GRIT });
+        W.out = W.out.filter((t) => t !== J.team); W.alive = B.countUp(W); W.winner = -1; if (W.phase === 3) W.phase = 2; O.over = false;
+        if (i === O.me) { Object.assign(O, { life: 0, clean: 100, coat: 0, outBy: '', outAt: 0 }); land(); }
+      },
       dealt: () => O && Math.round(O.dealt),
       pos: (i) => O && posOf(i),
       end: () => { if (O) { O.W.phase = 3; } },

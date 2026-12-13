@@ -21,7 +21,7 @@ export function createKept(ctx, env) {
     const code = J.held ? J.held * 8 + B.clampTo(tier, R.MARKERS[J.held].tiers[0], R.MARKERS[J.held].tiers[1]) : 0;
     const y = env.ground(J.x, J.z);
     const k = { i, x: J.x, y, z: J.z, yaw: J.yaw || 0, code, hop: code ? R.hopperOf(code) : 0, cd: 0, react: 0, warm: 0, burst: 0, target: -1, mode: 'roam',
-      tx: J.tx ?? J.x, tz: J.tz ?? J.z, thinkT: Math.random() * 0.25, stuck: 0, px: J.x, pz: J.z, detour: 0, dside: 1, heals: J.gear > 1 ? 2 : 1, use: 0, rinse: 0, item: -1, seen: new Map(), lastP: new Map(), sent: { x: 0, z: 0 } };
+      tx: J.tx ?? J.x, tz: J.tz ?? J.z, thinkT: Math.random() * 0.25, stuck: 0, px: J.x, pz: J.z, detour: 0, dside: 1, heals: J.gear > 1 ? 2 : 1, use: 0, rinse: 0, item: -1, seen: new Map(), lastP: new Map(), sent: { x: 0, z: 0 }, lootAt: Math.max(O().t + B.LOOT_GAP, J.busy || 0) };
     const p = { x: k.x, y: k.y + 1, z: k.z };
     col.resolve(p, 0.35, 1.8, 0.45);
     k.x = p.x; k.z = p.z; k.y = env.ground(k.x, k.z, p.y + 0.5);
@@ -90,7 +90,7 @@ export function createKept(ctx, env) {
     for (const [i, Ji] of W.jackets.entries()) if (i !== k.i && Ji.team === J.team && Ji.life < 2 && !mates.some((m) => m.i === i)) { const p = env.posOf(i); if (p) mates.push({ i, x: p.x, z: p.z, d: Math.hypot(p.x - k.x, p.z - k.z), life: Ji.life, human: env.isHuman(i) }); }
     const items = env.itemsNear(k.x, k.z, 80).filter((it) => better(k, J, it)).map((it) => ({ id: it.id, x: it.x, z: it.z, d: Math.sqrt(it.d2), better: true }));
     const soon = Z.shrinking ? 0 : Z.left;
-    const D = B.decide({ x: k.x, z: k.z, clean: J.clean, coat: J.coat, tx: k.tx, tz: k.tz }, { Z, enemies, mates, items, soon, heals: k.heals > 0 });
+    const D = B.decide({ x: k.x, z: k.z, clean: J.clean, coat: J.coat, tx: k.tx, tz: k.tz }, { Z, enemies, mates, items, soon, heals: k.heals > 0, armed: !!k.code });
     if (D.mode === 'roam' && Math.hypot(k.tx - k.x, k.tz - k.z) < 4) {   // somewhere new inside what will be dry
       const nx = Z.shown ? Z.nx : Z.x, nz = Z.shown ? Z.nz : Z.z, nr = (Z.shown ? Z.nr : Z.r) * 0.7, a = rnd() * 6.283, r = Math.sqrt(rnd()) * Math.min(nr, 250);
       const cx = Math.hypot(k.x - nx, k.z - nz) < nr ? k.x : nx, cz = Math.hypot(k.x - nx, k.z - nz) < nr ? k.z : nz;
@@ -138,9 +138,9 @@ export function createKept(ctx, env) {
         shoot(k, J, p, d, dt);
       }
     }
-    if (k.item >= 0) {
+    if (k.item >= 0 && o.t >= k.lootAt) {   // (a bot takes no faster than a person: a moment after landing, a moment between takes)
       const it = env.itemsNear(k.x, k.z, 2.2).find((q) => q.id === k.item);
-      if (it) { env.grab(it.id, k.i + 1); k.item = -1; k.thinkT = 0.3; }
+      if (it) { env.grab(it.id, k.i + 1); k.item = -1; k.thinkT = 0.3; k.lootAt = o.t + B.LOOT_GAP; }
     }
     // a step with the real colliders; out of a corner sideways
     const l = Math.hypot(dx, dz);
@@ -166,7 +166,7 @@ export function createKept(ctx, env) {
     if (!k.code) { if (d < R.ROLLER.reach && k.cd <= 0) { k.cd = R.ROLLER.swing; env.dealHit(k.target, R.ROLLER.dmg, 0, false, p, k.i); } return; }
     const M = R.MARKERS[R.kindOf(k.code)];
     if (d > (M.far || 140)) return;
-    if (k.hop <= 0) { k.hop = R.hopperOf(k.code); k.cd = M.reload * (M.perShell ? 3 : 1); k.warm = 0; return; }
+    if (k.hop <= 0) { k.hop = R.hopperOf(k.code); k.cd = M.reload * (M.perShell ? k.hop : 1) * R.TIER_RELOAD[R.tierOf(k.code)]; k.warm = 0; return; }   // as long as a person's
     // lead the target by part of what is needed, then the aim error
     const last = k.lastP.get(k.target), vx = last ? (p.x - last.x) / Math.max(0.05, o.t - last.t) : 0, vz = last ? (p.z - last.z) / Math.max(0.05, o.t - last.t) : 0;
     k.lastP.set(k.target, { x: p.x, z: p.z, t: o.t });
@@ -174,16 +174,17 @@ export function createKept(ctx, env) {
     const ax = p.x + vx * fly * lead, az = p.z + vz * fly * lead, ay = p.y + 1.15;
     const mx = k.x + Math.cos(k.yaw) * 0.3, my = k.y + 1.45, mz = k.z + Math.sin(k.yaw) * 0.3;
     const hd = Math.hypot(ax - mx, az - mz) || 1, lift = 0.5 * 9.8 * fly * fly;
-    const [ey, ep] = B.aimError(skill, Math.hypot(vx, vz), d, k.warm, rnd);
+    const [ey, ep] = B.aimError(skill, Math.hypot(vx, vz), d, M === R.MARKERS[R.K.THEO] ? 2 : k.warm, rnd);   // no warning shots through a scope
     const yaw = Math.atan2(ax - mx, -(az - mz)) + ey, pitch = Math.atan2(ay - my + lift, hd) + ep;
     const m = [k.i, k.code, mx * 10, my * 10, mz * 10, yaw * 1000, pitch * 1000, 1, 0, 0, 0, (rnd() * 1e6) | 0];
-    env.spawnShot(m, true, 0.6);
+    env.spawnShot(m, true, M.spread[1] / M.spread[0]);   // aimed, as a person aims (the Theodolite through its scope)
+    if (k.target === o.me) o.stats.botShots[skill] += M.pellets || 1;
     env.sendNear('shot', m, k.x, k.z, 0);
     env.sound(R.kindOf(k.code));
     k.hop -= 1; k.warm += 1;
     k.cd = 1 / M.rate;
-    if (M.auto && ++k.burst >= 3 + Math.floor(rnd() * 4)) { k.burst = 0; k.cd = 0.3 + rnd() * 0.5; k.warm = 0; }
-    if (!M.auto) k.cd *= 1.25;
+    if (M.auto && ++k.burst >= 3 + Math.floor(rnd() * 4)) { k.burst = 0; k.cd = 0.3 + rnd() * 0.5; if (skill < 2) k.warm = 0; }   // a Senior stays on target between bursts
+    if (!M.auto) k.cd *= B.TAP[skill];
   }
 
   // ---------------------------------------------------------------- bodies

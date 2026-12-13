@@ -9,7 +9,11 @@ import * as R from './paint_rules.js';
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const WALK = 4.2;   // m/s, a bot on its way
 export const SKILL_MIX = [[60, 30, 10], [30, 50, 20], [10, 40, 50]];   // easy / medium / hard bots by the option's skill
-export const REACT = [0.7, 0.5, 0.35], AIM_BASE = [1.3, 0.75, 0.5], LEAD = [0.5, 0.5, 0.75];
+// Freshman, Sophomore, Senior: seconds before the first shot at a new target, aim error (degrees, one sigma), share of the lead a
+// moving target needs (tuned with test/paint_runs/duel.mjs: a person beats most Freshmen, about half the Sophomores, few Seniors)
+export const REACT = [0.9, 0.45, 0.25], AIM_BASE = [1.6, 0.7, 0.3], LEAD = [0.3, 0.65, 1];
+export const TAP = [1.4, 1.25, 1.1];   // a semi-auto marker's time between shots, times its fastest
+export const LOOT_WAIT = [2, 4], LOOT_GAP = 1;   // s: a bot looks round after landing before it takes anything, and between takes
 // dice: metres apart to meet, chance to fight when they do, paint a roll, Clean a second when left alone (tuned by the whole-round test)
 export const MEET = 40, ENGAGE = 0.4, HIT = [16, 26], HEAL = 1.5, HUNT = 0.03;
 export const KEEP = [200, 150], LET_GO = [300, 220], HYST = 60;   // m; [computer, phone]
@@ -71,7 +75,7 @@ export function abstractStep(W, dt = 0.5) {
       R.botAirAt(W.air[i], W.L, W.t, P);
       J.x = P.x; J.z = P.z; J.act = P.act; J.y = P.y;
       if (P.act !== 0) continue;
-      J.landed = true; J.goal = -1;
+      J.landed = true; J.goal = -1; J.busy = W.t + LOOT_WAIT[0] + r() * LOOT_WAIT[1];
     }
     J.act = R.ACT.IDLE;
     // where to: dry ground first, then loot inside it, then the middle of what will be dry
@@ -98,7 +102,8 @@ export function abstractStep(W, dt = 0.5) {
     }
     const dx = J.tx - J.x, dz = J.tz - J.z, d = Math.sqrt(dx * dx + dz * dz), step = WALK * dt;
     if (d > 0.01) { const k = Math.min(1, step / d); J.x += dx * k; J.z += dz * k; J.yaw = Math.atan2(dx, -dz); }
-    if (J.goal >= 0 && d <= step + 0.5) {   // take what lies there
+    if (J.goal >= 0 && d <= step + 0.5 && W.t >= (J.busy || 0)) {   // take what lies there
+      J.busy = W.t + LOOT_GAP;
       W.taken[J.goal] = 1;
       const c = R.roll(W.seed, J.goal), k = R.kindOf(c);
       if (R.isMarker(k)) { J.gear = Math.max(J.gear, R.tierOf(c) + 1); J.held = k; }
@@ -156,7 +161,7 @@ export function keepers(W, focus, lean = 0) {
 
 // ---------------------------------------------------------------- a kept bot's mind
 /** What a kept bot does now, by priority. env: { Z (zoneAt), enemies [{ i, x, z, d, seen }], mates [{ i, x, z, d, life }],
- *  items [{ id, x, z, d, better }], soon (s to the next shrink), heals (bool), balloon (bool) }. -> { mode, tx, tz, target } */
+ *  items [{ id, x, z, d, better }], soon (s to the next shrink), heals (bool), balloon (bool), armed (bool, default true) }. -> { mode, tx, tz, target } */
 export function decide(J, env) {
   const Z = env.Z, nx = Z.shown ? Z.nx : Z.x, nz = Z.shown ? Z.nz : Z.z, nr = Z.shown ? Z.nr : Z.r;
   const dDry = Math.sqrt((J.x - nx) ** 2 + (J.z - nz) ** 2) - nr * 0.85;
@@ -164,7 +169,7 @@ export function decide(J, env) {
   if (dDry > 0 && (R.sprayAt(Z, J.x, J.z) > 0 || !Z.shrinking || dDry > 300 || env.soon < 20)) {
     if (R.sprayAt(Z, J.x, J.z) > 0 || dDry > 120 || env.soon < 20) return { mode: 'dry', ...toDry(), target: -1 };
   }
-  const foe = env.enemies.filter((e) => e.seen && e.d < 90).sort((a, b) => a.d - b.d)[0];
+  const foe = env.enemies.filter((e) => e.seen && e.d < (env.armed === false ? 8 : 90)).sort((a, b) => a.d - b.d)[0];   // unarmed: only who is at arm's length
   if (foe) return { mode: 'fight', tx: foe.x, tz: foe.z, target: foe.i };
   if (J.clean + J.coat < 60 && env.heals && !env.enemies.some((e) => e.d < 25)) return { mode: 'recover', tx: J.x, tz: J.z, target: -1 };
   const down = env.mates.filter((m) => m.life === 1 && m.d < 60).sort((a, b) => a.d - b.d)[0];

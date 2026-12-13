@@ -92,7 +92,7 @@ test('aim: a Sophomore bot hits a strafing target at 25 m 25-35% of the time; ha
   const [e, m, h] = [0, 1, 2].map(rate);
   assert.ok(m >= 0.25 && m <= 0.35, `Sophomore ${m}`);
   assert.ok(e < m && m < h, `${e} < ${m} < ${h}`);
-  assert.deepEqual(B.REACT, [0.7, 0.5, 0.35]);
+  assert.ok(B.REACT[0] > B.REACT[1] && B.REACT[1] > B.REACT[2] && B.REACT[2] >= 0.25, "a Senior still waits a human beat");
   const r = R.rng(3), cold = B.aimError(1, 0, 20, 0, r), warmSpread = [], coldSpread = [];
   for (let i = 0; i < 4000; i++) { coldSpread.push(Math.abs(B.aimError(1, 0, 20, 0, r)[0])); warmSpread.push(Math.abs(B.aimError(1, 0, 20, 5, r)[0])); }
   const mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
@@ -115,4 +115,20 @@ test('the brain: dry ground first, then a fight, heals, a rinse, loot', () => {
   assert.equal(B.pickMarker([R.K.BUCKET * 8, R.K.THEO * 8 + 2], 8), 0);
   assert.equal(B.pickMarker([R.K.BUCKET * 8, R.K.THEO * 8 + 2], 70), 1);
   assert.equal(B.pickMarker([0, 0], 10), -1);
+});
+
+test('the first minute: a bot looks round after landing before it takes anything, then takes one thing a second', () => {
+  const W = B.makeRound(4242, 1, 0, 0);
+  W.phase = 2;
+  const landed = new Map(), first = new Map(), takes = new Map();
+  while (W.t < 120) {
+    const was = W.taken.slice();
+    W.t += 0.5; B.abstractStep(W, 0.5);
+    W.jackets.forEach((J, i) => { if (J.landed && !landed.has(i)) landed.set(i, W.t); });
+    const now = W.taken.reduce((n, v, k) => n + (v && !was[k] ? 1 : 0), 0);
+    if (now) for (const [i, J] of W.jackets.entries()) if (J.busy === W.t + B.LOOT_GAP) { if (!first.has(i)) first.set(i, W.t); takes.set(i, (takes.get(i) || 0) + 1); }
+  }
+  assert.ok(first.size > 10, `${first.size} bots took something`);
+  for (const [i, t] of first) assert.ok(t - landed.get(i) >= B.LOOT_WAIT[0] - 0.5, `bot ${i}: first take ${t - landed.get(i)} s after landing`);
+  for (const [i, n] of takes) assert.ok(n <= (120 - first.get(i)) / B.LOOT_GAP + 1, `bot ${i}: ${n} takes`);
 });
