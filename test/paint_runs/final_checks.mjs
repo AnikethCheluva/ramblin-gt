@@ -1,6 +1,6 @@
 // Checks for the final fixes, with pictures (ICE, through icerun.sh):
 //   PORT=5291 OUT=out/final node test/paint_drive.mjs test/paint_runs/final_checks.mjs
-// 1 Squads: bot squadmates stay aboard with me, fly beside me, land beside me, follow, and rinse me when I am splatted.
+// 1 Squads: bot squadmates stay aboard with me, fly beside me and land beside me. 1b: one rinses me when I am splatted.
 // 2 The wing stops at a wall: a glide 10 m up at a building 10 m ahead lands outside it.
 // 3 A scooter beside a Hive Cell: Q takes the scooter (the nearest thing).
 // 4 Loot shines: a picture from a site with markers 15-40 m away.
@@ -34,17 +34,30 @@ export default async ({ open, sleep, shot, log }) => {
     await shot(p, 'squads_landed');
     await sleep(8000);
     log('1 +8 s', await st(p), await mates(p));
-    // splatted where my mates are: they come and rinse me (nobody else near: the enemies are kept off by the test)
-    await p.ev(`const W = c.paint.debug.W(), s = c.paint.debug.state(); for (const [i, J] of W.jackets.entries()) if (J.team !== W.jackets[s.me].team && J.life < 2 && Math.hypot(J.x - c.avatar.pos.x, J.z - c.avatar.pos.z) < 300) { J.life = 2; } return 1`);
-    await p.ev(`c.paint.debug.knock(c.paint.debug.state().me); return 1`);
-    await sleep(500);
-    log('1 splatted', await st(p), await mates(p));
-    await shot(p, 'squads_splatted');
-    let up = null;
-    for (let i = 0; i < 60 && !up; i++) { await sleep(500); const s = await st(p); if (s.life === 0) up = s; }
-    log('1 rinsed by a mate', up, await mates(p));
-    await shot(p, 'squads_rinsed');
     log('1 errors', errs(p));
+    await p.context().close();
+  }
+
+  // ---- 1b Squads, landed on open ground (Tech Green) at once: the three land beside me; splatted, one comes and rinses me
+  {
+    const p = await open('play&hour=14');
+    await p.ev(`c.paint.start({ opt: 6, seed: 1084 }); return 1`);
+    for (let i = 0; i < 60 && !(await p.ev('return !!c.paint.game?.on')); i++) await sleep(300);
+    await sleep(9500);
+    await p.ev(`c.paint.debug.land(-36, -30); return 1`);
+    await sleep(3000);
+    log('1b landed', await st(p), await mates(p));
+    await p.ev(`const W = c.paint.debug.W(), s = c.paint.debug.state(); for (const J of W.jackets) if (J.team !== W.jackets[s.me].team && J.life < 2 && Math.hypot(J.x - c.avatar.pos.x, J.z - c.avatar.pos.z) < 300) J.life = 2; return 1`);   // nobody else near
+    await p.ev(`c.paint.debug.knock(c.paint.debug.state().me); return 1`);
+    await sleep(1500);
+    log('1b splatted', await st(p), await mates(p));
+    await shot(p, 'squads_splatted');
+    let up = null, k = 0;
+    for (; k < 56 && !up; k++) { await sleep(500); const s = await st(p); if (s.life === 0) up = s; if (s.life === 2) break; }
+    log('1b rinsed by a mate after', k / 2, 's', up, await mates(p));
+    await sleep(600);
+    await shot(p, 'squads_rinsed');
+    log('1b errors', errs(p));
     await p.context().close();
   }
 
@@ -56,9 +69,10 @@ export default async ({ open, sleep, shot, log }) => {
     await sleep(9500);
     // 2: a building with a collider near Tech Green, a glide at its side from 30 m out, 6 m up
     const b = await p.ev(`
-      for (const [x, z] of [[-116, 79], [244, 254], [50, -270], [-330, -34], [262, -345]]) for (let dz = 20; dz <= 80; dz += 2) {
+      const walls = (x, z) => c.collide.shapesAt(x, z).filter((q) => !(q.bottom > c.heightAt(x, z) + 2) && q.top > c.heightAt(x, z) + 6);   // a wall from the ground up, 6 m or more (no canopies)
+      for (let x = -300; x <= 300; x += 25) for (const z of [-200, -100, 0, 100]) for (let dz = 20; dz <= 80; dz += 2) {
         const sx = x, sz = z + dz, inside = c.collide.shapesAt(sx, sz).length;
-        if (!inside && c.collide.shapesAt(sx, sz - 3).length) return { x: sx, z: sz - 3, from: { x: sx, z: sz + 10 } };
+        if (!inside && walls(sx, sz - 3).length) return { x: sx, z: sz - 3, from: { x: sx, z: sz + 10 } };
       }
       return null`);
     log('2 wall at', b);
@@ -68,11 +82,11 @@ export default async ({ open, sleep, shot, log }) => {
       await sleep(5000);
       await p.keyboard.up('KeyW');
       await sleep(1500);
-      log('2 after the glide', await st(p), 'inside a footprint now:', await p.ev(`return c.collide.shapesAt(c.avatar.pos.x, c.avatar.pos.z).map((s) => String(s.id)).slice(0, 3)`), 'ground', await p.ev(`return +(c.avatar.pos.y - c.heightAt(c.avatar.pos.x, c.avatar.pos.z)).toFixed(1)`));
+      log('2 after the glide', await st(p), 'in a footprint (id, its top over my feet):', await p.ev(`return c.collide.shapesAt(c.avatar.pos.x, c.avatar.pos.z).map((s) => String(s.id) + ' ' + Math.round(s.top - c.avatar.pos.y)).slice(0, 3)`), 'ground', await p.ev(`return +(c.avatar.pos.y - c.heightAt(c.avatar.pos.x, c.avatar.pos.z)).toFixed(1)`));
       await shot(p, 'glide_wall');
     }
-    // 3: the North Avenue towers scooter, 2 m from a Hive Cell
-    await p.ev(`c.paint.debug.land(1018.4, 401.2); return 1`);
+    // 3: the North Avenue towers scooter, between it and its Hive Cell (1.5 m from the scooter, 3.5 m from the Cell)
+    await p.ev(`const V = c.paint.debug.W().vehicles[12]; c.paint.debug.land(V.x, V.z + 1.5); return 1`);
     await sleep(1500);
     log('3 prompt at the scooter', await p.ev(`return document.querySelector('.pb-use')?.innerText || null`));
     await shot(p, 'scooter_by_cell');

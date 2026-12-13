@@ -105,6 +105,12 @@ test('the brain: dry ground first, then a fight, heals, a rinse, loot', () => {
   assert.equal(B.decide(J, env).mode, 'roam');
   const far = { ...J, x: Z.x + Z.r + 50, z: Z.z };
   assert.equal(B.decide(far, env).mode, 'dry');
+  // the next circle shown, 200 m outside it, the Overspray not here yet: a mate down close by first, then dry ground
+  const Z60 = R.zoneAt(Rg, 60), out = { ...J, x: Z60.nx + Z60.nr + 200, z: Z60.nz }, env60 = { ...env, Z: Z60, soon: 60 }, down = { i: 1, x: out.x + 10, z: out.z, d: 10, life: 1 };
+  assert.equal(B.decide(out, env60).mode, 'dry');
+  assert.equal(B.decide(out, { ...env60, mates: [down] }).mode, 'rinse');
+  assert.equal(B.decide(out, { ...env60, mates: [{ ...down, d: 55 }] }).mode, 'dry', 'not one 55 m off');
+  assert.equal(B.decide(far, { ...env, mates: [down] }).mode, 'dry', 'in the Overspray: dry ground first');
   const foe = { i: 3, x: J.x + 30, z: J.z, d: 30, seen: true };
   assert.equal(B.decide(J, { ...env, enemies: [foe] }).mode, 'fight');
   assert.equal(B.decide(J, { ...env, enemies: [{ ...foe, seen: false }] }).mode, 'roam', 'unseen: not a fight');

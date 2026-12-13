@@ -230,6 +230,7 @@ export function createKept(ctx, env) {
   return {
     has: (i) => K.has(i),
     pos: (i) => { const k = K.get(i); return k ? { x: k.x, y: k.y, z: k.z, yaw: k.yaw } : null; },
+    mode: (i) => K.get(i)?.mode,   // (tests)
     ids: () => [...K.keys()],
     give, hurt, knocked,
     rinsed(i) { const k = K.get(i); if (k) k.mode = 'roam'; },

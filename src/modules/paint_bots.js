@@ -175,13 +175,15 @@ export function decide(J, env) {
   const Z = env.Z, nx = Z.shown ? Z.nx : Z.x, nz = Z.shown ? Z.nz : Z.z, nr = Z.shown ? Z.nr : Z.r;
   const dDry = Math.sqrt((J.x - nx) ** 2 + (J.z - nz) ** 2) - nr * 0.85;
   const toDry = () => { const d = Math.sqrt((J.x - nx) ** 2 + (J.z - nz) ** 2) || 1, k = Math.max(0, (nr * 0.6) / d); return { tx: nx + (J.x - nx) * Math.min(1, k), tz: nz + (J.z - nz) * Math.min(1, k) }; };
+  // a squadmate splatted close by, nobody in sight and the Overspray not here yet: the rinse comes before the run to dry ground
+  const down = env.mates.filter((m) => m.life === 1 && m.d < 60).sort((a, b) => a.d - b.d)[0];
+  if (down && down.d < 40 && !R.sprayAt(Z, J.x, J.z) && !env.enemies.some((e) => e.seen)) return { mode: 'rinse', tx: down.x, tz: down.z, target: down.i };
   if (dDry > 0 && (R.sprayAt(Z, J.x, J.z) > 0 || !Z.shrinking || dDry > 300 || env.soon < 20)) {
     if (R.sprayAt(Z, J.x, J.z) > 0 || dDry > 120 || env.soon < 20) return { mode: 'dry', ...toDry(), target: -1 };
   }
   const foe = env.enemies.filter((e) => e.seen && e.d < (env.armed === false ? 8 : 90)).sort((a, b) => a.d - b.d)[0];   // unarmed: only who is at arm's length
   if (foe) return { mode: 'fight', tx: foe.x, tz: foe.z, target: foe.i };
   if (J.clean + J.coat < 60 && env.heals && !env.enemies.some((e) => e.d < 25)) return { mode: 'recover', tx: J.x, tz: J.z, target: -1 };
-  const down = env.mates.filter((m) => m.life === 1 && m.d < 60).sort((a, b) => a.d - b.d)[0];
   if (down && !env.enemies.some((e) => e.seen)) return { mode: 'rinse', tx: down.x, tz: down.z, target: down.i };
   const it = env.items.filter((t) => t.better && t.d < 80).sort((a, b) => a.d - b.d)[0];
   if (it) return { mode: 'loot', tx: it.x, tz: it.z, target: it.id };

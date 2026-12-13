@@ -221,7 +221,14 @@ const SCOOT_AT = [[0, 0], [244, 254], [-116, 79], [552, 320], [262, -345], [50, 
   [1035, 420], [924, -1610], [2060, -1150], [-1330, -950], [411, 1673], [901, 1674], [527, 2300], [-326, 2128], [2915, 150], [2985, 670], [3076, 1990], [3500, 300]];
 const scoot = [];
 const kerbs = loot.filter((p) => p[2] & 4).concat(busStops.map(([x, z]) => [x - 2, z - 2]).filter(([x, z]) => !why(x, z, 2)));
-for (const [x, z] of SCOOT_AT) { const p = pickNear(kerbs.concat(fronts), x, z, scoot, 30); if (p && !why(p[0] + 1.5, p[1], 1.5)) scoot.push([Math.round(p[0] + 1.5), Math.round(p[1])]); else if (p) scoot.push([Math.round(p[0]), Math.round(p[1])]); }
+// a scooter stands beside its spot, 4.5 m clear of any Hive Cell or bench: one press of Q (one USE) has one thing to do there
+const clear = (x, z) => !why(x, z, 1.5) && !cells.concat(bench).some((c) => Math.hypot(c[0] - x, c[1] - z) < 4.5);
+for (const [x, z] of SCOOT_AT) {
+  const p = pickNear(kerbs.concat(fronts), x, z, scoot, 30);
+  if (!p) continue;
+  const at = [[1.5, 0], [4.5, 0], [-4.5, 0], [0, 4.5], [0, -4.5], [6, 0], [-6, 0], [0, 6], [0, -6]].map(([dx, dz]) => [p[0] + dx, p[1] + dz]).find(([a, b]) => clear(a, b)) || p;
+  scoot.push([Math.round(at[0]), Math.round(at[1])]);
+}
 const TRUCK_AT = [[900, -500], [1100, 300], [600, 1300], [900, 2000], [-300, 1900], [2900, 400], [3100, 1800], [-300, -1750]];
 const lotSpots = lots.map((r) => { let cx = 0, cz = 0; for (let i = 0; i < r.length; i += 2) { cx += r[i]; cz += r[i + 1]; } return [cx / (r.length / 2), cz / (r.length / 2), r]; }).filter(([x, z, r]) => inRing(r, x, z) && ringD(r, x, z) > 5 && !why(x, z, 4));
 const truck = [];

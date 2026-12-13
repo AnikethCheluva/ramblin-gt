@@ -1208,6 +1208,7 @@ export function create(ctx, { last }) {
       },
       dealt: () => O && Math.round(O.dealt),
       pos: (i) => O && posOf(i),
+      kept: (i) => kept.mode(i),
       end: () => { if (O) { O.W.phase = 3; } },
     },
   };
