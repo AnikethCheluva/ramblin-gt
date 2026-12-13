@@ -230,3 +230,74 @@ test('changes go to those in a party at once, to all others together', () => {
   P.op('a', { op: 'invite' }, 0);
   assert.equal(of('party:invite').length, 1);
 });
+
+function invites() {
+  const t = setup(), away = new Set(['gone']);
+  t.P.here = (id) => !away.has(id);
+  for (const id of ['a', 'b', 'c', 'd']) t.P.op(id, id === 'a' ? { op: 'create', game: 'pi' } : { op: 'join', id: 1 }, 0);
+  t.P.op('e', { op: 'create', game: 'hoops' }, 0);
+  t.P.publish(true); t.sent.length = 0;
+  return t;
+}
+
+test('an invitation to one player reaches only that player', () => {
+  const { P, sent, of } = invites();
+  P.op('b', { op: 'invite', to: 'x' }, 1000);
+  assert.deepEqual(sent.map((s) => [s[0], s[1]]), [['x', 'parties'], ['x', 'party:invite'], ['b', 'party:invite']], 'nothing to everyone');
+  assert.deepEqual(of('party:invite', 'x')[0][2], { id: 1, from: 'b' }, 'the shape old pages know');
+  assert.deepEqual(of('party:invite', 'b')[0][2], { id: 1, from: 'b', to: 'x' });
+  assert.equal(of('parties', 'x')[0][2][0].id, 1, 'the card knows the party');
+  P.op('b', { op: 'invite', to: 'b' }, 1000); P.op('b', { op: 'invite', to: 7 }, 1000); P.op('z', { op: 'invite', to: 'x' }, 1000);
+  assert.equal(of('party:invite').length, 2, 'not oneself, no bad ids, only from a party');
+});
+
+test('who cannot be invited, and why', () => {
+  const { P, of } = invites();
+  P.op('x', { op: 'mute', id: 'b', on: true }, 0);
+  const why = (to) => { P.op('b', { op: 'invite', to }, 1000); return of('party:no', 'b').at(-1)?.[2]; };
+  assert.deepEqual(why('gone'), { to: 'gone', why: 'off' }, 'not online, or playing alone');
+  assert.equal(why('e').why, 'party', 'in another party');
+  assert.equal(why('c').why, 'party', 'in this one');
+  assert.equal(why('x').why, 'busy', 'muted the sender');
+  P.op('x', { op: 'mute', id: 'b', on: false }, 0);
+  P.op('b', { op: 'invite', to: 'x' }, 1000);
+  assert.equal(of('party:invite', 'x').length, 1, 'unmuted');
+  assert.equal(of('party:invite').length, 2, 'none of the refused went out');
+  P.forget('x');
+  assert.equal(P.mutes.has('x'), false);
+});
+
+test('one invitation to a player in 20 s, six a minute from a browser', () => {
+  const { P, of } = invites();
+  const to = (from, id, t) => { P.op(from, { op: 'invite', to: id }, t); return of('party:invite', id).length; };
+  assert.equal(to('b', 'x', 0), 1);
+  assert.equal(to('b', 'x', 8000), 1);
+  assert.deepEqual(of('party:no', 'b').at(-1)[2], { to: 'x', why: 'wait', s: 12 });
+  assert.equal(to('c', 'x', 8000), 2, 'another player may');
+  assert.equal(to('b', 'x', 19000), 2);
+  for (const id of ['y0', 'y1', 'y2', 'y3', 'y4']) to('b', id, 21000);
+  assert.equal(to('b', 'y5', 22000), 0, 'the seventh in a minute waits');
+  assert.equal(of('party:no', 'b').at(-1)[2].s, 38);
+  assert.equal(to('b', 'y5', 60000), 1);
+  P.op('b', { op: 'leave' }, 60000); P.op('b', { op: 'create', game: 'pi' }, 60000);
+  assert.equal(to('b', 'y6', 60000), 0, 'a new party does not lift it');
+  P.op('b', { op: 'invite' }, 60000);
+  assert.equal(of('party:invite', '*').length, 1, 'inviting all has its own limit');
+  for (let t = 0; t < 2e5; t += 1000) P.op('b', { op: 'invite', to: 'q' + t }, 60000 + t);
+  assert.ok(P.asked.size < 12, 'old times are dropped');
+});
+
+test('inviting all is as before, and messages of old pages still work', () => {
+  const { P, of } = invites();
+  P.op('b', { op: 'invite' }, 0);
+  assert.deepEqual(of('party:invite', '*')[0][2], { id: 1, from: 'b' });
+  assert.equal(of('parties', '*').length, 1, 'all know the party first');
+  P.op('b', { op: 'invite', to: undefined }, 30000);
+  assert.equal(of('party:invite', '*').length, 2);
+  P.op('a', { op: 'invite', to: 'x' }, 30000);
+  assert.equal(of('party:invite', '*').length, 2, 'one player is not all');
+  P.op('x', { op: 'mute' }, 0); P.op('x', { op: 'mute', id: 5 }, 0);
+  assert.equal(P.mutes.size, 0);
+  for (let i = 0; i < 300; i++) P.op('x', { op: 'mute', id: 'm' + i }, i * 1000);
+  assert.equal(P.mutes.get('x').size, 200);
+});

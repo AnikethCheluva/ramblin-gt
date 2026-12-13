@@ -19,6 +19,8 @@
 //   mine: the party this player is in, as the server sends it, or null.  playing: this player's round is on.
 //   host(id, opts, team): nobody else is online (ask() said 'open'): a round of one, which others may join later.
 //   list, seed, slot (this player's place among the members), others() -> [{ id, name, team, pos }] still in the round
+//   inviteTo(id): invite that one player (outside a party: start one of the last game first); canInvite(id): the label of the
+//   button for it, or '' (the server is older, that player is in a party or muted, or there is nothing to invite to)
 export async function init(ctx) {
   const net = ctx.multiplayer?.net, G = ctx.games, A = ctx.avatar, ui = ctx.ui;
   if (!net) return;
@@ -28,7 +30,7 @@ export async function init(ctx) {
     b.dataset.k = key;
     return b;
   };
-  const S = { list: [], id: 0, round: 0, value: null, lost: 0, playing: false, idle: 0, seed: 0, sentT: 0, sent: null, progress: null, starting: false };
+  const S = { list: [], id: 0, round: 0, value: null, lost: 0, playing: false, idle: 0, seed: 0, sentT: 0, sent: null, progress: null, starting: false, one: false };
   const scores = new Map();     // player id -> progress in this round
   const handlers = new Map();
   const mine = () => S.list.find((p) => p.members.some((m) => m.id === net.id)) || null;
@@ -58,13 +60,21 @@ export async function init(ctx) {
     if (was?.id === now?.id && now && was.host !== now.host && now.host === net.id) ui.toast(now.state === 'play' && now.live ? 'You are the host now. Keep this tab open.' : 'You are the host now.', 3200);
     if (now && was?.id === now.id) for (const m of now.members) if (m.id !== net.id && !was.members.some((w) => w.id === m.id)) ui.toast(`${net.nameOf(m.id)} joined the party`, 2200);
     if (invited && (now || !S.list.some((p) => p.id === invited.id))) invite(null);
+    if (pending && now) { if (now.host === net.id) op({ op: 'invite', to: pending }); pending = null; }
     render(); standings();
   });
   net.on('party:go', (msg) => go(msg));
-  net.on('party:invite', ({ id, from }) => {
+  net.on('time', (t) => { S.one = t?.i === 1; });   // this server sends an invitation to one player only to them
+  net.on('party:invite', ({ id, from, to }) => {
+    if (to) { asked.set(to, performance.now()); ui.toast(`Invited ${net.nameOf(to)}`, 1800); render(); return; }
     if (from === net.id || mine()?.id === id) { sent = { t: performance.now(), id, from }; render(); }
     if (from === net.id) ui.toast('Invitation sent', 1800);
     if (from !== net.id && !net.muted(from) && !mine() && S.list.some((p) => p.id === id)) invite({ id, from });
+  });
+  net.on('party:no', ({ to, why, s }) => {
+    const n = net.nameOf(to);
+    ui.toast(why === 'wait' ? `Wait ${s} s before you invite ${n}` : why === 'party' ? (mine()?.members.some((m) => m.id === to) ? `${n} is already in your party` : `${n} is in another party`)
+      : why === 'busy' ? `${n} is not taking invitations right now` : `${n} is not online right now`, 3200);
   });
   net.on('party:out', ({ why }) => ui.toast(why === 'kicked' ? 'The host removed you from that party' : 'That party is over', 2800));
   net.on('pm', (msg) => {
@@ -237,7 +247,21 @@ export async function init(ctx) {
     op({ op: 'join', id, team: team ?? smaller(p) });
   }
   const kind = (d) => ({ live: !!d.live, race: !!d.lowerIsBetter });
-  function create(game, opts = 0, team = 0) { const d = G.parties.get(game); if (d && ready()) op({ op: 'create', game, opts, team, ...kind(d) }); }
+  let last = null;   // [game, opts] of the last party this player started: "Invite" outside a party starts one of it
+  function create(game, opts = 0, team = 0) { const d = G.parties.get(game); if (d && ready()) { last = [game, opts]; op({ op: 'create', game, opts, team, ...kind(d) }); } }
+
+  // One player: from the list in the panel, or a name in the chat. asked: id -> when, the server takes one in 20 s.
+  const asked = new Map();
+  let pending = null;   // invited before the party was there
+  const recent = (id) => performance.now() - (asked.get(id) ?? -1e9) < 20000;
+  const inAny = (id) => S.list.some((p) => p.members.some((m) => m.id === id));
+  function inviteTo(id) {
+    if (!ready() || recent(id)) return;
+    if (mine()) op({ op: 'invite', to: id });
+    else if (last) { pending = id; create(...last); }
+  }
+  // The label of the button for that player, or '' (the server cannot, or there is nothing to invite to).
+  const canInvite = (id) => (!S.one || !net.id || id === net.id || inAny(id) || net.muted(id) ? '' : mine() ? 'Invite to party' : last ? `Invite to ${G.parties.get(last[0])?.title || 'a game'}` : '');
   const start = () => { const p = mine(); if (p?.host === net.id) op({ op: 'start' }); };
 
   let drawn = '', menu = '';   // menu: the member whose buttons (mute, remove) are shown
@@ -248,7 +272,7 @@ export async function init(ctx) {
     open.hidden = !net.id;
     if (!net.id) { setOpen(false); invite(null); }
     if (box.hidden) { drawn = ''; return; }
-    const key = JSON.stringify([S.list, net.online, S.playing, menu, p && [resting(p), p.members.map((m) => [net.nameOf(m.id), net.muted(m.id)])]]);
+    const key = JSON.stringify([S.list, net.online, S.playing, menu, p && [resting(p), p.members.map((m) => [net.nameOf(m.id), net.muted(m.id)]), others()]]);
     if (key === drawn) return;
     drawn = key;
     const focus = box.contains(D.activeElement) ? D.activeElement.dataset.k || '' : null, scroll = box.scrollTop;   // keep the keyboard's place
@@ -264,6 +288,8 @@ export async function init(ctx) {
     s.value = value || s.options[0]?.value;
     return s;
   }
+  // Who could be asked: everyone online but those muted, by name. [id, name, in another party, just invited]
+  const others = () => (S.one ? net.ids.filter((id) => !net.muted(id)).map((id) => [id, net.nameOf(id), inAny(id), recent(id)]).sort((a, b) => a[1].localeCompare(b[1])) : []);
   function noParty() {
     box.append(el('h3', '', 'Play together'));
     for (const p of S.list) {
@@ -298,6 +324,7 @@ export async function init(ctx) {
     }
     acts.append(btn('Leave', leave));
     box.append(acts);
+    const free = others();
     const order = p.round ? [...ranked(p), ...p.members.filter((m) => !ranked(p).includes(m))] : p.members;
     for (const m of order) {
       const row = el('div', 'row'), self = m.id === net.id, name = net.nameOf(m.id), who = el('span', '', self ? 'You' : name);
@@ -316,6 +343,18 @@ export async function init(ctx) {
       own.append(btn(net.muted(m.id) ? 'Unmute' : 'Mute', () => { net.mute(m.id); render(); }, 'rb-btn', `mute:${m.id}`));
       if (host) own.append(btn('Remove from the party', () => op({ op: 'kick', id: m.id }), 'rb-btn', `kick:${m.id}`));
       box.append(own);
+    }
+    if (free.length) box.append(el('h3', '', 'Invite'));
+    for (const [id, name, busy, done] of free) {
+      const row = el('div', 'row'), who = el('span', '', name);
+      if (busy) who.append(el('small', '', 'in a party'));
+      row.append(who);
+      if (!busy) {
+        const b = btn(done ? 'Invited' : 'Invite', () => inviteTo(id), 'rb-btn', `inv:${id}`);
+        b.disabled = done; b.setAttribute('aria-label', `${done ? 'Invited' : 'Invite'} ${name}`);
+        row.append(b);
+      }
+      box.append(row);
     }
   }
   function leave() {
@@ -353,7 +392,7 @@ export async function init(ctx) {
     get isHost() { return !S.playing || mine()?.host === net.id; },
     get seed() { return S.seed; }, get slot() { return Math.max(0, mine()?.members.findIndex((m) => m.id === net.id) ?? 0); },
     others: () => (S.playing ? mine()?.members || [] : []).filter((m) => m.id !== net.id && !m.done && !m.wait && !m.off).map((m) => ({ id: m.id, name: net.nameOf(m.id), team: m.team, pos: net.posOf(m.id) })),
-    create, join, leave, start, ask, host(id, opts, team) { create(id, opts, team); op({ op: 'start' }); }, finish, setOpen,
+    create, join, leave, start, ask, inviteTo, canInvite, host(id, opts, team) { create(id, opts, team); op({ op: 'start' }); }, finish, setOpen,
     send(type, numbers, to = 'all') { if (S.playing) net.send('pm', [to, type, numbers]); },
     on(type, fn) { handlers.set(type, [...(handlers.get(type) || []), fn]); },
     progress(v) { if (S.playing && Number.isFinite(v)) S.progress = v; },

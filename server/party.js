@@ -6,6 +6,7 @@
 //                                                                  race: closes `grace` after the first finisher
 //           { op: 'join', id, team } { op: 'team', team } { op: 'leave' } { op: 'invite' }
 //                                                                  join: also back into the own live round after quitting it
+//           { op: 'invite', to }   one player only. { op: 'mute', id, on }   this page hid that player: no invitations from them
 //           { op: 'game', game, opts, live, race } { op: 'start' } { op: 'end' } { op: 'kick', id }          host only
 //           { op: 'finish', round, value }                                  value: number, or null for "did not finish"
 //   'pm'    [to, type, numbers]   to: 'all' (the rest of the party), 'host' or a player id. Numbers only: no text to moderate.
@@ -14,6 +15,10 @@
 //             member: { id, team, value, done, wait, off }   wait: joined or came back mid-round, plays the next one; off: connection lost
 //   'party:go' { id, round, seed, late }   to each player who takes part, at the start (and on a mid-round join of a live party)
 //   'party:invite' { id, from }      to everyone; the party's own members learn that it went out
+//                                    with `to`: only to that player (after 'parties', so the card knows the party), and
+//                                    { id, from, to } back to the sender
+//   'party:no' { to, why, s }        to whoever invited one player, when it did not go. why: 'off' (not online), 'party' (in
+//                                    one), 'busy' (muted the sender; said no more plainly), 'wait' (s: seconds)
 //   'party:out' { why }              to a player who was refused or removed
 //   'pm' [from, type, numbers]
 import { randomInt } from 'node:crypto';
@@ -23,7 +28,8 @@ export const PARTY = {
   ending: 2000,       // the players still in it then have this long to hand in their scores
   longest: 1200000,   // and after this long in any case
   quiet: 4000,        // a live party's host who sends nothing for this long (a hidden tab) hands over
-  invite: 20000,      // one invitation per party, and per browser, in this time
+  invite: 20000,      // one invitation per party, and per browser, in this time; and from a browser to one player
+  invites: 6,         // invitations to one player each, per browser in a minute
   value: 1e6,         // results are between 0 and this
   // Relayed messages. rate, burst: what a player may spend in a second, and save up; a message costs 1, and 1 more for 25
   // numbers sent on. few: numbers in one (the games use 7 at most); 'state', the world of a live game, has up to 240 (the
@@ -53,13 +59,16 @@ const optsOf = (o) => (Number.isInteger(o) && o >= 0 && o < 1000 ? o : 0);
 
 export class Parties {
   // send(id, type, message), everyone(type, message), active(id, now): is that player's game running,
-  // browserOf(id): what a kick and the limit on invitations remember, state(ids, message): the world of a live game, to several
-  constructor({ send, everyone, active = () => true, browserOf = (id) => id, state = (ids, message) => { for (const id of ids) send(id, 'pm', message); } }) {
-    Object.assign(this, { send, everyone, active, browserOf, state });
+  // browserOf(id): what a kick and the limit on invitations remember, state(ids, message): the world of a live game, to several,
+  // here(id): that player is in the world and connected
+  constructor({ send, everyone, active = () => true, browserOf = (id) => id, here = () => true, state = (ids, message) => { for (const id of ids) send(id, 'pm', message); } }) {
+    Object.assign(this, { send, everyone, active, browserOf, here, state });
     this.list = new Map();
     this.of = new Map();       // player id -> party
     this.budget = new Map();   // player id, or a party for its world -> { left, t }
     this.invites = new Map();  // browser -> time of its last invitation
+    this.asked = new Map();    // 'browser id' -> time of its last invitation to that player; browser -> those of the last minute
+    this.mutes = new Map();    // player id -> ids that player muted
     this.next = 1;
     this.dirty = this.late = false;   // not told yet: those in a party, the rest
     this.gone = new Set();     // who left one since, and is told with those
@@ -112,6 +121,11 @@ export class Parties {
       if (party.kicked.has(this.browserOf(id))) { this.send(id, 'party:out', { why: 'kicked' }); return; }
       if (mine) this.leave(id, now);
       this.add(party, id, msg.team);
+    } else if (msg.op === 'mute') {
+      if (typeof msg.id !== 'string') return;
+      const set = this.mutes.get(id) || new Set();
+      if (msg.on === false) set.delete(msg.id); else if (set.size < 200) set.add(msg.id);
+      this.mutes.set(id, set);
     } else if (!mine) {
       return;
     } else if (msg.op === 'leave') {
@@ -127,6 +141,8 @@ export class Parties {
       this.dirty = true;
       if (mine.live && host && m.value == null && !mine.ending) this.handOver(mine, now);   // quit: the world needs another host at once
       this.settle(mine, now);
+    } else if (msg.op === 'invite' && msg.to !== undefined) {
+      this.inviteOne(id, mine, msg.to, now);
     } else if (msg.op === 'invite') {
       for (const [browser, t] of this.invites) if (now - t >= PARTY.invite) this.invites.delete(browser);
       const wait = Math.max(mine.invited, this.invites.get(this.browserOf(id)) ?? -Infinity) + PARTY.invite - now;
@@ -149,6 +165,22 @@ export class Parties {
       this.leave(msg.id, now);
       this.send(msg.id, 'party:out', { why: 'kicked' });
     }
+  }
+
+  inviteOne(id, party, to, now) {
+    if (typeof to !== 'string' || to === id) return;
+    const no = (why, s) => this.send(id, 'party:no', s ? { to, why, s } : { to, why });
+    if (!this.here(to)) return no('off');
+    if (this.of.has(to)) return no('party');
+    if (this.mutes.get(to)?.has(id)) return no('busy');
+    for (const [k, t] of this.asked) if (Array.isArray(t) ? now - t.at(-1) >= 60000 : now - t >= PARTY.invite) this.asked.delete(k);
+    const browser = this.browserOf(id), pair = `${browser} ${to}`, last = (this.asked.get(browser) || []).filter((t) => now - t < 60000);
+    const wait = Math.max((this.asked.get(pair) ?? -Infinity) + PARTY.invite, last.length < PARTY.invites ? 0 : last[0] + 60000) - now;
+    if (wait > 0) return no('wait', Math.ceil(wait / 1000));
+    this.asked.set(pair, now); this.asked.set(browser, [...last, now]);
+    this.send(to, 'parties', this.view());
+    this.send(to, 'party:invite', { id: party.id, from: id });
+    this.send(id, 'party:invite', { id: party.id, from: id, to });
   }
 
   add(party, id, team) {
@@ -233,7 +265,7 @@ export class Parties {
     this.settle(party, now);
   }
 
-  forget(id) { this.leave(id); this.budget.delete(id); this.budget.delete(`${id} ops`); }
+  forget(id) { this.leave(id); this.budget.delete(id); this.budget.delete(`${id} ops`); this.mutes.delete(id); }
 
   relay(from, msg, now = Date.now()) {
     const party = this.of.get(from);

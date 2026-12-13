@@ -244,6 +244,7 @@ export async function init(ctx) {
       get id() { return (parties && room?.sessionId) || null; },
       get up() { return parties && !!room?.connection.isOpen; },   // false while it reconnects
       get online() { return peers.size + 1; },
+      get ids() { return [...peers.keys()]; },   // the others online
       send(type, message) { if (parties) room?.send(type, message); },
       on(type, fn) { handlers.set(type, fn); },
       nameOf: (id) => (id === room?.sessionId ? myName : muted.has(id) ? anon(id) : nameOf(id)),
@@ -291,8 +292,10 @@ export async function init(ctx) {
   }
   const button = (text, onclick) => Object.assign(document.createElement('button'), { type: 'button', textContent: text, onclick });
   const peerTag = (id, on) => { const p = peers.get(id); if (p) p.tag.visible = on; };
+  const tell = (id, on) => { if (parties) room?.send('party', { op: 'mute', id, on }); };   // the server sends no invitations from them
   function unmute(id) {
     muted.delete(id);
+    tell(id, false);
     peerTag(id, true);
     for (const l of messages.querySelectorAll('[data-from]')) if (l.dataset.from === id) l.hidden = false;
     for (const l of messages.querySelectorAll('[data-muted]')) if (l.dataset.muted === id) l.remove();
@@ -302,6 +305,7 @@ export async function init(ctx) {
     report &&= parties;
     const name = nameOf(id);
     muted.add(id);
+    tell(id, true);
     peerTag(id, false);
     for (const line of messages.querySelectorAll('[data-from]')) if (line.dataset.from === id) line.hidden = true;
     if (report) room?.send('report', { id });
@@ -322,6 +326,8 @@ export async function init(ctx) {
       const act = document.createElement('div');
       act.className = 'rb-mp-act';
       act.append(button('Mute', () => mute(id, false)), button('Report', () => mute(id, true)));
+      const invite = ctx.party?.canInvite(id);
+      if (invite) act.append(button(invite, () => { ctx.party.inviteTo(id); act.remove(); who.setAttribute('aria-expanded', 'false'); }));
       line.appendChild(act);
       act.scrollIntoView({ block: 'nearest' });
     });
@@ -780,7 +786,7 @@ export async function init(ctx) {
     });
     room.onMessage('unseat', unseat);
     parties = false;
-    room.onMessage('parties', () => { parties = true; });   // before party.js reads it
+    room.onMessage('parties', () => { if (!parties) { parties = true; for (const id of muted) tell(id, true); } });   // before party.js reads it
     for (const [type, fn] of handlers) room.onMessage(type, fn);
     const setLook = (id, look) => { looks.set(id, look); peers.get(id)?.character.setLook(look); };
     room.onMessage('look', ({ id, look }) => setLook(id, look));   // an older server
