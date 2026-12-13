@@ -987,12 +987,13 @@ export function create(ctx, { last }) {
   // things leave the main pass sooner: main.js skipSmall drops a mesh whose size is under ctx.least of its distance (regions.js sets
   // it each frame). In a round ctx.least is that times K: K grows fast while the last frame drew more than 250 calls (or 3.1 M
   // triangles; room for what a quick turn brings in before the next frame) and shrinks slowly once it is well under (half in some
-  // 4 s, so a look back over the shoulder finds it still up; the gap keeps things from coming and going in turn). Near things are
+  // 4 s, so a look back over the shoulder finds it still up; the 240-250 gap keeps things from coming and going in turn, and is
+  // narrow, so a K that overshot after a spike comes back down to what the view needs). Near things are
   // never that small; shadows stay.
   let least = ctx.least, leastK = 1;
   function govern() {
     const { calls: n, triangles: t } = ctx.renderer.info.render;
-    leastK = n > 250 || t > 3.1e6 ? Math.min(16, leastK * Math.min(3, 1.2 + Math.max(0, n - 250) / 10)) : n < 232 && t < 2.9e6 ? Math.max(1, leastK * 0.997) : leastK;
+    leastK = n > 250 || t > 3.1e6 ? Math.min(16, leastK * Math.min(3, 1.2 + Math.max(0, n - 250) / 10)) : n < 240 && t < 3e6 ? Math.max(1, leastK * 0.997) : leastK;
   }
   const leastOn = (on) => {
     leastK = 1;
@@ -1212,13 +1213,13 @@ export function create(ctx, { last }) {
   // ---------------------------------------------------------------- drawing
   function drawWorld(Z) {
     const W = O.W, cam = ctx.camera.position, r2 = (lean ? 70 : 110) ** 2;
-    // Hive Cells: chests that glow gold, under a column of light that shows them from 400 m (the chest itself from 220 m)
+    // Hive Cells: chests that glow gold, under a column of light that shows them from 400 m and more (the chest itself from 220 m)
     const T = ctx.time, pulse = 0.85 + 0.15 * Math.sin(T * 2.4);
     if (O.mode !== 'hive') for (let c = 0; c < R.L_CELLS; c++) {
       const x = R.CELLS[c * 2], z = R.CELLS[c * 2 + 1], d2 = (x - cam.x) ** 2 + (z - cam.z) ** 2;
-      if (d2 > (lean ? 300 : 400) ** 2 || W.taken[R.L_LOOT + c]) continue;
-      const gy = ground(x, z, cam.y + 50);
-      S.glow(GLOW.BEAM, x, gy, z, 1.1, 30, CHEST_HEX, 0.65 * pulse);
+      if (d2 > (lean ? 300 : 450) ** 2 || W.taken[R.L_LOOT + c]) continue;
+      const gy = ground(x, z, cam.y + 50), d = Math.sqrt(d2);
+      S.glow(GLOW.BEAM, x, gy, z, Math.max(1.1, d * 0.012), Math.max(30, d * 0.1), CHEST_HEX, 0.65 * pulse);   // wider far off: some 6 px at any distance
       if (d2 > 220 * 220) continue;
       S.prop(PART.CELL, x, gy, z, (c * 2.39) % 6.28, 1.15, CHEST_HEX, 0, 0, 0.45);
       S.glow(GLOW.HALO, x, gy, z, 2.4, 0, CHEST_HEX, 0.6 * pulse);
