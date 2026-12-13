@@ -207,7 +207,7 @@ export function create(ctx, { last }) {
 
   // ---------------------------------------------------------------- damage to me
   function hurtMe(dmg, by, item, head, from) {
-    if (O.life === 2 || dmg <= 0 || O.mode === 'hive') return;
+    if (O.life === 2 || dmg <= 0 || O.mode === 'hive' || O.frozen) return;
     if (O.life === 1) { O.grit -= dmg / 10; return; }
     const r = R.hurt(O, dmg * (O.mode === 'car' && O.seat?.k === 'truck' && O.seat.s < 2 ? 0.6 : 1));
     O.lastHurt = O.t;
@@ -967,7 +967,7 @@ export function create(ctx, { last }) {
     const host = isHost();
     if (host && !O.wasHost && O.party) { O.wasHost = true; ui.toast('You run the round now', 1600); noteDrawn(); }
     O.wasHost = host;
-    if (O.frozen) { A.pos.set(O.frozen.x, O.frozen.y, O.frozen.z); A.vel.set(0, 0, 0); }
+    if (O.frozen && !O.frozen.loose) { A.pos.set(O.frozen.x, O.frozen.y, O.frozen.z); A.vel.set(0, 0, 0); }
     // others as drawn by multiplayer.js
     drawn.clear();
     for (const p of ctx.multiplayer?.players || []) drawn.set(p.id, p);
@@ -977,7 +977,7 @@ export function create(ctx, { last }) {
     if (W.phase === 3 && !O.over) { if (host && O.party) sendState(); end(); return; }   // (members see the end and its places)
     // me
     if (O.mode === 'foot' && O.life < 2) footUpdate(dt, Z);
-    if (O.mode !== 'hive' && O.mode !== 'out' && O.mode !== 'wait' && O.mode !== 'fall' && O.mode !== 'wing' && O.life < 2 && O.t > 0) {   // the mist lies on the ground: fliers are safe
+    if (O.mode !== 'hive' && O.mode !== 'out' && O.mode !== 'wait' && O.mode !== 'fall' && O.mode !== 'wing' && O.life < 2 && O.t > 0 && !O.frozen) {   // the mist lies on the ground: fliers are safe
       const h = R.sprayAt(Z, A.pos.x, A.pos.z) * dt;
       if (h > 0) { if (O.life === 1) O.grit -= h / 5; else { R.hurt(O, h, true); if (O.clean <= 0) ko(O.me, -1, 0); } }
     }
@@ -1177,15 +1177,23 @@ export function create(ctx, { last }) {
     hear(type, from, n) { if (type === 'state' && O?.on && !isHost()) hearState(n); },
     debug: {
       state: () => O && { t: O.t, phase: O.W.phase, mode: O.mode, life: O.life, clean: O.clean, coat: O.coat, me: O.me, alive: O.W.alive, winner: O.W.winner, kept: kept.ids().length, host: isHost(), slots: O.slots, sel: O.sel, ammo: O.ammo, pouch: O.pouch, tags: O.tags, place: O.W.jackets[O.me]?.place, roster: O.W.roster.length, x: A.pos.x, z: A.pos.z, balls: O.balls.length, stats: O.stats, landX: O.landX, landZ: O.landZ },
-      // a busy frozen round beside a place, for benches: every bot near, paint in the air, the Overspray in view
+      // a busy frozen round beside a place, for benches: every bot near, paint in the air, the Overspray in view. Nothing hurts me.
+      // mode: foot (default), out, car (on a scooter, truck: true a truck), fall or wing (h m up, 250 by default; air: true is wing),
+      // hive (the Hive's line through the place, heading yaw); loose: true lets me move (still unhurt)
       freeze: (f) => {
         if (!O) return;
         if (!f) { O.frozen = null; return; }
-        O.go = true; O.t = f.air ? 30 : 200;
-        const y = f.air ? ground(f.x, f.z) + 250 : ground(f.x, f.z);
-        O.frozen = { x: f.x, y, z: f.z };
+        const mode = f.mode || (f.air ? 'wing' : 'foot'), air = mode === 'fall' || mode === 'wing';
+        if (O.seat) leaveVehicle();
+        O.go = true; O.t = air ? 30 : 200; O.life = 0;
+        if (mode === 'hive') { O.t = 1; O.frozen = null; Object.assign(O.W.L, { ax: f.x, az: f.z, dx: Math.sin(f.yaw || 0), dz: -Math.cos(f.yaw || 0) }); toMode('hive'); return; }
+        const y = ground(f.x, f.z) + (air ? f.h ?? 250 : 0);
+        O.frozen = { x: f.x, y, z: f.z, loose: !!f.loose };
         A.pos.set(f.x, y, f.z);
-        if (f.air) { O.air = { vx: 0, vy: 0, vz: 0 }; toMode('wing'); } else { toMode('foot'); footButtons(); }
+        if (air) { O.air = { vx: 0, vy: 0, vz: 0 }; toMode(mode); }
+        else if (mode === 'car') { const i = f.truck ? 24 : 0; Object.assign(O.W.vehicles[i], { x: f.x, z: f.z, driver: 0, riders: [] }); enterVehicle(i); }
+        else if (mode === 'out') toMode('out');
+        else { toMode('foot'); footButtons(); }
         O.W.jackets.forEach((J, i) => { if (i === O.me) return; const a = i * 2.4, r = 8 + (i % 8) * 6; Object.assign(J, { landed: !f.air, life: 0, x: f.x + Math.cos(a) * r, z: f.z + Math.sin(a) * r, held: 1 + (i % 4), gear: 3 }); });
         noteDrawn();
       },
