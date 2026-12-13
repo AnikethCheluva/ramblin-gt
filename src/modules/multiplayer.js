@@ -97,8 +97,8 @@ export async function init(ctx) {
     .rb-mp [data-messages] button { display: inline; margin: 0; padding: 0; border: 0; background: none; font: inherit; color: var(--rb-buzz); text-align: left; cursor: pointer; }
     .rb-mp [data-messages] button:hover, .rb-mp [data-messages] button:focus-visible { text-decoration: underline; }
     .rb-mp [data-messages] button:focus-visible { outline: 2px solid var(--rb-buzz); outline-offset: -1px; }
-    .rb-mp-act { display: flex; gap: 8px; margin: 4px 0; }
-    .rb-mp [data-messages] .rb-mp-act button { min-height: 32px; padding: 0 12px; border: 1px solid var(--rb-gold); color: #fff; }
+    .rb-mp-act { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
+    .rb-mp [data-messages] .rb-mp-act button { min-height: 32px; padding: 0 12px; overflow-wrap: normal; border: 1px solid var(--rb-gold); color: #fff; }
     .rb-touchui .rb-mp [data-messages] button { padding: 6px 0; }
     .rb-touchui .rb-mp [data-messages] .rb-mp-act button { min-height: 44px; padding: 0 14px; }
     .rb-mp form { display: flex; gap: 8px; margin: 0; }
@@ -327,7 +327,7 @@ export async function init(ctx) {
       act.className = 'rb-mp-act';
       act.append(button('Mute', () => mute(id, false)), button('Report', () => mute(id, true)));
       const invite = ctx.party?.canInvite(id);
-      if (invite) act.append(button(invite, () => { ctx.party.inviteTo(id); act.remove(); who.setAttribute('aria-expanded', 'false'); }));
+      if (invite) act.append(button(invite, () => { ctx.party.inviteTo(id); act.remove(); who.setAttribute('aria-expanded', 'false'); who.focus(); }));
       line.appendChild(act);
       act.scrollIntoView({ block: 'nearest' });
     });
@@ -786,7 +786,7 @@ export async function init(ctx) {
     });
     room.onMessage('unseat', unseat);
     parties = false;
-    room.onMessage('parties', () => { if (!parties) { parties = true; for (const id of muted) tell(id, true); } });   // before party.js reads it
+    room.onMessage('parties', () => { if (!parties) { parties = true; if (muted.size) tell([...muted], true); } });   // before party.js reads it
     for (const [type, fn] of handlers) room.onMessage(type, fn);
     const setLook = (id, look) => { looks.set(id, look); peers.get(id)?.character.setLook(look); };
     room.onMessage('look', ({ id, look }) => setLook(id, look));   // an older server

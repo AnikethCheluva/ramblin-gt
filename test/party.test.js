@@ -243,12 +243,16 @@ function invites() {
 test('an invitation to one player reaches only that player', () => {
   const { P, sent, of } = invites();
   P.op('b', { op: 'invite', to: 'x' }, 1000);
-  assert.deepEqual(sent.map((s) => [s[0], s[1]]), [['x', 'parties'], ['x', 'party:invite'], ['b', 'party:invite']], 'nothing to everyone');
+  assert.deepEqual(sent.map((s) => [s[0], s[1]]), [['x', 'party:invite'], ['b', 'party:invite']], 'nothing to everyone, and the list everyone has is right');
   assert.deepEqual(of('party:invite', 'x')[0][2], { id: 1, from: 'b' }, 'the shape old pages know');
   assert.deepEqual(of('party:invite', 'b')[0][2], { id: 1, from: 'b', to: 'x' });
-  assert.equal(of('parties', 'x')[0][2][0].id, 1, 'the card knows the party');
+  P.op('c', { op: 'team', team: 1 }, 1000); P.op('b', { op: 'invite', to: 'y' }, 1000);
+  assert.deepEqual(sent.slice(2).map((s) => [s[0], s[1]]), [['y', 'parties'], ['y', 'party:invite'], ['b', 'party:invite']], 'a changed list first');
+  assert.equal(of('parties', 'y')[0][2][0].id, 1, 'the card knows the party');
+  P.op('b', { op: 'invite', to: 'z'.repeat(33) }, 1000);
+  assert.equal(sent.length, 5, 'a long id gets no answer');
   P.op('b', { op: 'invite', to: 'b' }, 1000); P.op('b', { op: 'invite', to: 7 }, 1000); P.op('z', { op: 'invite', to: 'x' }, 1000);
-  assert.equal(of('party:invite').length, 2, 'not oneself, no bad ids, only from a party');
+  assert.equal(of('party:invite').length, 4, 'not oneself, no bad ids, only from a party');
 });
 
 test('who cannot be invited, and why', () => {
@@ -258,11 +262,14 @@ test('who cannot be invited, and why', () => {
   assert.deepEqual(why('gone'), { to: 'gone', why: 'off' }, 'not online, or playing alone');
   assert.equal(why('e').why, 'party', 'in another party');
   assert.equal(why('c').why, 'party', 'in this one');
-  assert.equal(why('x').why, 'busy', 'muted the sender');
+  assert.equal(why('x').why, 'party', 'muted the sender: no answer of its own');
+  assert.deepEqual(of('party:invite', 'b').at(-1)[2], { id: 1, from: 'b', to: 'x' }, 'it looks sent');
+  assert.equal(of('party:invite', 'x').length, 0);
+  assert.equal(why('x').why, 'wait', 'and counts');
   P.op('x', { op: 'mute', id: 'b', on: false }, 0);
-  P.op('b', { op: 'invite', to: 'x' }, 1000);
+  P.op('b', { op: 'invite', to: 'x' }, 21000);
   assert.equal(of('party:invite', 'x').length, 1, 'unmuted');
-  assert.equal(of('party:invite').length, 2, 'none of the refused went out');
+  assert.equal(of('party:invite').length, 3, 'none of the refused went out');
   P.forget('x');
   assert.equal(P.mutes.has('x'), false);
 });
@@ -300,4 +307,9 @@ test('inviting all is as before, and messages of old pages still work', () => {
   assert.equal(P.mutes.size, 0);
   for (let i = 0; i < 300; i++) P.op('x', { op: 'mute', id: 'm' + i }, i * 1000);
   assert.equal(P.mutes.get('x').size, 200);
+  P.here = (id) => id.length < 9;
+  P.op('y', { op: 'mute', id: ['a', 5, 'y', 'm'.repeat(4000), 'b'] }, 0);
+  assert.deepEqual([...P.mutes.get('y')], ['a', 'b'], 'a list of them on a new connection; only players online');
+  P.op('y', { op: 'mute', id: ['a', 'b'], on: false }, 0);
+  assert.equal(P.mutes.has('y'), false);
 });

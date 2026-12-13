@@ -6,7 +6,8 @@
 //                                                                  race: closes `grace` after the first finisher
 //           { op: 'join', id, team } { op: 'team', team } { op: 'leave' } { op: 'invite' }
 //                                                                  join: also back into the own live round after quitting it
-//           { op: 'invite', to }   one player only. { op: 'mute', id, on }   this page hid that player: no invitations from them
+//           { op: 'invite', to }   one player only. { op: 'mute', id, on }   this page hid that player (id: or a list of them):
+//                                                                  their invitations to it are dropped, and they are not told
 //           { op: 'game', game, opts, live, race } { op: 'start' } { op: 'end' } { op: 'kick', id }          host only
 //           { op: 'finish', round, value }                                  value: number, or null for "did not finish"
 //   'pm'    [to, type, numbers]   to: 'all' (the rest of the party), 'host' or a player id. Numbers only: no text to moderate.
@@ -15,10 +16,10 @@
 //             member: { id, team, value, done, wait, off }   wait: joined or came back mid-round, plays the next one; off: connection lost
 //   'party:go' { id, round, seed, late }   to each player who takes part, at the start (and on a mid-round join of a live party)
 //   'party:invite' { id, from }      to everyone; the party's own members learn that it went out
-//                                    with `to`: only to that player (after 'parties', so the card knows the party), and
-//                                    { id, from, to } back to the sender
+//                                    with `to`: only to that player (after 'parties' if the list changed since everyone had
+//                                    it, so the card knows the party), and { id, from, to } back to the sender
 //   'party:no' { to, why, s }        to whoever invited one player, when it did not go. why: 'off' (not online), 'party' (in
-//                                    one), 'busy' (muted the sender; said no more plainly), 'wait' (s: seconds)
+//                                    one), 'wait' (s: seconds)
 //   'party:out' { why }              to a player who was refused or removed
 //   'pm' [from, type, numbers]
 import { randomInt } from 'node:crypto';
@@ -122,10 +123,12 @@ export class Parties {
       if (mine) this.leave(id, now);
       this.add(party, id, msg.team);
     } else if (msg.op === 'mute') {
-      if (typeof msg.id !== 'string') return;
       const set = this.mutes.get(id) || new Set();
-      if (msg.on === false) set.delete(msg.id); else if (set.size < 200) set.add(msg.id);
-      this.mutes.set(id, set);
+      for (const x of [].concat(msg.id).slice(0, 200)) {   // only players online: ids of any length would fill the memory
+        if (typeof x !== 'string') continue;
+        if (msg.on === false) set.delete(x); else if (set.size < 200 && x !== id && this.here(x)) set.add(x);
+      }
+      if (set.size) this.mutes.set(id, set); else this.mutes.delete(id);
     } else if (!mine) {
       return;
     } else if (msg.op === 'leave') {
@@ -168,18 +171,19 @@ export class Parties {
   }
 
   inviteOne(id, party, to, now) {
-    if (typeof to !== 'string' || to === id) return;
+    if (typeof to !== 'string' || to.length > 32 || to === id) return;   // a session id is short: nothing long goes back
     const no = (why, s) => this.send(id, 'party:no', s ? { to, why, s } : { to, why });
     if (!this.here(to)) return no('off');
     if (this.of.has(to)) return no('party');
-    if (this.mutes.get(to)?.has(id)) return no('busy');
     for (const [k, t] of this.asked) if (Array.isArray(t) ? now - t.at(-1) >= 60000 : now - t >= PARTY.invite) this.asked.delete(k);
     const browser = this.browserOf(id), pair = `${browser} ${to}`, last = (this.asked.get(browser) || []).filter((t) => now - t < 60000);
     const wait = Math.max((this.asked.get(pair) ?? -Infinity) + PARTY.invite, last.length < PARTY.invites ? 0 : last[0] + 60000) - now;
     if (wait > 0) return no('wait', Math.ceil(wait / 1000));
     this.asked.set(pair, now); this.asked.set(browser, [...last, now]);
-    this.send(to, 'parties', this.view());
-    this.send(to, 'party:invite', { id: party.id, from: id });
+    if (!this.mutes.get(to)?.has(id)) {   // muted: it looks sent, so the mute stays the other player's secret, and counts all the same
+      if (this.dirty || this.late) this.send(to, 'parties', this.view());   // else the list everyone last had is still right
+      this.send(to, 'party:invite', { id: party.id, from: id });
+    }
     this.send(id, 'party:invite', { id: party.id, from: id, to });
   }
 

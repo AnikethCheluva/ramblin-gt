@@ -20,7 +20,7 @@
 //   host(id, opts, team): nobody else is online (ask() said 'open'): a round of one, which others may join later.
 //   list, seed, slot (this player's place among the members), others() -> [{ id, name, team, pos }] still in the round
 //   inviteTo(id): invite that one player (outside a party: start one of the last game first); canInvite(id): the label of the
-//   button for it, or '' (the server is older, that player is in a party or muted, or there is nothing to invite to)
+//   button for it, or '' (the server is older, that player is offline, in a party or muted, or there is nothing to invite to)
 export async function init(ctx) {
   const net = ctx.multiplayer?.net, G = ctx.games, A = ctx.avatar, ui = ctx.ui;
   if (!net) return;
@@ -60,21 +60,21 @@ export async function init(ctx) {
     if (was?.id === now?.id && now && was.host !== now.host && now.host === net.id) ui.toast(now.state === 'play' && now.live ? 'You are the host now. Keep this tab open.' : 'You are the host now.', 3200);
     if (now && was?.id === now.id) for (const m of now.members) if (m.id !== net.id && !was.members.some((w) => w.id === m.id)) ui.toast(`${net.nameOf(m.id)} joined the party`, 2200);
     if (invited && (now || !S.list.some((p) => p.id === invited.id))) invite(null);
-    if (pending && now) { if (now.host === net.id) op({ op: 'invite', to: pending }); pending = null; }
+    if (pending && now) { if (now.host === net.id && performance.now() - pending[1] < 5000) op({ op: 'invite', to: pending[0] }); pending = null; }
     render(); standings();
   });
   net.on('party:go', (msg) => go(msg));
   net.on('time', (t) => { S.one = t?.i === 1; });   // this server sends an invitation to one player only to them
   net.on('party:invite', ({ id, from, to }) => {
-    if (to) { asked.set(to, performance.now()); ui.toast(`Invited ${net.nameOf(to)}`, 1800); render(); return; }
+    if (to) { asked.set(to, performance.now()); ui.toast(`Invited ${called(to)}`, 1800); render(); return; }
     if (from === net.id || mine()?.id === id) { sent = { t: performance.now(), id, from }; render(); }
     if (from === net.id) ui.toast('Invitation sent', 1800);
     if (from !== net.id && !net.muted(from) && !mine() && S.list.some((p) => p.id === id)) invite({ id, from });
   });
   net.on('party:no', ({ to, why, s }) => {
-    const n = net.nameOf(to);
+    const n = called(to);
     ui.toast(why === 'wait' ? `Wait ${s} s before you invite ${n}` : why === 'party' ? (mine()?.members.some((m) => m.id === to) ? `${n} is already in your party` : `${n} is in another party`)
-      : why === 'busy' ? `${n} is not taking invitations right now` : `${n} is not online right now`, 3200);
+      : `${n} is not online right now`, 3200);
   });
   net.on('party:out', ({ why }) => ui.toast(why === 'kicked' ? 'The host removed you from that party' : 'That party is over', 2800));
   net.on('pm', (msg) => {
@@ -161,7 +161,7 @@ export async function init(ctx) {
       max-height: calc(100dvh / var(--ui) - var(--mp-top) - 58px - var(--sat, 0px) - var(--sab, 0px)); }
     .rb-party[hidden] { display: none; }
     .rb-party:focus { outline: none; }
-    .rb-party :disabled { opacity: .7; cursor: default; }
+    .rb-party :disabled, .rb-party [aria-disabled=true] { opacity: .7; cursor: default; }
     .rb-party h3 { margin: 0; font-size: 14px; }
     .rb-party p { margin: 0; color: var(--rb-t2); }
     .rb-party .row { display: flex; align-items: center; gap: 8px; min-height: 36px; }
@@ -251,17 +251,20 @@ export async function init(ctx) {
   function create(game, opts = 0, team = 0) { const d = G.parties.get(game); if (d && ready()) { last = [game, opts]; op({ op: 'create', game, opts, team, ...kind(d) }); } }
 
   // One player: from the list in the panel, or a name in the chat. asked: id -> when, the server takes one in 20 s.
-  const asked = new Map();
-  let pending = null;   // invited before the party was there
-  const recent = (id) => performance.now() - (asked.get(id) ?? -1e9) < 20000;
+  const asked = new Map(), names = new Map();   // names: as they were when asked, for an answer after that player left
+  let pending = null;   // [id, when]: invited before the party was there
+  const left = (id) => Math.ceil((20000 - performance.now() + (asked.get(id) ?? -1e9)) / 1000), recent = (id) => left(id) > 0;
+  const called = (id) => names.get(id) || net.nameOf(id), here = (id) => net.ids.includes(id) && !!names.set(id, net.nameOf(id));   // online
   const inAny = (id) => S.list.some((p) => p.members.some((m) => m.id === id));
   function inviteTo(id) {
-    if (!ready() || recent(id)) return;
-    if (mine()) op({ op: 'invite', to: id });
-    else if (last) { pending = id; create(...last); }
+    here(id);
+    if (recent(id)) ui.toast(`Wait ${left(id)} s before you invite ${called(id)}`, 2400);
+    else if (!ready()) return;
+    else if (mine()) op({ op: 'invite', to: id });
+    else if (last) { pending = [id, performance.now()]; create(...last); }
   }
   // The label of the button for that player, or '' (the server cannot, or there is nothing to invite to).
-  const canInvite = (id) => (!S.one || !net.id || id === net.id || inAny(id) || net.muted(id) ? '' : mine() ? 'Invite to party' : last ? `Invite to ${G.parties.get(last[0])?.title || 'a game'}` : '');
+  const canInvite = (id) => (!S.one || !net.id || !here(id) || inAny(id) || net.muted(id) ? '' : mine() ? 'Invite to party' : last ? `Invite to ${G.parties.get(last[0])?.title || 'a game'}` : '');
   const start = () => { const p = mine(); if (p?.host === net.id) op({ op: 'start' }); };
 
   let drawn = '', menu = '';   // menu: the member whose buttons (mute, remove) are shown
@@ -288,8 +291,8 @@ export async function init(ctx) {
     s.value = value || s.options[0]?.value;
     return s;
   }
-  // Who could be asked: everyone online but those muted, by name. [id, name, in another party, just invited]
-  const others = () => (S.one ? net.ids.filter((id) => !net.muted(id)).map((id) => [id, net.nameOf(id), inAny(id), recent(id)]).sort((a, b) => a[1].localeCompare(b[1])) : []);
+  // Who could be asked: everyone online but those muted and this party's members, by name. [id, name, in another party, just invited]
+  const others = () => (S.one ? net.ids.filter((id) => !net.muted(id) && !mine()?.members.some((m) => m.id === id)).map((id) => [id, here(id) && names.get(id), inAny(id), recent(id)]).sort((a, b) => a[1].localeCompare(b[1])) : []);
   function noParty() {
     box.append(el('h3', '', 'Play together'));
     for (const p of S.list) {
@@ -318,7 +321,7 @@ export async function init(ctx) {
     if (p.live && !lobby && !p.ending && me(p).done && !S.playing) acts.append(btn('Join again', () => join(p.id, me(p).team), 'rb-btn go'));
     const rest = net.online - p.members.length;
     if (rest > 0) {
-      const b = btn(resting(p) ? 'Invited' : rest > 1 ? `Invite all ${rest}` : 'Invite', () => op({ op: 'invite' }), 'rb-btn', 'invite');
+      const b = btn(resting(p) ? 'Invited' : rest > 1 ? `Invite all ${rest}` : 'Invite all', () => op({ op: 'invite' }), 'rb-btn', 'invite');
       b.disabled = resting(p);
       acts.append(b);
     }
@@ -351,7 +354,7 @@ export async function init(ctx) {
       row.append(who);
       if (!busy) {
         const b = btn(done ? 'Invited' : 'Invite', () => inviteTo(id), 'rb-btn', `inv:${id}`);
-        b.disabled = done; b.setAttribute('aria-label', `${done ? 'Invited' : 'Invite'} ${name}`);
+        b.setAttribute('aria-disabled', done); b.setAttribute('aria-label', `${done ? 'Invited' : 'Invite'} ${name}`);   // focusable: the keyboard keeps its place
         row.append(b);
       }
       box.append(row);
