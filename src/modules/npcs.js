@@ -816,7 +816,7 @@ function createTraffic(ctx) {
       if (c.ap && (c.ap.x - NX[to(c)]) ** 2 + (c.ap.z - NZ[to(c)]) ** 2 > (EL[e] - c.t) ** 2) c.wait = -1;   // it starts past its line
       lanePoint(e, c.dir, c.t, c.off);
       if (cop && !api.beat(tp.x, tp.z)) continue;
-      if (!anywhere && npcsInView(tp.x, ctx.heightAt(tp.x, tp.z) + 1, tp.z, c.half)) continue;
+      if (!anywhere && npcsInView(tp.x, ctx.heightAt(tp.x, tp.z) + 1, tp.z, c.half) && !hidden(tp.x, ctx.heightAt(tp.x, tp.z), tp.z, tp.ux, tp.uz, c.half)) continue;
       let close = false;
       for (const o of list) if (o.on && (o.x - tp.x) ** 2 + (o.z - tp.z) ** 2 < 400) close = true;
       for (const b of near) if ((b.x - tp.x) ** 2 + (b.z - tp.z) ** 2 < 225) close = true;
@@ -831,6 +831,8 @@ function createTraffic(ctx) {
     }
     return false;
   }
+  // Behind a building or a deck from the camera: roof and both ends (so a car may start there although it is in the frame)
+  const hidden = (x, y, z, ux, uz, h) => { const e = ctx.camera.position; return [[0, 1.5], [h, 1], [-h, 1]].every(([a, up]) => col.segmentHit(e.x, e.y, e.z, x + ux * a, y + up, z + uz * a) < 1); };
   // the view test is the crowd's (last frame's camera); set by createNpcs
   let npcsInView = () => false;
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ'), pv = new THREE.Vector3(), cl = new THREE.Color();
@@ -926,7 +928,7 @@ function createTraffic(ctx) {
       const q0 = ctx.quality || {}, scale = (q0.detail >= 0.9 ? 1 : q0.detail >= 0.6 ? 0.75 : 0.5) * (ctx.isTouch ? 0.75 : 1);
       const want = Math.round(18 * scale * busyT(((ctx.clock.hour % 24) + 24) % 24)), cops = api.cops && api.beat(px, pz) ? Math.min(api.cops, Math.ceil(want / 6)) : 0;
       let nc = 0, np = 0;
-      for (let i = 0; i < list.length; i++) { const c = list[i]; if (c.on && c.own) { nc++; np++; } else if (c.on) { const d2 = (c.x - px) ** 2 + (c.z - pz) ** 2; if ((d2 > T_GONE * T_GONE || (c.cop && !api.beat(c.x, c.z))) && (d2 > T_FAR * T_FAR || !npcsInView(c.x, c.y + 1, c.z, c.half))) c.on = false; else { nc++; if (c.cop) np++; } } }
+      for (let i = 0; i < list.length; i++) { const c = list[i]; if (c.on && c.own) { nc++; np++; } else if (c.on) { const d2 = (c.x - px) ** 2 + (c.z - pz) ** 2; if ((d2 > T_GONE * T_GONE || (c.cop && !api.beat(c.x, c.z))) && (d2 > T_FAR * T_FAR || !npcsInView(c.x, c.y + 1, c.z, c.half))) c.on = false; else if (d2 < T_GONE * T_GONE) { nc++; if (c.cop) np++; } } }   // (one far off, kept while you can see it, leaves its place to a car nearby)
       busesNear(px, pz);
       spawnT -= dt;
       if (fill || spawnT <= 0) {   // one car try per tick; after a jump, fill up at once

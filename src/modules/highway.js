@@ -248,8 +248,9 @@ export function trafficRows(ctx) {
         const d = (m.x - x) ** 2 + (m.z - z) ** 2;
         if (d < bd) { bd = d; best = m; }
       }
-      // a flyover on its own deck runs on another level than the main line under or beside it: never clamp it
-      if (best && !decksOf(q.r).some((d) => inRing(q.x, q.z, d.ring))) {
+      // a flyover runs on another level than the main line under or beside it: never clamp it (a ramp on the viaduct's own
+      // deck, where it leaves the main line at its level, is: unclamped it cut across the lanes beside it)
+      if (best && Math.abs(yOf(q, x, z) - yOf(best, best.x, best.z)) < 2) {
         const m = best, lat = (x - m.x) * m.uz - (z - m.z) * m.ux, o = laneOff(m.r, kOf(m));   // also fine past the last lane
         // only over the carriageway itself: a ramp beyond its far edge (in the median, say) is left alone
         const edge = m.r.width / 2 + (m.r.kind === 'motorway' ? MW.pad : 0) + 2;
@@ -465,6 +466,22 @@ export function trafficRows(ctx) {
     const pieces = [[]];
     for (const p of pts) if (clear(p)) pieces[pieces.length - 1].push(p); else if (pieces[pieces.length - 1].length) pieces.push([]);
     for (const pc of pieces) if (pc.length * STEP > 120) { raw.push({ pts: pc, nb: false, k: -1, ramp: true, ci: -1, off: 0 }); addPts(pc); }
+  }
+  // A row that ends where another begins (a ramp row up to the ramp a lane row joins from, the walks stop at a claimed
+  // way) carries on as that row: else its cars shrink away at the joint and the next row's grow out of it 30 m on.
+  for (let again = true; again;) {
+    again = false;
+    for (const a of raw) {
+      const e = a.pts[a.pts.length - 1], f = a.pts[a.pts.length - 2];
+      const b = raw.find((q) => q !== a && Math.hypot(q.pts[0][0] - e[0], q.pts[0][1] - e[1]) < 6 && Math.abs(q.pts[0][2] - e[2]) < 1.5
+        && (q.pts[1][0] - q.pts[0][0]) * (e[0] - f[0]) + (q.pts[1][1] - q.pts[0][1]) * (e[1] - f[1]) > 0.7 * STEP * STEP);
+      if (!b) continue;
+      const pts = a.pts.concat(b.pts);
+      Object.assign(a, b.ramp ? { pts } : { ...b, pts, off: b.off - a.pts.length * STEP });   // a lane row keeps its own wave
+      raw.splice(raw.indexOf(b), 1);
+      again = true;
+      break;
+    }
   }
   // The point of each chain nearest the 5th Street bridge: the waves line up exactly there and closely elsewhere.
   const cRef = SC.map((S) => { let bi = 0, bd = 1e18; S.forEach((q, i) => { const d = (q.x - 600) ** 2 + (q.z + 250) ** 2; if (d < bd) { bd = d; bi = i; } }); return bi * STEP; });
