@@ -25,7 +25,7 @@ const REACH = 320;   // m: the furthest a ball flies (the Theodolite's, 4 s), wi
 // loot that is not a marker: [its shape, its colour, scale] by kind (markers: the marker shape in their tier's colour)
 const LOOK = { 5: [PART.AMMO, '#9B6BFF', 1.2], 6: [PART.AMMO, '#FF9A4A', 1.2], 7: [PART.AMMO, '#4CD3E0', 1.2], 8: [PART.HEAL, '#4CC46A', 1.1], 9: [PART.HEAL, '#4CC46A', 1.45],
   10: [PART.COAT, '#EAAA00', 1.2], 11: [PART.COAT, '#F2F2EE', 1.3], 12: [PART.BALLOON, '#FF5DA2', 1.1], 13: [PART.FLAG, '#2EC4B6', 1.3] };
-const CHEST_HEX = '#EAAA00';
+const CHEST_HEX = '#EAAA00', LAND_HEX = '#5BE7FF';   // chests; where I land from the air
 const fmtT = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
 
@@ -304,19 +304,13 @@ export function create(ctx, { last }) {
     send('vit', vit(), 'all', 0);
   }
   function airUpdate(dt, wing) {
-    const a = O.air, m = input.move, yaw = A.camYaw, fx = Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = Math.sin(yaw);
+    const a = O.air, m = input.move, yaw = A.camYaw;
     const agl = A.pos.y - ground(A.pos.x, A.pos.z, A.pos.y);
-    let tx, tz, ty;
     if (!wing) {
-      const across = m.y > 0.3 ? 10 : m.y < -0.3 ? 14 : 28;
-      tx = fx * across + rx * m.x * 16; tz = fz * across + rz * m.x * 16; ty = m.y > 0.3 ? -70 : -40;
       if ((input.pressed('jump') && agl < 250) || agl < 70) { toMode('wing'); O.wingT = 0; G.sfx.beep(330, 0.2); return; }
       if (input.pressed('jump')) ui.toast('Too high: the wing would tear', 1200);
-    } else {
-      A.yaw += m.x * 1.3 * dt;
-      const w = Math.sin(A.yaw), wz = -Math.cos(A.yaw), sp = m.y > 0.3 ? 22 : m.y < -0.3 ? 10 : 17;
-      tx = w * sp; tz = wz * sp; ty = m.y > 0.3 ? -13 : m.y < -0.3 ? -5 : -8;
-    }
+    } else A.yaw += m.x * 1.3 * dt;
+    const [tx, ty, tz] = airPull(m, wing, A.yaw, yaw);
     const k = 1 - Math.exp(-2.5 * dt);
     a.vx += (tx - a.vx) * k; a.vz += (tz - a.vz) * k; a.vy += (ty - a.vy) * k;
     A.pos.x += a.vx * dt; A.pos.y += a.vy * dt; A.pos.z += a.vz * dt;
@@ -340,6 +334,27 @@ export function create(ctx, { last }) {
     S.wing('me', A.pos.x, A.pos.y, A.pos.z, A.yaw, R.squadHex(teamOf(O.me)), O.wingT / 0.6, O.pitch, O.bank);
   }
   const hang = new THREE.Vector3(), hangE = new THREE.Euler();
+  // where the air pulls me for the stick m: falling, the way I look (camera yaw cy) and across; on the wing, its heading yaw
+  function airPull(m, wing, yaw, cy) {
+    if (wing) { const sp = m.y > 0.3 ? 22 : m.y < -0.3 ? 10 : 17; return [Math.sin(yaw) * sp, m.y > 0.3 ? -13 : m.y < -0.3 ? -5 : -8, -Math.cos(yaw) * sp]; }
+    const across = m.y > 0.3 ? 10 : m.y < -0.3 ? 14 : 28;
+    return [Math.sin(cy) * across + Math.cos(cy) * m.x * 16, m.y > 0.3 ? -70 : -40, -Math.cos(cy) * across + Math.sin(cy) * m.x * 16];
+  }
+  // where I come down if the stick stays as it is and the wing keeps its heading: the same air run ahead, the wing opening at 70 m
+  function landingAt() {
+    const m = input.move, a = O.air, dt = 0.25, k = 1 - Math.exp(-2.5 * dt);
+    let x = A.pos.x, y = A.pos.y, z = A.pos.z, vx = a.vx, vy = a.vy, vz = a.vz, wing = O.mode === 'wing', yaw = A.yaw;
+    for (let i = 0; i < 480; i++) {
+      const h = ctx.heightAt(x, z);
+      if (!wing && y - h < 70) { wing = true; yaw = Math.atan2(vx, -vz); }
+      const [tx, ty, tz] = airPull(m, wing, yaw, A.camYaw);
+      vx += (tx - vx) * k; vy += (ty - vy) * k; vz += (tz - vz) * k;
+      x = B.clampTo(x + vx * dt, R.BOUNDS[0], R.BOUNDS[2]); y += vy * dt; z = B.clampTo(z + vz * dt, R.BOUNDS[1], R.BOUNDS[3]);
+      const g = y - h < 400 ? ground(x, z, y + 1) : h;
+      if (y <= g) return { x, y: g, z };
+    }
+    return null;
+  }
   function land() {
     if (O.mode === 'wing') S.fold(A.pos.x, A.pos.y, A.pos.z, A.yaw, R.squadHex(teamOf(O.me)));
     airVis().object.rotation.set(0, 0, 0);
@@ -936,6 +951,13 @@ export function create(ctx, { last }) {
     for (const d of O.W.drops) if (O.t >= d.t && !O.W.taken[R.ID_DROPS + O.W.drops.indexOf(d)]) { const p = proj(d.x, d.z); hex(g, p[0], p[1], 6, '#EAAA00'); }
     for (const v of O.W.vehicles) if ((v.x - A.pos.x) ** 2 + (v.z - A.pos.z) ** 2 < 200 * 200 && !v.driver) { const p = proj(v.x, v.z); hex(g, p[0], p[1], 3, '#9EA3A8'); }
     for (const [i, J] of O.W.jackets.entries()) if (i !== O.me && J.life < 2 && teamOf(i) === teamOf(O.me) && !isHuman(i)) { const p = posOf(i); if (p) { const q = proj(p.x, p.z); hex(g, q[0], q[1], 4, R.squadHex(J.team)); } }
+    if (O.landAt) {   // where I land: a cyan dot in a cross, outlined (the sites are white rings, the Hive's line gold)
+      const p = proj(O.landAt.x, O.landAt.z), s = mini ? 5 : 7;
+      g.beginPath();
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(p[0] + dx * s, p[1] + dy * s); g.lineTo(p[0] + dx * s * 2, p[1] + dy * s * 2); }
+      g.lineCap = 'round'; g.strokeStyle = 'rgba(2,22,42,.9)'; g.lineWidth = 5; g.stroke(); g.strokeStyle = LAND_HEX; g.lineWidth = 2.5; g.stroke();
+      g.beginPath(); g.arc(p[0], p[1], s, 0, Math.PI * 2); g.fillStyle = LAND_HEX; g.fill(); g.lineWidth = 2; g.strokeStyle = 'rgba(2,22,42,.9)'; g.stroke();
+    }
     g.restore();
   };
   let named = null;   // sites the map names already (a district, a landmark): the game shows them without a name
@@ -1212,6 +1234,12 @@ export function create(ctx, { last }) {
       retry: O.party ? undefined : () => ctx.paint.start({ opt: O.opt }),
     };
     const was = O, fin = () => { if (O !== was) return; cleanup(); G.finish(res); };   // (a new round in the 2.5 s keeps going)
+    // where I land at this heading and speed: a light on the ground (and a mark on the maps), worked out 5 times a second
+    if (O.mode === 'fall' || O.mode === 'wing') {
+      if ((O.landT = (O.landT || 0) - ctx.dt) <= 0) { O.landT = 0.2; O.landAt = landingAt(); }
+      const L = O.landAt;
+      if (L) { const r = Math.max(3, (A.pos.y - L.y) * 0.035); S.glow(GLOW.HALO, L.x, L.y, L.z, r, 0, LAND_HEX, 1); S.glow(GLOW.HALO, L.x, L.y, L.z, r * 0.35, 0, '#FFFFFF', 1); S.glow(GLOW.BEAM, L.x, L.y, L.z, Math.min(2, r * 0.25), 40, LAND_HEX, 0.9); }
+    } else O.landAt = null;
     if (won) setTimeout(fin, 2500); else fin();
   }
   function leave() { if (!O?.on) return; O.over = true; end(); }
@@ -1251,7 +1279,7 @@ export function create(ctx, { last }) {
     seen: seenId,
     hear(type, from, n) { if (type === 'state' && O?.on && !isHost()) hearState(n); },
     debug: {
-      state: () => O && { t: O.t, phase: O.W.phase, mode: O.mode, life: O.life, clean: O.clean, coat: O.coat, me: O.me, alive: O.W.alive, winner: O.W.winner, kept: kept.ids().length, host: isHost(), slots: O.slots, sel: O.sel, ammo: O.ammo, pouch: O.pouch, tags: O.tags, place: O.W.jackets[O.me]?.place, roster: O.W.roster.length, x: A.pos.x, z: A.pos.z, balls: O.balls.length, stats: O.stats, landX: O.landX, landZ: O.landZ },
+      state: () => O && { t: O.t, phase: O.W.phase, mode: O.mode, life: O.life, clean: O.clean, coat: O.coat, me: O.me, alive: O.W.alive, winner: O.W.winner, kept: kept.ids().length, host: isHost(), slots: O.slots, sel: O.sel, ammo: O.ammo, pouch: O.pouch, tags: O.tags, place: O.W.jackets[O.me]?.place, roster: O.W.roster.length, x: A.pos.x, z: A.pos.z, balls: O.balls.length, stats: O.stats, landX: O.landX, landZ: O.landZ, landAt: O.landAt },
       // a busy frozen round beside a place, for benches: every bot near, paint in the air, the Overspray in view. Nothing hurts me.
       // mode: foot (default), out, car (on a scooter, truck: true a truck), fall or wing (h m up, 250 by default; air: true is wing),
       // hive (the Hive's line through the place, heading yaw); loose: true lets me move (still unhurt)
