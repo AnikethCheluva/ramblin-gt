@@ -30,6 +30,7 @@ export default async ({ open, sleep, shot, log }) => {
       }
       await sleep(500); await shot(page, `${tag}_landed`); log('bench landed', await page.ev(`return rb.bench(20)`)); }
     await pilot(page, 20000, { log, name: tag });
+    log('memory', await page.ev(`return { heapMB: Math.round(performance.memory?.usedJSHeapSize / 1048576), geometries: c.renderer.info.memory.geometries, textures: c.renderer.info.memory.textures }`));
     log('stats', await page.ev(`const s = c.paint.debug.state(); return { slots: s.slots, ammo: s.ammo, pouch: s.pouch, balls: s.balls }`));
     if (pics < 6 && st.mode !== 'hive') { await shot(page, `${tag}_play${pics++}`); log('bench', st.mode, await page.ev(`return rb.bench(10)`)); }
   }

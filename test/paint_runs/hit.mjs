@@ -22,5 +22,6 @@ export default async ({ open, sleep, shot, log }) => {
   await sleep(600);
   log('bot after', await page.ev(aim));
   log('me', await page.ev(`const s = c.paint.debug.state(); return { slots: s.slots, ammo: s.ammo, dealt: c.paint.debug.dealt?.() }`));
+  log('memory', await page.ev(`await c.downtown?.load?.(); await c.eastside?.load?.(); await new Promise((r) => setTimeout(r, 4000)); return { heapMB: Math.round(performance.memory?.usedJSHeapSize / 1048576), geometries: c.renderer.info.memory.geometries, textures: c.renderer.info.memory.textures }`));
   log('errors', page.errors.slice(0, 8));
 };
