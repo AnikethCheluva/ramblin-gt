@@ -1189,8 +1189,10 @@ export function create(ctx, { last, home }) {
         return { x: it.x, y: gy + (it.cell != null ? 1.5 : it.drop != null ? 2.2 : mk ? 1.25 : 1), z: it.z, text, hex: it.code ? (mk ? R.TIER_HEX[R.tierOf(it.code)] : LOOK[k][1]) : CHEST_HEX };
       });
     }
-    if (input.pressed('interact') && !O.use && !noUse && !rinseStart()) {   // a splatted squadmate first, then things
-      if (nearest?.cell != null || nearest?.drop != null) O.use = { t: 0, dur: nearest.cell != null ? 1 : 3, hold: true, label: nearest.cell != null ? 'Opening the Hive Cell' : 'Opening the Hive Drop', done: ((id) => () => grab(id, O.code))(nearest.id) };
+    if (input.pressed('interact') && !O.use && !noUse && (rinseStart() || nearest || nearBench >= 0 || nearVeh >= 0)) {   // a splatted squadmate first, then things
+      ctx.interact.skip();   // one press does what the [E] line says, not also a station's door or a train (ctx.interact)
+      if (O.rinse) O.use = null;
+      else if (nearest?.cell != null || nearest?.drop != null) O.use = { t: 0, dur: nearest.cell != null ? 1 : 3, hold: true, label: nearest.cell != null ? 'Opening the Hive Cell' : 'Opening the Hive Drop', done: ((id) => () => grab(id, O.code))(nearest.id) };
       else if (nearest) grab(nearest.id, O.code);
       else if (nearBench >= 0) O.use = { t: 0, dur: 3, hold: true, label: 'Tuning up', done: ((b) => () => { const h = held(); if (h && R.tierOf(h.code) < 4) { h.code += 1; O.benches.add(b); ui.toast(`${R.itemName(h.code)}`, 1500); } })(nearBench) };
       else if (nearVeh >= 0) enterVehicle(nearVeh);
@@ -1214,7 +1216,7 @@ export function create(ctx, { last, home }) {
   const legsOff = () => { const c = A.body; if (c) { if (c.over === legPose) c.over = null; c.legs = null; } O.legYaw = 0; };
   const legPose = (c) => { c.rot[1] -= O.legYaw; c.rot[4] += O.legYaw; };   // pelvis and spine yaw (player.js joints P 0, S 1)
   let nearest = null, nearVeh = -1, nearBench = -1;
-  const close = (p, r) => !!p && dist2(p, A.pos) < r * r && Math.abs(p.y - A.pos.y) < 3;   // (not one on the street over a station)
+  const close = (p, r) => !!p && dist2(p, A.pos) < r * r && (!myPc() || Math.abs(p.y - A.pos.y) < 3);   // below: on my floor (the street: x/z, a bot under a canopy is drawn on it)
   const reach = (i, r) => close(posOf(i), r) && meetsJ(me(), i);   // a squadmate to rinse: near, on my floor and in my place (paint_marta.js)
   const useKey = () => (ctx.isTouch ? 'USE' : 'E');
   function rinseStart() {

@@ -3,13 +3,15 @@
 //   out: true = this gets you off what you ride (touch: the EXIT button, no prompt)
 //   beam: a colour of modules/beams.js: a short beam of light stands there
 //   ctx.interact.remove(id)
+//   ctx.interact.skip(): this frame's press was used by something else (a round's own E), so nothing here runs on it
 export function createInteract(ctx) {
   const items = new Map();
-  let current = null;
+  let current = null, skipF = -1;
   return {
     add(it) { items.set(it.id, it); return it; },
     remove(id) { items.delete(id); if (current && current.id === id) { current = null; ctx.ui.prompt(null); } },
     get current() { return current; },
+    skip() { skipF = ctx.frame; },
     items: () => items.values(),
     update() {
       let best = null;
@@ -28,7 +30,7 @@ export function createInteract(ctx) {
         ctx.ui.prompt(best ? best.label : null);
         ctx.input.showButton('interact', !!best && !best.out);
       }
-      if (best && ctx.input.pressed('interact')) best.use(ctx);
+      if (best && ctx.input.pressed('interact') && skipF !== ctx.frame) best.use(ctx);
     },
   };
 }
