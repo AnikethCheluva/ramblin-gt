@@ -23,7 +23,7 @@ const THREE = ['three', 'three/addons/utils/BufferGeometryUtils.js'];
 const three = path.basename(Object.keys((await build({ ...opts, stdin: { contents: THREE.map((m) => `export * from '${m}';`).join(''), resolveDir: root }, entryNames: 'three-[hash]' })).metafile.outputs)[0]);
 
 const main = 'src/main.js', LISTS = [main, 'src/landmarks/index.js'];   // the files whose import() calls all run at boot,
-const AFTER = ['src/regions/regions.js', 'src/modules/outer_roads.js'];   // but for these: they come while you play
+const AFTER = ['src/regions/regions.js', 'src/modules/outer_roads.js', 'src/core/shelf.js'];   // but for these: they come while you play (the shelf: phones)
 const app = { ...opts, entryPoints: [main], splitting: true, entryNames: '[name]-[hash]', chunkNames: 'c-[hash]' };
 const keepThree = { name: 'three', setup(b) { b.onResolve({ filter: /^three/ }, (a) => (THREE.includes(a.path) ? { path: './' + three, external: true } : null)); } };
 

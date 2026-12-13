@@ -262,6 +262,8 @@ async function main() {
     console.error(msg);
   }
   ctx.report = report;
+  // Phones: what is far off leaves the graphics card (core/shelf.js, loaded with the boot only there).
+  if (lean) { const { createShelf, createPut } = await import('./core/shelf.js'); ctx.shelf = shadow.shelf = createShelf(renderer, createPut(renderer, camera), report); }
 
   // --------------------------------------------------------------- avatar (player.js owns walking and the rig)
   const was = tab.get('back'), back = was && Date.now() - was.t < 600000 ? was : null;   // after a lost graphics card
