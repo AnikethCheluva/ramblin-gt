@@ -956,7 +956,6 @@ export function create(ctx, { last }) {
       if (last?.()) hearState(last());
       O.go = true;
     }
-    ctx.activity.seen = seenId;
     input.state.keys = { ...input.HANDS, Semicolon: 'ability', Comma: 'reset' };
     ctx.mapOverlay = ctx.paint.overlay;
     hideLayers();
@@ -983,6 +982,7 @@ export function create(ctx, { last }) {
     if (host && !O.wasHost && O.party) { O.wasHost = true; ui.toast('You run the round now', 1600); noteDrawn(); }
     O.wasHost = host;
     if (O.frozen && !O.frozen.loose) { A.pos.set(O.frozen.x, O.frozen.y, O.frozen.z); A.vel.set(0, 0, 0); }
+    if (ctx.activity) ctx.activity.pose = A.mode === 'walk' ? 'veh:pb_foot' : null;   // (multiplayer.js) on foot in a round: not there for the world outside
     // others as drawn by multiplayer.js
     drawn.clear();
     for (const p of ctx.multiplayer?.players || []) drawn.set(p.id, p);
@@ -1189,7 +1189,13 @@ export function create(ctx, { last }) {
     if (won) setTimeout(fin, 2500); else fin();
   }
   function leave() { if (!O?.on) return; O.over = true; end(); }
-  function seenId(id) { if (!O?.on) return true; const j = jOfId(id); return j < 0 || O.me < 0 || teamOf(j) === teamOf(O.me); }
+  // another player online (paint.js ctx.seen): in this round and in it now (a veh:pb_ mode, not watching), else not there at all;
+  // a name tag and a map arrow over squadmates only
+  function seenId(id, mode) {
+    if (!O?.on) return 2;
+    const j = /^veh:pb_/.test(mode || '') && mode !== 'veh:pb_out' ? jOfId(id) : -1;
+    return j < 0 ? 0 : O.me >= 0 && teamOf(j) === teamOf(O.me) ? 2 : 1;
+  }
   function cleanup() {
     if (!O) return;
     O.on = false;

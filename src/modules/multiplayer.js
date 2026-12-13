@@ -189,7 +189,6 @@ export async function init(ctx) {
   ctx.vehicles = { make: makeForm };
 
   const tags = createTags(ctx);
-  let hid = false;   // name tags were hidden by a game's `seen`
 
   const panel = document.createElement('section');
   panel.setAttribute('aria-label', 'Campus chat');
@@ -236,8 +235,8 @@ export async function init(ctx) {
       }
       return list;
     },
-    // The players the maps show: a game may hide some (ctx.activity.seen; Last Jacket Standing shows only squadmates)
-    get shown() { const s = ctx.activity?.seen, l = this.players; return s ? l.filter((p) => s(p.id)) : l; },
+    // The players the maps show: ctx.seen(id, mode) may hide some (paint.js: 0 not there, 1 a body without name or arrow, 2 all)
+    get shown() { const s = ctx.seen, l = this.players; return s ? l.filter((p) => s(p.id, p.mode) > 1) : l; },
     // For src/modules/party.js: the connection itself, null and silent on a server without parties. on() handlers outlive a
     // reconnect; online counts this player too.
     net: {
@@ -587,7 +586,7 @@ export async function init(ctx) {
     m.was += (Math.abs(m.v) - m.was) * ease(1 / 0.3, dt);   // the speed some 0.3 s ago: from frame to frame it trembles
     m.brake += ((Math.abs(m.v) > 0.5 && m.was - Math.abs(m.v) > 0.3 * 2.5 ? 1 : 0) - m.brake) * ease(10, dt);   // over 2.5 m/s2
     m.night += ((ctx.U.uNight.value > 0.2 ? 1 : 0) - m.night) * ease(6, dt);
-    if (o.distanceToSquared(ctx.camera.position) > 200 * 200) { m.air = peer.mode === 'buzz'; return; }
+    if (!peer.root.visible || o.distanceToSquared(ctx.camera.position) > 200 * 200) { m.air = peer.mode === 'buzz'; return; }
     const at = ctx.collide.groundAt, g = at(o.x, o.z, o.y, 0.5);
     m.air = o.y - g > 0.35;
     const form = peer.form?.userData, base = form?.base;
@@ -897,7 +896,7 @@ export async function init(ctx) {
         // rocket modes go out as 'veh:yjsp_<id>', with '_c' while its parachute is out (the server accepts veh:<key>
         // modes); y is the rocket's middle
         const rk = a.mode.startsWith('rocket:') ? a.mode.slice(7) : null;
-        const pose = { x: a.pos.x, y: Math.min(a.pos.y, 4990) /* the server drops poses over 5000 */, z: a.pos.z, yaw: a.yaw, mode: ctx.marta?.train ? 'veh:marta_' + ctx.marta.train : rk ? 'veh:yjsp_' + rk + (ctx.rockets?.state(rk)?.phase === 'chute' ? '_c' : '') : a.mode === 'stinger' || a.mode === 'streetcar' ? BUS : a.mode === 'ride' ? ride.mode : a.mode };
+        const pose = { x: a.pos.x, y: Math.min(a.pos.y, 4990) /* the server drops poses over 5000 */, z: a.pos.z, yaw: a.yaw, mode: ctx.marta?.train ? 'veh:marta_' + ctx.marta.train : rk ? 'veh:yjsp_' + rk + (ctx.rockets?.state(rk)?.phase === 'chute' ? '_c' : '') : a.mode === 'stinger' || a.mode === 'streetcar' ? BUS : a.mode === 'ride' ? ride.mode : ctx.activity?.pose || a.mode };   // pose: a game's own (paint.js: on foot in a round)
         if (!lastSent || teleport || heartbeat >= 2 || Math.hypot(pose.x - lastSent.x, pose.y - lastSent.y, pose.z - lastSent.z) > 0.01 ||
             Math.abs(pose.yaw - lastSent.yaw) > 0.01 || pose.mode !== lastSent.mode) {
           room.send('pose', { ...pose, seq: ++sequence, teleport, t: Math.round(performance.now()) });
@@ -941,9 +940,9 @@ export async function init(ctx) {
       snap = false;
       standTick(dt);
       followCar();
-      // A round of Last Jacket Standing shows names only over squadmates: tags draw through walls (ctx.activity.seen, paint_game.js)
-      const seen = ctx.activity?.seen;
-      if (seen || hid) { hid = !!seen; for (const [id, peer] of peers) peer.tag.visible = !muted.has(id) && (!seen || seen(id)); }
+      // Who is there (ctx.seen, paint.js): a round of Last Jacket Standing is a world of its own, with names over squadmates only
+      const seen = ctx.seen;
+      if (seen) for (const [id, peer] of peers) { const k = seen(id, peer.mode); peer.root.visible = k > 0; peer.tag.visible = !muted.has(id) && k > 1; }
       tags.update();
       if ((carT -= dt) <= 0) { carT = 0.2; findCar(); }
     },

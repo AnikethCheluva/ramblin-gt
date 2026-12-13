@@ -3,8 +3,10 @@
 // the host's 'state' until the game is loaded; the game itself (paint_game.js with paint_stage.js, paint_rules.js, paint_bots.js and
 // paint_spots.js) loads at the first start.
 //   ctx.paint = { makeVisual(kind), start({ opt, seed }), game (once loaded), debug (once loaded) }
-//   makeVisual: another player's form in a round (multiplayer.js, modes veh:pb_<kind>): hive (aboard, nothing shown), fall (null: the
-//   character in the air), wing, scoot, truck, ride (a passenger: the character seated), out (spectating: nothing).
+//   makeVisual: another player's form in a round (multiplayer.js, modes veh:pb_<kind>): hive (aboard, nothing shown), foot and fall
+//   (null: the character itself), wing, scoot, truck, ride (a passenger: the character seated), out (spectating: nothing).
+// A round is a world of its own (ctx.seen, read by multiplayer.js): who plays one is not there for anyone outside it (a player in a
+// round sends a veh:pb_ mode, on foot too: veh:pb_foot), and in it only the players of the same round are there.
 import { BEAM } from './beams.js';
 import { CONTROLS } from '../ui/controls.js';
 
@@ -39,7 +41,7 @@ export async function init(ctx) {
   ctx.paint = {
     TITLE, OPTIONS, game: null, debug: { load: async () => (await load()).debug.load() },   // tests: a round to look at
     makeVisual(kind) {
-      if (kind === 'fall') return null;
+      if (kind === 'fall' || kind === 'foot') return null;
       const o = new THREE.Group();
       o.name = `paint:${kind}`;
       o.userData.tagY = kind === 'truck' ? 2.6 : 2.2;
@@ -56,7 +58,7 @@ export async function init(ctx) {
   async function begin(o) {
     const my = ++run;
     const stop = () => { run++; if (game?.on) game.stop(); else G.release(); };
-    if (!(await G.claim(TITLE, stop, { allow: [], hands: true, digits: true, timed: true, controls, seen: (id) => game?.seen(id) ?? true }))) return;
+    if (!(await G.claim(TITLE, stop, { allow: [], hands: true, digits: true, timed: true, controls }))) return;
     const slow = setTimeout(() => ui.toast('Filling the Hive', 2400), 700);
     try {
       await load();
@@ -76,6 +78,8 @@ export async function init(ctx) {
     else begin({ seed: Math.floor(Math.random() * 2 ** 30), opt, late: false, party: false });
   }
 
+  // others online: 0 not there, 1 there without a name tag or map arrow (an enemy in my round), 2 all
+  ctx.seen = (id, mode) => (game?.on ? game.seen(id, mode) : /^veh:pb_/.test(mode || '') ? 0 : 2);
   G.register({ id: 'paint', title: TITLE, x: START.x, z: START.z, range: 300, unit: 'outlasted', pin: TITLE, hint: 'On foot on Tech Green, at the pink beam' });
   G.party({
     id: 'paint', title: TITLE, live: true, unit: 'outlasted', options: PARTY_OPTIONS,
