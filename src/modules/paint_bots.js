@@ -33,7 +33,10 @@ export function makeRound(seed, round, opt, humans) {
 }
 /** In Duos and Squads a bot's squad leader: the first person of its squad (a roster entry), or null. The bot flies with them. */
 export const leadOf = (W, i) => (W.squad > 1 && !W.roster.some((r) => r.j === i) ? W.roster.find((r) => W.jackets[r.j]?.team === W.jackets[i].team) || null : null);
-export const SIDE = [[4, 3], [-4, 3], [3, -4], [-3, -4]];   // m from the leader, by jacket
+// m from the leader, by jacket: right, ahead, up. 7.5 m or more apart, so 6.1 m canopies never meet; 5-6 m lower, so the glider
+// camera (9 m out, 2.6 m up, any way it looks) passes over their canopies, not through them
+export const SIDE = [[7.5, 1, -5], [-7.5, 1, -5], [4, 8, -6], [-4, 8, -6]];
+export const beside = (x, z, yaw, i) => { const [r, f] = SIDE[i % 4], c = Math.cos(yaw), s = Math.sin(yaw); return [x + c * r + s * f, z + s * r - c * f]; };
 export const teamUp = (W, team) => W.jackets.some((j) => j.team === team && j.life === 0);
 export function teamsUp(W) { const s = new Set(); for (const j of W.jackets) if (j.life === 0) s.add(j.team); return s; }
 export const countUp = (W) => W.jackets.reduce((n, j) => n + (j.life < 2 ? 1 : 0), 0);
@@ -77,8 +80,8 @@ export function abstractStep(W, dt = 0.5) {
     if (!J.landed) {
       const lead = leadOf(W, i);
       if (lead) {   // a person's bot squadmate jumps with them and lands beside them
-        const H = W.jackets[lead.j], [ox, oz] = SIDE[i % 4];
-        J.x = H.x + ox; J.z = H.z + oz; J.act = H.landed ? R.ACT.IDLE : H.act || R.ACT.HIVE;
+        const H = W.jackets[lead.j];
+        [J.x, J.z] = beside(H.x, H.z, H.yaw || 0, i); J.act = H.landed ? R.ACT.IDLE : H.act || R.ACT.HIVE;
         if (!H.landed) continue;
       } else {
         R.botAirAt(W.air[i], W.L, W.t, P);

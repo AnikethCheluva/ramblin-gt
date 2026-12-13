@@ -710,6 +710,7 @@ export async function init(ctx) {
   }, true);
 
   ctx.ui.transport = selectTransport;
+  ctx.ui.travel = travel;   // (x, z, yaw, then, y): a fade, there, then(); paint_game.js ends a round on Tech Green
   function selectTransport(target) {
     if (ctx.state !== 'play') return;
     const current = ctx.avatar.mode;
