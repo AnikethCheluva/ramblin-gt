@@ -1101,7 +1101,7 @@ export function create(ctx, { last }) {
     });
     // the Hive and the Overspray
     S.hive.visible = O.t < W.L.dur + 6;
-    if (S.hive.visible) { const h = R.hiveAt(W.L, Math.max(0, O.t)); S.hive.position.set(h.x, h.y, h.z); S.hive.rotation.y = Math.atan2(W.L.dx, W.L.dz); }
+    if (S.hive.visible) { const h = R.hiveAt(W.L, Math.max(0, O.t)); S.hive.position.set(h.x, h.y, h.z); S.hive.rotation.y = Math.atan2(-W.L.dx, -W.L.dz); }   // (= -yaw: the model's nose is -z, as every model's)
     S.setWall(Z.x, Z.z, Z.r, O.t > 0);
     // bots: bodies from the pool
     kept.draw(Z, cam);
