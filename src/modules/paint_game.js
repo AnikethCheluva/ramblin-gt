@@ -684,7 +684,7 @@ export function create(ctx, { last }) {
 
   // ---------------------------------------------------------------- kept bots (paint_kept.js)
   const kept = createKept(ctx, {
-    get O() { return O; }, S, PART, posOf, airAct, targetsNear, itemsNear, grab, drop, ko, dealHit, spawnShot, sendNear, send, isHuman, teamOf, ground, segCapsule, sound,
+    get O() { return O; }, S, posOf, airAct, targetsNear, itemsNear, grab, drop, ko, dealHit, spawnShot, sendNear, send, isHuman, teamOf, ground, segCapsule, sound,
   });
 
   // ---------------------------------------------------------------- the host: clock, abstract bots, keepers, state
@@ -1135,8 +1135,8 @@ export function create(ctx, { last }) {
         if (y > gy + 1) S.prop(PART.CHUTE, it.x, y + 1.3, it.z, 0, 1); else S.glow(GLOW.HALO, it.x, gy, it.z, 3.2, 0, CHEST_HEX, 0.7 * pulse);
         continue;
       }
-      const k = R.kindOf(it.code), mk = R.isMarker(k), [part, kh, sc] = mk ? [PART.GUN, R.TIER_HEX[R.tierOf(it.code)], 1.6] : LOOK[k], bob = Math.sin(T * 2 + it.id) * 0.06;
-      S.prop(part, it.x, gy + (mk ? 0.7 : 0.12) + bob, it.z, T * 0.9 + it.id, sc, kh, 0, 0, 0.5);
+      const k = R.kindOf(it.code), mk = R.isMarker(k), [part, kh, sc] = mk ? [0, R.TIER_HEX[R.tierOf(it.code)]] : LOOK[k], bob = Math.sin(T * 2 + it.id) * 0.06;
+      if (mk) S.loot(k, it.x, gy + 0.7 + bob, it.z, T * 0.9 + it.id, kh, 0.5); else S.prop(part, it.x, gy + 0.12 + bob, it.z, T * 0.9 + it.id, sc, kh, 0, 0, 0.5);
       S.glow(GLOW.HALO, it.x, gy, it.z, mk ? 0.95 : 0.7, 0, kh, 0.55);
       S.glow(GLOW.BEAM, it.x, gy, it.z, 0.22, mk ? 2.6 : 1.5, kh, mk ? 0.55 : 0.32);
     }
@@ -1156,8 +1156,10 @@ export function create(ctx, { last }) {
     S.hive.visible = O.t < W.L.dur + 6;
     if (S.hive.visible) { const h = R.hiveAt(W.L, Math.max(0, O.t)); S.hive.position.set(h.x, h.y, h.z); S.hive.rotation.y = Math.atan2(-W.L.dx, -W.L.dz); }   // (= -yaw: the model's nose is -z, as every model's)
     S.setWall(Z.x, Z.z, Z.r, O.t > 0);
-    // bots: bodies from the pool
+    // bots: bodies from the pool; my marker in my hands (shouldered while I aim or fire)
     kept.draw(Z, cam);
+    const h = held();
+    if (O.mode === 'foot' && O.life === 0 && h && A.body) S.hold(A.body, R.kindOf(h.code), R.TIER_HEX[R.tierOf(h.code)], O.aim || fireHeld() ? 1 : 0, A.camPitch);
   }
   // where my squad stands while the round goes on (my jacket has no place yet): among the squads up, or after them
   const standing = () => B.teamsUp(O.W).size + (B.teamUp(O.W, teamOf(O.me)) ? 0 : 1);
