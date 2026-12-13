@@ -247,6 +247,7 @@ export async function init(ctx) {
       on(type, fn) { handlers.set(type, fn); },
       nameOf: (id) => (id === room?.sessionId ? myName : muted.has(id) ? anon(id) : nameOf(id)),
       posOf: (id) => peers.get(id)?.poses.samples.at(-1) || null,
+      body: (id) => peers.get(id)?.character,   // the student (paint_stage.js puts a marker in its hands)
       muted: (id) => muted.has(id),
       mute: (id) => (muted.has(id) ? unmute(id) : mute(id, false)),   // and back
       panel, setChat: (open) => setChat(open),

@@ -220,10 +220,7 @@ export function createKept(ctx, env) {
       c.update(dt, Math.min(6, sp), air && p.act !== 4, air ? -8 : 0);
       if (p.act === 4) { env.S.wing(`k${i}`, p.x, p.y, p.z, p.yaw ?? 0, R.squadHex(J.team)); c.landT = 0; c.landK = 1.45; c.object.position.y += 0.2 - c.pelvisY; }   // in the harness
       const held = k ? k.code : J.held ? J.held * 8 + 1 : 0;
-      if (held && !air && J.life === 0) {
-        const y = p.yaw ?? J.yaw ?? 0, cs = Math.cos(y), sn = Math.sin(y);
-        env.S.prop(env.PART.GUN, p.x + cs * 0.22 + sn * 0.35, p.y + 1.15, p.z + sn * 0.22 - cs * 0.35, y, 1, R.TIER_HEX[R.tierOf(held)]);
-      }
+      if (held && !air && J.life === 0) env.S.hold(c, R.kindOf(held), R.TIER_HEX[R.tierOf(held)], (k ? k.mode === 'fight' : J.act === R.ACT.FIRE) ? 1 : 0);
     }
   }
 

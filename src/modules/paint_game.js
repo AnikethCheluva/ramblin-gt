@@ -715,7 +715,7 @@ export function create(ctx, { last }) {
 
   // ---------------------------------------------------------------- kept bots (paint_kept.js)
   const kept = createKept(ctx, {
-    get O() { return O; }, S, PART, posOf, airAct, targetsNear, itemsNear, grab, drop, ko, dealHit, spawnShot, sendNear, send, isHuman, teamOf, ground, segCapsule, sound,
+    get O() { return O; }, S, posOf, airAct, targetsNear, itemsNear, grab, drop, ko, dealHit, spawnShot, sendNear, send, isHuman, teamOf, ground, segCapsule, sound,
   });
 
   // ---------------------------------------------------------------- the host: clock, abstract bots, keepers, state
@@ -835,13 +835,14 @@ export function create(ctx, { last }) {
   // (x, z) near the sender, or near a bot it keeps (where the host has them): takes and drops from far away are forged (25 m: far
   // players are drawn up to 2 s late, server/wire.js)
   const nearFrom = (from, x, z, r) => { const p = drawnOf(from); if (p && (p.x - x) ** 2 + (p.z - z) ** 2 < r * r) return true; return O.W.jackets.some((J, i) => keeps(from, i) && (J.x - x) ** 2 + (J.z - z) ** 2 < r * r); };
-  ctx.party?.on('vit', P((from, n) => { const j = jOfId(from); if (j < 0 || !R.fits(n, [[0, 100], [0, 100], [0, 2], [0, 255]])) return; const J = O.W.jackets[j]; J.clean = n[0]; J.coat = n[1]; if (n[2] > J.life) J.life = n[2]; J.held = n[3] >> 3; J.landed = true; }));
+  ctx.party?.on('vit', P((from, n) => { const j = jOfId(from); if (j < 0 || !R.fits(n, [[0, 100], [0, 100], [0, 2], [0, 255]])) return; const J = O.W.jackets[j]; J.clean = n[0]; J.coat = n[1]; if (n[2] > J.life) J.life = n[2]; J.held = n[3] >> 3; J.hc = n[3]; J.landed = true; }));
   ctx.party?.on('shot', P((from, n) => {
     if (!R.fits(n, [[0, 31], [8, 40], [-30000, 50000], [-1000, 10000], [-30000, 30000], [-7000, 7000], [-1600, 1600], [1, 12], [0, 500], [-800, 800], [-800, 800], [0, 2 ** 31]])) return;
     const j = jOfId(from), by = n[0];
     if (!(by === j || (bots(by) && O.W.jackets[by].keeper >= 0 && O.W.roster[O.W.jackets[by].keeper]?.code === R.code(from, O.seed)))) return;
     const p = by === j ? drawnOf(from) : O.W.jackets[by];
     if (p && (p.x - n[2] / 10) ** 2 + (p.z - n[4] / 10) ** 2 > 12 * 12) return;   // far from where it was drawn
+    O.W.jackets[by].shotF = ctx.frame;
     spawnShot(n, false);
   }));
   // a hit is taken from the shooter only: the sender's own jacket while up, or a live bot it keeps, within a ball's reach of the target
@@ -1183,9 +1184,10 @@ export function create(ctx, { last }) {
     if (back) { c.phase = (((2 * (O.legPh ?? c.phase) - c.phase) % 1) + 1) % 1; rel = Math.atan2(Math.sin(rel + Math.PI), Math.cos(rel + Math.PI)); }
     O.legPh = c.phase;
     O.legYaw = (O.legYaw || 0) + ((on && sp > 0.3 ? B.clampTo(rel, -1.3, 1.3) : 0) - (O.legYaw || 0)) * Math.min(1, 10 * ctx.dt);
-    c.over = Math.abs(O.legYaw) > 0.01 ? legPose : null;
+    c.legs = Math.abs(O.legYaw) > 0.01 ? legPose : null;   // while a marker is held, paint_stage.js holdPose runs it
+    if (c.over == null || c.over === legPose) c.over = c.legs;
   }
-  const legsOff = () => { if (A.body?.over === legPose) A.body.over = null; O.legYaw = 0; };
+  const legsOff = () => { const c = A.body; if (c) { if (c.over === legPose) c.over = null; c.legs = null; } O.legYaw = 0; };
   const legPose = (c) => { c.rot[1] -= O.legYaw; c.rot[4] += O.legYaw; };   // pelvis and spine yaw (player.js joints P 0, S 1)
   let nearest = null, nearVeh = -1, nearBench = -1;
   const useKey = () => (ctx.isTouch ? 'USE' : 'E');
@@ -1235,8 +1237,8 @@ export function create(ctx, { last }) {
         if (y > gy + 1) S.prop(PART.CHUTE, it.x, y + 1.3, it.z, 0, 1); else S.glow(GLOW.HALO, it.x, gy, it.z, 3.2, 0, CHEST_HEX, 0.7 * pulse);
         continue;
       }
-      const k = R.kindOf(it.code), mk = R.isMarker(k), [part, kh, sc] = mk ? [PART.GUN, R.TIER_HEX[R.tierOf(it.code)], 1.6] : LOOK[k], bob = Math.sin(T * 2 + it.id) * 0.06;
-      S.prop(part, it.x, gy + (mk ? 0.7 : 0.12) + bob, it.z, T * 0.9 + it.id, sc, kh, 0, 0, 0.5);
+      const k = R.kindOf(it.code), mk = R.isMarker(k), [part, kh, sc] = mk ? [0, R.TIER_HEX[R.tierOf(it.code)]] : LOOK[k], bob = Math.sin(T * 2 + it.id) * 0.06;
+      if (mk) S.loot(k, it.x, gy + 0.7 + bob, it.z, T * 0.9 + it.id, kh, 0.5); else S.prop(part, it.x, gy + 0.12 + bob, it.z, T * 0.9 + it.id, sc, kh, 0, 0, 0.5);
       S.glow(GLOW.HALO, it.x, gy, it.z, mk ? 0.95 : 0.7, 0, kh, 0.55);
       S.glow(GLOW.BEAM, it.x, gy, it.z, 0.22, mk ? 2.6 : 1.5, kh, mk ? 0.55 : 0.32);
     }
@@ -1262,8 +1264,15 @@ export function create(ctx, { last }) {
       const L = O.landAt;
       if (L) { const r = Math.max(3, (A.pos.y - L.y) * 0.035); S.glow(GLOW.HALO, L.x, L.y, L.z, r, 0, LAND_HEX, 1); S.glow(GLOW.HALO, L.x, L.y, L.z, r * 0.35, 0, '#FFFFFF', 1); S.glow(GLOW.BEAM, L.x, L.y, L.z, Math.min(2, r * 0.25), 40, LAND_HEX, 0.9); }
     } else O.landAt = null;
-    // bots: bodies from the pool
+    // bots: bodies from the pool; my marker in my hands (shouldered while I aim or fire, and half a second after a shot)
     kept.draw(Z, cam);
+    const h = held();
+    if (O.mode === 'foot' && O.life === 0 && h && A.body) S.hold(A.body, R.kindOf(h.code), R.TIER_HEX[R.tierOf(h.code)], O.aim || fireHeld() || O.fireCD > -0.5 ? 1 : 0, A.camPitch);
+    // the other players' markers (multiplayer.js lends their students), shouldered for half a second after a shot
+    for (const { j } of O.W.roster) {
+      const J = O.W.jackets[j], id = j !== O.me && J.life === 0 && R.isMarker(J.held) ? idOfJ(j) : null, c = id && drawnOf(id)?.mode === 'veh:pb_foot' && ctx.multiplayer?.net.body?.(id);
+      if (c) S.hold(c, J.held, R.TIER_HEX[R.tierOf(J.hc || J.held * 8 + 1)], ctx.frame - (J.shotF ?? -99) < 30 ? 1 : 0);
+    }
   }
   // where my squad stands while the round goes on (my jacket has no place yet): among the squads up, or after them
   const standing = () => B.teamsUp(O.W).size + (B.teamUp(O.W, teamOf(O.me)) ? 0 : 1);
