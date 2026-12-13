@@ -178,7 +178,8 @@ export function create(ctx, { last }) {
   }
   function dropped(first, x, z, codes) {
     codes.forEach((c, k) => {
-      if (!c) return;
+      const j = R.kindOf(c);
+      if (!(R.isMarker(j) || R.isAmmo(j) || R.isPouch(j))) return;   // 0 or a kind that does not exist (a forged code): nothing
       const id = R.ID_FREE + ((first - R.ID_FREE + k) % (R.IDS - R.ID_FREE));
       O.W.taken[id] = 0;
       O.items.set(id, { code: c, x: x + Math.cos(k * 1.9) * 0.9, z: z + Math.sin(k * 1.9) * 0.9 });
