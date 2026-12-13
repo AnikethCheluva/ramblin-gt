@@ -20,6 +20,7 @@ const CSS = `
 .pb-bars { width: 260px; }
 .pb-bars small { display: block; font-size: 9px; letter-spacing: .08em; opacity: .75; margin-top: 2px; }
 body.pb-on .rb-hotbar { visibility: hidden; }
+body.pb-on .rb-root:not(.rb-touchui) .rb-toasts { bottom: calc(270px + var(--sab, 0px)); }   /* above the bars, cards and the [Q] line */
 .pb-bar { height: 7px; background: #0008; border-radius: 3px; overflow: hidden; margin-top: 3px; }
 .pb-bar b { display: block; height: 100%; width: 0; transition: width .15s; }
 .pb-cards { display: flex; gap: 6px; }
@@ -27,7 +28,7 @@ body.pb-on .rb-hotbar { visibility: hidden; }
 .pb-card.sel { box-shadow: 0 0 0 2px #F2F2EE; }
 .pb-card b { display: block; font-size: 13px; }
 .pb-use { min-width: 160px; text-align: center; }
-.pb-tl { position: absolute; left: 12px; top: 64px; display: flex; flex-direction: column; gap: 4px; width: 170px; }
+.pb-tl { position: absolute; left: 12px; top: 256px; display: flex; flex-direction: column; gap: 4px; width: 170px; }
 .pb-tl .down { animation: pbBlink .6s infinite alternate; }
 @keyframes pbBlink { to { opacity: .35; } }
 .pb-x { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; }

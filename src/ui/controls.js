@@ -48,12 +48,12 @@ export const CONTROLS = {
   course: ['', [DRIVE, FAST, CHAT, BACK, DRIFT, PAUSE]],
   parade: ['', [DRIVE, [['horn'], 'klaxon', 'Wreck Parade: klaxon at the crowds'], BACK, CHAT, PAUSE]],
   // Last Jacket Standing (paint_game.js): on foot, in the air, in a vehicle, and watching after being tagged out
-  paint: ['Last Jacket Standing', [MOVE, [['fire'], 'fire', 'Paintball: fire, throw a Paint Balloon, raise a Banner, use the pouch item'], [['ability'], 'aim', 'Paintball: aim (hold); the Theodolite scopes'], CHAT,
+  paint: ['Last Jacket Standing', [MOVE, [['fire'], 'fire', 'Paintball: fire, or use the pouch item'], [['ability'], 'aim', 'Paintball: aim (hold); the Theodolite scopes'], CHAT,
     [['slot1', 'slot2', 'slot3'], 'gear', 'Paintball: marker 1 or 2 (again: reload), 3 the pouch (again: its next kind)'], [['interact'], 'take', 'Paintball: take, open, tune up, get in; hold by a splatted squadmate to rinse'],
     [['reset'], 'reload', 'Paintball: tap to reload'], RUN]],
   paintAir: ['', [[WASD, 'steer', 'Paintball: steer in the air; W dives'], [['jump'], 'jump, wing', 'Paintball: jump from the Hive, open the wing'], CHAT, MAP]],
   paintCar: ['', [DRIVE, [['interact'], 'get out', 'Paintball: get in and out'], CHAT, [['horn'], 'horn', 'Horn'], [['jump'], 'brake', 'Handbrake'], MAP]],
-  paintOut: ['', [[['left', 'right'], 'watch', 'Paintball: watch the previous or next jacket (also aim and fire)'], [['interact'], 'results', 'Paintball: leave for the results'], CHAT, MAP]],
+  paintOut: ['', [[['left', 'right'], 'watch', 'Paintball: watch another jacket (also aim, fire)'], [['interact'], 'results', 'Paintball: leave for the results'], CHAT, MAP]],
 };
 
 // The running game (ctx.activity.name) to its rows, by what it is played in. A game that is not here keeps those of its mode.

@@ -23,6 +23,9 @@ export const SITES = [
   ['Krog Tunnel', 3119, 2400, 40, 1], ['Inman Park', 3700, 1400, 120, 0], ['Poncey-Highland', 3500, 300, 100, 0], ['Virginia-Highland', 3500, -900, 120, 0],
   ['Old Fourth Ward', 2000, 1000, 140, 0], ['Cabbagetown', 2800, 2520, 90, 0],
 ];
+// Names the full map gives places at every zoom (src/ui/places.js districts, checked by the test): a site of one of these names has no
+// label of the game's own.
+export const MAP_NAMES = ['Atlantic Station', 'Cabbagetown', 'Home Park', 'Inman Park', 'Midtown', 'Old Fourth Ward', 'Poncey-Highland', 'Reynoldstown', 'Virginia-Highland', 'Tech Square', 'Downtown', 'Frat Row'];
 // The detailed regions (src/regions/rects.js, checked by the test): a flight line keeps 1.4 km from one of them when it can,
 // so a phone flies over one region's memory, not two.
 export const RECTS = [[-1000, 900, 1400, 2640], [2400, -900, 4280, 2640]];

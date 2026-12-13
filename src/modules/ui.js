@@ -1720,7 +1720,7 @@ export async function init(ctx) {
       miniC.width = miniC.height = mini.size;
       miniSized = true; mini.x = NaN;
     }
-    const A = ctx.avatar, P = here(), target = A.mode === 'buzz' || A.mode.startsWith('rocket:') ? 420 : A.mode === 'wreck' ? 240 : 140;
+    const A = ctx.avatar, P = here(), target = ctx.mapFit?.mini || (A.mode === 'buzz' || A.mode.startsWith('rocket:') ? 420 : A.mode === 'wreck' ? 240 : 140);
     mini.r += (target - mini.r) * 0.06;
     const others = seenPlayers(), has = ctx.markers.size > 0 || others.length > 0 || !!ctx.mapOverlay;
     if (Math.abs(P.x - mini.x) < 0.25 && Math.abs(P.z - mini.z) < 0.25 && Math.abs(hdg - mini.h) < 0.003 && Math.abs(A.yaw - mini.yaw) < 0.01
@@ -1739,6 +1739,8 @@ export async function init(ctx) {
     c: $('.rb-map-c'), cur: $('.rb-map-cur'), s: 1, at: 0, vx: 0, vz: 0, W: 0, H: 0, dpr: 1, dirty: false, labels: [], ptrs: new Map(), down: null,
     open() {
       fm.vx = here().x; fm.vz = here().z; fm.s = touch() ? 0.7 : 0.95;
+      const f = ctx.mapFit;   // a game's whole field ({ x, z, r }: Last Jacket Standing in the air)
+      if (f) { fm.vx = f.x; fm.vz = f.z; fm.s = Math.min(vw, vh) / f.r / 2; }
       fm.resize(); fm.labels = buildLabels(); fm.pins = gamePins(); fm.dirty = true;   // the world is paused while the map is open
       // A pin on a landmark's own spot (Field goals, Late for Class, Steal the T) is drawn beside the gold one: fmDraw sets dx dy (px).
       for (const p of fm.pins) for (const l of fm.labels) {

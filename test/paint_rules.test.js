@@ -1,5 +1,6 @@
 // Last Jacket Standing: the rules (src/modules/paint_rules.js) and the baked spots (src/modules/paint_spots.js).
 import test from 'node:test';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import * as R from '../src/modules/paint_rules.js';
 import { BENCH, SCOOT, TRUCK } from '../src/modules/paint_spots.js';
@@ -135,6 +136,13 @@ test('loot: dense where people are, at every named site, sparse in empty land; i
   for (let b = 0; b < R.L_CELLS + 3; b++) for (let k = 0; k < 3; k++) mark(R.ID_CONTENT + b * 3 + k, 'content');
   for (let f = R.ID_FREE; f < R.IDS; f++) mark(f, 'free');
   assert.equal(used.size, R.IDS, 'no gaps');
+});
+
+test('the map names its districts at every zoom: MAP_NAMES has them all, so sites never repeat them', () => {
+  const src = fs.readFileSync(new URL('../src/ui/places.js', import.meta.url), 'utf8');
+  const districts = [...src.matchAll(/\['([A-Z][A-Za-z' -]+)',\s*(?:\[|[A-Z_]+)/g), ...src.matchAll(/name: '([^']+)', kind: 'district'/g)].map((m) => m[1]);
+  assert.ok(districts.length >= 8, districts.join());
+  for (const d of districts) assert.ok(R.MAP_NAMES.includes(d), `${d} is a district on the map`);
 });
 
 test('rolls: tier shares, rich sites, cells stable', () => {

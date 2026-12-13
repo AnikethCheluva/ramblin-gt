@@ -838,17 +838,31 @@ export function create(ctx, { last }) {
     g.lineWidth = mini ? 2 : 2.5; g.strokeStyle = '#FFFFFF';
     g.beginPath(); g.arc(c[0], c[1], Math.max(0.5, r), 0, Math.PI * 2); g.stroke();
     if (Z.shown) { const n = proj(Z.nx, Z.nz); g.setLineDash([6, 5]); g.beginPath(); g.arc(n[0], n[1], Math.max(0.5, Z.nr * k), 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }
-    if (O.t < O.W.L.dur + 1) {
+    if (O.t < O.W.L.dur + 1 || flying()) {   // the Hive's line and the landing sites (gold: rich), named where the map names nothing there
       const L = O.W.L, a = proj(L.ax, L.az), b = proj(L.ax + L.dx * L.dur * R.HIVE_V, L.az + L.dz * L.dur * R.HIVE_V), h = R.hiveAt(L, Math.max(0, O.t)), hp = proj(h.x, h.z);
-      g.strokeStyle = '#EAAA00'; g.lineWidth = 3; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
-      g.fillStyle = '#EAAA00'; g.beginPath(); g.arc(hp[0], hp[1], 5, 0, Math.PI * 2); g.fill();
-      if (!mini) { g.font = '600 11px ui-monospace, monospace'; g.textAlign = 'center'; for (const s of R.SITES) { const p = proj(s[1], s[2]); g.fillStyle = s[4] > 1 ? '#EAAA00' : '#F2F2EE'; g.fillText(s[0], p[0], p[1]); } }
+      g.strokeStyle = '#EAAA00'; g.lineWidth = mini ? 2 : 3; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+      if (O.t < L.dur) { g.fillStyle = '#EAAA00'; g.beginPath(); g.arc(hp[0], hp[1], mini ? 3.5 : 5, 0, Math.PI * 2); g.fill(); }
+      named ||= R.SITES.map((s) => R.MAP_NAMES.includes(s[0]) || [...ctx.landmarks.values()].some((l) => { const an = l.meta?.anchor; return an && (an[0] - s[1]) ** 2 + (an[1] - s[2]) ** 2 < s[3] * s[3]; }));
+      const boxes = [];
+      g.font = '600 11px ui-monospace, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+      R.SITES.forEach((s, i) => {
+        const p = proj(s[1], s[2]), col = s[4] > 1 ? '#EAAA00' : '#F2F2EE';
+        g.strokeStyle = col; g.lineWidth = mini ? 1.2 : 2; g.beginPath(); g.arc(p[0], p[1], mini ? 2 : 4.5, 0, Math.PI * 2); g.stroke();   // a ring: the map's own pins are filled
+        if (mini || named[i]) return;
+        g.lineWidth = 3; g.strokeStyle = 'rgba(2,22,42,.9)';
+        const w = g.measureText(s[0]).width / 2 + 3, y = p[1] - 11;
+        if (boxes.some((q) => Math.abs(q[0] - p[0]) < q[1] + w && Math.abs(q[2] - y) < 13)) return;
+        boxes.push([p[0], w, y]);
+        g.strokeText(s[0], p[0], y); g.fillStyle = col; g.fillText(s[0], p[0], y);
+      });
     }
     for (const d of O.W.drops) if (O.t >= d.t && !O.W.taken[R.ID_DROPS + O.W.drops.indexOf(d)]) { const p = proj(d.x, d.z); hex(g, p[0], p[1], 6, '#EAAA00'); }
     for (const v of O.W.vehicles) if ((v.x - A.pos.x) ** 2 + (v.z - A.pos.z) ** 2 < 200 * 200 && !v.driver) { const p = proj(v.x, v.z); hex(g, p[0], p[1], 3, '#9EA3A8'); }
     for (const [i, J] of O.W.jackets.entries()) if (i !== O.me && J.life < 2 && teamOf(i) === teamOf(O.me) && !isHuman(i)) { const p = posOf(i); if (p) { const q = proj(p.x, p.z); hex(g, q[0], q[1], 4, R.squadHex(J.team)); } }
     g.restore();
   };
+  let named = null;   // sites the map names already (a district, a landmark): the game shows them without a name
+  const flying = () => O.mode === 'hive' || O.mode === 'fall' || O.mode === 'wing' || (O.mode === 'wait' && O.t < O.W.L.dur);
   function hex(g, x, y, r, c) { g.fillStyle = c; g.beginPath(); for (let a = 0; a < 6; a++) g.lineTo(x + Math.cos(a * 1.047) * r, y + Math.sin(a * 1.047) * r); g.closePath(); g.fill(); }
 
   // ---------------------------------------------------------------- start, update, end
@@ -937,6 +951,9 @@ export function create(ctx, { last }) {
     for (const [id, p] of O.pend) if ((p.t += dt) > 1) { p.t = 0; if (++p.n > 3) O.pend.delete(id); else send('grab', [id, p.forCode], 'host', 1); }
     if (O.me >= 0 && (O.vitT += dt) > 0.5) { O.vitT = 0; const v = vit().map(Math.round), s = v.join(); if (s !== O.vitLast) { O.vitLast = s; send('vit', v, 'all', 0); } }
     if ((O.hudT += dt) > 0.1) { O.hudT = 0; drawHud(Z); }
+    // in the Hive and the air the maps fit the first circle, the line and the sites (ui.js: minimap radius, the full map's view)
+    if (flying()) { const R0 = W.R[0], f = O.fit; f.x = R0.x; f.z = R0.z; f.r = R0.r + 150; f.mini = Math.hypot(A.pos.x - R0.x, A.pos.z - R0.z) + f.r; ctx.mapFit = f; }
+    else if (ctx.mapFit === O.fit) ctx.mapFit = null;
     if ((O.layT = (O.layT || 0) + dt) > 1) { O.layT = 0; hideLayers(); }
     W.drops.forEach((D, d) => { if (O.t >= D.t && !(O.dropsSaid ||= new Set()).has(d)) { O.dropsSaid.add(d); if (O.t < D.t + 5) ui.banner('HIVE DROP', 'Top gear is falling: the gold smoke on the map', 2600); } });
     party()?.progress(R.ENTRANTS - W.alive);
@@ -1062,12 +1079,13 @@ export function create(ctx, { last }) {
     O.over = true;
     const W = O.W, J = W.jackets[O.me] || { place: 0 }, place = O.me >= 0 ? (W.winner === teamOf(O.me) ? 1 : J.place || W.alive + 1) : 0;
     const won = place === 1, survived = O.outAt || O.t;
-    if (won) { ui.banner('LAST JACKET STANDING!', `${O.tags} tags`, 4200); ctx.traditions?.confetti?.(A.pos.x, A.pos.y + 2.5, A.pos.z); G.sfx.fanfare(); }
+    if (won) { ui.banner(won && O.outAt > 0 ? 'SQUAD WINS!' : 'LAST JACKET STANDING!', `${O.tags} tags`, 4200); ctx.traditions?.confetti?.(A.pos.x, A.pos.y + 2.5, A.pos.z); G.sfx.fanfare(); }
+    const mates = won && O.outAt > 0;   // the squad won after I was tagged out: a squad win, not my tag-out
     const res = {
       id: 'paint', value: place ? R.ENTRANTS - place : null, show: place ? `#${place}` : 'watched', medal: !place ? 0 : won ? 3 : place <= 3 ? 2 : place <= 10 ? 1 : 0,
-      title: won ? 'LAST JACKET STANDING!' : place ? `#${place} of ${ofAll()}` : 'Round over',
-      lines: [{ k: 'Tags', v: String(O.tags) }, { k: 'Paint dealt', v: String(Math.round(O.dealt)) }, { k: 'Survived', v: fmtT(Math.max(0, survived)) },
-        ...(O.outBy ? [{ k: 'Tagged out by', v: O.outBy }] : []), ...(O.squad > 1 && place ? [{ k: 'Squad placement', v: `#${place}` }] : [])],
+      title: mates ? 'SQUAD WINS!' : won ? 'LAST JACKET STANDING!' : place ? `#${place} of ${ofAll()}` : 'Round over',
+      lines: [{ k: 'Tags', v: String(O.tags) }, { k: 'Paint dealt', v: String(Math.round(O.dealt)) }, { k: mates ? 'You lasted' : 'Survived', v: fmtT(Math.max(0, survived)) },
+        ...(O.outBy && !mates ? [{ k: 'Tagged out by', v: O.outBy }] : []), ...(O.squad > 1 && place ? [{ k: 'Squad placement', v: `#${place}` }] : [])],
       retry: O.party ? undefined : () => ctx.paint.start({ opt: O.opt }),
     };
     const was = O, fin = () => { if (O !== was) return; cleanup(); G.finish(res); };   // (a new round in the 2.5 s keeps going)
@@ -1085,6 +1103,8 @@ export function create(ctx, { last }) {
     showLayers();
     for (const it of useItems) ctx.interact.remove(it.id);
     if (ctx.mapOverlay === ctx.paint.overlay) ctx.mapOverlay = null;
+    if (ctx.mapFit === O.fit) ctx.mapFit = null;
+    S.clearSplats();   // no paint of this round left on the streets
     A.buffs.delete('paint');
     hideAir();
     A.object.visible = true;
