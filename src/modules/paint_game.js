@@ -685,7 +685,7 @@ export function create(ctx, { last }) {
     if (meJ) Object.assign(W.jackets[O.me], { x: meJ.x, z: meJ.z, clean: O.clean, coat: O.coat, life: Math.max(mine.life, W.jackets[O.me].life === 2 ? 2 : mine.life) });
     if (O.t < 0 || Math.abs(W.t - O.t) > 1.2) O.t = W.t;
     O.go = O.go || W.t > 0;
-    if (O.me < 0 || W.roster[myRoster()]?.j !== O.me) { const r = myRoster(); if (r >= 0 && O.me !== W.roster[r].j) joinAs(W.roster[r].j); }
+    { const r = myRoster(); if (r >= 0 && (O.me !== W.roster[r].j || O.mode === 'wait')) joinAs(W.roster[r].j); }
     if (O.me >= 0 && W.jackets[O.me].life === 2 && O.life < 2) { O.life = 2; mineKnocked(W.jackets[O.me].by ?? -1, 0); }
     O.lastState = performance.now();
     refreshIds();
@@ -696,6 +696,7 @@ export function create(ctx, { last }) {
     O.me = j;
     const W = O.W, J = W.jackets[j];
     J.bot = false;
+    O.life = J.life === 2 ? 2 : 0; O.clean = 100; O.coat = 0;
     if (O.t < W.L.dur - 2) { toMode('hive'); return; }
     if (O.t < 180 && J.life === 0) {
       const p = J.landed ? { x: J.x, z: J.z } : posOf(j);
@@ -810,13 +811,14 @@ export function create(ctx, { last }) {
   function hex(g, x, y, r, c) { g.fillStyle = c; g.beginPath(); for (let a = 0; a < 6; a++) g.lineTo(x + Math.cos(a * 1.047) * r, y + Math.sin(a * 1.047) * r); g.closePath(); g.fill(); }
 
   // ---------------------------------------------------------------- start, update, end
-  const hidden = ['traffic', 'highway', 'stingers', 'streetcar'];
+  const hidden = ['traffic', 'highway', 'stingers', 'streetcar', 'npcs'];   // room for the round's draw calls; no crowd to mistake for jackets
   async function start(o) {
     if (O?.on) stop();
     O = newRound(o);
     refreshIds();
     const ln = last?.();
-    if (o.late) {   // the round was on: the host's last state, then a jacket of our own if there is one
+    if (o.late) {   // the round was on: the host's last state, then a jacket of our own if there is one (the host hands it out)
+      O.me = -1; O.mode = 'wait';
       for (let k = 0; k < 15 && !ln && !last?.(); k++) await new Promise((r) => { setTimeout(r, 100); });
       if (last?.()) hearState(last());
       O.go = true;
@@ -1055,6 +1057,8 @@ export function create(ctx, { last }) {
       near: () => { const it = itemsNear(A.pos.x, A.pos.z, 70).filter((q) => q.cell != null || (q.code && R.isMarker(R.kindOf(q.code)))).sort((a, b) => a.d2 - b.d2)[0]; return it ? { x: it.x, z: it.z, d: Math.sqrt(it.d2), cell: it.cell != null } : null; },
       W: () => O?.W,
       knock: (i) => ko(i, O.me, 0),
+      dealt: () => O && Math.round(O.dealt),
+      pos: (i) => O && posOf(i),
       end: () => { if (O) { O.W.phase = 3; } },
     },
   };
