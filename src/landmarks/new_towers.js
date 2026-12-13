@@ -390,7 +390,7 @@ export async function build(ctx) {
   g.font = 'bold 112px Georgia, "Times New Roman", serif'; g.fillText('Hilton', 500, 246);   // 500..873, top ~161
   g.font = 'bold 190px Helvetica, Arial, sans-serif'; g.fillText('Cosm', 270, 450);
   const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.NoColorSpace;
+  tex.colorSpace = THREE.NoColorSpace; tex.format = THREE.RedFormat;
   tex.anisotropy = 4;
   const SP = [], SC = [], ST = [], SI = [];
   let sn = 0;

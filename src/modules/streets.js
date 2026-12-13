@@ -12,6 +12,8 @@
 // divided street (opp: the other one runs beside it) leave GAP metres of median between them: sq is [s, metres] that each
 // gives up on its left, as far as its lanes allow (min: its least width).
 
+import { done } from '../core/breathe.js';
+
 const cross = (a, b) => a[0] * b[1] - a[1] * b[0], dot = (a, b) => a[0] * b[0] + a[1] * b[1];
 const C_FULL = 10, C_END = 36;   // the centre line is shifted in full this near the node, and not at all this far off
 
@@ -41,9 +43,12 @@ export function across(w, s, u) {
 }
 
 // crossings: the painted ones, [x, z, x, z] each; a fifth number is how far along the street a median stays open there (else 2.5 m).
-export function joinEnds(ways, key, crossings = []) {
+export const joinEnds = (...a) => done(joinSteps(...a));
+export function* joinSteps(ways, key, crossings = []) {   // the same, a few ways or nodes at a time (breathe.js)
   const nodes = new Map();
+  let beat = 0;
   for (const w of ways) {
+    if (!(++beat & 63)) yield;
     const p = w.p, n = p.length;
     w.L = lengthOf(p);
     w.end = [0, 1].map(() => ({ t: null, m: 1, h: w.hw, T: 30, c: 0, off: null, mate: null }));
@@ -61,6 +66,7 @@ export function joinEnds(ways, key, crossings = []) {
   }
   const split = [];
   for (const [, N] of nodes) {
+    if (!(++beat & 127)) yield;
     const E = N.filter((q) => q.e >= 0);
     // A two-way street that divides: its halves start side by side on it, not on top of each other.
     const halves = new Set();
@@ -142,7 +148,7 @@ export function joinEnds(ways, key, crossings = []) {
     if (h < w.hw + 0.05) continue;
     for (const e of w.end) { const o = e.mate[0], f = o.end[e.mate[1]]; e.h = h; e.T = w.L / 2; e.full = true; if (f.h < h) f.h = Math.min(h, o.hw); }
   }
-  median(ways, (w) => openings(w, (i) => nodes.get(key(w.p[i], w.p[i + 1])) || [], crossings));
+  yield* median(ways, (w) => openings(w, (i) => nodes.get(key(w.p[i], w.p[i + 1])) || [], crossings));
   return nodes;
 }
 
@@ -163,7 +169,7 @@ function openings(w, at, crossings) {
   }
   return X.map(([x, R]) => { const j = J.filter((j) => Math.abs(j - x) < 30).sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0] ?? x; return [Math.min(x - R, j), Math.max(x + R, j)]; });
 }
-function median(ways, openOf) {
+function* median(ways, openOf) {
   const by = new Map();
   for (const w of ways) if (w.r.oneway && w.r.name && w.rank > 1 && !w.link && w.L > 1) { const l = by.get(w.r.name); if (l) l.push(w); else by.set(w.r.name, [w]); }
   const beside = (o, x, z, t) => {   // [metres left of (x, z) that o's line runs the other way, s there]
@@ -176,6 +182,7 @@ function median(ways, openOf) {
     return b;
   };
   for (const l of by.values()) if (l.length > 1) for (const w of l) {
+    yield;
     const q = [];
     for (let i = 0, s = 0; i + 3 < w.p.length; i += 2) {
       const dx = w.p[i + 2] - w.p[i], dz = w.p[i + 3] - w.p[i + 1], L = Math.hypot(dx, dz), n = Math.max(1, Math.ceil(L / STEP));
@@ -254,8 +261,10 @@ function rowsOf(w) {
 //   corners: [{ C, A, B (points from the corner out to where the arc touches), arc, O, R, wa, wb, sa, sb (side), ta, tb (s)
 //     , turn }],
 //   at(x, z): whether that is paved, holes: [ring] to be paved over, isles: [ring] of narrow blocks (medians), gone: their edges as runs, covers: way -> [{ side, a, b, q (the way it lies on), x (|sine| of the angle) }] }.
-export function outline(ways, radius, { tMax = 14, hole = 18, nose = 0.6 } = {}) {
+export const outline = (...a) => done(outlineSteps(...a));
+export function* outlineSteps(ways, radius, { tMax = 14, hole = 18, nose = 0.6 } = {}) {   // the same, a few ways or edges at a time (breathe.js)
   const CS = 16, grid = new Map(), edges = [];
+  let beat = 0;
   const cells = (x0, z0, x1, z1, f) => { for (let i = Math.floor(x0 / CS); i <= Math.floor(x1 / CS); i++) for (let j = Math.floor(z0 / CS); j <= Math.floor(z1 / CS); j++) f(i * 100003 + j); };
   const put = (q) => {   // v: round its edge, the sides of the way at odd places (of a quad)
     const X = q.v.map((v) => v[0]), Z = q.v.map((v) => v[1]);
@@ -263,6 +272,7 @@ export function outline(ways, radius, { tMax = 14, hole = 18, nose = 0.6 } = {})
     cells(q.x0, q.z0, q.x1, q.z1, (k) => { const l = grid.get(k); if (l) l.push(q); else grid.set(k, [q]); });
   };
   for (const w of ways) {
+    if (!(++beat & 15)) yield;
     w.rows = rowsOf(w);
     const R = w.rows, P = R.map(([x, z, a, b, , h]) => [[x - a * h, z - b * h], [x + a * h, z + b * h]]);
     if (R.length < 2) continue;
@@ -297,6 +307,7 @@ export function outline(ways, radius, { tMax = 14, hole = 18, nose = 0.6 } = {})
   let tick = 0;
   const covers = new Map(), pieces = [];
   for (const e of edges) {
+    if (!(++beat & 127)) yield;
     const I = [], { a, b, w } = e;
     if (e.side && dot(minus(b, a), e.d) * e.side < 0) continue;   // folded over by a sharp bend
     tick++;
@@ -365,7 +376,9 @@ export function outline(ways, radius, { tMax = 14, hole = 18, nose = 0.6 } = {})
   };
   // Holes: small blocks nobody needs. They are paved over.
   const holes = [], isles = [];
+  yield;
   for (const r of live) {
+    if (!(++beat & 255)) yield;
     if (r.loop !== undefined) continue;
     const L = [];
     let q = r;
@@ -399,6 +412,7 @@ export function outline(ways, radius, { tMax = 14, hole = 18, nose = 0.6 } = {})
   const first = (P, d) => { const o = [P[0]]; for (let i = 1; i < P.length; i++) { const l = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); if (l >= d) { o.push([P[i - 1][0] + ((P[i][0] - P[i - 1][0]) * d) / l, P[i - 1][1] + ((P[i][1] - P[i - 1][1]) * d) / l]); return o; } o.push(P[i]); d -= l; } return o; };
   const out = [];
   for (const c of corners) {
+    if (!(++beat & 15)) yield;
     const { r, q, turn } = c, room = (o, e) => { const [x, y] = o.cut; return x + y > o.len - 0.3 ? (Math.max(0, o.len - 0.3) * o.cut[e]) / (x + y) : o.cut[e]; };
     const C = r.P[r.P.length - 1], ra = room(r, 1), rb = room(q, 0), A = first(back(r.P), ra + 0.05), B = first(q.P, rb + 0.05);
     let best = null;
@@ -467,9 +481,12 @@ export function cutLine(p, s) {
 // cross fall, running out over the 5 m past its kerbs. t: the terrain's { H, x0, z0, dx, nx, nz }. ways: [{ p, hw, keep }],
 // keep: not graded itself, nor is what lies nearer to it than to a street. box: where to; ok(x, z): what may change.
 const LEAN = 0.05, RUN = 5, CUT = 1.5, FILL = 3;
-export function gradeStreets(t, heightAt, ways, [bx0, bz0, bx1, bz1], ok) {
+export const gradeStreets = (...a) => done(gradeSteps(...a));
+export function* gradeSteps(t, heightAt, ways, [bx0, bz0, bx1, bz1], ok) {   // the same, a few streets at a time (breathe.js)
   const { H, x0, z0, dx, nx } = t, best = new Map();
+  let beat = 0;
   for (const { p, hw, keep } of ways) {
+    if (!(++beat & 7)) yield;
     const S = [];
     for (let i = 0; i + 3 < p.length; i += 2) {
       const l = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]), n = Math.max(1, Math.ceil(l / 2.5));
@@ -489,6 +506,7 @@ export function gradeStreets(t, heightAt, ways, [bx0, bz0, bx1, bz1], ok) {
   }
   let n = 0;
   for (const [k, [o, d, y, keep, X, Z]] of best) {
+    if (!(++beat & 4095)) yield;
     const e = H[k] - y, lim = LEAN * d;
     if (keep || Math.abs(e) <= lim || !ok(X, Z)) continue;
     H[k] += Math.max(-CUT, Math.min(FILL, Math.sign(e) * lim - e)) * Math.min(1, (RUN - o) / (RUN - 1));

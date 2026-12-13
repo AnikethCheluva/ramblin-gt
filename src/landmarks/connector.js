@@ -254,14 +254,16 @@ export async function build(ctx) {
   const surf = (x, z) => { const d = deckAt(x, z); return d ? d.heightAt(x, z) : H(x, z); };
 
   // ---------------------------------------------------------------- geometry builders
-  const mk = () => ({ P: [], N: [], Cc: [], K: [], U: [] });
+  const mk = () => ({ P: [], N: [], Cc: [], K: [], U: [], I: [] });
   const G = mk(), F = mk(), S = mk();
   const quad = (g, a, b, c, d, col, k, uv) => {   // a b c d counter-clockwise seen from the front
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
     const kk = Array.isArray(k[0]) ? k : null;   // per-corner kinds
-    for (const [q, t] of [[a, 0], [b, 1], [c, 2], [a, 0], [c, 2], [d, 3]]) {
+    const n0 = g.P.length / 3;
+    g.I.push(n0, n0 + 1, n0 + 2, n0, n0 + 2, n0 + 3);
+    for (const [q, t] of [[a, 0], [b, 1], [c, 2], [d, 3]]) {
       g.P.push(q[0], q[1], q[2]); g.N.push(nx, ny, nz); g.Cc.push(col.r, col.g, col.b);
       const e = kk ? kk[t] : k;
       g.K.push(e[0], e[1] ?? 0, e[2] ?? 0, e[3] ?? 0);
@@ -305,6 +307,16 @@ export async function build(ctx) {
   // Nothing solid in a lane the traffic drives in: a piece that would stand in one (another road's, as a rule) is left out or moved.
   const { hits } = trafficRows(ctx);
   const fl = (a) => new Float32Array(a);
+  // A walkable top that slopes as it is drawn, for a piece whose two ends (the middles of its end edges, pa and pb: [x, z])
+  // lie at ya and yb (collide's pitched-roof rise, one-sided): a flat top at the higher end stood up to |yb - ya| over the
+  // lower end, an edge cars on the street there ran into.
+  const ramp = (pa, pb, ya, yb) => {
+    if (Math.abs(yb - ya) < 0.02) return undefined;
+    const [h, lo] = yb > ya ? [pb, pa] : [pa, pb], l = Math.hypot(lo[0] - h[0], lo[1] - h[1]) || 1;
+    return { x: h[0], z: h[1], ax: (lo[0] - h[0]) / l, az: (lo[1] - h[1]) / l, l, w: 1e4, r: 0, y: Math.min(ya, yb) };
+  };
+  const edgeMid = (q, o0, o1) => [q.x + q.nx * (o0 + o1) / 2, q.z + q.nz * (o0 + o1) / 2];
+  const midOf = (p, q) => [(p[0] + q[0]) / 2, (p[2] + q[2]) / 2];   // ([x, y, z] points)
   const treeless = [];
   const tops = [];   // wall tops for the high masts
   let nWalls = 0, jc = null;   // jc: the barrier samples not yet solid (solidJersey)
@@ -515,6 +527,16 @@ export async function build(ctx) {
     // West side of the SB lanes from the 5th St bridge to south of North Ave: black picket fence (p14, p15, and the
     // 2020 Commons photo of the exit 249D gantry); else chain-link.
     const picket = (q) => !r.nb && r.main && side > 0 && q.z > OPEN_Z0 && q.z < 480;
+    // The street slab's height at each sample: a kerb under the sidewalk, but never over the street drawn under it (it stood
+    // 0.5-2 m over the street's outer lane, the same asphalt, so cars ran into a step they could not see); the kerb face
+    // under the sidewalk then grows to the difference.
+    run.forEach((q) => {
+      q.sl = q.top - 0.05;
+      if (!q.Tf) return;
+      let g = -Infinity;
+      for (let k = 0; k <= 4; k++) { const o = Math.max(0.6, q.T) + ((q.Tf - Math.max(0.6, q.T)) * k) / 4; g = Math.max(g, ctx.ground.visibleAt(q.x + q.nx * o, q.z + q.nz * o)); }
+      q.sl = Math.min(q.sl, g + 0.05);
+    });
     for (let i = 0; i < run.length - 1; i++) {
       // quads below are wound for the right-hand side; swapping the ends winds them for the left
       const [a, b] = side > 0 ? [run[i], run[i + 1]] : [run[i + 1], run[i]];
@@ -533,23 +555,31 @@ export async function build(ctx) {
       const walk = a.kerb && b.kerb && Ta <= 8 && Tb <= 8, wing = Math.abs(a.top - b.top) > 0.8 * Math.hypot(b.x - a.x, b.z - a.z);   // (wing: the slanted end of a bridge's abutment)
       quad(G, A(b, 0.55, b.top + 0.04), A(a, 0.55, a.top + 0.04), A(a, Ta, a.top + 0.04), A(b, Tb, b.top + 0.04), walk ? col.walk : wing ? col.wall : col.grass, [walk || wing ? PLAIN : TOPG]);
       // the street slab past the sidewalk (top 0.09 under the sidewalk, a kerb), with its far face; else the block's back
-      const slab = a.Tf && b.Tf, sa = a.top - 0.05, sb = b.top - 0.05;
+      const slab = a.Tf && b.Tf;
       if (slab) {
-        quad(G, A(b, Tb, sb), A(a, Ta, sa), A(a, a.Tf, sa), A(b, b.Tf, sb), col.shoulder, [ASPH]);
-        quad(G, A(a, Ta, sa), A(b, Tb, sb), A(b, Tb, b.top + 0.04), A(a, Ta, a.top + 0.04), col.coping, [PLAIN]);
+        // each corner on the ground drawn there (a street on a cross slope runs under it), never over the kerb height
+        const lift = (q, o) => Math.min(q.sl, ctx.ground.visibleAt(q.x + q.nx * o, q.z + q.nz * o) + 0.05);
+        const ia = lift(a, Ta), ib = lift(b, Tb), oa = lift(a, a.Tf), ob = lift(b, b.Tf);
+        quad(G, A(b, Tb, ib), A(a, Ta, ia), A(a, a.Tf, oa), A(b, b.Tf, ob), col.shoulder, [ASPH]);
+        quad(G, A(a, Ta, ia), A(b, Tb, ib), A(b, Tb, b.top + 0.04), A(a, Ta, a.top + 0.04), col.coping, [PLAIN]);
         const fa = H(a.x + a.nx * a.Tf, a.z + a.nz * a.Tf) - 0.4, fb = H(b.x + b.nx * b.Tf, b.z + b.nz * b.Tf) - 0.4;
-        quad(G, A(a, a.Tf, fa), A(b, b.Tf, fb), A(b, b.Tf, sb), A(a, a.Tf, sa), col.shoulder, [ASPH]);
+        quad(G, A(a, a.Tf, fa), A(b, b.Tf, fb), A(b, b.Tf, ob), A(a, a.Tf, oa), col.shoulder, [ASPH]);
+        // the collision top slopes the way it falls most: across (to the street) or along
+        const across = Math.abs(Math.max(ia, ib) - Math.max(oa, ob)) > Math.abs(Math.max(ia, oa) - Math.max(ib, ob));
         coll.addPolygon(fl([a.x + a.nx * Ta, a.z + a.nz * Ta, b.x + b.nx * Tb, b.z + b.nz * Tb, b.x + b.nx * b.Tf, b.z + b.nz * b.Tf, a.x + a.nx * a.Tf, a.z + a.nz * a.Tf]),
-          { top: Math.max(sa, sb), bottom: Math.min(a.yf, b.yf) - 2, id: 'connector:street' });
+          { top: Math.max(ia, ib, oa, ob), bottom: Math.min(a.yf, b.yf) - 2, id: 'connector:street',
+            rise: across ? ramp(midOf(A(a, Ta, 0), A(b, Tb, 0)), midOf(A(a, a.Tf, 0), A(b, b.Tf, 0)), Math.max(ia, ib), Math.max(oa, ob)) : ramp(edgeMid(a, Ta, a.Tf), edgeMid(b, Tb, b.Tf), Math.max(ia, oa), Math.max(ib, ob)) });
       } else quad(G, A(a, Ta, Math.min(a.back - 0.4, ya)), A(b, Tb, Math.min(b.back - 0.4, yb)), A(b, Tb, b.top + 0.04), A(a, Ta, a.top + 0.04), col.coping, [PLAIN]);
       jersey(a, b, a.yf + 0.03, b.yf + 0.03);
       // fence on the coping: two-sided, cut out in its shader
-      const pk = picket(a), fh = a.between || a.under || b.under || hits(a.x, a.z, b.x, b.z, 0.4, Math.min(a.top, b.top), Math.max(a.top, b.top) + 2.6) ? 0 : pk ? 1.9 : 2.6, fc = pk ? col.picket : col.chain, kind = pk ? PICKET : CHAIN;
+      // (none where a bridge deck runs over the wall's top lower than a fence: it stood up through the deck there)
+      const decked = (q) => decks.some((d) => inDeckRing(q.x + q.nx * 0.25, q.z + q.nz * 0.25, d) && d.heightAt(q.x + q.nx * 0.25, q.z + q.nz * 0.25) > q.top - 0.3 && d.heightAt(q.x + q.nx * 0.25, q.z + q.nz * 0.25) < q.top + 2.9);
+      const pk = picket(a), fh = a.between || a.under || b.under || decked(a) || decked(b) || hits(a.x, a.z, b.x, b.z, 0.4, Math.min(a.top, b.top), Math.max(a.top, b.top) + 2.6) ? 0 : pk ? 1.9 : 2.6, fc = pk ? col.picket : col.chain, kind = pk ? PICKET : CHAIN;
       const f0 = 0.25;
       if (fh) quad(F, A(b, f0, b.top + 0.06), A(a, f0, a.top + 0.06), A(a, f0, a.top + 0.06 + fh), A(b, f0, b.top + 0.06 + fh), fc, [kind, 0, 0, fh], [b.s, 0, a.s, 0, a.s, fh, b.s, fh]);
       // collision: the wall block (walkable top at the rim) and the fence
       const poly = fl([a.x, a.z, b.x, b.z, b.x + b.nx * Tb, b.z + b.nz * Tb, a.x + a.nx * Ta, a.z + a.nz * Ta]);
-      coll.addPolygon(poly, { top: Math.max(a.top, b.top) + 0.06, bottom: Math.min(a.yf, b.yf) - 2, id: 'connector:wall' });
+      coll.addPolygon(poly, { top: Math.max(a.top, b.top) + 0.06, bottom: Math.min(a.yf, b.yf) - 2, id: 'connector:wall', rise: ramp(edgeMid(a, 0, Ta), edgeMid(b, 0, Tb), a.top + 0.06, b.top + 0.06) });
       if (fh) coll.addPolygon(fl([a.x + a.nx * 0.15, a.z + a.nz * 0.15, b.x + b.nx * 0.15, b.z + b.nz * 0.15, b.x + b.nx * 0.4, b.z + b.nz * 0.4, a.x + a.nx * 0.4, a.z + a.nz * 0.4]),
         { top: Math.max(a.top, b.top) + fh, bottom: Math.min(a.top, b.top) - 0.3, id: 'connector:fence', walkable: false });
       nWalls++;
@@ -1142,21 +1172,22 @@ export async function build(ctx) {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(g.P, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.N, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(g.Cc, 3));
-    geo.setAttribute('aK', new THREE.Float32BufferAttribute(g.K, 4));
+    geo.setAttribute('aK', new THREE.Int16BufferAttribute(g.K.map((v) => Math.round(v * 40)), 4));   // steps of 2.5 cm
     if (uv) geo.setAttribute('aUV', new THREE.Float32BufferAttribute(g.U, 2));
+    geo.setIndex(g.I);
     geo.computeBoundingBox(); geo.computeBoundingSphere();
     return geo;
   };
   const kPars = 'attribute vec4 aK; varying vec4 vK;';
   const concrete = ctx.look.litMaterial({
-    vertexColors: true, vertexPars: kPars, vertexMain: 'vK = aK;',
+    vertexColors: true, vertexPars: kPars, vertexMain: 'vK = aK / 40.0;',
     fragmentPars: 'varying vec4 vK; uniform vec3 uJoint; uniform vec3 uStain; uniform vec3 uLamp; uniform vec3 uPaint; uniform vec3 uYellow;',
     fragmentMain: CONCRETE_FRAG,
     uniforms: { uJoint: { value: ctx.look.linV('#8E8370') }, uStain: { value: ctx.look.linV('#8F8A80') }, uLamp: { value: ctx.look.linV('#FFB45A') },
       uPaint: { value: ctx.look.linV('#ECECE6') }, uYellow: { value: ctx.look.linV('#E0BE4A') } },
   });
   const fence = ctx.look.litMaterial({
-    vertexColors: true, side: THREE.DoubleSide, vertexPars: kPars + ' attribute vec2 aUV; varying vec2 vUV;', vertexMain: 'vK = aK; vUV = aUV;',
+    vertexColors: true, side: THREE.DoubleSide, vertexPars: kPars + ' attribute vec2 aUV; varying vec2 vUV;', vertexMain: 'vK = aK / 40.0; vUV = aUV;',
     fragmentPars: 'varying vec4 vK; varying vec2 vUV;', fragmentMain: FENCE_FRAG,
   });
   fence.alphaToCoverage = true;
@@ -1324,7 +1355,7 @@ function bridge17(ctx, { inRing, G, F, quad, member, box, col, coll, fl, treeles
     const top = Math.max(ya, yb), nq = Math.max(1, Math.ceil(Math.abs(yb - ya) / 0.04)), mix = (p, q, u) => p.map((v, j) => v + (q[j] - v) * u);
     const quadOf = (o0, o1, u0, u1) => { const p = [P(a, o0, 0), P(b, o0, 0), P(a, o1, 0), P(b, o1, 0)]; return fl([mix(p[0], p[1], u0), mix(p[0], p[1], u1), mix(p[2], p[3], u1), mix(p[2], p[3], u0)].flatMap((q) => [q[0], q[2]])); };
     const strip = (o0, o1) => quadOf(o0, o1, 0, 1);
-    const deck = (o0, o1, up) => { for (let q = 0; q < nq; q++) { const y = ya + ((yb - ya) * (q + 0.5)) / nq + up; coll.addPolygon(quadOf(o0, o1, q / nq, (q + 1) / nq), { top: y, bottom: y - 1.2, id: 'connector:b17' }); } };
+    const deck = (o0, o1, up) => { for (let q = 0; q < nq; q++) { const y = ya + ((yb - ya) * (q + 0.5)) / nq + up; coll.addPolygon(quadOf(o0, o1, q / nq, (q + 1) / nq), { top: y, bottom: y - up - SLAB, id: 'connector:b17' }); } };   // (down to the drawn underside: 17th St runs under it)
     deck(-R, R, 0);
     for (const sg of [-1, 1]) {
       const [o0, o1] = sg > 0 ? [R, W - 0.5] : [-(W - 0.5), -R];

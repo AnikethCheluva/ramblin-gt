@@ -17,6 +17,7 @@
 //   you out cleanly. ctx.inside = { key, name } | null; events 'interiors:enter' / 'interiors:exit' { key, name }.
 // - Debug: ?inside=<key> boots inside (with ?play), rb.enter(key) / rb.exit(), ?idebug shows debug-only doors.
 import * as THREE from 'three';
+import { freeArrays } from '../core/share.js';
 import { DOORS as MARTA_DOORS } from '../marta/doors.js';
 import { BEAM } from '../modules/beams.js';
 
@@ -103,6 +104,10 @@ export async function build(ctx) {
     k.group.visible = false;
     ctx.scene.add(k.group);
     k.group.updateMatrixWorld(true);
+    freeArrays([k.group], ctx.shelf);
+    const meshes = [];
+    k.group.traverse((o) => { if (o.isMesh && !o.isInstancedMesh) meshes.push(o); });
+    room.pack = ctx.shelf?.pack(meshes);   // phones: off the graphics card while nobody is inside (core/shelf.js)
     room.exits.forEach((x, i) => {
       ctx.interact.add({
         id: `interiors:${E.key}:exit${i}`, pos: kit.toWorld(x.x, x.y ?? 0, x.z), r: x.r, label: x.label || `Leave ${E.name}`,
@@ -144,7 +149,7 @@ export async function build(ctx) {
     S.door = Math.min(door, Math.max(0, E.doors.length - 1));
     if (!instant) await fade(true);
     let room;
-    try { room = await getRoom(E); await room.extra.onEnter?.(S.door); } catch (e) {
+    try { room = await getRoom(E); if (room.pack && !ctx.shelf.want(room.pack, true)) await ctx.shelf.settle(); await room.extra.onEnter?.(S.door); } catch (e) {
       ctx.report(`interior ${key}`, e);
       ctx.ui.toast(`${E.name} is closed for now`, 2500);
       S.busy = false; fade(false); return false;
@@ -179,6 +184,7 @@ export async function build(ctx) {
     ctx.scene.onBeforeRender = saved.before; ctx.scene.onAfterRender = saved.after;
     A.cam.dist = saved.dist;
     room.group.visible = false;
+    if (room.pack) ctx.shelf.want(room.pack, false);
     room.extra.onLeave?.();
     // the room's signs give their GPU memory back; they upload again, behind the fade, on the next visit
     room.group.traverse((o) => { for (const u of Object.values(o.material?.uniforms || {})) if (u.value?.isCanvasTexture && !Object.values(ctx.U).includes(u)) u.value.dispose(); });

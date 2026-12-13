@@ -10,21 +10,23 @@
 // - The landmarks of a region (downtown.js, eastside.js) are built with it. Their code and data load with it, never at the start.
 import downtown from './downtown.js';
 import eastside from './eastside.js';
-import { inside } from './rects.js';
+import { inside, regionOf } from './rects.js';
 import { meetCampus } from './seam.js';
-import { makeDecks } from './decks.js';
+import { deckSteps } from './decks.js';
+import { steps } from '../core/breathe.js';
 import { loadRegion } from '../core/data.js';
-import { shareMaterials, packGeometry, freeCanvases } from '../core/share.js';
+import { shareMaterials, packSteps, freeCanvases, freeSteps } from '../core/share.js';
 
 const REGIONS = [downtown, eastside];   // in the order of RECTS
 const LOW = ['sculptures', 'scc', 'wreck_home', 'stingers'];   // nor are these low things of the campus: 15 draw calls for a few pixels
-const DEEP = ['highway', 'connector', 'student_apts'];   // nor are these, 2 km behind the houses, from a street of the east side,
+const DEEP = ['connector', 'student_apts'];   // nor are these, 2 km behind the houses, from a street of the east side (highway.js draws its lanes within 900 m),
 const WIDE = ['dining', 'dining-food', 'gt_signs', 'signals', 'fifth_street_bridge', 'stamps_field', 'frat_row'];   // and these small things of the campus, 900 m and more away, from anywhere on the east side
 const BUDGET = 5;              // ms of building per frame
 
 // host: what main.js keeps to itself: { shadow, farSets, updaters, small }. Puts ctx[key] for every region:
 // { state: 'idle' | 'loading' | 'ready' | 'failed', shown, load(), settle() }.
 export function start(ctx, host) {
+  ctx0 = ctx;
   const all = REGIONS.map((R, n) => (ctx[R.key] = region(ctx, host, R, n)));
   // One at a time: each takes BUDGET ms of every frame.
   let last = Promise.resolve(), merged = ctx.world;   // merged: the campus' world with the regions that are in
@@ -50,16 +52,26 @@ export function start(ctx, host) {
     const D = all.find((q) => q.shown && q.low && inside(q.rect, p.x, p.z)), was = ctx.lowEye;
     ctx.lowEye = !!D && low; ctx.least = !D ? (ctx.downtown.shown ? 0.004 : 0.0025) :   // (downtown's streets have the most to draw)
        p.y > 200 ? 0.014 : 0.0095;
-    if (ctx.lowEye !== was) { show(DEEP, !ctx.lowEye); if (!ctx.quality.traffic) show(['highway'], false); }
+    if (ctx.lowEye !== was) show(DEEP, !ctx.lowEye);
     if (!!D === wide) show(WIDE, (wide = !D));
     const streets = Math.min(...all.map((D) => (D.shown ? D.streets : Infinity))), lows = streets === Infinity || (p.z < ctx.world.core[3] + 450 && p.x < ctx.world.core[2] + 450);
     if (lows !== lowOn) show(LOW, (lowOn = lows));
-    // From a region the campus' far streets are the paint on the ground: their ribbons, a million triangles, rest.
-    const near = ({ m, box: b }, d) => { m.visible = d === Infinity || Math.hypot(Math.max(b[0] - p.x, 0, p.x - b[2]), Math.max(b[1] - p.z, 0, p.z - b[3])) < d; };
-    for (const b of ctx.ground.blocks) near(b, streets);
-    for (const t of tiles) near(t, ctx.lowEye ? 900 : Infinity);
-    for (const q of all) if (q.ground && q.low) for (const b of q.ground.blocks) near(b, ctx.lowEye ? 630 : Infinity);
+    // From a region the campus' far streets are the paint on the ground: their ribbons, a million triangles, rest. A phone
+    // draws none that are further off anywhere, and has them on the graphics card only where they can soon be near.
+    for (const b of ctx.ground.blocks) place(b, p, Math.min(streets, reach()));
+    for (const t of tiles) place(t, p, ctx.lowEye ? 900 : Infinity);
   }
+}
+
+// Phones (core/shelf.js): how far street blocks are drawn.
+const reach = () => (!ctx0.lean ? Infinity : ctx0.quality.trees === 'simple' ? 350 : 600);
+let ctx0 = null;
+// Shows a street block within d; on a phone it is on the graphics card from a little further. False while it is on its way.
+function place({ m, pack, box: b }, p, d, on = true) {
+  const l = Math.hypot(Math.max(b[0] - p.x, 0, p.x - b[2]), Math.max(b[1] - p.z, 0, p.z - b[3]));
+  const up = !pack || ctx0.shelf.want(pack, on && l < d + (pack.on ? 200 : 130));
+  m.visible = up && l < d;
+  return up || l >= d;
 }
 
 function region(ctx, { shadow, farSets, updaters, small }, R, n) {
@@ -72,18 +84,19 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
   let t0 = performance.now(), hurry = false, share = BUDGET;   // share: ms now; a quarter of long frames, or a slow machine would never finish
   const due = () => performance.now() - t0 > (hurry ? 40 : share);
   const rest = () => new Promise((r) => {   // the next frame; a hidden tab has none
-    const go = () => { const t = performance.now(); share = Math.max(BUDGET, (t - t0) / 4); t0 = t; r(); };
+    const go = () => { const t = performance.now(); share = Math.min(4 * BUDGET, Math.max(BUDGET, (t - t0) / 4)); t0 = t; r(); };   // (never more: one long frame would make the next long too)
     const id = setTimeout(() => { cancelAnimationFrame(f); go(); }, hurry ? 0 : 200), f = requestAnimationFrame(() => { clearTimeout(id); go(); });
   });
 
   // ---------------------------------------------------------------- loading
   async function build() {
     D.state = 'loading';
+    t0 = performance.now();
     const s0 = performance.now(), mark = (k) => { D.stats[k] = Math.round(performance.now() - s0); };
     const mods = R.landmarks.map((L) => L.load().then((mod) => ({ key: L.key, mod }), (e) => { ctx.report(`landmark ${L.key} import`, e); return null; }));
     // The same module objects main.js loaded: no second download.
     const [world, ground, buildings, trees, first, ...lms] = await Promise.all([
-      loadRegion('./' + R.file, ctx.terrain, (d, T) => makeDecks(d, T, ctx.ground.decks), rest), import('../modules/ground.js'), import('../modules/buildings.js'), ctx.trees, R.first?.(), ...mods]);
+      loadRegion('./' + R.file, ctx.terrain, (d, T) => steps(deckSteps(d, T, ctx.ground.decks), due, rest), rest), import('../modules/ground.js'), import('../modules/buildings.js'), ctx.trees, R.first?.(), ...mods]);
     mark('decoded');
     await rest();
     const W = ctx.world;
@@ -115,7 +128,7 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
       world, due, rest, terrain: world.terrain, heightAt: world.terrain.heightAt,   // (the tops of the decks; ctx.region.decks.low: the earth)
       region: { n, key: R.key, rect: RECT, urban: R.urban, ground: ctx.ground, buildings: ctx.buildings, decks: world.decks,
         // ground.js calls it when the streets have shaped the 5 m grid (T.H): a landmark may then lower it under what it digs out, well inside RECT (the decks read the same grid)
-        async grade() { for (const { mod } of landmarks) if (mod.grade) { mod.grade(ctx.terrain); await rest(); } } },
+        async grade() { for (const { mod } of landmarks) if (mod.gradeSteps || mod.grade) { if (mod.gradeSteps) await steps(mod.gradeSteps(ctx.terrain), due, rest); else mod.grade(ctx.terrain); await rest(); } } },   // gradeSteps: grade as a generator (breathe.js)
       collide: Object.assign(Object.create(collide), { addPolygon: later('addPolygon'), addCircle: later('addCircle'), addBox: later('addBox'), remove: later('remove') }),
       addLayer(name, o) { o.name ||= name; group.add(o); return o; },
     });
@@ -136,7 +149,7 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
       if (due()) await rest();
       try {
         const g = await mod.build(rctx);
-        if (g) { g.name ||= `landmark:${key}`; group.add(g); }
+        if (g) { g.name ||= `landmark:${key}`; group.add(g); freeCanvases(renderer, [g], ctx.lean, false); }
         ctx.landmarks.set(key, { meta: mod.meta, group: g || null, update: mod.update || null });
         if (mod.update) updaters.push({ name: `landmark:${key}`, fn: (dt, c) => { if (D.shown) mod.update(dt, c); } });
         replaced.push(...(mod.meta?.replaces || []));
@@ -145,20 +158,30 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
     const groups = landmarks.map((L) => ctx.landmarks.get(L.key)?.group).filter(Boolean), mats = [];
     for (const g of groups) g.traverse((o) => { if (o.isMesh) mats.push(o.material); });
     shareMaterials(mats);
-    rctx.ground.pave(groups);
+    if (due()) await rest();
+    await steps(rctx.ground.paving(groups), due, rest);
     const plant = await trees.extend(rctx); mark('trees');
+    if (due()) await rest();
 
     // ---------------------------------------------------------------- shadows and the graphics card, piece by piece
-    await Promise.all(groups.map((g) => renderer.compileAsync(g, camera, scene)));
-    groups.forEach(packGeometry);
+    // The programs start a few meshes at a time and are ready together. (The game has no three.js lights or fog, so an empty
+    // scene gives the same programs, and three does not look through the whole scene for lights each time.)
+    const compiling = [], none = new THREE.Scene();
+    for (const g of groups) for (const o of g.children) { compiling.push(renderer.compileAsync(o, camera, none)); if (due()) await rest(); }
+    await Promise.all(compiling);
+    await steps(packSteps(group, ctx.lean), due, rest);
+    freeCanvases(renderer, [group], ctx.lean);
     group.updateMatrixWorld(true);
     for (const _ of shadow.baking([group], nearSet)) if (due()) await rest();
     mark('shadows');
     const meshes = [];
     await rest();
     group.traverse((o) => { if (o.isMesh) meshes.push(o); });
-    for (const g of groups) { freeCanvases(renderer, [g], ctx.isTouch); if (due()) await rest(); }
+    await steps(freeSteps([group], ctx.shelf), due, rest);
     for (const o of meshes) { upload(o); if (due()) await rest(); }
+    streets = rctx.ground.blocks;   // phones: what goes and comes with the region; its street blocks go each by itself
+    const apart = new Set(streets.map((b) => b.m));
+    pack = ctx.shelf?.pack(meshes.filter((o) => !/:tile:/.test(o.name) && !apart.has(o)));   // (a tile changes its geometry)
     mark('uploaded');
 
     // ---------------------------------------------------------------- swap
@@ -177,11 +200,14 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
       const p = ctx.avatar.pos, y = world.decks?.on(p.x, p.z) ? world.decks.over(p.x, p.z) : rctx.ground.surfaceAt(p.x, p.z);
       if (y > p.y + 0.3 && y < p.y + 25) { p.y = y + 0.05; ctx.emit('teleport', { x: p.x, z: p.z }); }
     }
+    collide.trim();
     R.joined?.(ctx, rctx.ground);
     await plant();
+    if (due()) await rest();
     group.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && o.frustumCulled && o.layers.mask & 1) small.push(o); });
     rctx.ground.waterWall();
     mark('swapped');
+    await rest();   // what listens to 'region' starts at the start of a frame
     // The map: everything there is outside RECT, then the region's.
     const outside = (r) => !inRect(r[0], r[1]) || !inRect(r[r.length - 2], r[r.length - 1]);
     D.merge((W) => ({ ...W,
@@ -196,6 +222,7 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
   // Draws one mesh outside the picture: its buffers go to the graphics card now, not all together in the first frame
   // that shows them.
   function upload(o) {
+    if (ctx.holding?.()) return;   // (main.js holds the picture: a draw on the canvas would show a black one; it comes with the first frame)
     const cull = o.frustumCulled, vis = o.visible;
     o.frustumCulled = false; o.visible = true;
     renderer.setScissor(-2, -2, 1, 1); renderer.setScissorTest(true);
@@ -220,13 +247,26 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
   // (from the air 2.8 km, its trail 1.8 km)
   const decks = ctx.ground.far[n].filter((m) => R.low && m.name === 'ground:decks'), trail = R.low && ctx.landmarks.get('beltline')?.group;
   let was = 0;
+  // Phones (core/shelf.js). pack: the region's meshes but for its street blocks, which go each by itself; away: seconds it has not been needed
+  // (100 m past walkIn and more). old: the campus' far picture of it, which it hides while shown. Heights and colliders stay.
+  let pack = null, streets = [], away = 0;
+  const still = (o) => { const l = []; o?.traverse((m) => { if (m.isMesh && !m.isInstancedMesh && !m.userData.keep && !/:tile:|^ground:outer$/.test(m.name)) l.push(m); }); return l; };   // (the outer ground's pieces share their vertices with the one always drawn)
+  const old = ctx.shelf?.pack([...ctx.ground.far[n], ...ctx.buildings.far[n], ...[...ctx.landmarks.values()].filter((L) => L.meta?.far && Math.max(0, regionOf(...(L.meta.anchor || [0, 0]))) === n).map((L) => L.group)].flatMap(still));
   function tick(dt, p, low) {
     const d = Math.hypot(Math.max(RECT[0] - p.x, 0, p.x - RECT[2]), Math.max(RECT[1] - p.z, 0, p.z - RECT[3]));
     // A low one comes sooner for a fast flyer, by 8 s of his way, and for an eye up in the air, who would see it change.
     const v = dt > 0 ? (was - d) / dt : 0, air = R.low ? Math.max(0, Math.min(300, p.y - ctx.heightAt(p.x, p.z))) : 0;
     was = d;
-    if (D.state === 'idle') { wait -= dt; if (d < R.walkIn + (R.low && v > 0 && v < 200 ? Math.min(900, v * 8) : 0) + air || (!lazy && wait < 0)) D.load(); }
-    if (D.state === 'ready' && D.shown !== d < (D.shown ? R.far : R.near) + air) show(!D.shown);
+    const come = R.walkIn + (R.low && v > 0 && v < 200 ? Math.min(900, v * 8) : 0) + air;
+    if (D.state === 'idle') { wait -= dt; if (d < come || (!lazy && wait < 0)) D.load(); }
+    if (D.state === 'ready') {
+      if (d < come) away = 0; else if (d > come + 100) away += dt;
+      let up = !pack || ctx.shelf.want(pack, away < 8 || D.shown);
+      for (const b of streets) up = place(b, p, Math.min(reach(), R.low && ctx.lowEye ? 630 : Infinity), away < 8) && up;
+      const near = d < (D.shown ? R.far : R.near) + air;
+      if (D.shown ? !near && (!old || ctx.shelf.want(old, true)) : near && up) show(!D.shown);
+      if (old) ctx.shelf.want(old, !D.shown || d > R.far - 200);
+    }
     const far = !D.shown && !(R.low && d > (low ? 1400 : 2800));
     if (far !== farOn) { farOn = far; for (const m of ctx.buildings.far[n]) m.visible = far; }
     for (const m of decks) m.visible = !D.shown && d < 1400;
@@ -234,6 +274,6 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
   }
 
   // For tests and pictures: all of it, now.
-  async function settle() { hurry = true; await D.load(); hurry = false; tick(0, camera.position); }
+  async function settle() { hurry = true; await D.load(); hurry = false; away = 0; tick(0, camera.position); await ctx.shelf?.settle(); tick(0, camera.position); }
   return D;
 }

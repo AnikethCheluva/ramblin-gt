@@ -3,7 +3,7 @@
 // node tools/build.mjs        then check it with: node tools/serve.mjs 5174 dist
 //
 // A first visit loads about 18 files, and a release changes as few of them as it can:
-//   three-*   three.js alone; nothing in src/ changes it
+//   three-*   three.js alone, the parts src/ names; only a three.js name new to src/ changes it
 //   c-*       the code that several packs use (look.js, the geometry kits), one file
 //   c-*       packs of PACK modules or landmarks in the order of main.js and landmarks/index.js: add new ones at the end
 //   main-*    the rest
@@ -20,10 +20,23 @@ fs.rmSync(dist, { recursive: true, force: true });
 
 const PACK = 10, opts = { absWorkingDir: root, outdir: 'dist/js', bundle: true, format: 'esm', minify: true, target: 'es2022', legalComments: 'none', metafile: true, logLevel: 'warning' };
 const THREE = ['three', 'three/addons/utils/BufferGeometryUtils.js'];
-const three = path.basename(Object.keys((await build({ ...opts, stdin: { contents: THREE.map((m) => `export * from '${m}';`).join(''), resolveDir: root }, entryNames: 'three-[hash]' })).metafile.outputs)[0]);
+// three.js keeps only what src/ names (`THREE.X`, `import { X } from 'three...'`): 45 KB of the boot, gzipped. A name used any
+// other way (`THREE[k]`, `const { X } = THREE`) is not seen: write it as `THREE.X`. A name three does not have fails the build.
+const used = THREE.map(() => new Set());
+(function scan(dir) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const f = path.join(dir, e.name);
+    if (e.isDirectory()) { scan(f); continue; }
+    if (!f.endsWith('.js')) continue;
+    const text = fs.readFileSync(f, 'utf8');
+    for (const [, n] of text.matchAll(/\bTHREE\.([A-Z]\w*)/g)) used[0].add(n);
+    for (const [, list, m] of text.matchAll(/import \{([^}]*)\} from '(three[^']*)'/g)) list.split(',').map((s) => s.trim().split(/\s+as\s+/)[0]).filter(Boolean).forEach((n) => used[THREE.indexOf(m)].add(n));
+  }
+})(path.join(root, 'src'));
+const three = path.basename(Object.keys((await build({ ...opts, stdin: { contents: THREE.map((m, i) => `export { ${[...used[i]].sort().join(', ')} } from '${m}';`).join(''), resolveDir: root }, entryNames: 'three-[hash]' })).metafile.outputs)[0]);
 
 const main = 'src/main.js', LISTS = [main, 'src/landmarks/index.js'];   // the files whose import() calls all run at boot,
-const AFTER = ['src/regions/regions.js', 'src/modules/outer_roads.js'];   // but for these: they come while you play
+const AFTER = ['src/regions/regions.js', 'src/modules/outer_roads.js', 'src/core/shelf.js'];   // but for these: they come while you play (the shelf: phones)
 const app = { ...opts, entryPoints: [main], splitting: true, entryNames: '[name]-[hash]', chunkNames: 'c-[hash]' };
 const keepThree = { name: 'three', setup(b) { b.onResolve({ filter: /^three/ }, (a) => (THREE.includes(a.path) ? { path: './' + three, external: true } : null)); } };
 
@@ -47,7 +60,9 @@ const packer = { name: 'packs', setup(b) {
   b.onLoad({ filter: /\.js$/, namespace: 'file' }, (a) => {
     const file = path.relative(root, a.path);
     if (!file.startsWith('src/')) return null;
-    const text = fs.readFileSync(a.path, 'utf8');
+    let text = fs.readFileSync(a.path, 'utf8');
+    // The stylesheet's comments and indents are for people (3 KB of the boot, gzipped): the page gets it without them.
+    if (file === 'src/ui/style.js') { const i = text.indexOf('String.raw`'); text = text.slice(0, i) + text.slice(i).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\n\s*/g, '\n').replace(/([;:,]) +/g, '$1'); }
     const contents = text.replace(/\bimport\('(\.[^']+)'\)/g, (_, p) => {
       const f = path.relative(root, path.resolve(path.dirname(a.path), p)), i = packs.findIndex((k) => k.includes(f));
       return i >= 0 && LISTS.includes(file) ? `import('pack:${i}').then((m) => m.${name(f)})` : `import('pack:${f}').catch(rbGone)`;   // rbGone: index.html

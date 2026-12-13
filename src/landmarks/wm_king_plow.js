@@ -481,9 +481,10 @@ export async function build(ctx) {
       style(GREEN, '#5F7F38');
       const at = (u, v) => wp(u, v1 - ((v1 - v) * (v1 - v0 - ((u - u0) / (u1 - u0)) * (LAWN[1][1] - v0))) / (v1 - v0));   // (narrower to the east)
       const lawn = slab(at, u0, u1, v0, v1, 4, 6, lift);
-      // collision in cells at their mean height (the berm is a walkable ramp)
-      for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) {
-        const ua = u0 + (u1 - u0) * i / 4, ub = u0 + (u1 - u0) * (i + 1) / 4, va = v0 + (v1 - v0) * j / 3, vb = v0 + (v1 - v0) * (j + 1) / 3;
+      // collision in cells at their mean height (the berm is a walkable ramp; 12 across its fall, so no cell edge stands
+      // more than 7 cm over the lawn drawn there)
+      for (let i = 0; i < 12; i++) for (let j = 0; j < 3; j++) {
+        const ua = u0 + (u1 - u0) * i / 12, ub = u0 + (u1 - u0) * (i + 1) / 12, va = v0 + (v1 - v0) * j / 3, vb = v0 + (v1 - v0) * (j + 1) / 3;
         const ys = [lawn(ua, va), lawn(ub, va), lawn(ub, vb), lawn(ua, vb)];
         poly(ccw([[ua, va], [ub, va], [ub, vb], [ua, vb]].flatMap(([u, v]) => at(u, v))), ys.reduce((a, b) => a + b) / 4, Math.min(...ys) - 2, `wp-lawn${i}_${j}`);
       }

@@ -10,7 +10,7 @@
 //   the kerb at each stop (into the bike or parking lane where there is one) and dwell with the doors open.
 // - A bus never drives into the player or the Wreck: it slows and waits behind them, then catches up at the stops.
 //   That hold is a local pose offset along the lane (slot.lag); the timetable itself never changes. Buses within
-//   600 m of the camera stop the same way at red signals (ctx.signals.stopAhead), 0.5 m short of the stop bar; the
+//   DRAW_FAR of the camera stop the same way at red signals (ctx.signals.stopAhead), 0.5 m short of the stop bar; the
 //   next-stop ETA adds the time a bus is held back, and a bus out of sight drops it. A late bus still calls at its stops.
 // - Two bodies, one draw call: ENC E-Z Rider II hybrids (Gold, Clough, Green) and StarTrans Senator II diesels (Red,
 //   Blue, Northside, Emory). Each instance collapses the body it is not. Livery white / Tech Gold / navy, plain block
@@ -75,6 +75,7 @@ export async function init(ctx) {
       }
     }
   }
+  for (const [k, l] of roadGrid) roadGrid.set(k, l.slice());   // (without the room to grow)
   // The street that runs along (tx, tz) at (x, z): out = [lane centre right of its centreline, half width, nearest
   // centreline point x, z, half width to the kerb lane's usable edge, speed limit (m/s)]. False if there is none within 9 m.
   function laneOf(x, z, tx, tz, out) {
@@ -786,7 +787,7 @@ export async function init(ctx) {
         ds -= Math.round(ds / b.R.L) * b.R.L;
         b.s0p = b.s0;
         let gap = Infinity;
-        const nearP = (b.x - A.pos.x) ** 2 + (b.z - A.pos.z) ** 2 < 360 * 360, seen = nearP || (b.x - cam.x) ** 2 + (b.z - cam.z) ** 2 < 600 * 600;
+        const nearP = (b.x - A.pos.x) ** 2 + (b.z - A.pos.z) ** 2 < 360 * 360, seen = nearP || (b.x - cam.x) ** 2 + (b.z - cam.z) ** 2 < DRAW_FAR * DRAW_FAR;
         if (!b.hid && nearP) {
           const W = ctx.wreck;
           if (W && W.pos && Math.abs(W.pos.y - b.y) < 3) gap = blockGap(b, W.pos, 0.86, 2.0, W.yaw);
@@ -808,9 +809,9 @@ export async function init(ctx) {
           b.held = g2 > 6 ? 0 : b.held + (b.v < 0.3 ? dt : 0);
           if (b.held < 15) gap = Math.min(gap, g2);
         }
-        // signals: buses within 600 m of the camera (or 360 m of the player) stop at red (or stoppable yellow), the stop bar
+        // signals: buses within DRAW_FAR of the camera (or 360 m of the player) stop at red (or stoppable yellow), the stop bar
         // counting as a body 0.5 m past it. ponytail: the timetable already includes the average signal delay, so a bus
-        // out of sight drops the time it was held and snaps back onto its timetable (a jump nobody sees beyond 600 m).
+        // out of sight drops the time it was held and snaps back onto its timetable (a jump nobody sees beyond DRAW_FAR).
         if (ctx.signals && !b.hid && seen) {
           const hl = TYPES[b.R.type].len / 2, d = ctx.signals.stopAhead(b.x + b.dx * hl, b.z + b.dz * hl, Math.atan2(b.dx, -b.dz), b.v, b.y);
           if (d < Infinity) gap = Math.min(gap, d + 2);

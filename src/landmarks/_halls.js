@@ -297,6 +297,7 @@ function atlas(ctx) {
   cv.width = cv.height = SN;
   const tex = new ctx.THREE.CanvasTexture(cv);
   tex.anisotropy = 4;
+  tex.userData.open = true;   // (every hall writes its own)
   return (signs = { g: cv.getContext('2d'), tex, x: 0, row: 0, rows: new Map() });
 }
 function writeSign(ctx, text) {

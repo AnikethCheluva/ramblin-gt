@@ -5,6 +5,7 @@
 // stands on `upper`; only streets and tracks that run under a deck (road.low) ask for `low`.
 // Where a deck comes down to the ground its height runs into the ground's, so there is no step.
 import * as THREE from 'three';
+import { done } from '../core/breathe.js';
 
 const SLAB = 1.3;      // m from the walking surface to the underside (slab and girders, estimated from photographs)
 const CLEAR = 2.1;     // less room than this under a slab is solid: an abutment
@@ -23,8 +24,10 @@ const stray = (x, z) => STRAIGHT.some(([ax, az, bx, bz]) => {
 
 // seam: the first run's decks (ctx.ground.decks): where one of its area decks goes on past the grid's east edge, the edge
 // takes its height, 0.2 m down: that deck starts 3.5 m inside the grid (ground.js, AREA_DECKS) and lies over it there.
-export function makeDecks({ rings, kinds, x0, z0, rows, h }, T, seam = []) {
+export const makeDecks = (...a) => done(deckSteps(...a));
+export function* deckSteps({ rings, kinds, x0, z0, rows, h }, T, seam = []) {   // the same, a row of cells at a time (breathe.js)
   for (let n = 0; n < rings.length; n++) {
+    if (!(n & 7)) yield;
     const R = rings[n], keep = [];
     for (let i = 0; i < R.length; i += 2) if (!stray(R[i], R[i + 1])) keep.push(i);
     if (keep.length * 2 === R.length) continue;
@@ -51,6 +54,7 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T, seam = []) {
     }
     return b;
   };
+  yield;
   if (outline.length) for (const R of rings) for (let i = 0; i < R.length; i += 2) {
     const [d, px, pz] = onOutline(R[i], R[i + 1]);
     if (d < 3.5) { R[i] = px; R[i + 1] = pz; }
@@ -61,6 +65,7 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T, seam = []) {
     return s;
   };
   const U = new Float32Array(nx * nz).fill(NaN), cell = new Int32Array(nx * nz).fill(-1);   // cell: -1 no deck, -2 all of it, else its place in `pieces`
+  yield;
   let q = 0;
   for (const [i, j, n] of rows) for (let k = 0; k < n; k++) {
     const x = x0 + (i + k) * CS, z = z0 + j * CS, g = low(x, z), d = h[q++] / 20 - g;
@@ -68,11 +73,14 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T, seam = []) {
   }
   // where an edge was straightened the lidar may already see the road below: the deck goes on at its neighbours' height
   // (by an outline, only inside the deck's own: outside it the road at the tunnel's mouth keeps its height)
-  for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) {
-    const k = j * nx + i, x = x0 + i * CS, z = z0 + j * CS, up = (q) => U[q] - low(x0 + (q % nx) * CS, z0 + Math.floor(q / nx) * CS) > 4;
-    if (!(stray(x, z) || (outline.length && onOutline(x, z)[0] < 8 && rings.some((R) => inRing(R, x, z)))) || up(k)) continue;
-    const near = [-nx - 1, -nx, 1 - nx, -1, 1, nx - 1, nx, nx + 1].filter((o) => up(k + o)).map((o) => U[k + o]);
-    if (near.length) U[k] = Math.max(...near);
+  for (let j = 1; j < nz - 1; j++) {
+    yield;
+    for (let i = 1; i < nx - 1; i++) {
+      const k = j * nx + i, x = x0 + i * CS, z = z0 + j * CS, up = (q) => U[q] - low(x0 + (q % nx) * CS, z0 + Math.floor(q / nx) * CS) > 4;
+      if (!(stray(x, z) || (outline.length && onOutline(x, z)[0] < 8 && rings.some((R) => inRing(R, x, z)))) || up(k)) continue;
+      const near = [-nx - 1, -nx, 1 - nx, -1, 1, nx - 1, nx, nx + 1].filter((o) => up(k + o)).map((o) => U[k + o]);
+      if (near.length) U[k] = Math.max(...near);
+    }
   }
   for (const d of seam) if (d.area && d.ring && d.heightAt) for (let j = 0; j < nz; j++) {
     const k = j * nx + nx - 1, z = z0 + j * CS, y = d.heightAt(XE, z);
@@ -117,6 +125,7 @@ export function makeDecks({ rings, kinds, x0, z0, rows, h }, T, seam = []) {
       for (let k = 0; k <= m; k++) cross.add(Math.floor((az + ((bz - az) * k) / m - z0) / CS) * nx + Math.floor((ax + ((bx - ax) * k) / m - x0) / CS));
     }
     for (let j = Math.max(0, Math.floor((b0 - z0) / CS)); j < Math.min(nz - 1, (b1 - z0) / CS); j++) {
+      yield;
       const X = x0, Z = z0 + j * CS;
       let strip = null;   // the outline between this row's two lines
       for (let i = Math.max(0, Math.floor((a0 - x0) / CS)); i < Math.min(nx - 1, (a1 - x0) / CS); i++) {

@@ -21,7 +21,7 @@ const ROAD = { // kind -> [layer, width m]
 const STROKE_ORDER = ['rail', 'path', 'road', 'major', 'motorway'];
 const TILE = 300;
 
-export function createMapArt(world, isLandmarkId, isGreek, extraPaths = []) {
+export function createMapArt(world, isLandmarkId, isGreek, extraPaths = [], RK = 1) {
   const tiles = new Map();
   const strokes = new Map();   // `${layer}|${width}` -> {layer, w}
   function each(x0, z0, x1, z1, fn) {
@@ -87,13 +87,13 @@ export function createMapArt(world, isLandmarkId, isGreek, extraPaths = []) {
     g.setLineDash([]);
   }
 
-  // The minimap raster: 1 px per metre over the detailed core.
+  // The minimap raster: RK px per metre over the detailed core (1; fewer on phones, whose minimap shows no more).
   const [cx0, cz0, cx1, cz1] = world.core;
   const raster = document.createElement('canvas');
-  raster.width = Math.ceil(cx1 - cx0); raster.height = Math.ceil(cz1 - cz0);
+  raster.width = Math.ceil((cx1 - cx0) * RK); raster.height = Math.ceil((cz1 - cz0) * RK);
   const rg = raster.getContext('2d');
   rg.fillStyle = MAP_COL.bg; rg.fillRect(0, 0, raster.width, raster.height);
-  vector(rg, 1, cx0, cz0, raster.width, raster.height);
+  vector(rg, RK, cx0, cz0, raster.width, raster.height);
   // A coarse 4 m/px raster over every tile (the east, Midtown, the SCC lot) under the core one.
   const FK = 0.25;
   let fx0 = Infinity, fz0 = Infinity, fx1 = -Infinity, fz1 = -Infinity;
@@ -106,17 +106,18 @@ export function createMapArt(world, isLandmarkId, isGreek, extraPaths = []) {
   vector(fgc, FK, fx0, fz0, far.width, far.height);
 
   return {
-    raster, x0: cx0, z0: cz0, far, fx0, fz0, FK,
+    raster, x0: cx0, z0: cz0, RK, far, fx0, fz0, FK,
+    free() { raster.width = far.width = 1; },   // at once, not when the collector comes
     draw(g, k, ox, oz, w, h) {
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.fillStyle = MAP_COL.bg; g.fillRect(0, 0, w, h);
       const inCore = ox >= cx0 && oz >= cz0 && ox + w / k <= cx1 && oz + h / k <= cz1;
-      if (k > 1.05 || (!inCore && k > 0.4)) vector(g, k, ox, oz, w, h);
+      if (k > 1.05 * RK || (!inCore && k > 0.4)) vector(g, k, ox, oz, w, h);
       else {
         g.imageSmoothingEnabled = true;
         g.setTransform(k / FK, 0, 0, k / FK, (fx0 - ox) * k, (fz0 - oz) * k);
         g.drawImage(far, 0, 0);
-        g.setTransform(k, 0, 0, k, (cx0 - ox) * k, (cz0 - oz) * k);
+        g.setTransform(k / RK, 0, 0, k / RK, (cx0 - ox) * k, (cz0 - oz) * k);
         g.drawImage(raster, 0, 0);
       }
       g.setTransform(1, 0, 0, 1, 0, 0);
@@ -174,14 +175,15 @@ export function drawMinimap(g, art, size, x, z, hdg, yaw, radius, markers, color
   const fpx = (x - art.fx0) * art.FK, fpz = (z - art.fz0) * art.FK, fh = half * art.FK;
   const fsx = Math.max(0, fpx - fh), fsz = Math.max(0, fpz - fh);
   const fsw = Math.min(art.far.width, fpx + fh) - fsx, fsh = Math.min(art.far.height, fpz + fh) - fsz;
-  const inCore = px >= half && pz >= half && px + half <= art.raster.width && pz + half <= art.raster.height;   // core raster covers it all
+  const { RK } = art, rw = art.raster.width / RK, rh = art.raster.height / RK;
+  const inCore = px >= half && pz >= half && px + half <= rw && pz + half <= rh;   // core raster covers it all
   if (!inCore && fsw > 1 && fsh > 1) {
     g.save(); g.transform(1 / art.FK, 0, 0, 1 / art.FK, art.fx0 - art.x0, art.fz0 - art.z0);
     g.drawImage(art.far, fsx, fsz, fsw, fsh, fsx, fsz, fsw, fsh); g.restore();
   }
   const sx = Math.max(0, px - half), sz = Math.max(0, pz - half);
-  const sw = Math.min(art.raster.width, px + half) - sx, sh = Math.min(art.raster.height, pz + half) - sz;
-  if (sw > 1 && sh > 1) g.drawImage(art.raster, sx, sz, sw, sh, sx, sz, sw, sh);
+  const sw = Math.min(rw, px + half) - sx, sh = Math.min(rh, pz + half) - sz;
+  if (sw > 1 && sh > 1) g.drawImage(art.raster, sx * RK, sz * RK, sw * RK, sh * RK, sx, sz, sw, sh);
   g.setTransform(1, 0, 0, 1, 0, 0);
   // Range ring at half radius.
   g.strokeStyle = 'rgba(179,163,105,.28)'; g.lineWidth = 1;

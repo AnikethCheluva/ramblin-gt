@@ -6,6 +6,7 @@ import { circle, ccw, K, facadeMaterial } from '../landmarks/skyline.js';
 import { M, trailMaterial, railMaterial, sheet, things, tuft, ccwRing } from './beltline_look.js';
 import { riders } from './beltline_riders.js';
 import { LINE, WALLS } from './beltline_data.js';
+import { done } from '../core/breathe.js';
 
 const KEY = 'es_beltline', HW = 2.4;   // half the trail's width
 // [from, to, half width, street, rail]: the old railway bridges. North Avenue's had three tracks.
@@ -49,13 +50,16 @@ const dense = (L) => L.flatMap((p, i) => { const q = L[i + 1]; return !q || Math
 const LEVEL = [[2871.8, 1481, 2871.8, 1491, 27.6, 28.1, 8], [2909, 2240.5, 2919, 2239.5, 25.8, 26.2, 4], [2439.5, 2546, 2439.5, 2538, 29.2, 29.1, 3.5], [2717, 1479, 2717, 1488, 29.2, 29.2, 4], [2738, 1484, 2743, 1484, 28.9, 28.9, 4], [3500, 1166.2, 3492, 1159.5, 10.15, 10.6, 1.6], [3092, 427, 3105, 421.9, -5, 0.9, 1.6],   // two paths up to the trail
  
   [2902, 1460.5, 2912, 1460.5, 27.4, 26.9, 4], [3348, 1480, 3358, 1480, 21, 20.7, 4], [3348, 1463, 3354, 1463, 21, 20.9, 4], [2844, 1490, 2852, 1468, 25.4, 23.4, -5]];
-export function grade(T) {
+export const grade = (T) => done(gradeSteps(T));
+export function* gradeSteps(T) {   // the same, a few points at a time (regions.js)
   for (const [ax, az, bx, bz, ya, yb, r] of LEVEL) for (let j = 0, R = Math.abs(r), l2 = (bx - ax) ** 2 + (bz - az) ** 2; j * T.dx < Math.abs(bz - az) + 2 * R; j++) for (let i = 0; i * T.dx < Math.abs(bx - ax) + 2 * R; i++) {
     const k = (Math.ceil((Math.min(az, bz) - R - T.z0) / T.dx) + j) * T.nx + Math.ceil((Math.min(ax, bx) - R - T.x0) / T.dx) + i, x = T.x0 + (k % T.nx) * T.dx, z = T.z0 + Math.floor(k / T.nx) * T.dx;
     const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / l2)), y = ya + (yb - ya) * t;
     if (Math.hypot(x - ax - (bx - ax) * t, z - az - (bz - az) * t) <= R) T.H[k] = r > 0 ? Math.max(T.H[k], y) : Math.min(T.H[k], y);
   }
+  let beat = 0;
   for (let pass = 0; pass < 8; pass++) for (const [L, spans] of [[PTS, SPANS], [EAST, [E_SPAN]], [RAMP_PTS, []]]) for (const p of dense(L)) {
+    if (!(++beat & 511)) yield;
     const own = spans.find(([a, b]) => p.s > a - 2 && p.s < b + 2), roof = L === PTS && under(p.s), ramp = L === RAMP_PTS, w = ramp ? (p.leg ? 3.9 : 2.3) : own ? own[2] + 0.3 : (roof ? roof[2] + (roof[2] > 4 ? 0.4 : -0.1) : 3.6);
     for (let u = -w; u <= w + 0.01; u += w / 4) {
       const fx = (p.x - p.tz * u - T.x0) / T.dx, fz = (p.z + p.tx * u - T.z0) / T.dx, i = Math.floor(fx), j = Math.floor(fz), a = fx - i, b = fz - j, k = j * T.nx + i;

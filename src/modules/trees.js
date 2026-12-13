@@ -254,6 +254,7 @@ export async function place(ctx) {
   const AREA_F = { campus: region?.urban ? F_URBAN : F_CAMPUS, lu_residential: F_HOME, lu_commercial: F_URBAN, lu_retail: F_URBAN, lu_industrial: F_URBAN, lu_railway: F_URBAN, lu_garages: F_URBAN };
   for (const r of world.campus) fillPoly([r], setF(F_CAMPUS));
   for (const a of world.areas) {
+    if (due()) await ctx.rest();
     const rings = a.holes ? [a.ring, ...a.holes] : [a.ring];
     if (AREA_F[a.kind]) fillPoly(rings, setF(AREA_F[a.kind]));
   }
@@ -309,7 +310,7 @@ export async function place(ctx) {
     if (due()) await ctx.rest();
     G.bld = distField(G, (c) => c === K_BLDG);
   }
-  const hardAt = (x, z) => { const G = gridAt(x, z), k = cellOf(G, x, z); return k < 0 ? 0 : G.hard[k] * 0.25; };
+  const hardAt = (x, z) => { const G = gridAt(x, z), k = cellOf(G, x, z); return k < 0 || !G.hard ? 0 : G.hard[k] * 0.25; };
   const bldAt = (x, z) => { const G = gridAt(x, z), k = cellOf(G, x, z); return k < 0 ? 0 : G.bld[k] * 0.25; };
   const clsAt = (x, z) => { const G = gridAt(x, z), k = cellOf(G, x, z); return k < 0 ? K_BLDG : G.cls[k]; };
   // Anything the ground module says is not soil vetoes a tree, a prop or a tuft.
@@ -323,7 +324,7 @@ export async function place(ctx) {
     if (r.tunnel) continue;
     const p = r.pts, hw = r.width / 2, m = hw + 2, car = !PATHS.has(r.kind);
     for (let i = 0; i + 3 < p.length; i += 2) {
-      const s = [p[i], p[i + 1], p[i + 2], p[i + 3], hw, car];
+      const s = [p[i], p[i + 1], p[i + 2], p[i + 3], hw, +car];   // (a number: the six then lie in one block)
       for (let a = Math.floor((Math.min(s[0], s[2]) - m) / SG); a <= Math.floor((Math.max(s[0], s[2]) + m) / SG); a++) {
         for (let b = Math.floor((Math.min(s[1], s[3]) - m) / SG); b <= Math.floor((Math.max(s[1], s[3]) + m) / SG); b++) {
           const k = a * 65536 + b, l = segs.get(k);
@@ -466,7 +467,7 @@ export async function place(ctx) {
   const PROPS = { lamp: [], banner: [], street: [], tear: [], kiosk: [], bench: [], bin: [], bikes: [] };   // flat [x, y, z, yaw]
   const lamps = new Map(), LG = 18;   // generated lamps keep LG metres from any other lamp
   function putProp(type, x, z, yaw, street) {   // street: the height of the street a lamp belongs to
-    const o = offRoad(x, z);
+    const o = type === 'bikes' ? offRoad(x, z, 1.4, 1.4) : offRoad(x, z);   // (a rack is 1.8 m long: one across the kerb stood 0.4 m into the lane)
     if (!o) return;
     [x, z] = offStrip(o[0], o[1]);
     // not on a bridge or lid deck (or a raised street lane): the prop would stand at the terrain under it
@@ -669,8 +670,9 @@ export async function place(ctx) {
       if (r < p) plant(x, z, mix);
     }
   }
-  for (const G of GRIDS) G.bld = null;   // placement done; the cover rasters and hard fields stay for the grass
+  for (const G of GRIDS) { G.bld = null; if (cover) G.hard = null; }   // placement done; the cover rasters stay for the grass
   occ.clear();   // the functions returned keep this scope alive
+  for (const [k, l] of segs) segs.set(k, l.slice());   // (without the room to grow)
   return { tx, tz, tsp, tsc, ty, th, PROPS, cover, clsAt, onHard, ringsAt, gridAt, cellOf };
 }
 
@@ -909,6 +911,7 @@ export async function init(ctx) {
     tex.magFilter = THREE.LinearFilter;
     tex.anisotropy = 4;
     tex.needsUpdate = true;
+    tex.onUpdate = () => { tex.image.data = tex.onUpdate = null; };
     return tex;
   }
 
@@ -951,9 +954,11 @@ export async function init(ctx) {
   const proxyDepth = look.depthMaterial({ ...treeOpts(1, { SHADOW: 1 }), side: THREE.FrontSide, depthMain: 'if (shadowCut()) discard;' });
   const farMat = look.litMaterial({
     vertexColors: true, uniforms: { uLod },
-    vertexPars: 'attribute vec3 aR; uniform vec4 uLod; varying vec2 vUv; varying float vFadeB; varying float vSeed;',
+    vertexPars: 'attribute vec4 aR; attribute vec4 aTint; uniform vec4 uLod; varying vec2 vUv; varying float vFadeB; varying float vSeed;',
+    vertexMain: 'vColor = aTint.rgb * aTint.rgb;',
     vertexWorld: /* glsl */ `
-      vec3 base = wp.xyz;   // every vertex of a tree's quad sits on its base; aR = radius x, radius y, crown height
+      vec3 base = wp.xyz;   // every vertex of a tree's quad sits on its base; aR = radius x, radius y, crown height, corner
+      vec2 uv = vec2(mod(aR.w, 2.0), step(1.5, aR.w)) * 2.0 - 1.0;
       vSeed = hash2(floor(base.xz * 1.3));
       vFadeB = clamp((distance(base, uCamPos) - uLod.z - (vSeed - 0.5) * uLod.w) / 16.0 + 0.5, 0.0, 1.0);
       vec3 R = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
@@ -985,7 +990,7 @@ export async function init(ctx) {
     group.add(m);
     return m;
   }
-  const NEAR_CAP = 4000, MID_CAP = 20000;
+  const NEAR_CAP = 300, MID_CAP = 2048;   // most ever seen: 188 and 1,412
   const near = SPECIES.map((s) => instanced(s.near, nearMat, NEAR_CAP, treeGroup));
   const mid = SPECIES.map((s) => instanced(s.mid, midMat, MID_CAP, treeGroup));
   // Shadow-only meshes (layer 1, the main camera never draws them): leaf cards for trees within uCardR, a crown
@@ -1004,7 +1009,7 @@ export async function init(ctx) {
   let far, farN = 0, farRX = 0, minTY = Infinity, maxTY = -Infinity;
   function farGeo() {
     farI = new Uint32Array(n * 12); farSec = new Uint8Array(n);
-    const P = new Float32Array(n * 12), UV = new Float32Array(n * 8), C = new Float32Array(n * 12), R = new Float32Array(n * 12);
+    const P = new Float32Array(n * 12), C = new Uint8Array(n * 16), R = new Uint16Array(n * 16), half = THREE.DataUtils.toHalfFloat;
     for (let i = 0; i < n; i++) {
       const sp = TS[i], S = SPECIES[sp], s = Math.hypot(TA[i], TB[i]), f = [LEAF[sp].r, LEAF[sp].g, LEAF[sp].b];
       const rx = Math.max(S.rad.x, S.rad.z) * 0.8 * s, ry = S.rad.y * 0.85 * TH[i], cy = S.cen.y * TH[i];
@@ -1013,16 +1018,16 @@ export async function init(ctx) {
       for (let k = 0; k < 4; k++) {
         const v = i * 4 + k;
         P[v * 3] = TX[i]; P[v * 3 + 1] = TY[i]; P[v * 3 + 2] = TZ[i];
-        UV[v * 2] = k & 1 ? 1 : -1; UV[v * 2 + 1] = k & 2 ? 1 : -1;
-        for (let c = 0; c < 3; c++) C[v * 3 + c] = 0.8 * f[c] * TINT[i * 3 + c];
-        R[v * 3] = rx; R[v * 3 + 1] = ry; R[v * 3 + 2] = cy;
+        for (let c = 0; c < 3; c++) C[v * 4 + c] = Math.min(255, Math.sqrt(0.8 * f[c] * TINT[i * 3 + c]) * 255 + 0.5);   // (farMat squares it)
+        R[v * 4] = half(rx); R[v * 4 + 1] = half(ry); R[v * 4 + 2] = half(cy); R[v * 4 + 3] = half(k);
       }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(P, 3));
-    g.setAttribute('uv', new THREE.BufferAttribute(UV, 2));
-    g.setAttribute('color', new THREE.BufferAttribute(C, 3));
-    g.setAttribute('aR', new THREE.BufferAttribute(R, 3));
+    g.setAttribute('aTint', new THREE.BufferAttribute(C, 4, true));
+    g.setAttribute('aR', new THREE.Float16BufferAttribute(R, 4));
+    g.computeBoundingSphere();
+    for (const k in g.attributes) g.attributes[k].onUpload(function () { this.array = null; });
     g.setIndex(new THREE.BufferAttribute(farI, 1).setUsage(THREE.DynamicDrawUsage));
     return g;
   }
@@ -1327,7 +1332,8 @@ export async function init(ctx) {
   });
   // Mulch rings at the trunks on campus lawns: one low cone each, every corner just over the ground (which folds every
   // 5 m). pickMulch copies the ones near the camera into one mesh. (A changing index stalled frames for 0.5 s.)
-  const MU = 14, MCAP = 400, mulchP = [], mulchN = [];   // corners round a ring, rings drawn, positions and normals of all rings
+  const MU = 14, MCAP = 400;
+  let mulchP = [], mulchN = [];   // corners round a ring, rings drawn, positions and normals of all rings
   const mulch = [], ringed = [], mulchR = (i) => (TS[i] === OAK ? 1.6 : 1) * Math.hypot(TA[i], TB[i]);   // tree indices; an oak's root flare is wide
   for (let i = 0; i < n; i++) {
     const x = TX[i], z = TZ[i], c = clsAt(x, z);
@@ -1346,6 +1352,7 @@ export async function init(ctx) {
       ringed[i] = 1; mulch.push(i);
     }
   }
+  mulchP = new Float32Array(mulchP); mulchN = new Float32Array(mulchN);
   const propGroup = new THREE.Group();
   const KINDS = { lamp: lampGeo(false), banner: lampGeo(true), street: streetGeo(), tear: tearGeo(), kiosk: kioskGeo(), bench: benchGeo(), bin: binGeo(), bikes: bikesGeo() };
   const propMesh = {};
@@ -1388,6 +1395,7 @@ export async function init(ctx) {
       light(x, s.top - (tall ? 8.6 : 4.2), z, tall);
     });
     const t = new THREE.DataTexture(d, nx * 4, nz);
+    t.onUpdate = () => { t.image.data = t.onUpdate = null; };
     t.needsUpdate = true;
     ctx.U.uLampMap.value?.dispose?.();
     ctx.U.uLampMap.value = t; ctx.U.uLampOrg.value.set(x0, z0);
@@ -1462,7 +1470,7 @@ export async function init(ctx) {
   ctx.on('teleport', () => { lastPick.set(1e9, 0, 0); lastGrass.set(1e9, 0, 0); farAt.set(1e9, 0, 0); });
   // Trunks block walkers: a CSR grid of trunk positions; pushOut(p, r) moves p (a Vector3) off any trunk it overlaps.
   // ponytail: one trunk radius (0.3 m) and 3 m of trunk for every species, as wreck.js does for the car.
-  const TC = 8, TR = ctx.terrain, gnx = Math.ceil((TR.xMax - TR.x0) / TC) + 1, gnz = Math.ceil((TR.zMax - TR.z0) / TC) + 1;
+  const TC = 16, TR = ctx.terrain, gnx = Math.ceil((TR.xMax - TR.x0) / TC) + 1, gnz = Math.ceil((TR.zMax - TR.z0) / TC) + 1;
   const gi = (x) => clamp(Math.floor((x - TR.x0) / TC), 0, gnx - 1), gj = (z) => clamp(Math.floor((z - TR.z0) / TC), 0, gnz - 1);
   let gStart, gIdx;
   function trunkGrid() {
@@ -1509,7 +1517,10 @@ export async function init(ctx) {
       if (rctx.due()) await rctx.rest();
       const g = farGeo();
       far.geometry.dispose(); far.geometry = g;
-      sortFar(); trunkGrid();
+      if (rctx.due()) await rctx.rest();
+      sortFar();
+      if (rctx.due()) await rctx.rest();
+      trunkGrid();
       if (rctx.due()) await rctx.rest();
       for (const k in PROPS) {
         const l = PROPS[k], a = [];

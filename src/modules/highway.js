@@ -199,7 +199,7 @@ export function trafficRows(ctx) {
   // Road height under a lane point, as ground.js draws the road. A motorway or ramp rides only its own bridge deck,
   // which also reaches over the ways that meet the bridge end to end (its approaches), and nobody else's: under a
   // street deck or a lid it stays down on the terrain. Streets ride any deck (surfaceAt).
-  const surfaceAt = ctx.ground?.surfaceAt, visibleAt = ctx.ground?.visibleAt;
+  const surfaceAt = ctx.ground?.surfaceAt, visibleAt = ctx.ground?.visibleAt, feet = ctx.ground?.feet;
   const deckOf = new Map((ctx.ground?.decks || []).map((d) => [d.id, d]));
   const inRing = (x, z, r) => {
     let c = false;
@@ -223,13 +223,15 @@ export function trafficRows(ctx) {
   };
   // yOwn: the last height came from the way's own deck (smoothing below never lets a car sink into it).
   let yOwn = 0;
+  // The ribbon as it is drawn where it is within 0.6 m under or 2.3 m over (laid flat over the ground, which went down under
+  // it), 4 m on a raised way (layer 1 and up: a bridge's approach, level with its deck over the ground falling away).
+  const drawn = (x, z, y, r) => { const f = feet ? feet(x, z, y + (r.layer > 0 ? 4 : 2.3)) : -Infinity; return f > y - 0.6 ? f : y; };
   const yOf = (q, x, z) => {
     yOwn = 0;
-    if (!/^motorway/.test(q.r.kind)) return (q.r.bridge ? b17At(x, z) : null) ?? (surfaceAt ? surfaceAt(x, z) : H(x, z));
+    if (!/^motorway/.test(q.r.kind)) return drawn(x, z, (q.r.bridge ? b17At(x, z) : null) ?? (surfaceAt ? surfaceAt(x, z) : H(x, z)), q.r);
     for (const d of decksOf(q.r)) if (inRing(x, z, d.ring)) { yOwn = 1; return d.heightAt(x, z); }   // the drawn point, not the centreline
-    if (hasLane(q.r.id)) return laneAt(q.r.id, x, z, H(x, z));
     const h = H(x, z), v = visibleAt ? visibleAt(x, z) : h;
-    return v > h + 1 ? h : v;
+    return drawn(x, z, hasLane(q.r.id) ? laneAt(q.r.id, x, z, h) : v > h + 1 ? h : v, q.r);
   };
   // Every sample of both chains (every other one), for keeping ramp lanes off the main-line lanes beside them.
   const SS = [];
@@ -248,8 +250,9 @@ export function trafficRows(ctx) {
         const d = (m.x - x) ** 2 + (m.z - z) ** 2;
         if (d < bd) { bd = d; best = m; }
       }
-      // a flyover on its own deck runs on another level than the main line under or beside it: never clamp it
-      if (best && !decksOf(q.r).some((d) => inRing(q.x, q.z, d.ring))) {
+      // a flyover runs on another level than the main line under or beside it: never clamp it (a ramp on the viaduct's own
+      // deck, where it leaves the main line at its level, is: unclamped it cut across the lanes beside it)
+      if (best && Math.abs(yOf(q, x, z) - yOf(best, best.x, best.z)) < 2) {
         const m = best, lat = (x - m.x) * m.uz - (z - m.z) * m.ux, o = laneOff(m.r, kOf(m));   // also fine past the last lane
         // only over the carriageway itself: a ramp beyond its far edge (in the median, say) is left alone
         const edge = m.r.width / 2 + (m.r.kind === 'motorway' ? MW.pad : 0) + 2;
@@ -466,6 +469,22 @@ export function trafficRows(ctx) {
     for (const p of pts) if (clear(p)) pieces[pieces.length - 1].push(p); else if (pieces[pieces.length - 1].length) pieces.push([]);
     for (const pc of pieces) if (pc.length * STEP > 120) { raw.push({ pts: pc, nb: false, k: -1, ramp: true, ci: -1, off: 0 }); addPts(pc); }
   }
+  // A row that ends where another begins (a ramp row up to the ramp a lane row joins from, the walks stop at a claimed
+  // way) carries on as that row: else its cars shrink away at the joint and the next row's grow out of it 30 m on.
+  for (let again = true; again;) {
+    again = false;
+    for (const a of raw) {
+      const e = a.pts[a.pts.length - 1], f = a.pts[a.pts.length - 2];
+      const b = raw.find((q) => q !== a && Math.hypot(q.pts[0][0] - e[0], q.pts[0][1] - e[1]) < 6 && Math.abs(q.pts[0][2] - e[2]) < 1.5
+        && (q.pts[1][0] - q.pts[0][0]) * (e[0] - f[0]) + (q.pts[1][1] - q.pts[0][1]) * (e[1] - f[1]) > 0.7 * STEP * STEP);
+      if (!b) continue;
+      const pts = a.pts.concat(b.pts);
+      Object.assign(a, b.ramp ? { pts } : { ...b, pts, off: b.off - a.pts.length * STEP });   // a lane row keeps its own wave
+      raw.splice(raw.indexOf(b), 1);
+      again = true;
+      break;
+    }
+  }
   // The point of each chain nearest the 5th Street bridge: the waves line up exactly there and closely elsewhere.
   const cRef = SC.map((S) => { let bi = 0, bd = 1e18; S.forEach((q, i) => { const d = (q.x - 600) ** 2 + (q.z + 250) ** 2; if (d < bd) { bd = d; bi = i; } }); return bi * STEP; });
   const phi0 = chains.map(() => rnd() * TAU);
@@ -506,8 +525,7 @@ export function trafficRows(ctx) {
     const bad = xs.map((x, i) => {
       const d = !rw.pts[i][3] && lowDeck(x, ys[i], zs[i]);
       if (d) lowCuts.push([+x.toFixed(1), +zs[i].toFixed(1), d.id, +(d.heightAt(x, zs[i]) - UNDER - ys[i]).toFixed(2)]);
-      // Auburn and Edgewood Avenues with the streetcar's track: really under the Connector's viaduct, here level with it
-      return !!d || (x > 1650 && x < 1800 && Math.min(Math.abs(zs[i] - 2112.5), Math.abs(zs[i] - 2240)) < 8);
+      return !!d;   // (Auburn and Edgewood Avenues run under the viaduct's decks, so the lanes go on over them)
     });
     for (let i = 0; i < bad.length;) {
       if (bad.slice(Math.max(0, i - 3), i + 4).some(Boolean)) { i++; continue; }
@@ -551,7 +569,9 @@ export function trafficRows(ctx) {
     }
     return false;
   };
-  grid.clear(); bgrid.clear();   // (hits keeps this function's scope alive)
+  grid.clear(); bgrid.clear(); streetAt.clear();   // (hits keeps this function's scope alive)
+  for (const [k, l] of near8) near8.set(k, l.slice());   // (without the room to grow)
+  ctx.on('region', ({ n }) => { if (n === 0) near8.clear(); });   // hits is asked while things are put up, downtown's (n 0) last: on a phone the east side can come first
   return (ctx.trafficRows = { rows, rnd, hits });
 }
 
@@ -569,6 +589,7 @@ export async function init(ctx) {
   const dtex = new THREE.DataTexture(tex, TW, NR, THREE.RGBAFormat, THREE.FloatType);
   dtex.magFilter = dtex.minFilter = THREE.NearestFilter;
   dtex.needsUpdate = true;
+  dtex.onUpdate = () => { dtex.image.data = dtex.onUpdate = null; };
 
   // ---------------------------------------------------------------- models (facing -z, metres)
   // Each part: box bounds, faces kept (no hidden bottoms), colour, tint (1 takes the instance colour, 2 only on a
@@ -699,7 +720,7 @@ varying float vGlow; varying float vPool;`,
   vec4 V0 = texelFetch(uVeh, vt, 0), V1 = texelFetch(uVeh, vt + ivec2(1, 0), 0);
   int row = int(V0.x + 0.5);
   vec4 L = uL[row], R = uR[row];
-  float b = V0.y + L.x, ph = R.y * V0.y + L.y, s = b - floor(b / R.x) * R.x + L.z * sin(ph);
+  float ph = R.y * V0.y + L.y, s = mod(V0.y + L.x + L.z * sin(ph), R.x);   // (the wave before the wrap: a car fades out at the end, not A m short of it)
   float vis = smoothstep(0.0, 30.0, s) * smoothstep(R.x, R.x - 30.0, s);   // the row ends fade out over 30 m
   float f = clamp(s, 0.0, R.x - 0.01) / ${STEP.toFixed(1)};
   int i = int(f);
@@ -787,16 +808,17 @@ varying float vGlow; varying float vPool;`,
     if (++age < 4 && eye.distanceToSquared(c) < 36 && Math.abs(aim.dot(cam.quaternion)) > 0.99996) return;
     age = 0; eye.copy(c); aim.copy(cam.quaternion);
     const pool = ctx.U.uNight.value > 0.03 && ctx.quality.detail >= 0.6;
+    const far = ctx.lowEye ? 900 : Infinity;   // in a street of the east side: as far as the campus' ground is drawn (regions.js)
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     nearL.n = farL.n = heavyL.n = poolL.n = 0;
     for (let j = 0; j < NR; j++) {
-      const r = rows[j], P = r.P, Lr = r.Lr, D = r.D, K = r.K, U = uL.value[j], ph = U.y, A = U.z, lap0 = (r.lap * 0.618034) % 1, dens = r.dens, c0 = r.c0;
+      const r = rows[j], P = r.P, Lr = r.Lr, D = r.D, K = r.K, U = uL.value[j], ph = U.y, A = U.z, lap0 = (r.lap * 0.618034) % 1, dl = r.dl, c0 = r.c0;
       let k0 = -1, k1 = 0;   // first and last section in view
       for (let k = c0; k < r.c1; k++) {
         const R = sph.radius = CK[k * 4 + 3];
         sph.center.set(CK[k * 4], CK[k * 4 + 1], CK[k * 4 + 2]);
-        if (!frustum.intersectsSphere(sph)) { seen[k] = 0; continue; }
         const d = sph.center.distanceTo(c) - R;
+        if (d > far || !frustum.intersectsSphere(sph)) { seen[k] = 0; continue; }
         seen[k] = 1 + (d < nearR ? 2 : 0) + (pool && d < POOL_R ? 4 : 0);
         if (k0 < 0) k0 = k;
         k1 = k;
@@ -810,11 +832,11 @@ varying float vGlow; varying float vPool;`,
         if (i >= r.v1) i = r.v0;
         if (vS[i] - lo + (vS[i] < lo ? Lr : 0) > span) break;
         if (vPick[i] >= share) continue;
-        const b = vS[i] + D, lap = b >= Lr ? 1 : 0;
+        const b = vS[i] + D + A * Math.sin(K * vS[i] + ph), lap = Math.floor(b / Lr);
         let hv = vHash[i] + lap0 + lap * 0.618034;
-        hv -= hv | 0;
-        if (hv > dens) continue;   // density: this slot is empty on this lap
-        let s = b - lap * Lr + A * Math.sin(K * vS[i] + ph);
+        hv -= Math.floor(hv);
+        if (hv > dl[(r.lap + lap) & 3]) continue;   // density: this slot is empty on this lap
+        let s = b - lap * Lr;
         s = s < 0 ? 0 : s > Lr - 0.01 ? Lr - 0.01 : s;
         const v = seen[c0 + ((s / CHUNK) | 0)];
         if (!v) continue;
@@ -834,6 +856,7 @@ varying float vGlow; varying float vPool;`,
 
   // ---------------------------------------------------------------- update
   const cur = [0, 0, 0, 0];
+  let lastH = -9;
   function today(h) {
     let a = DAY[0], b = DAY[1];
     for (let i = 1; i < DAY.length; i++) if (DAY[i][0] >= h) { a = DAY[i - 1]; b = DAY[i]; break; }
@@ -844,6 +867,8 @@ varying float vGlow; varying float vPool;`,
     if (!ctx.quality.traffic) return;
     dt = ctx.state === 'pause' ? 0 : Math.min(dt, 0.1);
     today(ctx.clock.hour);
+    const jump = Math.abs(ctx.clock.hour - lastH) > 0.25;
+    lastH = ctx.clock.hour;
     for (let j = 0; j < NR; j++) {
       const r = rows[j];
       // ramps: a little slower than the slower carriageway's free flow, never faster than 12 m/s, gentler waves
@@ -853,12 +878,16 @@ varying float vGlow; varying float vPool;`,
       // neighbouring lanes stay lined up (rows of slightly different K differ a little in wave speed, not in phase).
       const W = r.K * V + OMEGA, g = Math.min(0.95, Math.max(0, (20 - V) / 14)) * (r.hov ? 0.4 : r.ramp ? 0.6 : 1);
       const A = Math.min((g * V) / W, AK_MAX / r.K);
+      // Density by lap: a slot is shown or not for a whole lap, by the density its lap was given when it was still
+      // upstream of the row's start (a slot is 1 lap behind to 2 ahead of r.lap), so the hour's density changes only
+      // where the vehicles fade in at the start, never mid-road. A jump of the clock sets them all.
+      const dens = r.ramp ? 0.55 * Math.max(cur[0], cur[1]) : r.nb ? cur[1] : cur[0];
+      if (!r.dl || jump) r.dl = [dens, dens, dens, dens];
       r.D += V * dt;
-      if (r.D >= r.Lr) { r.D -= r.Lr; r.lap++; }
+      if (r.D >= r.Lr) { r.D -= r.Lr; r.lap++; r.dl[(r.lap + 2) & 3] = dens; }
       r.P0 = (r.P0 + W * dt) % TAU;
       uL.value[j].set(r.D, r.P0, A, 0);
       uR.value[j].set(r.Lr, r.K, W, V);
-      r.dens = r.ramp ? 0.55 * Math.max(cur[0], cur[1]) : r.nb ? cur[1] : cur[0];
     }
     pickVisible();
   }

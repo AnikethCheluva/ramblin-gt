@@ -88,11 +88,11 @@ export function create(ctx) {
     return { o, r, yaw: 0 };
   });
   function draw(dt) {
-    const p = ctx.camera.position, own = V.blue && V.state('gtpd');   // the player's own patrol car, after its horn
+    const own = V.blue && V.state('gtpd');   // the player's own patrol car, after its horn
     if (own) { if (shine.parent !== ctx.scene) ctx.scene.add(shine); shine.position.set(own.x, own.y, own.z); shine.rotation.set(own.pitch, -own.yaw, own.roll, 'YXZ'); light(0); } else if (shine.parent === ctx.scene) ctx.scene.remove(shine);
     looks.forEach((L, i) => {
       const c = tr.list.find((e) => e.on && e.cop === i + 1);
-      L.o.visible = !!c && (c.x - p.x) ** 2 + (c.z - p.z) ** 2 < 260 * 260;
+      L.o.visible = !!c;   // (as far as the traffic keeps it: out of sight or 700 m off)
       if (!c) return;
       L.o.position.set(c.x, c.y, c.z); L.o.rotation.set(c.pitch, -c.yaw, -c.roll);
       const { r } = L, w = dt > 0 ? wrap(c.yaw - L.yaw) / dt : 0;
