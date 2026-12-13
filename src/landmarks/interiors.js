@@ -146,6 +146,7 @@ export async function build(ctx) {
     if (!E) { console.warn(`interiors: no interior "${key}"`); return false; }
     if (S.busy) return false;
     if (S.cur) leave({ instant: true });
+    const was = ctx.activity;
     S.busy = true;
     S.door = Math.min(door, Math.max(0, E.doors.length - 1));
     if (!instant) await fade(true);
@@ -155,7 +156,7 @@ export async function build(ctx) {
       ctx.ui.toast(`${E.name} is closed for now`, 2500);
       S.busy = false; fade(false); return false;
     }
-    if (ctx.state === 'title' || (ctx.activity?.enters ? !ctx.activity.enters(key) : ctx.party?.playing && !instant)) { S.busy = false; fade(false); return false; }   // quit, a party's round began or a game's let-in ended (tagged out at the door) while the room was being built
+    if (ctx.state === 'title' || ctx.activity !== was || (ctx.activity?.enters ? !ctx.activity.enters(key) : ctx.party?.playing && !instant)) { S.busy = false; fade(false); return false; }   // quit, a game began or ended (a round over at the door) or its let-in ended (tagged out) while the room was being built
     if (A.mode !== 'walk') A.setMode('walk');
     saved = { mask: cam.layers.mask, dist: A.cam.dist, before: ctx.scene.onBeforeRender, after: ctx.scene.onAfterRender };
     cam.layers.set(LAYER);

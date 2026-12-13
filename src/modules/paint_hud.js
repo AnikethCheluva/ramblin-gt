@@ -55,9 +55,16 @@ body.pb-on .rb-root:not(.rb-touchui) .rb-toasts { bottom: calc(270px + var(--sab
   .pb-mid { top: 40%; font-size: 13px; width: 78vw; } .pb-feed div { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
   .pb-bm { bottom: 50px; left: 8px; transform: none; align-items: flex-start; }   /* under the touch stick */
 }
+@media (orientation: landscape) and (max-height: 520px) {   /* the left side is the stick and the squadmates: no left FIRE, HEALTH and the cards go under the middle */
+  .pb-lfire { display: none !important; } .pb-bm { left: 50%; bottom: 8px; transform: translateX(-50%); align-items: center; }
+}
 @media (max-width: 760px) and (orientation: portrait) {   /* the top is full (squadmates, who is left, the Overspray, the feed): big words go under */
   body.pb-on .rb-touchui .rb-banner { top: calc(50% + 30px); left: 96px; right: 96px; }   /* the crosshair, clear of the left FIRE */
-  body.pb-on .rb-touchui .rb-toasts { top: auto; bottom: 186px; left: 8px; right: auto; max-width: calc(100vw - 210px); align-items: flex-start; }   /* over the HEALTH bar */
+  body.pb-on .rb-touchui .rb-toasts { top: auto !important; bottom: 160px !important; left: 8px; right: auto; max-width: calc(100vw - 166px); align-items: flex-start; gap: 4px; }   /* just over the HEALTH bar, left of AIM and RELOAD (!important: ui.js would move them under the banner, onto the buttons) */
+}
+@media (max-width: 380px) and (orientation: portrait) {
+  body.pb-on .rb-touchui .rb-bn-s { display: none; }   /* the line under the big words would wrap down over HEALTH, AIM and RELOAD; the words stay left of RELOAD */
+  body.pb-on .rb-touchui .rb-banner { right: 136px; } body.pb-on .rb-touchui .rb-bn-t { padding: 3px 8px; font-size: 12px; letter-spacing: .04em; }
 }`;
 
 export function createHud(ctx) {
@@ -65,11 +72,12 @@ export function createHud(ctx) {
   if (!D.getElementById('pb-css')) { const s = el('style'); s.id = 'pb-css'; s.textContent = CSS; D.head.append(s); }
   const root = el('div', 'pb-hud', D.body);
   root.hidden = true;
+  const lbls = [0, 1, 2].map(() => el('div', 'pb-lbl', root));   // first: the plates draw over names of things
   const tr = el('div', 'pb-tr', root), left = el('div', 'pl pb-left', tr), spray = el('div', 'pl pb-spray', tr), feed = el('div', 'pb-feed', tr);
   const bm = el('div', 'pb-bm', root), use = el('div', 'pl pb-use', bm), bars = el('div', 'pl pb-bars', bm), cards = el('div', 'pb-cards', bm);
   // health on top, the coat (Poncho, Lab Coat: takes paint first) a thin gold bar of its own under it
   const hpL = el('small', '', bars, '<span>HEALTH</span><i></i>'), hpB = el('b', '', el('div', 'pb-bar pb-hp', bars));
-  const coatL = el('small', 'coat', bars, '<span>COAT · PONCHO, LAB COAT</span><i></i>'), coatB = el('b', '', el('div', 'pb-bar', bars));
+  const coatL = el('small', 'coat', bars, '<span>COAT</span><i></i>'), coatB = el('b', '', el('div', 'pb-bar', bars));
   coatB.style.background = '#EAAA00';
   const card = [0, 1, 2].map(() => el('div', 'pb-card', cards));
   // phones: a tap on a card is its slot key (touch buttons without a place of their own in ui.js all stack in one corner)
@@ -79,7 +87,6 @@ export function createHud(ctx) {
   const x = el('div', 'pb-x', root, '<svg viewBox="-12 -12 24 24"><polygon fill="none" stroke="#F2F2EE" stroke-width="1.6" points="0,-6 5.2,-3 5.2,3 0,6 -5.2,3 -5.2,-3"/><circle r="1" fill="#F2F2EE"/></svg>');
   const poly = x.querySelector('polygon'), tick = el('div', 'pb-tick', root);
   const nums = Array.from({ length: ctx.lean ? 4 : 8 }, () => el('div', 'pb-num', root));
-  const lbls = [0, 1, 2].map(() => el('div', 'pb-lbl', root));
   // phones: a FIRE for the left thumb, so the right one can aim while firing (held while down; tap: one shot)
   const fire = { held: false, tap: false }, lfire = el('div', 'pb-lfire', root, 'FIRE');
   if (ctx.isTouch) {
@@ -102,7 +109,7 @@ export function createHud(ctx) {
       txt(left, `${h.left} LEFT · ${h.tags} TAG${h.tags === 1 ? '' : 'S'}`);
       txt(spray, h.spray.text); spray.classList.toggle('out', !!h.spray.out);
       hpB.style.width = `${h.clean}%`; hpB.style.background = hpHex(h.clean); coatB.style.width = `${h.coat}%`;
-      txt(hpL.lastChild, String(h.clean)); txt(coatL.lastChild, h.coat > 0 ? String(h.coat) : 'none');
+      txt(hpL.lastChild, String(h.clean)); txt(coatL.lastChild, String(h.coat));
       show(bars, h.clean != null && !h.spectate); show(cards, !!h.cards && !h.spectate);
       if (h.cards) h.cards.forEach((c, i) => {
         txt(card[i], `${ctx.isTouch ? '' : `<i>${['1', '2', 'Tab'][i]}</i>`}${c ? `<b>${c.name}</b>${c.ammo}` : '<b>—</b>empty'}`);

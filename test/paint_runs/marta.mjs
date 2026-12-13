@@ -1,6 +1,6 @@
 // MARTA in a round: land at North Avenue, go down by the street door (E), fight a bot on the platform, board the next train south,
 // fight a bot in the car, ride two stops to Peachtree Center, get off, fight a bot on that platform, come up a street door into the
-// round; then down again and the round ends below (nothing left behind). MOBILE=1: the same on a phone (USE taps).
+// round; then down again and the round ends below (nothing left behind, back on Tech Green). MOBILE=1: the same on a phone (USE taps).
 // Seed 900 keeps the three stations dry for the first 5 minutes.
 export default async ({ open, sleep, shot, log }) => {
   const mobile = !!process.env.MOBILE, tag = mobile ? 'phone_' : '';
@@ -109,7 +109,7 @@ export default async ({ open, sleep, shot, log }) => {
   await ev(`d.end(); return 1`);
   for (let i = 0; i < 40 && (await ev(`return !!c.paint.game?.on`)); i++) await sleep(250);
   await sleep(3500);
-  log('after the end', await ev(`return { inside: c.inside, activity: c.activity?.name || null, mask: c.camera.layers.mask, mode: A.mode, y: Math.round(A.pos.y), train: c.marta?.train || null, mapPos: c.mapPos || null,
+  log('after the end', await ev(`return { inside: c.inside, activity: c.activity?.name || null, mask: c.camera.layers.mask, mode: A.mode, x: Math.round(A.pos.x), y: Math.round(A.pos.y), z: Math.round(A.pos.z), home: Math.hypot(A.pos.x + 32, A.pos.z + 30) < 6, train: c.marta?.train || null, mapPos: c.mapPos || null,
     panel: [...document.querySelectorAll('.rb-panel')].map((e) => e.innerText.slice(0, 40)), buttons: [...document.querySelectorAll('.rb-tbtn')].filter((b) => b.offsetParent).map((b) => b.innerText), keys: !!c.input.state.keys, splats: c.paintStage.splats.count, card: (document.querySelector('.rb-res-box')?.innerText || '').replace(/\\s+/g, ' ').slice(0, 120) }`));
   await shot(page, `${tag}marta_7_after_end`);
   log('errors', page.errors.filter((e) => !/CONNECTION_REFUSED|favicon/.test(e)).slice(0, 12));
