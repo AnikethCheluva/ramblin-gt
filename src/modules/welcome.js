@@ -59,12 +59,19 @@ dialog.rb-wl { position: fixed; inset: 0; margin: auto; padding: 0; border: 0; b
 .rb-wl ol li { display: contents; } .rb-wl ol li > div { white-space: nowrap; display: flex; align-items: center; gap: 8px; }
 .rb-wl ol .rb-btn { min-height: 38px; padding: 0 12px; font-size: 13px; letter-spacing: .04em; text-transform: none; color: #fff; background-color: #01203d; } .rb-wl ol .rb-btn-p { color: #001c36; }
 .rb-wl ol .rb-btn:hover { background-color: #01203d; }
-.rb-wl.news .rb-wl-pic { height: auto; aspect-ratio: 16 / 9; } .rb-wl-pic img { width: 100%; height: 100%; object-fit: cover; } .rb-wl [data-wl="pin"] { max-width: 100%; white-space: normal; }
+.rb-wl.news .rb-wl-pic { height: auto; aspect-ratio: 16 / 9; zoom: 1; } .rb-wl-pic img { width: 100%; height: 100%; object-fit: cover; } .rb-wl [data-wl="pin"] { max-width: 100%; white-space: normal; }
 .rb-wl-dots { display: flex; gap: 7px; } .rb-wl-dots i { width: 11px; height: 12.7px; clip-path: var(--rb-hexclip); background: rgba(255,255,255,.28); } .rb-wl-dots i.on { background: var(--rb-buzz); }
-@media (max-height: 760px) {   /* the title's How to play to Credits in pairs: room for these */
+@media (max-height: 760px) {   /* the title's rows from Customize on in pairs: room for these */
   .rb-title .rb-menu { grid-template-columns: 1.12fr 1fr; }
-  .rb-title .rb-mi:is([data-act="howto"], [data-act="news"], [data-act="controls"], [data-act="credits"]) { grid-column: auto; gap: 12px; padding: 4px 4px 4px 16px; font-size: 14px; letter-spacing: .08em; white-space: nowrap; }
-  .rb-title .rb-mi:is([data-act="news"], [data-act="credits"]) { padding-left: 8px; }
+  .rb-title .rb-mi:is([data-act="customize"], [data-act="settings"], [data-act="howto"], [data-act="news"], [data-act="controls"], [data-act="credits"], a) { grid-column: auto; gap: 12px; padding: 4px 4px 4px 16px; font-size: 14px; letter-spacing: .08em; white-space: nowrap; }
+  .rb-title .rb-mi:is([data-act="settings"], [data-act="news"], [data-act="credits"]) { padding-left: 8px; }
+}
+@media (max-height: 760px) and (orientation: portrait) { .rb-title .rb-mi:not(.go) { min-height: 40px; } }   /* one row in a column more than before */
+@media (max-height: 760px) and (min-height: 481px) and (orientation: landscape) {   /* the update card on a low screen: the picture beside the words */
+  dialog.rb-wl.news { width: min(800px, calc((100vw - 24px) / var(--ui))); }
+  .rb-wl.news .rb-wl-pages { padding-top: 6px; }
+  .rb-wl.news section { position: relative; min-height: 200px; padding-left: calc(46% + 18px); }
+  .rb-wl.news .rb-wl-pic { position: absolute; left: 0; top: 0; width: 46%; } .rb-wl.news h2 { margin-top: 0; }
 }
 @media (max-height: 360px) and (orientation: landscape) {   /* a phone on its side with the browser's bars */
   .rb-t-main > .rb-k { display: none; } .rb-title .rb-wordmark { font-size: 38px; } .rb-title .rb-menu .rb-mi { min-height: 38px; }
@@ -88,9 +95,9 @@ dialog.rb-wl { position: fixed; inset: 0; margin: auto; padding: 0; border: 0; b
   .rb-wl.news .rb-wl-end:first-child { left: 142px; }
   .rb-wl-pages { padding-top: 14px; }
   .rb-wl section { position: relative; min-height: 200px; padding-left: calc(46% + 18px); }
-  .rb-wl .rb-wl-pic { position: absolute; left: 0; top: 0; bottom: 0; width: 46%; height: auto; zoom: 1; aspect-ratio: auto; }
+  .rb-wl-pic { position: absolute; left: 0; top: 0; bottom: 0; width: 46%; height: auto; zoom: 1; } .rb-wl.news .rb-wl-pic { aspect-ratio: auto; }
   .rb-wl h2 { margin: 2px 0 8px; font-size: 20px; } .rb-wl p { font-size: 14px; }
-  .rb-t-sub { margin-bottom: 8px; } .rb-title .rb-menu { padding: 6px 0 2px; } .rb-title [data-act="play"] { min-height: 44px; margin-bottom: 0; }
+  .rb-t-sub { margin-bottom: 8px; } .rb-title .rb-menu { padding: 6px 0 2px; } .rb-title [data-act="play"] { min-height: 44px; margin-bottom: 0; } .rb-title .rb-mi:not(.go) { min-height: 36px; }
   .rb-wl .rb-wl-me { flex-direction: column; } .rb-wl-me .rb-text { flex: none; }
   .rb-wl-pic > div.rb-wl-move { gap: 22px; } .rb-wl-bar { --slot: 44px; }
 }
@@ -111,7 +118,7 @@ export async function init(ctx) {
   const { input } = ctx, tone = (f, f1) => ctx.audio.tone({ type: 'triangle', f, f1, dur: 0.1, gain: 0.045 });
   let due = isNew(ctx.save.get, ctx.params), at = 0, from = null;   // from: the state they were opened in, null while closed
   let fresh = seesNews(ctx.save.get, ctx.params), kind = 'howto', N = null, loading = null, wait = false;   // fresh: the update card is due; N: news.js; wait: it opens soon
-  const news = () => (loading ||= import('./news.js').then((m) => { N = m; }, () => { loading = null; fresh = false; }));
+  const news = () => (loading ||= import('./news.js').then((m) => { N = m; }, () => { loading = null; }));
 
   // ---------------------------------------------------------------- what is on the pages
   const cap = (t) => `<span class="rb-cap">${t}</span>`;
@@ -241,14 +248,17 @@ export async function init(ctx) {
     else if (enter && !e.isComposing && t.tagName !== 'BUTTON') { e.preventDefault(); go(1); }
   }, true);
   ctx.on('state', ({ from: was, to }) => {
-    const soon = was === 'title' && to === 'play' && fresh && news();   // the update card: after the welcome pages, or now
+    if (to === 'title' && fresh) news();   // after the boot: the update card is loaded by Play (without it by then, it waits for the next Play)
     if (was === 'title' && to === 'play' && due) queueMicrotask(() => { if (ctx.state === 'play') open(); });   // when everybody has heard of 'play'
-    else if (soon) { wait = true; soon.then(() => { wait = false; if (N && fresh && ctx.state === 'play' && !from && !ctx.activity) open('news'); else flush(); }); }
+    else if (was === 'title' && to === 'play' && fresh && N) {   // the update card now (after the welcome pages: close() opens it)
+      wait = true;
+      queueMicrotask(() => { wait = false; if (ctx.state === 'play' && !from && !ctx.activity) open('news'); else { flush(); if (ctx.state === 'play') input.requestLock(); } });
+    }
     if (to === 'play' && from) { shut(); ctx.canvas.focus({ preventScroll: true }); }   // a party's round starts under them
     if (to === 'play') flush();
     if (!from) return;
     if (to === 'editor') { dlg.close(); root.querySelector('.rb-ed-body button')?.focus({ preventScroll: true }); }   // Change your look, and back
     else if (was === 'editor') { root.dataset.overlay = 'welcome'; dlg.classList.remove('late'); dlg.showModal(); show(); }
   });
-  ctx.welcome = { get due() { return due || fresh; }, open, hold };
+  ctx.welcome = { get due() { return due || (fresh && !!N); }, open, hold };
 }
