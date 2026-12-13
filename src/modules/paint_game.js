@@ -965,18 +965,36 @@ export function create(ctx, { last }) {
   function hex(g, x, y, r, c) { g.fillStyle = c; g.beginPath(); for (let a = 0; a < 6; a++) g.lineTo(x + Math.cos(a * 1.047) * r, y + Math.sin(a * 1.047) * r); g.closePath(); g.fill(); }
 
   // ---------------------------------------------------------------- start, update, end
-  const hidden = ['traffic', 'highway', 'stingers', 'streetcar', 'npcs'];   // room for the round's draw calls; no crowd to mistake for jackets
+  // room for the round's draw calls; no crowd to mistake for jackets. None of them collides: the patrol cars drive in the traffic
+  // (gtpd_patrol.js draws them outside its layer: 2 calls), Dining Wars' zones and food are always drawn (not culled: 2-3 calls)
+  const hidden = ['traffic', 'highway', 'stingers', 'streetcar', 'npcs', 'gtpd', 'gtpd_suv', 'dining', 'dining-food', 'dining-table'];
   // hidden for the round (visible: what cells.js and the owners read) and out of the scene (streetcar.js sets its visible every frame);
   // after it back in, as Settings has Traffic now, the rest as they were
   const putAway = new Map();
   function hideLayers() {
     for (const l of hidden) {
-      const o = ctx.layers.get(l);
+      const o = ctx.layers.get(l) || ctx.scene.children.find((q) => q.name === l);
       if (!o) continue;
       if (!putAway.has(o)) putAway.set(o, { l, parent: o.parent, visible: o.visible });
       o.visible = false; o.removeFromParent();
     }
   }
+  // Where the city alone fills the budget (the whole campus in view from north of the east side reads 280-296 calls), small far
+  // things leave the main pass sooner: main.js skipSmall drops a mesh whose size is under ctx.least of its distance (regions.js sets
+  // it each frame). In a round ctx.least is that times K: K grows fast while the last frame drew more than 250 calls (or 3.1 M
+  // triangles; room for what a quick turn brings in before the next frame) and shrinks slowly once it is well under (half in some
+  // 4 s, so a look back over the shoulder finds it still up; the gap keeps things from coming and going in turn). Near things are
+  // never that small; shadows stay.
+  let least = ctx.least, leastK = 1;
+  function govern() {
+    const { calls: n, triangles: t } = ctx.renderer.info.render;
+    leastK = n > 250 || t > 3.1e6 ? Math.min(16, leastK * Math.min(3, 1.2 + Math.max(0, n - 250) / 10)) : n < 232 && t < 2.9e6 ? Math.max(1, leastK * 0.997) : leastK;
+  }
+  const leastOn = (on) => {
+    leastK = 1;
+    if (on && !Object.getOwnPropertyDescriptor(ctx, 'least')?.get) { least = ctx.least; Object.defineProperty(ctx, 'least', { get: () => least * leastK, set: (v) => { least = v; }, configurable: true }); }
+    else if (Object.getOwnPropertyDescriptor(ctx, 'least')?.get) { delete ctx.least; ctx.least = least; }
+  };
   function showLayers() {
     for (const [o, w] of putAway) { if (w.parent && !o.parent) w.parent.add(o); o.visible = (w.l === 'traffic' || w.l === 'highway') && ctx.quality?.traffic != null ? ctx.quality.traffic : w.visible; }
     putAway.clear();
@@ -998,7 +1016,7 @@ export function create(ctx, { last }) {
     // the keys players of the kind expect: E takes and uses (Q too), R reloads, Tab the pouch; the right hand's keys stay (K L J U I O, ; ,)
     input.state.keys = { ...input.HANDS, KeyE: 'interact', KeyR: 'reload', Tab: 'pouch', Semicolon: 'ability', Comma: 'reload' };
     ctx.mapOverlay = ctx.paint.overlay;
-    hideLayers();
+    hideLayers(); leastOn(true);
     for (const it of useItems) ctx.interact.add(it);
     S.clearSplats();
     hud.show(true);
@@ -1029,7 +1047,7 @@ export function create(ctx, { last }) {
     if (host) hostTick(dt);
     else if (performance.now() - (O.lastState || 0) > 1000) for (let s = 0; s < 1; s++) { /* the host is quiet: hold */ }
     const W = O.W, Z = R.zoneAt(W.R, Math.max(0, O.t));
-    if (W.phase === 3 && !O.over) { if (host && O.party) sendState(); end(); return; }   // (members see the end and its places)
+    if (W.phase === 3 && !O.over && !O.frozen) { if (host && O.party) sendState(); end(); return; }   // (members see the end and its places)
     // me
     if (O.mode === 'foot' && O.life < 2) footUpdate(dt, Z);
     if (O.mode !== 'hive' && O.mode !== 'out' && O.mode !== 'wait' && O.mode !== 'fall' && O.mode !== 'wing' && O.life < 2 && O.t > 0 && !O.frozen) {   // the mist lies on the ground: fliers are safe
@@ -1057,6 +1075,7 @@ export function create(ctx, { last }) {
     if (flying()) { const R0 = W.R[0], f = O.fit, r = R0.r + 150; const F = (f.fm ||= {}); F.vx = R0.x; F.vz = R0.z; F.s = Math.min(innerWidth, innerHeight) / r / 2; f.mini = Math.hypot(A.pos.x - R0.x, A.pos.z - R0.z) + r; ctx.mapFit = f; }
     else if (ctx.mapFit === O.fit) ctx.mapFit = null;
     if ((O.layT = (O.layT || 0) + dt) > 1) { O.layT = 0; hideLayers(); }
+    govern();
     W.drops.forEach((D, d) => { if (O.t >= D.t && !(O.dropsSaid ||= new Set()).has(d)) { O.dropsSaid.add(d); if (O.t < D.t + 5) ui.banner('HIVE DROP', 'Top gear is falling: the gold smoke on the map', 2600); } });
     party()?.progress(R.ENTRANTS - W.alive);
   }
@@ -1194,6 +1213,12 @@ export function create(ctx, { last }) {
     S.hive.visible = O.t < W.L.dur + 6;
     if (S.hive.visible) { const h = R.hiveAt(W.L, Math.max(0, O.t)); S.hive.position.set(h.x, h.y, h.z); S.hive.rotation.y = Math.atan2(-W.L.dx, -W.L.dz); }   // (= -yaw: the model's nose is -z, as every model's)
     S.setWall(Z.x, Z.z, Z.r, O.t > 0);
+    // where I land at this heading and speed: a light on the ground (and a mark on the maps), worked out 5 times a second
+    if (O.mode === 'fall' || O.mode === 'wing') {
+      if ((O.landT = (O.landT || 0) - ctx.dt) <= 0) { O.landT = 0.2; O.landAt = landingAt(); }
+      const L = O.landAt;
+      if (L) { const r = Math.max(3, (A.pos.y - L.y) * 0.035); S.glow(GLOW.HALO, L.x, L.y, L.z, r, 0, LAND_HEX, 1); S.glow(GLOW.HALO, L.x, L.y, L.z, r * 0.35, 0, '#FFFFFF', 1); S.glow(GLOW.BEAM, L.x, L.y, L.z, Math.min(2, r * 0.25), 40, LAND_HEX, 0.9); }
+    } else O.landAt = null;
     // bots: bodies from the pool
     kept.draw(Z, cam);
   }
@@ -1234,12 +1259,6 @@ export function create(ctx, { last }) {
       retry: O.party ? undefined : () => ctx.paint.start({ opt: O.opt }),
     };
     const was = O, fin = () => { if (O !== was) return; cleanup(); G.finish(res); };   // (a new round in the 2.5 s keeps going)
-    // where I land at this heading and speed: a light on the ground (and a mark on the maps), worked out 5 times a second
-    if (O.mode === 'fall' || O.mode === 'wing') {
-      if ((O.landT = (O.landT || 0) - ctx.dt) <= 0) { O.landT = 0.2; O.landAt = landingAt(); }
-      const L = O.landAt;
-      if (L) { const r = Math.max(3, (A.pos.y - L.y) * 0.035); S.glow(GLOW.HALO, L.x, L.y, L.z, r, 0, LAND_HEX, 1); S.glow(GLOW.HALO, L.x, L.y, L.z, r * 0.35, 0, '#FFFFFF', 1); S.glow(GLOW.BEAM, L.x, L.y, L.z, Math.min(2, r * 0.25), 40, LAND_HEX, 0.9); }
-    } else O.landAt = null;
     if (won) setTimeout(fin, 2500); else fin();
   }
   function leave() { if (!O?.on) return; O.over = true; end(); }
@@ -1257,7 +1276,7 @@ export function create(ctx, { last }) {
     kept.clear();
     hud.show(false);
     S.hide();
-    showLayers();
+    showLayers(); leastOn(false);
     for (const it of useItems) ctx.interact.remove(it.id);
     ctx.emit('ui:buttons', { owner: 'paint', buttons: [] });   // (a round that ends on foot leaves no mode whose exit would)
     if (ctx.mapOverlay === ctx.paint.overlay) ctx.mapOverlay = null;
@@ -1282,14 +1301,14 @@ export function create(ctx, { last }) {
       state: () => O && { t: O.t, phase: O.W.phase, mode: O.mode, life: O.life, clean: O.clean, coat: O.coat, me: O.me, alive: O.W.alive, winner: O.W.winner, kept: kept.ids().length, host: isHost(), slots: O.slots, sel: O.sel, ammo: O.ammo, pouch: O.pouch, tags: O.tags, place: O.W.jackets[O.me]?.place, roster: O.W.roster.length, x: A.pos.x, z: A.pos.z, balls: O.balls.length, stats: O.stats, landX: O.landX, landZ: O.landZ, landAt: O.landAt },
       // a busy frozen round beside a place, for benches: every bot near, paint in the air, the Overspray in view. Nothing hurts me.
       // mode: foot (default), out, car (on a scooter, truck: true a truck), fall or wing (h m up, 250 by default; air: true is wing),
-      // hive (the Hive's line through the place, heading yaw); loose: true lets me move (still unhurt)
+      // hive (the Hive's line through the place, heading yaw); loose: true lets me move (still unhurt). While frozen it does not end.
       freeze: (f) => {
         if (!O) return;
         if (!f) { O.frozen = null; return; }
         const mode = f.mode || (f.air ? 'wing' : 'foot'), air = mode === 'fall' || mode === 'wing';
         if (O.seat) leaveVehicle();
         O.go = true; O.t = air ? 30 : 200; O.life = 0;
-        if (mode === 'hive') { O.t = 1; O.frozen = null; Object.assign(O.W.L, { ax: f.x, az: f.z, dx: Math.sin(f.yaw || 0), dz: -Math.cos(f.yaw || 0) }); toMode('hive'); return; }
+        if (mode === 'hive') { O.t = 1; O.frozen = { loose: true }; Object.assign(O.W.L, { ax: f.x, az: f.z, dx: Math.sin(f.yaw || 0), dz: -Math.cos(f.yaw || 0) }); toMode('hive'); return; }
         const y = ground(f.x, f.z) + (air ? f.h ?? 250 : 0);
         O.frozen = { x: f.x, y, z: f.z, loose: !!f.loose };
         A.pos.set(f.x, y, f.z);
@@ -1310,6 +1329,7 @@ export function create(ctx, { last }) {
       W: () => O?.W,
       items: (r = 60) => O && itemsNear(A.pos.x, A.pos.z, r).map((q) => ({ d: Math.round(Math.sqrt(q.d2)), what: q.cell != null ? 'cell' : q.drop != null ? 'drop' : R.itemName(q.code), marker: q.cell != null || (!!q.code && R.isMarker(R.kindOf(q.code))) })),
       props: () => S.props.count,
+      leastK: () => leastK,
       knock: (i) => ko(i, O.me, 0),
       // a jacket back up and clean (tests: one duel after another); mine stands where it is
       reset: (i) => {
