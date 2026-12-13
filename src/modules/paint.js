@@ -15,15 +15,17 @@ const OPTIONS = ['Solo', 'Duos (2)', 'Squads (4)'].flatMap((m, i) => ['Freshman'
 // a party's list starts with the squad modes (party.js makes a new party with the first): friends who team up play on one squad
 const PARTY_OPTIONS = [...OPTIONS.slice(3), ...OPTIONS.slice(0, 3)];
 // its rows of the controls line and sheet (src/ui/controls.js): on foot, in the air, in a vehicle, watching. controls(mode) picks them.
+// A round lends the keys players of the kind expect (paint_game.js start: E take, R reload, Tab pouch): the rows name them.
 function addControls() {
-  const [MOVE, RUN, , , CHAT, , MAP] = CONTROLS.walk[1], DRIVE = CONTROLS.drive[1][0], WASD = MOVE[0];
+  const [MOVE, RUN, JUMP, , CHAT, , MAP] = CONTROLS.walk[1], DRIVE = CONTROLS.drive[1][0], WASD = MOVE[0];
+  const TAKE = (word, text) => [['KeyE'], word, `Paintball: ${text}`, ['interact', 'KeyJ']];
   Object.assign(CONTROLS, {
-    paint: [TITLE, [MOVE, [['fire'], 'fire', 'Paintball: fire, or use the pouch item'], [['ability'], 'aim', 'Paintball: aim (hold); the Theodolite scopes'], CHAT,
-      [['slot1', 'slot2', 'slot3'], 'gear', 'Paintball: marker 1 or 2 (again: reload), 3 the pouch (again: its next kind)'], [['interact'], 'take', 'Paintball: take, open, tune up, get in; hold by a splatted squadmate to rinse'],
-      [['reset'], 'reload', 'Paintball: tap to reload'], RUN]],
-    paintAir: ['', [[WASD, 'steer', 'Paintball: steer in the air; W dives'], [['jump'], 'jump, wing', 'Paintball: jump from the Hive, open the wing'], CHAT, MAP]],
-    paintCar: ['', [DRIVE, [['interact'], 'get out', 'Paintball: get in and out'], CHAT, [['horn'], 'horn', 'Horn'], [['jump'], 'brake', 'Handbrake'], MAP]],
-    paintOut: ['', [[['left', 'right'], 'watch', 'Paintball: watch another jacket (also aim, fire)'], [['interact'], 'results', 'Paintball: hold for the results'], CHAT, MAP]],
+    paint: [TITLE, [MOVE, ['Click', 'fire', 'Paintball: fire, or use the pouch item (also F, L)'], ['Right click', 'aim', 'Paintball: aim (hold), slower view; the Theodolite scopes (also G, ;)'],
+      TAKE('take', 'take, open (hold), tune up (hold), get in; hold by a splatted squadmate to rinse'), [['KeyR'], 'reload', 'Paintball: reload (also ,)'],
+      ['1 2', 'markers', 'Paintball: marker 1 or 2 (again: reload)'], [['Tab'], 'pouch', 'Paintball: the pouch (again: its next kind; also 3)'], RUN, JUMP, MAP, CHAT]],
+    paintAir: ['', [[WASD, 'steer', 'Paintball: steer in the air; W dives, S floats'], [['jump'], 'jump, glider', 'Paintball: jump from the Hive, open the glider'], ['Mouse', 'look', 'Look; the glider view follows a turn'], MAP, CHAT]],
+    paintCar: ['', [DRIVE, TAKE('get out', 'get in and out'), [['jump'], 'brake', 'Handbrake'], ['Click', 'fire', 'Paintball: a passenger fires'], [['horn'], 'horn', 'Horn'], MAP, CHAT]],
+    paintOut: ['', [[['left', 'right'], 'watch', 'Paintball: watch another jacket (also click, right click)'], TAKE('results (hold)', 'hold for the results'), MAP, CHAT]],
   });
 }
 const controls = (mode) => (mode === 'walk' ? 'paint' : mode === 'veh:pb_out' ? 'paintOut' : /^veh:pb_(hive|fall|wing)$/.test(mode) ? 'paintAir' : mode.startsWith('veh:pb_') ? 'paintCar' : '');

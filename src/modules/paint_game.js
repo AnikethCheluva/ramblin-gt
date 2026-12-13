@@ -39,6 +39,7 @@ export function create(ctx, { last }) {
   const ground = (x, z, y = 9999) => col.groundAt(x, z, Math.min(y, ctx.heightAt(x, z) + 60), 0.5);
   let O = null;   // the round
   ctx.paint.stageTick = () => S.flush();
+  addEventListener('keydown', (e) => { if (O?.on && e.code === 'Tab' && ctx.state === 'play') e.preventDefault(); }, true);   // Tab is the pouch: the page's focus stays
 
   // ---------------------------------------------------------------- the round
   function newRound({ seed, opt, late, party: inParty }) {
@@ -271,7 +272,11 @@ export function create(ctx, { last }) {
   for (const k of ['scoot', 'truck', 'ride']) A.modes.set(`veh:pb_${k}`, modeDef(k === 'scoot' ? 'Scooter' : k === 'truck' ? 'Tailgate Truck' : 'Riding', () => { Object.assign(A.cam, CAM.car); vehButtons(); }, carUpdate));
   A.modes.set('veh:pb_out', modeDef('Watching', () => { Object.assign(A.cam, CAM.out); ctx.emit('ui:buttons', { owner: 'paint', buttons: [{ action: 'ability', label: '<' }, { action: 'fire', label: '>' }, { action: 'interact', label: 'LEAVE' }] }); }, outUpdate));   // (thumb places: ui.js THUMB)
   const vehButtons = () => ctx.emit('ui:buttons', { owner: 'paint', buttons: O?.seat?.s === 0 ? [{ action: 'forward', label: 'GAS' }, { action: 'back', label: 'BRAKE' }, { action: 'interact', label: 'OUT' }] : [{ action: 'fire', label: 'FIRE' }, { action: 'interact', label: 'OUT' }] });
-  const footButtons = () => ctx.emit('ui:buttons', { owner: 'paint', buttons: [{ action: 'fire', label: 'FIRE' }, { action: 'ability', label: 'AIM' }, { action: 'jump', label: 'JUMP' }, { action: 'reset', label: 'RELOAD' }] });   // (the slot cards are tapped: paint_hud.js)
+  // phones: FIRE is the big button under the right thumb, AIM, RELOAD and JUMP round it (late: after the others); a second FIRE on the
+  // left (paint_hud.js) fires while the right thumb aims; the slot cards are tapped
+  const footButtons = () => ctx.emit('ui:buttons', { owner: 'paint', buttons: [{ action: 'fire', label: 'FIRE' }, { action: 'ability', label: 'AIM' }, { action: 'reset', label: 'RELOAD' }, { action: 'jump', label: 'JUMP', late: true }] });
+  // fire: the key, the mouse, the FIRE buttons (the left one is the HUD's own)
+  const firePressed = () => input.pressed('fire') || hud.fire.tap, fireHeld = () => input.held('fire') || hud.fire.held;
 
   function hiveUpdate() {
     const L = O.W.L, h = R.hiveAt(L, Math.max(0, O.t));
@@ -452,9 +457,9 @@ export function create(ctx, { last }) {
     O.fireCD -= dt;
     if (O.reload) { O.reload.t -= dt; if (O.reload.t <= 0) finishReload(); return; }
     if (O.sel === 2) { usePouch(); return; }
-    if (!h) { if (input.pressed('fire') && O.fireCD <= 0) { O.fireCD = R.ROLLER.swing; roller(); } return; }
+    if (!h) { if (firePressed() && O.fireCD <= 0) { O.fireCD = R.ROLLER.swing; roller(); } return; }
     const M = R.MARKERS[R.kindOf(h.code)];
-    const want = M.auto ? input.held('fire') : input.pressed('fire');
+    const want = M.auto ? fireHeld() : firePressed();
     if (!want || O.fireCD > 0) return;
     if (h.hop <= 0) { startReload(); return; }
     O.fireCD = 1 / M.rate;
@@ -579,7 +584,7 @@ export function create(ctx, { last }) {
     const p = O.pouch[O.pi];
     if (!p || O.use) return;
     const k = R.kindOf(p.code);
-    if (!input.pressed('fire')) return;
+    if (!firePressed()) return;
     if (k === R.K.BALLOON) { take(p); throwBalloon(); return; }
     if (k === R.K.BANNER) { if (placeBanner()) take(p); return; }
     const P = R.POUCH[k];
@@ -956,7 +961,8 @@ export function create(ctx, { last }) {
       if (last?.()) hearState(last());
       O.go = true;
     }
-    input.state.keys = { ...input.HANDS, Semicolon: 'ability', Comma: 'reset' };
+    // the keys players of the kind expect: E takes and uses (Q too), R reloads, Tab the pouch; the right hand's keys stay (K L J U I O, ; ,)
+    input.state.keys = { ...input.HANDS, KeyE: 'interact', KeyR: 'reload', Tab: 'pouch', Semicolon: 'ability', Comma: 'reload' };
     ctx.mapOverlay = ctx.paint.overlay;
     hideLayers();
     for (const it of useItems) ctx.interact.add(it);
@@ -970,7 +976,7 @@ export function create(ctx, { last }) {
     if (!lean) for (const [k, rect] of [['downtown', R.RECTS[0]], ['eastside', R.RECTS[1]]]) if (Z1.x + Z1.r > rect[0] && Z1.x - Z1.r < rect[2] && Z1.z + Z1.r > rect[1] && Z1.z - Z1.r < rect[3]) ctx[k]?.load?.();
     if (!o.late) {
       if (O.me >= 0) toMode('hive');
-      ui.banner('BOARDING THE HIVE', ctx.isTouch ? 'JUMP leaves the Hive. Land with nothing, find markers, stay out of the orange.' : 'Space jumps. Land with nothing, find markers, stay out of the orange.', 4200);
+      ui.banner('BOARDING THE HIVE', ctx.isTouch ? 'JUMP leaves the Hive. Land with nothing, find markers, stay out of the orange.' : 'Space jumps, Space again opens the glider. Land with nothing, find markers, stay out of the orange.', 4200);
       G.countdown(8, () => { O.go = true; O.t = 0; }, 'Last Jacket Standing');
     } else if (O.me < 0) { O.life = 2; toMode('out'); ui.banner('WATCHING', 'You join the next round', 2200); }
   }
@@ -1012,6 +1018,7 @@ export function create(ctx, { last }) {
     for (const [id, p] of O.pend) if ((p.t += dt) > 1) { p.t = 0; if (++p.n > 3) O.pend.delete(id); else send('grab', [id, p.forCode], 'host', 1); }
     if (O.me >= 0 && (O.vitT += dt) > 0.5) { O.vitT = 0; const v = vit().map(Math.round), s = v.join(); if (s !== O.vitLast) { O.vitLast = s; send('vit', v, 'all', 0); } }
     if ((O.hudT += dt) > 0.1) { O.hudT = 0; drawHud(Z); }
+    hud.fire.tap = false;
     // in the Hive and the air the maps fit the first circle, the line and the sites (ui.js: minimap radius, the full map's view)
     if (flying()) { const R0 = W.R[0], f = O.fit, r = R0.r + 150; const F = (f.fm ||= {}); F.vx = R0.x; F.vz = R0.z; F.s = Math.min(innerWidth, innerHeight) / r / 2; f.mini = Math.hypot(A.pos.x - R0.x, A.pos.z - R0.z) + r; ctx.mapFit = f; }
     else if (ctx.mapFit === O.fit) ctx.mapFit = null;
@@ -1035,7 +1042,9 @@ export function create(ctx, { last }) {
     A.object.visible = !scope;
     A.object.rotation.order = 'YXZ';
     A.object.rotation.x = O.life === 1 ? -1.4 : 0;   // splatted: on the ground
-    if (O.aim || input.held('fire')) A.yaw = A.camYaw;
+    // armed and not sprinting, I face where I aim and strafe (walk mode turns me to where I go); aiming slows the view with the zoom
+    if (O.aim || fireHeld() || (h && O.life === 0 && !sprint)) A.yaw = A.camYaw;
+    if (O.aim) { const k = (scope ? CAM.scope.fov : CAM.aim.fov) / CAM.foot.fov; input.look.dx *= k; input.look.dy *= k; }
     if (O.life === 1) return;
     // slots
     for (const [k, a] of [[0, 'slot1'], [1, 'slot2'], [2, 'slot3']]) if (input.pressed(a)) {
@@ -1043,7 +1052,8 @@ export function create(ctx, { last }) {
       if (k === 2) { if (O.sel === 2 && O.pouch.length) O.pi = (O.pi + 1) % O.pouch.length; else if (O.pouch.length) O.sel = 2; }
       else if (O.sel === k) startReload(); else if (O.slots[k]) { O.sel = k; O.reload = null; }
     }
-    if (input.pressed('reset')) startReload();
+    if (input.pressed('reload') || input.pressed('reset')) startReload();   // (R on a keyboard, RELOAD on a phone)
+    if (input.pressed('pouch')) { O.use = null; if (O.sel === 2 && O.pouch.length) O.pi = (O.pi + 1) % O.pouch.length; else if (O.pouch.length) O.sel = 2; }
     if (O.use) { O.use.t += dt; if (O.use.t >= O.use.dur) { const u = O.use; O.use = null; u.done(); } else if (O.use.hold && !input.held('interact')) O.use = null; }
     else if (O.mode === 'foot') fire(dt);
     // walk over: ammo and pouch items with room
@@ -1079,7 +1089,7 @@ export function create(ctx, { last }) {
     if (O.rinse) rinseTick(dt);
   }
   let nearest = null, nearVeh = -1, nearBench = -1;
-  const useKey = () => (ctx.isTouch ? 'USE' : 'Q');
+  const useKey = () => (ctx.isTouch ? 'USE' : 'E');
   function rinseStart() {
     const mate = O.W.jackets.findIndex((J, i) => i !== O.me && J.life === 1 && teamOf(i) === teamOf(O.me) && posOf(i) && dist2(posOf(i), A.pos) < R.RINSE_R ** 2);
     if (mate < 0) return;
@@ -1160,15 +1170,15 @@ export function create(ctx, { last }) {
     const p = O.pouch[O.pi];
     const mates = W.jackets.map((J, i) => ({ J, i })).filter(({ J, i }) => i !== O.me && J.team === teamOf(O.me)).map(({ J, i }) => ({ name: nameOf(i), clean: Math.round(J.clean), coat: Math.round(J.coat || 0), down: J.life === 1, out: J.life === 2 }));
     let mid = '';
-    if (O.mode === 'out') mid = O.over ? '' : `${O.outAt ? `Tagged out · ${O.squad > 1 && B.teamUp(W, teamOf(O.me)) ? 'your squad is still in' : `#${W.jackets[O.me]?.place || standing()} of ${ofAll()}`} · ` : ''}Watching ${esc(nameOf(O.watch))} · ${W.alive} left<br><small>${ctx.isTouch ? '< > to switch · hold LEAVE for the results' : 'A / D to switch · hold Q for the results'}${O.leaveT ? ` ${Math.round(O.leaveT / 0.8 * 100)}%` : ''}</small>`;
+    if (O.mode === 'out') mid = O.over ? '' : `${O.outAt ? `Tagged out · ${O.squad > 1 && B.teamUp(W, teamOf(O.me)) ? 'your squad is still in' : `#${W.jackets[O.me]?.place || standing()} of ${ofAll()}`} · ` : ''}Watching ${esc(nameOf(O.watch))} · ${W.alive} left<br><small>${ctx.isTouch ? '< > to switch · hold LEAVE for the results' : 'A / D or click to switch · hold E for the results'}${O.leaveT ? ` ${Math.round(O.leaveT / 0.8 * 100)}%` : ''}</small>`;
     else if (O.life === 1) mid = `SPLATTED · ${Math.ceil(O.grit)} s of grit`;
     else if (O.t < 0 && O.go === false) mid = '';
     O.useHint = !!(nearest || nearBench >= 0 || nearVeh >= 0 || W.jackets.some((J, i) => i !== O.me && J.life === 1 && teamOf(i) === teamOf(O.me) && posOf(i) && dist2(posOf(i), A.pos) < R.RINSE_R ** 2));
-    const use = O.use ? `${O.use.label} ${Math.round((O.use.t / O.use.dur) * 100)}%` : O.reload ? 'Reloading' : O.rinse ? `Rinsing ${Math.round((O.rinse.t / R.RINSE_S) * 100)}%` : nearest && O.mode === 'foot' ? `[${ctx.isTouch ? 'USE' : 'Q'}] ${nearest.cell != null ? 'Open the Hive Cell' : nearest.drop != null ? 'Open the Hive Drop' : R.itemName(nearest.code)}` : nearBench >= 0 && O.mode === 'foot' ? `[${ctx.isTouch ? 'USE' : 'Q'}] Tune up (hold)` : nearVeh >= 0 && O.mode === 'foot' ? `[${ctx.isTouch ? 'USE' : 'Q'}] ${W.vehicles[nearVeh].kind === 'truck' ? 'Tailgate Truck' : 'Scooter'}` : '';
+    const use = O.use ? `${O.use.label} ${Math.round((O.use.t / O.use.dur) * 100)}%` : O.reload ? 'Reloading' : O.rinse ? `Rinsing ${Math.round((O.rinse.t / R.RINSE_S) * 100)}%` : nearest && O.mode === 'foot' ? `[${useKey()}] ${nearest.cell != null ? 'Open the Hive Cell (hold)' : nearest.drop != null ? 'Open the Hive Drop (hold)' : R.itemName(nearest.code)}` : nearBench >= 0 && O.mode === 'foot' ? `[${useKey()}] Tune up (hold)` : nearVeh >= 0 && O.mode === 'foot' ? `[${useKey()}] ${W.vehicles[nearVeh].kind === 'truck' ? 'Tailgate Truck' : 'Scooter'}` : '';
     hud.set({
       left: W.alive, tags: O.tags, spray, clean: Math.round(O.clean), coat: Math.round(O.coat), spectate: O.mode === 'out' || flying(),   // (no gear in the air: the ground ahead stays clear)
       cards: [card(O.slots[0], 0), card(O.slots[1], 1), p ? { name: R.KIND_NAME[R.kindOf(p.code)], ammo: `×${p.n}${O.pouch.length > 1 ? ` · ${O.pi + 1}/${O.pouch.length}` : ''}`, sel: O.sel === 2 } : { name: 'Pouch', ammo: 'empty', sel: O.sel === 2 }],
-      use, mates, mid, cross: O.mode === 'foot' && O.life === 0, scope: O.aim && h && R.MARKERS[R.kindOf(h.code)]?.scope, spread: O.aim ? 0 : Math.hypot(A.vel.x, A.vel.z) / 4,
+      use, mates, mid, cross: O.mode === 'foot' && O.life === 0, lfire: (O.mode === 'foot' && O.life === 0) || (O.mode === 'car' && O.seat?.s > 0), scope: O.aim && h && R.MARKERS[R.kindOf(h.code)]?.scope, spread: O.aim ? 0 : Math.hypot(A.vel.x, A.vel.z) / 4,
     });
   }
 

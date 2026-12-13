@@ -24,13 +24,14 @@ const CSS = `
 .pb-bars small i { font-style: normal; opacity: .75; } .pb-bars .coat { color: #EAAA00; }
 .pb-bars .pb-hp { height: 12px; } .pb-bars .pb-hp b { transition: width .15s, background-color .3s; }
 body.pb-on .rb-hotbar { visibility: hidden; }
-body.pb-on .rb-root:not(.rb-touchui) .rb-toasts { bottom: calc(270px + var(--sab, 0px)); }   /* above the bars, cards and the [Q] line */
+body.pb-on .rb-root:not(.rb-touchui) .rb-toasts { bottom: calc(270px + var(--sab, 0px)); }   /* above the bars, cards and the [E] line */
 .pb-bar { height: 7px; background: #0008; border-radius: 3px; overflow: hidden; margin-top: 3px; }
 .pb-bar b { display: block; height: 100%; width: 0; transition: width .15s; }
 .pb-cards { display: flex; gap: 6px; }
 .pb-card { min-width: 76px; text-align: center; border: 2px solid #ffffff30; border-radius: 6px; background: #0E2240d9; padding: 3px 6px; font-size: 11px; }
 .pb-card.sel { box-shadow: 0 0 0 2px #F2F2EE; }
 .pb-card b { display: block; font-size: 13px; }
+.pb-card i { float: left; margin: -1px 0 -4px -2px; font-style: normal; font-size: 9px; opacity: .6; }
 .pb-use { min-width: 160px; text-align: center; }
 .pb-tl { position: absolute; left: 12px; top: 256px; display: flex; flex-direction: column; gap: 4px; width: 170px; }
 .pb-tl .pl > .pb-bar { height: 6px; } .pb-tl .pl > .pb-bar + .pb-bar { height: 3px; margin-top: 2px; }
@@ -43,6 +44,9 @@ body.pb-on .rb-root:not(.rb-touchui) .rb-toasts { bottom: calc(270px + var(--sab
 .pb-scope { position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, transparent 0 34vmin, #000 34.4vmin); }
 .pb-scope::after { content: ''; position: absolute; left: 50%; top: 50%; width: 68vmin; height: 68vmin; transform: translate(-50%, -50%); background: linear-gradient(#0009, #0009) center/100% 1px no-repeat, linear-gradient(#0009, #0009) center/1px 100% no-repeat; }
 .pb-edge { position: absolute; inset: 0; opacity: 0; }
+.pb-lfire { position: absolute; left: calc(14px + env(safe-area-inset-left)); top: 50%; width: 76px; height: 76px; border-radius: 50%; border: 2px solid #B3A369; background: #0E2240b8;
+  color: #fff; font: 700 13px/76px 'RB Mono', ui-monospace, monospace; text-align: center; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; }
+.pb-lfire.on { background: #EAAA00d0; color: #0E2240; }
 .pb-lbl { position: absolute; left: 0; top: 0; background: #0E2240d0; border-left: 3px solid #fff; border-radius: 4px; padding: 2px 7px; font-size: 12px; white-space: nowrap; }   /* (no display: none here: show() sets display '') */
 .pb-mid { position: absolute; left: 50%; top: 32%; transform: translateX(-50%); text-align: center; font-size: 15px; }   /* under the game's arrival and countdown banners */
 @media (max-width: 700px), (max-height: 520px) {
@@ -71,15 +75,22 @@ export function createHud(ctx) {
   const poly = x.querySelector('polygon'), tick = el('div', 'pb-tick', root);
   const nums = Array.from({ length: ctx.lean ? 4 : 8 }, () => el('div', 'pb-num', root));
   const lbls = [0, 1, 2].map(() => el('div', 'pb-lbl', root));
+  // phones: a FIRE for the left thumb, so the right one can aim while firing (held while down; tap: one shot)
+  const fire = { held: false, tap: false }, lfire = el('div', 'pb-lfire', root, 'FIRE');
+  if (ctx.isTouch) {
+    const up = () => { fire.held = false; lfire.classList.remove('on'); };
+    lfire.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fire.held = fire.tap = true; lfire.classList.add('on'); lfire.setPointerCapture?.(e.pointerId); });
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) lfire.addEventListener(t, up);
+  }
   let ni = 0;
   const lines = [];
   const v = new THREE.Vector3();
   const txt = (e, s) => { if (e._t !== s) { e._t = s; e.innerHTML = s; } };
   const show = (e, on) => { if (e._on !== on) { e._on = on; e.style.display = on ? '' : 'none'; } };
-  show(scope, false); lbls.forEach((e) => show(e, false));
+  show(scope, false); show(lfire, false); lbls.forEach((e) => show(e, false));
 
   return {
-    root,
+    root, fire,
     show(on) { root.hidden = !on; D.body.classList.toggle('pb-on', on); if (!on) { lines.length = 0; feed.textContent = ''; } },
     /** h: { left, tags, spray: { text, out }, clean (health 0..100), coat, cards: [{ name, tier, ammo, sel }], use, mates: [{ name, clean, coat, down }], mid, spread, scope, cross } */
     set(h) {
@@ -89,7 +100,7 @@ export function createHud(ctx) {
       txt(hpL.lastChild, String(h.clean)); txt(coatL.lastChild, h.coat > 0 ? String(h.coat) : 'none');
       show(bars, h.clean != null && !h.spectate); show(cards, !!h.cards && !h.spectate);
       if (h.cards) h.cards.forEach((c, i) => {
-        txt(card[i], c ? `<b>${c.name}</b>${c.ammo}` : '<b>—</b>empty');
+        txt(card[i], `${ctx.isTouch ? '' : `<i>${['1', '2', 'Tab'][i]}</i>`}${c ? `<b>${c.name}</b>${c.ammo}` : '<b>—</b>empty'}`);
         card[i].style.borderColor = c && c.tier != null ? TIER_HEX[c.tier] : '#ffffff30';
         card[i].classList.toggle('sel', !!c?.sel);
       });
@@ -97,6 +108,7 @@ export function createHud(ctx) {
       txt(tl, (h.mates || []).map((m) => `<div class="pl${m.down ? ' down' : ''}">${esc(m.name)}${m.down ? ' · SPLATTED' : m.out ? ' · out' : ''}<div class="pb-bar"><b style="width:${m.clean}%;background:${hpHex(m.clean)}"></b></div><div class="pb-bar"><b style="width:${m.coat}%;background:#EAAA00"></b></div></div>`).join(''));
       show(mid, !!h.mid); if (h.mid) txt(mid, h.mid);
       show(x, !!h.cross && !h.scope); show(scope, !!h.scope);
+      show(lfire, ctx.isTouch && !!h.lfire); if (!h.lfire) { fire.held = false; lfire.classList.remove('on'); }
       if (h.cross) { const k = 1 + Math.min(3, h.spread || 0); poly.setAttribute('transform', `scale(${k.toFixed(2)})`); }
     },
     feed(html) {
