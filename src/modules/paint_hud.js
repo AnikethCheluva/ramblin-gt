@@ -1,11 +1,13 @@
 // Last Jacket Standing: the HUD, all DOM. Navy plates, white mono text, tier colours as thin borders.
 //   top right (under the minimap): who is left, the Overspray line, the kill feed
-//   bottom middle: Coat over Clean, three slot cards, what is being used
+//   bottom middle: the HEALTH bar (green to red) with the COAT bar under it, three slot cards, what is being used
 //   top left: squadmates. Middle: the crosshair, hit ticks, damage numbers, the scope.
 import * as THREE from 'three';
 import { TIER_HEX } from './paint_rules.js';
 
 /** Text for innerHTML: player names come from other people. */
+/** Health 0..100 as a colour: green, through yellow, to red. */
+export const hpHex = (v) => `hsl(${Math.round(Math.max(0, Math.min(100, v)) * 1.2)} 75% 48%)`;
 export const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const CSS = `
@@ -18,7 +20,9 @@ const CSS = `
 .pb-feed i { color: #9EA3A8; font-style: normal; font-size: 10px; }
 .pb-bm { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 5px; }
 .pb-bars { width: 260px; }
-.pb-bars small { display: block; font-size: 9px; letter-spacing: .08em; opacity: .75; margin-top: 2px; }
+.pb-bars small { display: flex; justify-content: space-between; font-size: 10px; letter-spacing: .08em; margin-top: 2px; }
+.pb-bars small i { font-style: normal; opacity: .75; } .pb-bars .coat { color: #EAAA00; }
+.pb-bars .pb-hp { height: 12px; } .pb-bars .pb-hp b { transition: width .15s, background-color .3s; }
 body.pb-on .rb-hotbar { visibility: hidden; }
 body.pb-on .rb-root:not(.rb-touchui) .rb-toasts { bottom: calc(270px + var(--sab, 0px)); }   /* above the bars, cards and the [Q] line */
 .pb-bar { height: 7px; background: #0008; border-radius: 3px; overflow: hidden; margin-top: 3px; }
@@ -29,6 +33,7 @@ body.pb-on .rb-root:not(.rb-touchui) .rb-toasts { bottom: calc(270px + var(--sab
 .pb-card b { display: block; font-size: 13px; }
 .pb-use { min-width: 160px; text-align: center; }
 .pb-tl { position: absolute; left: 12px; top: 256px; display: flex; flex-direction: column; gap: 4px; width: 170px; }
+.pb-tl .pl > .pb-bar { height: 6px; } .pb-tl .pl > .pb-bar + .pb-bar { height: 3px; margin-top: 2px; }
 .pb-tl .down { animation: pbBlink .6s infinite alternate; }
 @keyframes pbBlink { to { opacity: .35; } }
 .pb-x { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; }
@@ -52,11 +57,10 @@ export function createHud(ctx) {
   root.hidden = true;
   const tr = el('div', 'pb-tr', root), left = el('div', 'pl pb-left', tr), spray = el('div', 'pl pb-spray', tr), feed = el('div', 'pb-feed', tr);
   const bm = el('div', 'pb-bm', root), use = el('div', 'pl pb-use', bm), bars = el('div', 'pl pb-bars', bm), cards = el('div', 'pb-cards', bm);
-  el('small', '', bars, 'COAT');
-  const coatB = el('b', '', el('div', 'pb-bar', bars));
-  el('small', '', bars, 'CLEAN');
-  const cleanB = el('b', '', el('div', 'pb-bar', bars));
-  coatB.style.background = '#EAAA00'; cleanB.style.background = '#F2F2EE';
+  // health on top, the coat (Poncho, Lab Coat: takes paint first) a thin gold bar of its own under it
+  const hpL = el('small', '', bars, '<span>HEALTH</span><i></i>'), hpB = el('b', '', el('div', 'pb-bar pb-hp', bars));
+  const coatL = el('small', 'coat', bars, '<span>COAT · PONCHO, LAB COAT</span><i></i>'), coatB = el('b', '', el('div', 'pb-bar', bars));
+  coatB.style.background = '#EAAA00';
   const card = [0, 1, 2].map(() => el('div', 'pb-card', cards));
   // phones: a tap on a card is its slot key (touch buttons without a place of their own in ui.js all stack in one corner)
   if (ctx.isTouch) { cards.style.pointerEvents = 'auto'; card.forEach((c, i) => c.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); ctx.input.press(`slot${i + 1}`); })); }
@@ -75,11 +79,12 @@ export function createHud(ctx) {
   return {
     root,
     show(on) { root.hidden = !on; D.body.classList.toggle('pb-on', on); if (!on) { lines.length = 0; feed.textContent = ''; } },
-    /** h: { left, tags, spray: { text, out }, clean, coat, cards: [{ name, tier, ammo, sel }], use, mates: [{ name, clean, coat, down }], mid, spread, scope, cross } */
+    /** h: { left, tags, spray: { text, out }, clean (health 0..100), coat, cards: [{ name, tier, ammo, sel }], use, mates: [{ name, clean, coat, down }], mid, spread, scope, cross } */
     set(h) {
       txt(left, `${h.left} LEFT · ${h.tags} TAG${h.tags === 1 ? '' : 'S'}`);
       txt(spray, h.spray.text); spray.classList.toggle('out', !!h.spray.out);
-      coatB.style.width = `${h.coat}%`; cleanB.style.width = `${h.clean}%`;
+      hpB.style.width = `${h.clean}%`; hpB.style.background = hpHex(h.clean); coatB.style.width = `${h.coat}%`;
+      txt(hpL.lastChild, String(h.clean)); txt(coatL.lastChild, h.coat > 0 ? String(h.coat) : 'none');
       show(bars, h.clean != null && !h.spectate); show(cards, !!h.cards && !h.spectate);
       if (h.cards) h.cards.forEach((c, i) => {
         txt(card[i], c ? `<b>${c.name}</b>${c.ammo}` : '<b>—</b>empty');
@@ -87,7 +92,7 @@ export function createHud(ctx) {
         card[i].classList.toggle('sel', !!c?.sel);
       });
       show(use, !!h.use); if (h.use) txt(use, h.use);
-      txt(tl, (h.mates || []).map((m) => `<div class="pl${m.down ? ' down' : ''}">${esc(m.name)}${m.down ? ' · SPLATTED' : m.out ? ' · out' : ''}<div class="pb-bar"><b style="width:${m.coat}%;background:#EAAA00"></b></div><div class="pb-bar"><b style="width:${m.clean}%;background:#F2F2EE"></b></div></div>`).join(''));
+      txt(tl, (h.mates || []).map((m) => `<div class="pl${m.down ? ' down' : ''}">${esc(m.name)}${m.down ? ' · SPLATTED' : m.out ? ' · out' : ''}<div class="pb-bar"><b style="width:${m.clean}%;background:${hpHex(m.clean)}"></b></div><div class="pb-bar"><b style="width:${m.coat}%;background:#EAAA00"></b></div></div>`).join(''));
       show(mid, !!h.mid); if (h.mid) txt(mid, h.mid);
       show(x, !!h.cross && !h.scope); show(scope, !!h.scope);
       if (h.cross) { const k = 1 + Math.min(3, h.spread || 0); poly.setAttribute('transform', `scale(${k.toFixed(2)})`); }

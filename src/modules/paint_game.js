@@ -568,7 +568,7 @@ export function create(ctx, { last }) {
     if (k === R.K.BALLOON) { take(p); throwBalloon(); return; }
     if (k === R.K.BANNER) { if (placeBanner()) take(p); return; }
     const P = R.POUCH[k];
-    if ((P.clean && O.clean >= P.upTo) || (P.coat && O.coat >= P.upTo)) { ui.toast(P.clean ? 'Already clean' : 'Coat is full', 1000); return; }
+    if ((P.clean && O.clean >= P.upTo) || (P.coat && O.coat >= P.upTo)) { ui.toast(P.clean ? 'Health is full' : 'Coat is full', 1000); return; }
     O.use = { t: 0, dur: P.use, label: R.KIND_NAME[k], done: () => { take(p); R.usePouchOn(O, k); } };
   }
   function take(p) { p.n -= 1; if (p.n <= 0) { O.pouch.splice(O.pouch.indexOf(p), 1); O.pi = 0; if (!O.pouch.length) O.sel = O.slots[0] ? 0 : O.slots[1] ? 1 : 0; } }
