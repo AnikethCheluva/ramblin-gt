@@ -672,8 +672,10 @@ export function create(ctx, { last }) {
     if (isHuman(i)) { const p = drawnOf(idOfJ(i)); return p ? { x: p.x, y: p.y, z: p.z, yaw: p.yaw } : null; }
     const lead = !J.landed && B.leadOf(W, i);
     if (lead) {   // flying with its person (paint_bots.js abstractStep): beside them, doing what they do
-      const p = posOf(lead.j), [ox, oz] = B.SIDE[i % 4];
-      return p && { x: p.x + ox, y: p.y, z: p.z + oz, yaw: p.yaw, act: airAct(lead.j) };
+      const p = posOf(lead.j);
+      if (!p) return null;
+      const [x, z] = B.beside(p.x, p.z, p.yaw, i), dy = B.SIDE[i % 4][2] * B.clampTo((p.y - ground(p.x, p.z, p.y)) / 15, 0, 1);   // level with them near the ground
+      return { x, y: p.y + dy, z, yaw: p.yaw, act: airAct(lead.j) };
     }
     if (!J.landed && W.air[i] && O.t < W.air[i].jt + W.air[i].dur) {
       const P = R.botAirAt(W.air[i], W.L, O.t, P0), gy = ground(P.x, P.z);

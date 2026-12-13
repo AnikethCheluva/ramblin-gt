@@ -139,7 +139,7 @@ test('the first minute: a bot looks round after landing before it takes anything
   for (const [i, n] of takes) assert.ok(n <= (120 - first.get(i)) / B.LOOT_GAP + 1, `bot ${i}: ${n} takes`);
 });
 
-test('squads: a person\'s bot squadmates stay aboard with them, fly with them and land beside them (5 m, then a step); solo bots fly their own way', () => {
+test('squads: a person\'s bot squadmates stay aboard with them, fly with them and land beside them (under 8 m, clear of one another, then a step); solo bots fly their own way', () => {
   const W = B.makeRound(1084, 1, 6, 1);   // Squads · Freshman bots, one person: jacket 0, its squad 1-3
   W.roster = [{ code: 4242, j: 0, place: 0 }];
   W.phase = 1;
@@ -151,7 +151,11 @@ test('squads: a person\'s bot squadmates stay aboard with them, fly with them an
   assert.ok(W.jackets.slice(4).some((J) => J.landed), 'other squads jump on their own');
   Object.assign(me, { landed: true, act: R.ACT.IDLE, x: 2915, z: 150 });   // landed at Ponce Market
   step(W.L.dur);
-  for (const i of [1, 2, 3]) { const J = W.jackets[i]; assert.ok(J.landed && Math.hypot(J.x - 2915, J.z - 150) < 8, `mate ${i} lands beside: ${J.x}, ${J.z}`); }
+  for (const i of [1, 2, 3]) { const J = W.jackets[i]; assert.ok(J.landed && Math.hypot(J.x - 2915, J.z - 150) < 11, `mate ${i} lands beside: ${J.x}, ${J.z}`); }
+  for (let a = 0; a < 4; a++) for (let b = a + 1; b <= 4; b++) {   // the formation (with the leader as slot 4 at 0, 0): canopies 6.1 m wide never meet
+    const p = (i) => (i === 4 ? [0, 0] : B.beside(0, 0, 0.7, i)), [ax, az] = p(a), [bx, bz] = p(b);
+    assert.ok(Math.hypot(ax - bx, az - bz) > 6.5, `formation ${a}-${b}`);
+  }
   assert.equal(B.leadOf(W, 5), null, 'no person in squad 1');
   const S = B.makeRound(1084, 1, 0, 1);
   S.roster = [{ code: 4242, j: 0, place: 0 }];

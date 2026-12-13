@@ -176,7 +176,7 @@ function make(ctx) {
         a *= smoothstep(3.0, 18.0, length(eye.xz)) * (1.0 - smoothstep(0.55, 0.9, abs(normalize(eye).y)));
       }
       else if (vG.x < 1.5) a = pow(max(0.0, 1.0 - length(vG.yz)), 2.0);
-      else a = 1.0 - vG.z * vG.z;
+      else a = (1.0 - vG.z * vG.z) * smoothstep(6.0, 11.0, length(eye));   // a trail: none near the eye (added over a bright sky even a faint one is a wedge)
       albedo = vec3(0.0); emissive = vColor * a;`,
   }), GLOWS, 'glow');
   glow.setColorAt(0, new THREE.Color(1, 1, 1));
@@ -251,7 +251,7 @@ function make(ctx) {
         const P = T.pts[k], l = P[P.length - 1];
         tip.set(sd * WING_TIP[0], WING_TIP[1], WING_TIP[2]).applyQuaternion(q).add(v.set(x, y + WING_UP, z));
         if (l && (l[0] - tip.x) ** 2 + (l[1] - tip.y) ** 2 + (l[2] - tip.z) ** 2 > 36) P.length = 0;   // a jump (a new place): no streak across it
-        P.push([tip.x, tip.y, tip.z, now]); if (P.length > 22) P.shift();
+        P.push([tip.x, tip.y, tip.z, now]); if (P.length > 6) P.shift();
       });
     },
     /** the glider folds away where it landed */
@@ -312,12 +312,12 @@ function make(ctx) {
         if (k >= 1) { folds.splice(i, 1); continue; }
         S.prop(PART.WING, f.x, f.y + WING_UP * (1 - k), f.z, f.yaw, 1 - 0.75 * k, f.hex, -1.3 * k * k, 0);
       }
-      for (const [id, T] of trails) {   // the wingtips' light: pieces that fade over 1.2 s
+      for (const [id, T] of trails) {   // the wingtips' light: pieces that fade over 0.3 s (some 5 m: it ends well before the camera 9 m behind)
         if (!T.seen && !T.pts[0].length) { trails.delete(id); continue; }
         T.seen = false;
         for (const P of T.pts) {
-          while (P.length && now - P[0][3] > 1.2) P.shift();
-          for (let j = 1; j < P.length; j++) { const a = P[j - 1], b = P[j]; S.glow(GLOW.TRAIL, a[0], a[1], a[2], 0.09, 0, T.hex, 0.9 * (1 - (now - b[3]) / 1.2), b[0], b[1], b[2]); }
+          while (P.length && now - P[0][3] > 0.3) P.shift();
+          for (let j = 1; j < P.length; j++) { const a = P[j - 1], b = P[j]; S.glow(GLOW.TRAIL, a[0], a[1], a[2], 0.09, 0, T.hex, 0.9 * (1 - (now - b[3]) / 0.3), b[0], b[1], b[2]); }
         }
       }
       // uploads only while there is something to draw, or was last frame (after a round nothing goes to the graphics card)
