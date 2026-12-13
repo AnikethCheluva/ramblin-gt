@@ -43,6 +43,7 @@ body.pb-on .rb-root:not(.rb-touchui) .rb-toasts { bottom: calc(270px + var(--sab
 .pb-scope { position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, transparent 0 34vmin, #000 34.4vmin); }
 .pb-scope::after { content: ''; position: absolute; left: 50%; top: 50%; width: 68vmin; height: 68vmin; transform: translate(-50%, -50%); background: linear-gradient(#0009, #0009) center/100% 1px no-repeat, linear-gradient(#0009, #0009) center/1px 100% no-repeat; }
 .pb-edge { position: absolute; inset: 0; opacity: 0; }
+.pb-lbl { position: absolute; left: 0; top: 0; background: #0E2240d0; border-left: 3px solid #fff; border-radius: 4px; padding: 2px 7px; font-size: 12px; white-space: nowrap; }   /* (no display: none here: show() sets display '') */
 .pb-mid { position: absolute; left: 50%; top: 32%; transform: translateX(-50%); text-align: center; font-size: 15px; }   /* under the game's arrival and countdown banners */
 @media (max-width: 700px), (max-height: 520px) {
   .pb-tr { top: 150px; width: 180px; } .pb-bars { width: 200px; } .pb-card { min-width: 58px; font-size: 10px; } .pb-tl { top: 106px; width: 130px; font-size: 11px; }   /* under the speed plate */
@@ -69,12 +70,13 @@ export function createHud(ctx) {
   const x = el('div', 'pb-x', root, '<svg viewBox="-12 -12 24 24"><polygon fill="none" stroke="#F2F2EE" stroke-width="1.6" points="0,-6 5.2,-3 5.2,3 0,6 -5.2,3 -5.2,-3"/><circle r="1" fill="#F2F2EE"/></svg>');
   const poly = x.querySelector('polygon'), tick = el('div', 'pb-tick', root);
   const nums = Array.from({ length: ctx.lean ? 4 : 8 }, () => el('div', 'pb-num', root));
+  const lbls = [0, 1, 2].map(() => el('div', 'pb-lbl', root));
   let ni = 0;
   const lines = [];
   const v = new THREE.Vector3();
   const txt = (e, s) => { if (e._t !== s) { e._t = s; e.innerHTML = s; } };
   const show = (e, on) => { if (e._on !== on) { e._on = on; e.style.display = on ? '' : 'none'; } };
-  show(scope, false);
+  show(scope, false); lbls.forEach((e) => show(e, false));
 
   return {
     root,
@@ -111,6 +113,21 @@ export function createHud(ctx) {
       e.textContent = String(Math.round(n)); e.style.color = coat ? '#EAAA00' : '#FFFFFF';
       e.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`; e.style.top = `${(0.5 - v.y * 0.5) * innerHeight}px`;
       e.animate([{ opacity: 1, transform: 'translate(-50%, -50%)' }, { opacity: 0, transform: 'translate(-50%, -190%)' }], { duration: 800 });
+    },
+    /** names over things near: [{ x, y, z, text, hex }] or null; every frame */
+    labels(list) {
+      const cam = ctx.camera;
+      lbls.forEach((e, i) => {
+        const L = list?.[i];
+        if (L) v.set(L.x, L.y, L.z).applyMatrix4(cam.matrixWorldInverse);
+        if (!L || v.z > -0.5) { show(e, false); return; }   // (behind the camera: view z >= 0)
+        const d = -v.z;
+        v.applyMatrix4(cam.projectionMatrix);
+        txt(e, esc(L.text)); e.style.borderLeftColor = L.hex;
+        e.style.transform = `translate(${((v.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px, ${((0.5 - v.y * 0.5) * innerHeight).toFixed(1)}px) translate(-50%, -100%)`;
+        e.style.opacity = String(Math.max(0.25, Math.min(1, 1.6 - d / 8)));
+        show(e, true);
+      });
     },
     edge(angle) {   // paint from this side of the screen (radians, 0 ahead, clockwise)
       const xs = 50 + Math.sin(angle) * 60, ys = 50 - Math.cos(angle) * 60;
