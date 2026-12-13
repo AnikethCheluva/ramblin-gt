@@ -132,7 +132,7 @@ export function under(T, list, tiles = [], LEVELS, free, own = () => true) {
   if (b) for (const t of tiles) {
     const [p, q, r, s] = t.box;
     if (t.level < 0 || p > b[2] + 5 || r < b[0] - 5 || q > b[3] + 5 || s < b[1] - 5) continue;
-    t.geo.forEach((g) => g.dispose());
+    t.geo.forEach((g) => g?.dispose());   // (a phone keeps null where it let a level go: ground.js setLevels)
     const g = T.gridGeometry(...t.at, LEVELS[t.level], 5);
     g.computeBoundingSphere(); free(g);
     t.geo = []; t.geo[t.level] = t.m.geometry = g;

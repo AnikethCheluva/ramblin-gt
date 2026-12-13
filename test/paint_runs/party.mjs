@@ -15,7 +15,10 @@ export default async ({ open, sleep, shot, log }) => {
   await A.ev(`c.party.start(); return 1`);
   for (let i = 0; i < 60; i++) { await sleep(300); if ((await A.ev(`return !!c.paint.game?.on`)) && (await B.ev(`return !!c.paint.game?.on`))) break; }
   log('A', await st(A)); log('B', await st(B));
-  await sleep(9000);
+  // the countdown: the host must stay the host (it sends a beat while the round's clock is under 0)
+  const hosts = new Set();
+  for (let i = 0; i < 18; i++) { await sleep(500); hosts.add(await A.ev(`return c.party.mine?.host`)); }
+  log('hosts during the countdown', [...hosts], 'A is', (await st(A)).id);
   await shot(A, 'party_A_hive');
   // both play the first stretch
   await Promise.all([pilot(A, 12000, { log, name: 'A' }), pilot(B, 12000, { log, name: 'B' })]);
@@ -32,13 +35,16 @@ export default async ({ open, sleep, shot, log }) => {
   log('C', await st(C));
   await shot(B, 'party_B_play');
   // the host leaves
-  const before = await st(B);
+  const before = await st(B), aMe = (await st(A)).s?.me ?? -1;
   await A.ev(`c.party.leave(); return 1`);
   await A.close();
   for (let i = 0; i < 40; i++) { await sleep(500); if ((await B.ev(`return !!c.party.isHost`))) break; }
   await sleep(2000);
   const after = await st(B), cafter = await st(C);
   log('after host left B', after, 'C', cafter, 'before', before.s?.t);
+  // A left up: its jacket goes to a bot after 3 s (it can be painted, and its squad does not win by default)
+  await sleep(4000);
+  log('A\'s jacket on B', await B.ev(`const W = c.paint.debug.W(), J = W.jackets[${aMe}]; return { aMe: ${aMe}, roster: W.roster.map((r) => r.j), life: J.life, bot: J.bot, pos: c.paint.debug.pos(${aMe}) }`));
   await Promise.all([pilot(B, 200000, { log, name: 'B' }), pilot(C, 200000, { log, name: 'C' })]);
   await sleep(4000);
   await shot(B, 'party_B_end'); await shot(C, 'party_C_end');

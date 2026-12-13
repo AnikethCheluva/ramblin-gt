@@ -5,6 +5,9 @@
 import * as THREE from 'three';
 import { TIER_HEX } from './paint_rules.js';
 
+/** Text for innerHTML: player names come from other people. */
+export const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 const CSS = `
 .pb-hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; font: 600 13px/1.25 'RB Mono', ui-monospace, monospace; color: #F2F2EE; text-shadow: 0 1px 2px #0008; }
 .pb-hud .pl { background: #0E2240d9; border-radius: 6px; padding: 5px 8px; }
@@ -15,6 +18,8 @@ const CSS = `
 .pb-feed i { color: #9EA3A8; font-style: normal; font-size: 10px; }
 .pb-bm { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 5px; }
 .pb-bars { width: 260px; }
+.pb-bars small { display: block; font-size: 9px; letter-spacing: .08em; opacity: .75; margin-top: 2px; }
+body.pb-on .rb-hotbar { visibility: hidden; }
 .pb-bar { height: 7px; background: #0008; border-radius: 3px; overflow: hidden; margin-top: 3px; }
 .pb-bar b { display: block; height: 100%; width: 0; transition: width .15s; }
 .pb-cards { display: flex; gap: 6px; }
@@ -29,7 +34,7 @@ const CSS = `
 .pb-x svg { width: 100%; height: 100%; overflow: visible; }
 .pb-tick { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px; border: 2px solid #fff; transform: rotate(45deg) scale(.6); opacity: 0; }
 .pb-num { position: absolute; font-weight: 800; font-size: 15px; transform: translate(-50%, -50%); opacity: 0; }
-.pb-scope { position: absolute; inset: 0; display: none; background: radial-gradient(circle at 50% 50%, transparent 0 34vmin, #000 34.4vmin); }
+.pb-scope { position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, transparent 0 34vmin, #000 34.4vmin); }
 .pb-scope::after { content: ''; position: absolute; left: 50%; top: 50%; width: 68vmin; height: 68vmin; transform: translate(-50%, -50%); background: linear-gradient(#0009, #0009) center/100% 1px no-repeat, linear-gradient(#0009, #0009) center/1px 100% no-repeat; }
 .pb-edge { position: absolute; inset: 0; opacity: 0; }
 .pb-mid { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); text-align: center; font-size: 15px; }
@@ -45,9 +50,14 @@ export function createHud(ctx) {
   root.hidden = true;
   const tr = el('div', 'pb-tr', root), left = el('div', 'pl pb-left', tr), spray = el('div', 'pl pb-spray', tr), feed = el('div', 'pb-feed', tr);
   const bm = el('div', 'pb-bm', root), use = el('div', 'pl pb-use', bm), bars = el('div', 'pl pb-bars', bm), cards = el('div', 'pb-cards', bm);
-  const coatB = el('b', '', el('div', 'pb-bar', bars)), cleanB = el('b', '', el('div', 'pb-bar', bars));
+  el('small', '', bars, 'COAT');
+  const coatB = el('b', '', el('div', 'pb-bar', bars));
+  el('small', '', bars, 'CLEAN');
+  const cleanB = el('b', '', el('div', 'pb-bar', bars));
   coatB.style.background = '#EAAA00'; cleanB.style.background = '#F2F2EE';
   const card = [0, 1, 2].map(() => el('div', 'pb-card', cards));
+  // phones: a tap on a card is its slot key (touch buttons without a place of their own in ui.js all stack in one corner)
+  if (ctx.isTouch) { cards.style.pointerEvents = 'auto'; card.forEach((c, i) => c.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); ctx.input.press(`slot${i + 1}`); })); }
   const tl = el('div', 'pb-tl', root), mid = el('div', 'pl pb-mid', root);
   const scope = el('div', 'pb-scope', root), edge = el('div', 'pb-edge', root);
   const x = el('div', 'pb-x', root, '<svg viewBox="-12 -12 24 24"><polygon fill="none" stroke="#F2F2EE" stroke-width="1.6" points="0,-6 5.2,-3 5.2,3 0,6 -5.2,3 -5.2,-3"/><circle r="1" fill="#F2F2EE"/></svg>');
@@ -58,10 +68,11 @@ export function createHud(ctx) {
   const v = new THREE.Vector3();
   const txt = (e, s) => { if (e._t !== s) { e._t = s; e.innerHTML = s; } };
   const show = (e, on) => { if (e._on !== on) { e._on = on; e.style.display = on ? '' : 'none'; } };
+  show(scope, false);
 
   return {
     root,
-    show(on) { root.hidden = !on; if (!on) { lines.length = 0; feed.textContent = ''; } },
+    show(on) { root.hidden = !on; D.body.classList.toggle('pb-on', on); if (!on) { lines.length = 0; feed.textContent = ''; } },
     /** h: { left, tags, spray: { text, out }, clean, coat, cards: [{ name, tier, ammo, sel }], use, mates: [{ name, clean, coat, down }], mid, spread, scope, cross } */
     set(h) {
       txt(left, `${h.left} LEFT · ${h.tags} TAG${h.tags === 1 ? '' : 'S'}`);
@@ -74,7 +85,7 @@ export function createHud(ctx) {
         card[i].classList.toggle('sel', !!c?.sel);
       });
       show(use, !!h.use); if (h.use) txt(use, h.use);
-      txt(tl, (h.mates || []).map((m) => `<div class="pl${m.down ? ' down' : ''}">${m.name}${m.down ? ' · SPLATTED' : m.out ? ' · out' : ''}<div class="pb-bar"><b style="width:${m.coat}%;background:#EAAA00"></b></div><div class="pb-bar"><b style="width:${m.clean}%;background:#F2F2EE"></b></div></div>`).join(''));
+      txt(tl, (h.mates || []).map((m) => `<div class="pl${m.down ? ' down' : ''}">${esc(m.name)}${m.down ? ' · SPLATTED' : m.out ? ' · out' : ''}<div class="pb-bar"><b style="width:${m.coat}%;background:#EAAA00"></b></div><div class="pb-bar"><b style="width:${m.clean}%;background:#F2F2EE"></b></div></div>`).join(''));
       show(mid, !!h.mid); if (h.mid) txt(mid, h.mid);
       show(x, !!h.cross && !h.scope); show(scope, !!h.scope);
       if (h.cross) { const k = 1 + Math.min(3, h.spread || 0); poly.setAttribute('transform', `scale(${k.toFixed(2)})`); }

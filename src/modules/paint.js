@@ -56,7 +56,7 @@ export async function init(ctx) {
     else begin({ seed: Math.floor(Math.random() * 2 ** 30), opt, late: false, party: false });
   }
 
-  G.register({ id: 'paint', title: TITLE, x: START.x, z: START.z, range: 300, unit: 'outlasted', pin: TITLE, hint: 'On foot on Tech Green, by the Hive sign' });
+  G.register({ id: 'paint', title: TITLE, x: START.x, z: START.z, range: 300, unit: 'outlasted', pin: TITLE, hint: 'On foot on Tech Green, at the pink beam' });
   G.party({
     id: 'paint', title: TITLE, live: true, unit: 'outlasted', options: OPTIONS,
     start: ({ seed, opts, late }) => begin({ seed, opt: OPTIONS[opts] ? opts : 0, late, party: true }),

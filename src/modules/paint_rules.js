@@ -18,7 +18,7 @@ export const SITES = [
   ['Skyline', 1010, -1300, 70, 1], ['New towers', 1419, -996, 70, 1], ['Piedmont Park', 2060, -1150, 160, 1], ['BeltLine north', 2481, -1128, 80, 0],
   ['Atlantic Station', -222, -1821, 120, 1], ['Star Metals', -1330, -950, 70, 0], ['Interlock', -1200, -1100, 70, 1], ['King Plow', -1850, -900, 70, 0], ['Provisions', -1395, -1300, 70, 0],
   ['Centennial Park', 411, 1673, 140, 2], ['Aquarium plaza', 300, 1360, 60, 1], ['Civic Center', 911, 901, 60, 0], ['Peachtree Center', 901, 1674, 80, 1],
-  ['Five Points', 527, 2300, 90, 2], ['Stadium plaza', -326, 2128, 110, 2], ['Vine City', -647, 2004, 60, 0], ['Arena District', 130, 1950, 70, 1],
+  ['Five Points', 527, 2300, 90, 2], ['Vine City', -647, 2004, 60, 0], ['Arena District', 130, 1950, 70, 1],
   ['Ponce Market', 2915, 150, 100, 2], ['Fourth Ward Park', 2985, 670, 110, 1], ['Eastside Trail', 3090, 392, 60, 0], ['Krog Street', 3076, 1990, 70, 2],
   ['Krog Tunnel', 3119, 2400, 40, 1], ['Inman Park', 3700, 1400, 120, 0], ['Poncey-Highland', 3500, 300, 100, 0], ['Virginia-Highland', 3500, -900, 120, 0],
   ['Old Fourth Ward', 2000, 1000, 140, 0], ['Cabbagetown', 2800, 2520, 90, 0],
