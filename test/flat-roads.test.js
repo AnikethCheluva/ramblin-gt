@@ -46,3 +46,13 @@ test('a deck row is left alone, and the ground goes under a row only as far as t
   const cut = road(Array(3).fill([10, 10, 10, 10, 10])), T2 = { H: new Float32Array(25).fill(12), nx: 5, x0: -5, z0: -10, dx: 5 };
   assert.equal(under(T2, [[flat(cut, S(3), prof, [], () => 12, 0.03, true), 0.05]]), null, 'a row in a cut, not moved, digs nothing');
 });
+
+test('a tile built again under a laid row may hold null where a phone dropped a finer level', () => {
+  const rows = road(Array(3).fill([10, 10, 10, 10, 10.4]));
+  const laid = flat(rows, S(3), prof, [], () => 12, 0.03, true);
+  const geo = () => ({ computeBoundingSphere() {}, dispose() { this.gone = true; } }), old = geo();
+  const T = { H: new Float32Array(25).fill(10.5), nx: 5, x0: -5, z0: -10, dx: 5, gridGeometry: geo };
+  const t = { box: [-5, -10, 15, 10], level: 2, at: [0, 0, 4, 4], m: {}, geo: [null, null, old] };   // (ground.js setLevels on ctx.lean)
+  assert.ok(under(T, [[laid, 0.05]], [t], [1, 2, 4], () => {}));
+  assert.ok(old.gone && t.geo[2] && t.m.geometry === t.geo[2] && t.geo[2] !== old);
+});
