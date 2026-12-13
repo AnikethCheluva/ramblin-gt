@@ -109,20 +109,33 @@ export function shareMaterials(mats) {
   return programs;
 }
 
-// The finished geometry of things that never change, in 16-bit numbers: normals, colours and, where they reach, indices.
-// (Normals in bytes are too coarse: glass that takes its tint from the normal changes.) Attributes shared between
+// The finished geometry of things that never change, in 16-bit numbers: normals, colours and, where they reach, indices
+// and a landmark's own vec4 attributes (as half floats, where no value moves by more than 4 mm or 0.004).
+// (Normals in bytes are too coarse, except on Low: glass that takes its tint from the normal changes.) Attributes shared between
 // meshes stay shared. Run it before the first frame.
 const COLOUR = /^(color|aTrim|aGlass)$/, packed = new WeakMap();
-export function packGeometry(root) {
+const { toHalfFloat, fromHalfFloat } = THREE.DataUtils;
+export function halves(v) {
+  const h = new Uint16Array(v.length);
+  for (let i = 0; i < v.length; i++) if (!(Math.abs(v[i]) < 6e4) || Math.abs(fromHalfFloat((h[i] = toHalfFloat(v[i]))) - v[i]) > 0.004) return null;
+  return new THREE.Float16BufferAttribute(h, 4);
+}
+export function packGeometry(root, lean = 0) {
   root.traverse(({ isMesh, isInstancedMesh, geometry: g }) => {
     if (!isMesh || isInstancedMesh) return;
     for (const [name, a] of Object.entries(g.attributes)) {
+      if (a.itemSize === 4 && a.array instanceof Float32Array && a.usage === THREE.StaticDrawUsage && !a.isInterleavedBufferAttribute && !a.isInstancedBufferAttribute) {
+        let b = packed.get(a);
+        if (b === undefined) packed.set(a, (b = halves(a.array)));
+        if (b) g.setAttribute(name, b);
+        continue;
+      }
       const colour = COLOUR.test(name), old = a.array;
       if (!(colour || name === 'normal') || a.isInterleavedBufferAttribute || !(old instanceof Float32Array) || a.itemSize !== 3 || a.usage !== THREE.StaticDrawUsage) continue;
       let b = packed.get(a);
       if (b === undefined) {
-        const max = colour ? 65535 : 32767, low = colour ? 0 : -1.0001, high = colour ? 1 : 1.0001;
-        const to = new (colour ? Uint16Array : Int16Array)(a.count * 4);
+        const tiny = lean > 1 && !colour, max = colour ? 65535 : tiny ? 127 : 32767, low = colour ? 0 : -1.0001, high = colour ? 1 : 1.0001;
+        const to = new (colour ? Uint16Array : tiny ? Int8Array : Int16Array)(a.count * 4);
         let fits = true;
         for (let i = 0, j = 0; fits && i < old.length; i++, j++) {
           if (i % 3 === 0 && i) j++;   // four numbers apart, three read: a vec4 `color` would mean vertex alpha to three.js
@@ -141,15 +154,20 @@ export function packGeometry(root) {
 }
 
 // Landmark signs are painted once on a canvas. After the upload the canvas only costs memory (4 bytes a pixel).
-// lean: a phone gets the big sheets in half the size, half of their pixels are finer than its screen can show.
-// tex.userData.fine: read from close by, so four times as big before that happens.
-export function freeCanvases(renderer, roots, lean) {
+// lean (ctx.lean): a phone gets the big sheets in half the size, half of their pixels are finer than its screen can show. On Low
+// the middling ones too, and the biggest in a quarter. tex.userData.fine: read from close by, so four times as big before that happens.
+// tex.userData.open: more landmarks will write on it; taken when all = true.
+export const sheetSize = (w, h, lean, fine) => {
+  const most = [Infinity, 1024, 512][lean] * (fine ? 4 : 1), side = Math.max(w, h), k = side < most ? 1 : side < most * 4 ? 2 : 4;
+  return [Math.ceil(w / k), Math.ceil(h / k)];
+};
+export function freeCanvases(renderer, roots, lean = 0, all = true) {
   const tex = new Set();
-  for (const root of roots) root.traverse((o) => { for (const { value: t } of Object.values(o.material?.uniforms || {})) if (t?.isCanvasTexture && t.image.width > 1) tex.add(t); });
+  for (const root of roots) root.traverse((o) => { for (const { value: t } of Object.values(o.material?.uniforms || {})) if (t?.isCanvasTexture && t.image.width > 1 && (all || !t.userData.open)) tex.add(t); });
   const painted = [...tex].map((t) => t.image);
   for (const t of tex) {
-    const c = t.image, w = Math.ceil(c.width / 2), h = Math.ceil(c.height / 2);
-    if (lean && Math.max(c.width, c.height) >= (t.userData.fine ? 4096 : 1024)) {
+    const c = t.image, [w, h] = sheetSize(c.width, c.height, lean, t.userData.fine);
+    if (w < c.width) {
       t.image = Object.assign(document.createElement('canvas'), { width: w, height: h });
       t.image.getContext('2d').drawImage(c, 0, 0, w, h);
     }
@@ -157,4 +175,28 @@ export function freeCanvases(renderer, roots, lean) {
     if (t.image !== c) t.image.width = t.image.height = 1;
   }
   for (const c of painted) c.width = c.height = 1;
+}
+
+// And what the geometry under roots was filled from, once it is on the graphics card: nothing reads it later (a lost graphics
+// context reloads the page). What has not been drawn yet goes with its upload. What changes keeps its arrays (a usage that is not
+// static, instances, userData.keep on the mesh); geometries share attributes, so every bound is worked out first.
+// shelf (core/shelf.js, or none): where they may be put away later. Call it before the upload then.
+function free() { this.array = null; }   // (out here: made inside, it would keep the roots)
+export function freeArrays(roots, shelf) {
+  const all = [];
+  for (const root of roots) root.traverse((o) => { if (o.isMesh && !o.userData.keep) all.push(o); });
+  for (const { geometry: g } of all) {
+    const p = g.attributes.position;
+    if (!(p?.data || p)?.array) continue;
+    if (!g.boundingSphere) g.computeBoundingSphere();
+    if (!g.boundingBox) g.computeBoundingBox();
+  }
+  for (const o of all) if (o.name !== 'shadow part') {   // (those free what is theirs)
+    let shown = true;
+    for (let p = o; p; p = p.parent) shown &&= p.visible;
+    for (const a of [...Object.values(o.geometry.attributes), o.geometry.index]) {
+      const b = a?.data || a;
+      if (b?.array && b.usage === THREE.StaticDrawUsage && !a.isInstancedBufferAttribute) if (shown && !shelf) b.array = null; else { b.isIndex = a === o.geometry.index; b.onUpload(shelf?.keep || free); }
+    }
+  }
 }

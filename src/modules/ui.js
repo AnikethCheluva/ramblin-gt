@@ -330,10 +330,10 @@ export async function init(ctx) {
 
   // ---------------------------------------------------------------- places, map art
   let places = createPlaces(ctx);
-  const mkArt = (world = ctx.world) => createMapArt(world, (id) => ctx.suppress.has(id) && !ctx.minorIds?.has(id), (b) => b.campus && !!greekLetters(b.name), ctx.anchors.beltline?.lines || []);
+  const mkArt = (world = ctx.world) => createMapArt(world, (id) => ctx.suppress.has(id) && !ctx.minorIds?.has(id), (b) => b.campus && !!greekLetters(b.name), ctx.anchors.beltline?.lines || [], ctx.lean ? 0.66 : 1);   // (phones: 92 css px at 2x for 280 m)
   let art = mkArt();
   ctx.on('ready', () => {
-    if (ctx.anchors.beltline?.lines) art = mkArt();   // landmarks build after this module
+    if (ctx.anchors.beltline?.lines) { art.free(); art = mkArt(); }   // landmarks build after this module
     restoreSpot();
     const pin = ctx.save.get('pin', null);
     if (pin && !ctx.params.has('snap') && Number.isFinite(pin.x) && Number.isFinite(pin.z)) setPin(pin);
@@ -345,7 +345,7 @@ export async function init(ctx) {
   const breath = () => new Promise((r) => { setTimeout(r, 30); });
   ctx.on('region', async ({ world, n }) => {   // a region in detail has come in: its places and street names, no gold pins or banners
     await breath();
-    art = mkArt(world);
+    art.free(); art = mkArt(world);
     await breath();
     const W2 = Object.assign(Object.create(ctx.world), world, { byId: new Map([...ctx.world.byId, ...world.buildings.map((b) => [b.id, b])]) });
     places = createPlaces(Object.assign(Object.create(ctx), { world: W2 }));

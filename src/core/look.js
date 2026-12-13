@@ -30,8 +30,8 @@ function makeNoise() {
 }
 const noiseTex = makeNoise();
 // A depth texture the GPU compares and filters itself (sampler2DShadow): one read is already a soft 2x2 sample.
-export function shadowTexture(size, reversed) {
-  const t = new THREE.DepthTexture(size, size);
+export function shadowTexture(size, reversed, short) {   // short: 16 bits, steps of 5 cm along the light
+  const t = new THREE.DepthTexture(size, size, short ? THREE.UnsignedShortType : THREE.UnsignedIntType);
   t.compareFunction = reversed ? THREE.GreaterEqualCompare : THREE.LessEqualCompare;
   t.magFilter = t.minFilter = THREE.LinearFilter;
   return t;
@@ -69,6 +69,7 @@ export const U = {
   // = lamp x and z from the cell centre (0.25 m steps from -32), foot height (0.5 m steps from -40), kind (0 none, 0.5
   // walk lantern, 1 street light).
   uLampMap: { value: noLamps },
+  uGrain: { value: 0 },          // 1: no antialiasing (phones on Low), so alphaToCoverage thins a surface by whole pixels
   uLampOrg: { value: new THREE.Vector2() },   // world x, z of cell (0, 0)
 };
 
@@ -244,6 +245,9 @@ void main() {
 export function fragmentShader(o, lit) {
   return /* glsl */ `
 ${GLSL_LOOK}
+#ifdef ALPHA_TO_COVERAGE
+uniform float uGrain;
+#endif
 varying vec3 vWorld;
 varying vec3 vNormalW;
 #ifdef USE_COLOR
@@ -267,6 +271,9 @@ void main() {
     ? 'vec3 col = (twoTone(albedo, n, sunShadow(vWorld, n)) + lampLight(albedo, vWorld, n)) * shadeK;'
     : 'vec3 col = albedo * shadeK;'}
   ${o.fog === false ? 'col += emissive;' : 'col = applyFog(col, vWorld) + emissive;'}
+#ifdef ALPHA_TO_COVERAGE
+  if (uGrain > 0.5 && alpha <= fract(52.983 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584))))) discard;
+#endif
   gl_FragColor = vec4(finalize(col), alpha);
 }`;
 }

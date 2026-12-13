@@ -60,7 +60,7 @@ export async function init(ctx) {
   const { THREE, world, collide, region, due = () => false } = ctx;   // region, due: a region's own run (src/regions/regions.js)
   const t0 = performance.now();
   const resRings = world.areas.filter((a) => a.kind === 'lu_residential').map((a) => a.ring);
-  const nearestRoad = roadIndex(world.roads);
+  let nearestRoad = roadIndex(world.roads);
   const arch = new Map(), fronts = new Map(), chunks = new Map();
   const partCols = [], partCut = new Map();   // crown-tier colliders and cut main-block tops of parts (added after the loop)
   const tallest = new Map(), partArea = new Map();   // outline id -> height of its tallest part, summed area of its parts
@@ -75,13 +75,37 @@ export async function init(ctx) {
   let K = null;   // look record of the building being written (vertex attributes shared by all its vertices)
 
   // ------------------------------------------------------------- vertex writer
-  const newBatch = () => ({ p: [], n: [], c: [], t: [], g: [], w: [], f: [], uv: [], i: [], nv: 0 });
+  // 28 bytes a vertex, as the graphics card gets them: p the place, n the normal folded into two numbers (facadeMaterial unfolds it),
+  // k the look (a row of looks) and the surface, uv in centimetres.
+  const newBatch = () => ({ p: new Float32Array(3072), n: new Int16Array(2048), k: new Uint16Array(2048), uv: new Int16Array(4096), i: [], nv: 0 });
+  // The looks: 16 bytes each (colour, trim, glass, window, facade), in a texture that a region's buildings add theirs to.
+  const looks = region ? region.buildings.looks : { data: new Uint8Array(1 << 18), n: 0, tex: { value: null } }, lookOf = new Map();
+  const B = new Uint8Array(16), B4 = new Uint32Array(B.buffer);
+  let l0 = -1, l1 = 0, l2 = 0, l3 = 0, lookId = 0;
+  function look(col) {
+    const { trim: t, glass: s, w, f } = K;
+    B[0] = col[0]; B[1] = col[1]; B[2] = col[2]; B[3] = f[0]; B[4] = t[0]; B[5] = t[1]; B[6] = t[2]; B[7] = f[1];
+    B[8] = s[0]; B[9] = s[1]; B[10] = s[2]; B[11] = f[2]; B[12] = w[0]; B[13] = w[1]; B[14] = w[2]; B[15] = w[3];
+    if (B4[0] === l0 && B4[1] === l1 && B4[2] === l2 && B4[3] === l3) return lookId;   // the last vertex's
+    const key = `${l0 = B4[0]},${l1 = B4[1]},${l2 = B4[2]},${l3 = B4[3]}`;
+    lookId = lookOf.get(key);
+    if (lookId === undefined) {
+      lookOf.set(key, (lookId = looks.n++));
+      if (looks.n * 16 > looks.data.length) { const a = new Uint8Array(looks.data.length * 2); a.set(looks.data); looks.data = a; }
+      looks.data.set(B, lookId * 16);
+    }
+    return lookId;
+  }
+  const cm = (v) => Math.max(-32767, Math.min(32767, Math.round(v * 100)));
   function vtx(bt, x, y, z, nx, ny, nz, col, surf, u, v, len, hb) {
-    bt.p.push(x, y, z); bt.n.push(nx, ny, nz); bt.c.push(col[0], col[1], col[2]);
-    bt.t.push(K.trim[0], K.trim[1], K.trim[2]); bt.g.push(K.glass[0], K.glass[1], K.glass[2]);
-    bt.w.push(K.w[0], K.w[1], K.w[2], K.w[3]); bt.f.push(K.f[0], K.f[1], K.f[2], surf);
-    bt.uv.push(u, v, len, hb);
-    return bt.nv++;
+    const i = bt.nv++;
+    if (i * 3 === bt.p.length) for (const k of ['p', 'n', 'k', 'uv']) { const a = new bt[k].constructor(bt[k].length * 2); a.set(bt[k]); bt[k] = a; }
+    bt.p[i * 3] = x; bt.p[i * 3 + 1] = y; bt.p[i * 3 + 2] = z;
+    const l = Math.abs(nx) + Math.abs(ny) + Math.abs(nz) || 1, a = nx / l, c = nz / l;
+    bt.n[i * 2] = Math.round(32767 * (ny < 0 ? (1 - Math.abs(c)) * (a < 0 ? -1 : 1) : a)); bt.n[i * 2 + 1] = Math.round(32767 * (ny < 0 ? (1 - Math.abs(a)) * (c < 0 ? -1 : 1) : c));
+    bt.k[i * 2] = look(col); bt.k[i * 2 + 1] = surf;
+    bt.uv[i * 4] = cm(u); bt.uv[i * 4 + 1] = cm(v); bt.uv[i * 4 + 2] = cm(len); bt.uv[i * 4 + 3] = cm(hb);
+    return i;
   }
   // Triangle, wound so its geometric normal agrees with (nx, ny, nz): no winding bugs anywhere.
   function tri(bt, a, b, c, nx, ny, nz) {
@@ -696,21 +720,23 @@ export async function init(ctx) {
   for (const [r, o] of partCols) if (!ctx.suppress.has(o.id)) collide.addPolygon(r, o);
 
   // ------------------------------------------------------------- meshes
-  const mat = region ? region.buildings.mat : facadeMaterial(ctx), far = RECTS.map(() => []);
+  const mat = region ? region.buildings.mat : facadeMaterial(ctx, looks.tex), far = RECTS.map(() => []);
+  lookOf.clear();
+  looks.tex.value?.dispose();
+  looks.tex.value = new THREE.DataTexture(looks.data.slice(0, Math.ceil(looks.n / 256) * 4096), 1024, Math.ceil(looks.n / 256));   // 256 looks a row
+  looks.tex.value.needsUpdate = true;
+  looks.tex.value.onUpdate = (t) => { t.image.data = null; };
   const group = new THREE.Group();
   let tris = 0;
   for (const [key, bt] of chunks) {
+    chunks.delete(key);   // (ctx.buildings' closures would otherwise keep the build arrays alive)
     if (!bt.i.length) continue;
     if (due()) await ctx.rest();
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(bt.p, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(bt.n, 3));
-    g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(bt.c), 3, true));
-    g.setAttribute('aTrim', new THREE.BufferAttribute(new Uint8Array(bt.t), 3, true));
-    g.setAttribute('aGlass', new THREE.BufferAttribute(new Uint8Array(bt.g), 3, true));
-    g.setAttribute('aWin', new THREE.BufferAttribute(new Uint8Array(bt.w), 4, true));
-    g.setAttribute('aFac', new THREE.BufferAttribute(new Uint8Array(bt.f), 4, true));
-    g.setAttribute('aUV', new THREE.Float32BufferAttribute(bt.uv, 4));
+    const g = new THREE.BufferGeometry(), n = bt.nv;
+    g.setAttribute('position', new THREE.BufferAttribute(bt.p.slice(0, n * 3), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(bt.n.slice(0, n * 2), 2, true));
+    g.setAttribute('aLook', new THREE.BufferAttribute(bt.k.slice(0, n * 2), 2));
+    g.setAttribute('aUV', new THREE.BufferAttribute(bt.uv.slice(0, n * 4), 4));
     g.setIndex(bt.nv > 65535 ? new THREE.Uint32BufferAttribute(bt.i, 1) : new THREE.Uint16BufferAttribute(bt.i, 1));
     g.computeBoundingSphere();
     // static: drop the JS arrays once they are on the GPU (nothing reads them later; a lost GL context reloads the page)
@@ -721,12 +747,12 @@ export async function init(ctx) {
     if (key.startsWith('far')) far[+key[3]].push(m);
     tris += bt.i.length / 3;
   }
-  chunks.clear();   // the build arrays; ctx.buildings' closures would otherwise keep them alive
+  nearestRoad = null;
   ctx.addLayer('buildings', group);
   ctx.castShadow(group);
   const joined = [];   // the regions' ctx.buildings
   ctx.buildings = {
-    mat, far, join(n, b) { joined[n] = b; },
+    mat, looks, far, join(n, b) { joined[n] = b; },
     archetypeOf: (id) => arch.get(id) || joined.reduce((v, b) => v || b.archetypeOf(id), null),
     frontOf: (id) => fronts.get(id) || joined.reduce((v, b) => v || b.frontOf(id), null),   // street-facing porch of a house / frat: {x, z, nx, nz, y, width}
     stats: { chunks: group.children.length, tris, ms: Math.round(performance.now() - t0) },
@@ -735,23 +761,28 @@ export async function init(ctx) {
 }
 
 // ------------------------------------------------------------- the facade material
-function facadeMaterial(ctx) {
+function facadeMaterial(ctx, uLooks) {
   // uRich: brick courses, window reveals and sky reflections. Skipped on Low, and on phones below High. (A uniform: to
   // compile the other shader when the preset changes would stop the game.)
   const rich = () => (ctx.quality.name === 'low' || (ctx.isTouch && ctx.quality.name !== 'high') ? 0 : 1), uRich = { value: rich() };
   const mat = ctx.look.litMaterial({
     vertexColors: true,
-    uniforms: { uRich },
+    uniforms: { uRich, uLooks },
     vertexPars: /* glsl */ `
-attribute vec3 aTrim; attribute vec3 aGlass; attribute vec4 aWin; attribute vec4 aFac; attribute vec4 aUV;
+attribute vec2 aLook; attribute vec4 aUV; uniform sampler2D uLooks;
 varying vec3 vTrim; varying vec3 vGlass; varying vec4 vWin; varying vec4 vFac; varying vec4 vUV;`,
     vertexMain: /* glsl */ `
-vColor = pow(vColor, vec3(2.2));
-vTrim = pow(aTrim, vec3(2.2));
-vGlass = pow(aGlass, vec3(2.2));
-vWin = vec4(aWin.x * 10.0, aWin.yzw);
-vFac = vec4(aFac.x * 10.0, aFac.y, floor(aFac.zw * 255.0 + 0.5));
-vUV = aUV;`,
+objectNormal = vec3(normal.x, 1.0 - abs(normal.x) - abs(normal.y), normal.y);
+if (objectNormal.y < 0.0) objectNormal.xz = (1.0 - abs(objectNormal.zx)) * vec2(normal.x < 0.0 ? -1.0 : 1.0, normal.y < 0.0 ? -1.0 : 1.0);
+int lk = int(aLook.x + 0.5);
+ivec2 lp = ivec2((lk & 255) * 4, lk >> 8);
+vec4 l0 = texelFetch(uLooks, lp, 0), l1 = texelFetch(uLooks, lp + ivec2(1, 0), 0), l2 = texelFetch(uLooks, lp + ivec2(2, 0), 0);   // colour, trim, glass; facade in the w
+vColor = pow(l0.rgb, vec3(2.2));
+vTrim = pow(l1.rgb, vec3(2.2));
+vGlass = pow(l2.rgb, vec3(2.2));
+vWin = texelFetch(uLooks, lp + ivec2(3, 0), 0); vWin.x *= 10.0;
+vFac = vec4(l0.w * 10.0, l1.w, floor(l2.w * 255.0 + 0.5), aLook.y);
+vUV = aUV * 0.01;`,
     fragmentPars: /* glsl */ `
 uniform float uRich;
 varying vec3 vTrim; varying vec3 vGlass; varying vec4 vWin; varying vec4 vFac; varying vec4 vUV;

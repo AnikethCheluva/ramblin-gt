@@ -75,6 +75,7 @@ export async function init(ctx) {
       }
     }
   }
+  for (const [k, l] of roadGrid) roadGrid.set(k, l.slice());   // (without the room to grow)
   // The street that runs along (tx, tz) at (x, z): out = [lane centre right of its centreline, half width, nearest
   // centreline point x, z, half width to the kerb lane's usable edge, speed limit (m/s)]. False if there is none within 9 m.
   function laneOf(x, z, tx, tz, out) {

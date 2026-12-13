@@ -592,7 +592,7 @@ export async function build(ctx) {
   g.font = 'bold 76px Helvetica, Arial, sans-serif';
   g.fillText('WESTSIDE PROVISIONS', 512, 192);
   const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.NoColorSpace;
+  tex.colorSpace = THREE.NoColorSpace; tex.format = THREE.RedFormat;
   tex.anisotropy = 4;
   const SP = [], SC = [], SG = [], ST = [], SN = [], SI = [];
   let sn = 0;

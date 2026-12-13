@@ -10,11 +10,11 @@
 // - The landmarks of a region (downtown.js, eastside.js) are built with it. Their code and data load with it, never at the start.
 import downtown from './downtown.js';
 import eastside from './eastside.js';
-import { inside } from './rects.js';
+import { inside, regionOf } from './rects.js';
 import { meetCampus } from './seam.js';
 import { makeDecks } from './decks.js';
 import { loadRegion } from '../core/data.js';
-import { shareMaterials, packGeometry, freeCanvases } from '../core/share.js';
+import { shareMaterials, packGeometry, freeCanvases, freeArrays } from '../core/share.js';
 
 const REGIONS = [downtown, eastside];   // in the order of RECTS
 const LOW = ['sculptures', 'scc', 'wreck_home', 'stingers'];   // nor are these low things of the campus: 15 draw calls for a few pixels
@@ -25,6 +25,7 @@ const BUDGET = 5;              // ms of building per frame
 // host: what main.js keeps to itself: { shadow, farSets, updaters, small }. Puts ctx[key] for every region:
 // { state: 'idle' | 'loading' | 'ready' | 'failed', shown, load(), settle() }.
 export function start(ctx, host) {
+  ctx0 = ctx;
   const all = REGIONS.map((R, n) => (ctx[R.key] = region(ctx, host, R, n)));
   // One at a time: each takes BUDGET ms of every frame.
   let last = Promise.resolve(), merged = ctx.world;   // merged: the campus' world with the regions that are in
@@ -54,12 +55,22 @@ export function start(ctx, host) {
     if (!!D === wide) show(WIDE, (wide = !D));
     const streets = Math.min(...all.map((D) => (D.shown ? D.streets : Infinity))), lows = streets === Infinity || (p.z < ctx.world.core[3] + 450 && p.x < ctx.world.core[2] + 450);
     if (lows !== lowOn) show(LOW, (lowOn = lows));
-    // From a region the campus' far streets are the paint on the ground: their ribbons, a million triangles, rest.
-    const near = ({ m, box: b }, d) => { m.visible = d === Infinity || Math.hypot(Math.max(b[0] - p.x, 0, p.x - b[2]), Math.max(b[1] - p.z, 0, p.z - b[3])) < d; };
-    for (const b of ctx.ground.blocks) near(b, streets);
-    for (const t of tiles) near(t, ctx.lowEye ? 900 : Infinity);
-    for (const q of all) if (q.ground && q.low) for (const b of q.ground.blocks) near(b, ctx.lowEye ? 630 : Infinity);
+    // From a region the campus' far streets are the paint on the ground: their ribbons, a million triangles, rest. A phone
+    // draws none that are further off anywhere, and has them on the graphics card only where they can soon be near.
+    for (const b of ctx.ground.blocks) place(b, p, Math.min(streets, reach()));
+    for (const t of tiles) place(t, p, ctx.lowEye ? 900 : Infinity);
   }
+}
+
+// Phones (core/shelf.js): how far street blocks are drawn.
+const reach = () => (!ctx0.lean ? Infinity : ctx0.quality.trees === 'simple' ? 350 : 600);
+let ctx0 = null;
+// Shows a street block within d; on a phone it is on the graphics card from a little further. False while it is on its way.
+function place({ m, pack, box: b }, p, d, on = true) {
+  const l = Math.hypot(Math.max(b[0] - p.x, 0, p.x - b[2]), Math.max(b[1] - p.z, 0, p.z - b[3]));
+  const up = !pack || ctx0.shelf.want(pack, on && l < d + (pack.on ? 200 : 130));
+  m.visible = up && l < d;
+  return up || l >= d;
 }
 
 function region(ctx, { shadow, farSets, updaters, small }, R, n) {
@@ -136,7 +147,7 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
       if (due()) await rest();
       try {
         const g = await mod.build(rctx);
-        if (g) { g.name ||= `landmark:${key}`; group.add(g); }
+        if (g) { g.name ||= `landmark:${key}`; group.add(g); freeCanvases(renderer, [g], ctx.lean, false); }
         ctx.landmarks.set(key, { meta: mod.meta, group: g || null, update: mod.update || null });
         if (mod.update) updaters.push({ name: `landmark:${key}`, fn: (dt, c) => { if (D.shown) mod.update(dt, c); } });
         replaced.push(...(mod.meta?.replaces || []));
@@ -150,15 +161,19 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
 
     // ---------------------------------------------------------------- shadows and the graphics card, piece by piece
     await Promise.all(groups.map((g) => renderer.compileAsync(g, camera, scene)));
-    groups.forEach(packGeometry);
+    for (const o of group.children) { packGeometry(o, ctx.lean); if (due()) await rest(); }
+    freeCanvases(renderer, [group], ctx.lean);
     group.updateMatrixWorld(true);
     for (const _ of shadow.baking([group], nearSet)) if (due()) await rest();
     mark('shadows');
     const meshes = [];
     await rest();
     group.traverse((o) => { if (o.isMesh) meshes.push(o); });
-    for (const g of groups) { freeCanvases(renderer, [g], ctx.isTouch); if (due()) await rest(); }
+    freeArrays([group], ctx.shelf);
     for (const o of meshes) { upload(o); if (due()) await rest(); }
+    streets = rctx.ground.blocks;   // phones: what goes and comes with the region; its street blocks go each by itself
+    const apart = new Set(streets.map((b) => b.m));
+    pack = ctx.shelf?.pack(meshes.filter((o) => !/:tile:/.test(o.name) && !apart.has(o)));   // (a tile changes its geometry)
     mark('uploaded');
 
     // ---------------------------------------------------------------- swap
@@ -177,6 +192,7 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
       const p = ctx.avatar.pos, y = world.decks?.on(p.x, p.z) ? world.decks.over(p.x, p.z) : rctx.ground.surfaceAt(p.x, p.z);
       if (y > p.y + 0.3 && y < p.y + 25) { p.y = y + 0.05; ctx.emit('teleport', { x: p.x, z: p.z }); }
     }
+    collide.trim();
     R.joined?.(ctx, rctx.ground);
     await plant();
     group.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && o.frustumCulled && o.layers.mask & 1) small.push(o); });
@@ -220,13 +236,26 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
   // (from the air 2.8 km, its trail 1.8 km)
   const decks = ctx.ground.far[n].filter((m) => R.low && m.name === 'ground:decks'), trail = R.low && ctx.landmarks.get('beltline')?.group;
   let was = 0;
+  // Phones (core/shelf.js). pack: the region's meshes but for its street blocks, which go each by itself; away: seconds it has not been needed
+  // (100 m past walkIn and more). old: the campus' far picture of it, which it hides while shown. Heights and colliders stay.
+  let pack = null, streets = [], away = 0;
+  const still = (o) => { const l = []; o?.traverse((m) => { if (m.isMesh && !m.isInstancedMesh && !m.userData.keep && !/:tile:|^ground:outer$/.test(m.name)) l.push(m); }); return l; };   // (the outer ground's pieces share their vertices with the one always drawn)
+  const old = ctx.shelf?.pack([...ctx.ground.far[n], ...ctx.buildings.far[n], ...[...ctx.landmarks.values()].filter((L) => L.meta?.far && Math.max(0, regionOf(...(L.meta.anchor || [0, 0]))) === n).map((L) => L.group)].flatMap(still));
   function tick(dt, p, low) {
     const d = Math.hypot(Math.max(RECT[0] - p.x, 0, p.x - RECT[2]), Math.max(RECT[1] - p.z, 0, p.z - RECT[3]));
     // A low one comes sooner for a fast flyer, by 8 s of his way, and for an eye up in the air, who would see it change.
     const v = dt > 0 ? (was - d) / dt : 0, air = R.low ? Math.max(0, Math.min(300, p.y - ctx.heightAt(p.x, p.z))) : 0;
     was = d;
-    if (D.state === 'idle') { wait -= dt; if (d < R.walkIn + (R.low && v > 0 && v < 200 ? Math.min(900, v * 8) : 0) + air || (!lazy && wait < 0)) D.load(); }
-    if (D.state === 'ready' && D.shown !== d < (D.shown ? R.far : R.near) + air) show(!D.shown);
+    const come = R.walkIn + (R.low && v > 0 && v < 200 ? Math.min(900, v * 8) : 0) + air;
+    if (D.state === 'idle') { wait -= dt; if (d < come || (!lazy && wait < 0)) D.load(); }
+    if (D.state === 'ready') {
+      if (d < come) away = 0; else if (d > come + 100) away += dt;
+      let up = !pack || ctx.shelf.want(pack, away < 8 || D.shown);
+      for (const b of streets) up = place(b, p, Math.min(reach(), R.low && ctx.lowEye ? 630 : Infinity), away < 8) && up;
+      const near = d < (D.shown ? R.far : R.near) + air;
+      if (D.shown ? !near && (!old || ctx.shelf.want(old, true)) : near && up) show(!D.shown);
+      if (old) ctx.shelf.want(old, !D.shown || d > R.far - 200);
+    }
     const far = !D.shown && !(R.low && d > (low ? 1400 : 2800));
     if (far !== farOn) { farOn = far; for (const m of ctx.buildings.far[n]) m.visible = far; }
     for (const m of decks) m.visible = !D.shown && d < 1400;
@@ -234,6 +263,6 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
   }
 
   // For tests and pictures: all of it, now.
-  async function settle() { hurry = true; await D.load(); hurry = false; tick(0, camera.position); }
+  async function settle() { hurry = true; await D.load(); hurry = false; away = 0; tick(0, camera.position); await ctx.shelf?.settle(); tick(0, camera.position); }
   return D;
 }

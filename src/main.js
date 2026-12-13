@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadData } from './core/data.js';
 import { U, updateLook, litMaterial, unlitMaterial, depthMaterial, lin, linV, GT, sunPosition, GLSL_LOOK, GLSL_COMMON } from './core/look.js';
 import { createSky } from './core/sky.js';
-import { shareMaterials, packGeometry, freeCanvases } from './core/share.js';
+import { shareMaterials, packGeometry, freeCanvases, freeArrays } from './core/share.js';
 import { createShadow, SHADOW_LAYER } from './core/shadow.js';
 import { createCells, lowLimit } from './core/cells.js';
 import { createWarm } from './core/warm.js';
@@ -128,12 +128,21 @@ main().catch((e) => boot.fail(e));
 
 async function main() {
   const canvas = $('c');
-  const gl = canvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('snap'), alpha: false, stencil: false });
+  const save = {
+    get(k, d) { try { const v = localStorage.getItem('ramblin:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem('ramblin:' + k, JSON.stringify(v)); } catch {} },
+  };
+  if (died) save.set('quality', 'low');
+  const { hand, begin } = saved(save), forced = params.get('q');   // ?q= is for this page only
+  // How much this page must save, for as long as it lives: 0 a computer, 1 a phone, 2 a phone that begins on Low (it died before,
+  // Low was chosen, or there is little memory).
+  const lean = !IS_TOUCH ? 0 : (forced || begin || hand.quality) === 'low' || navigator.deviceMemory <= 2 ? 2 : 1;
+  const gl = canvas.getContext('webgl2', { antialias: lean < 2, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('snap'), alpha: false, stencil: false });
   if (!gl) throw new Error('this needs WebGL 2. Try a recent Chrome, Edge, Firefox or Safari.');
   // Depth from 1 (near) to 0 (far): where the depth buffer holds floats (every Apple device) it then tells faces a hand
   // apart from each other at 2 km; before, at 200 m. Elsewhere it is as good as the other way round.
   const reversedDepthBuffer = !!gl.getExtension('EXT_clip_control') && !params.has('olddepth');
-  const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: true, reversedDepthBuffer });
+  const renderer = new THREE.WebGLRenderer({ canvas, context: gl, antialias: lean < 2, reversedDepthBuffer });
   renderer.setClearColor(0x0b1a2e, 1);
   renderer.autoClear = true;
   // Reading the shader logs blocks at the first use of every program: only where somebody reads the console.
@@ -188,7 +197,8 @@ async function main() {
   scene.matrixWorldAutoUpdate = false;   // frame() updates world matrices once, before the shadow and main passes
   const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 15000);
   camera.layers.enable(0);
-  const shadow = createShadow(renderer, scene, world.terrain.heightAt);
+  U.uGrain.value = lean > 1 ? 1 : 0;
+  const shadow = createShadow(renderer, scene, world.terrain.heightAt, lean > 0);
   const input = createInput(canvas);
   const audio = createAudio();
   const ui = createUI($('ui'));
@@ -197,13 +207,8 @@ async function main() {
 
   // --------------------------------------------------------------- the shared context (AGENTS.md)
   const handlers = new Map();
-  const save = {
-    get(k, d) { try { const v = localStorage.getItem('ramblin:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-    set(k, v) { try { localStorage.setItem('ramblin:' + k, JSON.stringify(v)); } catch {} },
-  };
-  if (died) save.set('quality', 'low');
   // Graphics (core/quality.js): the rows set by hand, the preset Auto starts with, and the steps it has taken down.
-  const P = presets(IS_TOUCH), { hand, begin } = saved(save), forced = params.get('q');   // ?q= is for this page only
+  const P = presets(IS_TOUCH);
   if (forced) hand.quality = forced;
   // Graphics lost under a preset chosen by hand: Low for this visit, or until another is chosen. The choice stays saved.
   let less = hand.quality && hand.quality !== 'auto' && !forced ? begin : null;
@@ -215,7 +220,7 @@ async function main() {
     look: { litMaterial, unlitMaterial, depthMaterial, lin, linV, GT, sunPosition, GLSL_LOOK, GLSL_COMMON },
     utils: { mergeGeometries },
     world, terrain: t, heightAt: t.heightAt, proj, unproj,
-    collide, input, audio, ui, save, isTouch: IS_TOUCH || input.state.touch,
+    collide, input, audio, ui, save, lean, isTouch: IS_TOUCH || input.state.touch,
     // (people, traffic and shadows are there until everything has been drawn once: switched on later they cost no wait)
     quality: resolve(P, { ...rows(), people: 'on', traffic: 'on', shadows: hand.shadows === 'off' ? 'simple' : hand.shadows }, first, Math.min(auto.step, 6)),
     graphics: hand,
@@ -350,7 +355,7 @@ async function main() {
         try {
           const had = mod.meta?.far ? new Set(collideIds()) : null;   // a far version: a region's own takes its place (src/regions/)
           const g = await mod.build(ctx);
-          if (g) { g.name = g.name || `landmark:${key}`; scene.add(g); }
+          if (g) { g.name = g.name || `landmark:${key}`; scene.add(g); freeCanvases(renderer, [g], lean, false); }
           ctx.landmarks.set(key, { meta: mod.meta, group: g || null, update: mod.update || null, colliders: had && collideIds().filter((id) => !had.has(id)) });
           if (mod.update) updaters.push({ name: `landmark:${key}`, fn: mod.update });
         } catch (e) { report(`landmark ${key}`, e); }
@@ -362,8 +367,8 @@ async function main() {
       await breathe();
       const far1 = [...ctx.landmarks.values()].filter((L) => L.meta?.far && L.group && farOf(L.meta) === 1).map((L) => L.group);   // the east side's, until it is in
       try { ctx.ground?.pave(groups.filter((g) => !far1.includes(g))); ctx.ground?.pave(far1, 1); } catch (e) { report('paving', e); }   // feet and wheels stand on their plazas
-      for (const g of groups) { await breathe(); packGeometry(g); }
-      freeCanvases(renderer, groups, ctx.isTouch);
+      for (const g of groups) { await breathe(); packGeometry(g, lean); }
+      freeCanvases(renderer, groups, lean);
       landmarksWarm = warm(groups.flatMap(worn), camera).catch((e) => report('warm', e));   // while the next modules build
       continue;
     }
@@ -399,7 +404,7 @@ async function main() {
         const m = o.matrixWorld.elements, at = o.userData.boxAt;
         if (at && (at.x !== m[12] || at.y !== m[13] || at.z !== m[14])) o.userData.worldBox = LAND;   // it moves (the Wreck, Buzz): never hidden as low
         let b = o.userData.worldBox;
-        if (!b && todo-- > 0) o.userData.boxAt = { x: m[12], y: m[13], z: m[14] }, b = o.userData.worldBox = o.name.startsWith('ground:') || !o.geometry.attributes.position.array ? LAND : new THREE.Box3().setFromObject(o);   // (blocks of city free their arrays)
+        if (!b && todo-- > 0) o.userData.boxAt = { x: m[12], y: m[13], z: m[14] }, b = o.userData.worldBox = o.name.startsWith('ground:') || !(o.geometry.boundingBox || o.geometry.attributes.position.array) ? LAND : new THREE.Box3().setFromObject(o);   // (blocks of city free their arrays; freeArrays keeps the box)
         if (b && b !== LAND && b.max.y - camera.position.y < lowLimit(b.distanceToPoint(camera.position))) { o.layers.disable(0); continue; }
       }
       ball.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
@@ -420,7 +425,7 @@ async function main() {
   }
   addEventListener('visibilitychange', () => auto.rest());
   ctx.on('state', () => auto.rest());
-  ctx.on('teleport', () => auto.rest(2000));
+  ctx.on('teleport', () => { auto.rest(2000); ctx.shelf?.rush(); });
   let lastW = 0, lastH = 0;
   function resize() {
     const w = innerWidth, h = innerHeight;
@@ -581,8 +586,8 @@ async function main() {
   await new Promise((r) => setTimeout(r, 50));   // let the line above show
   await landmarksWarm;
   const still = [...ctx.landmarks.values()].map((L) => L.group).concat(ctx.layers.get('signals')).filter(Boolean);
-  freeCanvases(renderer, still, ctx.isTouch);   // (the signals')
-  still.forEach(packGeometry);
+  freeCanvases(renderer, still, lean);   // (the signals')
+  for (const g of still) packGeometry(g, lean);
   scene.updateMatrixWorld();
   // what a region replaces casts from squares of its own
   const farSets = RECTS.map(() => ({ on: true })), farLm = RECTS.map(() => []);
@@ -595,6 +600,7 @@ async function main() {
   const bridges = ctx.ground?.decks.map((d) => [d.ring.filter((_, i) => i % 2 === 0), d.ring.filter((_, i) => i % 2)].flatMap((v) => [Math.min(...v), Math.max(...v)])) || [];
   const squares = createCells(gl), wide = squares.cut([ctx.layers.get('signals'), ctx.layers.get('buildings'), ...(ctx.layers.get('ground')?.children || []).filter((o) => !/:tile:/.test(o.name))].filter(Boolean), (b, o) => o.parent !== ctx.layers.get('signals') && bridges.some((d) => d[0] < b[3] && d[1] > b[0] && d[2] < b[5] && d[3] > b[2]));   // (a tile changes its geometry with the distance)
   small = small.filter((o) => !wide.has(o));
+  if (ctx.shelf) freeArrays([...still, ...['buildings', 'props', 'team_vehicles', 'patrol_cars'].map((k) => ctx.layers.get(k)), ...(ctx.ground?.blocks || []).map((b) => b.m), ...(ctx.ground?.far || []).flat().filter((o) => !/:tile:/.test(o.name))].filter(Boolean), ctx.shelf);
   // One frame of the game that draws nothing, so that everything stands where it belongs; then all there is, whatever
   // the view, goes to the graphics card a little at a time (warm.js) before the player looks round.
   const eyes = [camera, shadow.camera], masks = eyes.map((c) => c.layers.mask);
@@ -604,6 +610,9 @@ async function main() {
   await warm(worn(scene), camera, null, (k) => boot.set(0.97 + 0.02 * k)).catch((e) => report('warm', e));
   if (shadow.target) await warm(shadow.worn(), shadow.camera, shadow.target).catch((e) => report('warm shadows', e));
   cells = squares;
+  ctx.shelf?.start();
+  collide.trim();
+  freeArrays([...still, ctx.layers.get('trees')].filter(Boolean));
   applyQuality();   // now without what the player has switched off
   shadow.redraw();
   frame(1 / 60);

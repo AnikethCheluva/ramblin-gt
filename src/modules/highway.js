@@ -551,7 +551,9 @@ export function trafficRows(ctx) {
     }
     return false;
   };
-  grid.clear(); bgrid.clear();   // (hits keeps this function's scope alive)
+  grid.clear(); bgrid.clear(); streetAt.clear();   // (hits keeps this function's scope alive)
+  for (const [k, l] of near8) near8.set(k, l.slice());   // (without the room to grow)
+  ctx.on('region', () => near8.clear());   // hits is asked while things are put up, downtown's last
   return (ctx.trafficRows = { rows, rnd, hits });
 }
 
@@ -569,6 +571,7 @@ export async function init(ctx) {
   const dtex = new THREE.DataTexture(tex, TW, NR, THREE.RGBAFormat, THREE.FloatType);
   dtex.magFilter = dtex.minFilter = THREE.NearestFilter;
   dtex.needsUpdate = true;
+  dtex.onUpdate = () => { dtex.image.data = dtex.onUpdate = null; };
 
   // ---------------------------------------------------------------- models (facing -z, metres)
   // Each part: box bounds, faces kept (no hidden bottoms), colour, tint (1 takes the instance colour, 2 only on a

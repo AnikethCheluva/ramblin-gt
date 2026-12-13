@@ -632,7 +632,7 @@ export async function init(ctx, { rows = SITES, names = NAMES } = {}) {
     g2.font = 'bold 66px "Arial Narrow", Arial, Helvetica, sans-serif'; g2.fillText(String(mph), x, y + 27, 84);
   });
   const atlas = new THREE.CanvasTexture(cv);
-  atlas.colorSpace = THREE.SRGBColorSpace; atlas.anisotropy = 4;
+  atlas.colorSpace = THREE.SRGBColorSpace; atlas.anisotropy = 4; atlas.userData.fine = true;
   for (const b of blades) b.row = labels.indexOf(b.label);
 
   // ---------------------------------------------------------------- geometry
@@ -753,7 +753,8 @@ export async function init(ctx, { rows = SITES, names = NAMES } = {}) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3));
-    g.setAttribute('aS', new THREE.Float32BufferAttribute(S, 4));
+    for (let i = 0; i < S.length; i++) if (i & 2) S[i] = Math.round(S[i] * 2048) + 32768;   // (16 bits: the shader takes it back)
+    g.setAttribute('aS', new THREE.Uint16BufferAttribute(S, 4));
     g.setIndex(P.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(I, 1) : new THREE.Uint16BufferAttribute(I, 1));
     g.computeBoundingSphere();
     return g;
@@ -774,7 +775,7 @@ export async function init(ctx, { rows = SITES, names = NAMES } = {}) {
     },
     vertexPars: 'attribute vec4 aS; uniform sampler2D uSig; varying vec4 vS; varying vec4 vSt;',
     vertexMain: `
-  vS = aS; vSt = vec4(0.0);
+  vS = vec4(aS.xy, aS.zw / 2048.0 - 16.0); vSt = vec4(0.0);
   int sgK = int(aS.x + 0.5);
   if (sgK == 1 || sgK == 3 || sgK == 5 || sgK == 6) { int sgS = int(aS.y + 0.5); vSt = floor(texelFetch(uSig, ivec2(sgS % ${TEX_W}, sgS / ${TEX_W}), 0) * 255.0 + 0.5); }`,
     fragmentPars: `
@@ -876,21 +877,28 @@ void lamp(float mk, vec3 c, bool on, inout vec3 A, inout vec3 E, float K) {
   });
   // The merged geometry is drawn as one mesh per 1.6 km cell (all sharing its vertex buffers, each with its own index
   // and bounding sphere), so the main and shadow passes skip the cells out of their view.
-  const CELL = REG ? 4096 : 1600;   // (the few signals west of -CELL go with their neighbours)
+  // On phones smaller cells, each with vertices of its own: they leave the graphics card with the streets round them.
+  const CELL = ctx.shelf ? 512 : REG ? 4096 : 1600;   // (the few signals west of -CELL go with their neighbours)
   const group = new THREE.Group();
   let tris = 0;
   function place(geo) {
     const idx = geo.index.array, pos = geo.attributes.position.array, cells = new Map();
     for (let t = 0; t < idx.length; t += 3) {
-      const v = idx[t] * 3, k = Math.max(-1, Math.floor(pos[v] / CELL)) * 4096 + Math.floor(pos[v + 2] / CELL);
+      const v = idx[t] * 3, k = Math.max(ctx.shelf ? -99 : -1, Math.floor(pos[v] / CELL)) * 4096 + Math.floor(pos[v + 2] / CELL);
       let c = cells.get(k);
       if (!c) cells.set(k, (c = []));
       c.push(idx[t], idx[t + 1], idx[t + 2]);
     }
     for (const I of cells.values()) {
       const g = new THREE.BufferGeometry();
-      for (const [n, a] of Object.entries(geo.attributes)) g.setAttribute(n, a);
-      g.setIndex(geo.index.array instanceof Uint32Array ? new THREE.Uint32BufferAttribute(I, 1) : new THREE.Uint16BufferAttribute(I, 1));
+      const own = ctx.shelf && [...new Set(I)], at = own && new Map(own.map((v, i) => [v, i]));
+      for (const [n, a] of Object.entries(geo.attributes)) {
+        if (!own) { g.setAttribute(n, a); continue; }
+        const to = new a.array.constructor(own.length * a.itemSize);
+        own.forEach((v, i) => { for (let k = 0; k < a.itemSize; k++) to[i * a.itemSize + k] = a.array[v * a.itemSize + k]; });
+        g.setAttribute(n, new THREE.BufferAttribute(to, a.itemSize, a.normalized));
+      }
+      g.setIndex(own ? (own.length > 65535 ? new THREE.Uint32BufferAttribute(I.map((v) => at.get(v)), 1) : new THREE.Uint16BufferAttribute(I.map((v) => at.get(v)), 1)) : geo.index.array instanceof Uint32Array ? new THREE.Uint32BufferAttribute(I, 1) : new THREE.Uint16BufferAttribute(I, 1));
       // sphere round this cell's vertices only (computeBoundingSphere would take every vertex of the shared buffer)
       const box = new THREE.Box3(), p = new THREE.Vector3();
       for (const i of I) box.expandByPoint(p.fromArray(pos, i * 3));
@@ -902,6 +910,7 @@ void lamp(float mk, vec3 c, bool on, inout vec3 A, inout vec3 E, float K) {
       m.matrixAutoUpdate = false;
       group.add(m);
       ctx.castShadow(m);   // baked at boot (shadow.js)
+      if (own) ctx.ground.blocks.push({ m, pack: ctx.shelf.pack([m]), box: [box.min.x, box.min.z, box.max.x, box.max.z] });
     }
     tris = idx.length / 3;
   }
@@ -917,6 +926,7 @@ void lamp(float mk, vec3 c, bool on, inout vec3 A, inout vec3 E, float K) {
   const lost = REG ? [] : ctx.world.props.filter((q) => q.k === 'signal' && !sites.some((s) => Math.hypot(s.x - q.x, s.z - q.z) < 45) && Math.hypot(q.x - 713, q.z - 877) > 40);
   if (lost.length) console.info(`signals: ${lost.length} OSM signal nodes are not in the site table`, lost.map((q) => [Math.round(q.x), Math.round(q.z)]));
 
+  cells.clear(); want.clear();
   // ---------------------------------------------------------------- queries for traffic
   const SC = 100, grid = new Map(), gk = (i, j) => (i + 512) * 1024 + j + 512, all = [];
   const add = (list) => { for (const s of list) { const k = gk(Math.floor(s.x / SC), Math.floor(s.z / SC)); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(s); all.push(s); } };

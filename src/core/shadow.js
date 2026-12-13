@@ -10,7 +10,7 @@ import { createView } from './view.js';
 export const SHADOW_LAYER = 1;
 function free() { this.array = null; }   // (out here: made inside bake it would keep all of bake's work arrays)
 
-export function createShadow(renderer, scene, heightAt) {
+export function createShadow(renderer, scene, heightAt, short = false) {   // short: a shadow map of half the memory
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 3001);
   cam.layers.set(SHADOW_LAYER);
   cam.matrixAutoUpdate = cam.matrixWorldAutoUpdate = false;   // update() writes its matrices
@@ -46,7 +46,7 @@ export function createShadow(renderer, scene, heightAt) {
       format: THREE.RedFormat, type: THREE.UnsignedByteType, depthBuffer: true, stencilBuffer: false,
       minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false,
     });
-    rt.depthTexture = shadowTexture(size, reversed);
+    rt.depthTexture = shadowTexture(size, reversed, short);
     U.uShadowMap.value = rt.depthTexture;
     // Depth alone: without its colour picture the pass writes 16 MB less per frame at High.
     const before = renderer.getRenderTarget(), gl = renderer.getContext();
@@ -88,6 +88,14 @@ export function createShadow(renderer, scene, heightAt) {
   const CELL = 190, BUSY = 11000;
   // set: { on }, whether what is baked here is cast now (downtown has two pictures of itself, src/regions/downtown.js).
   function bake(roots, set) { for (const _ of baking(roots, set)); }
+  let shelf = null;   // core/shelf.js, on phones
+  const put = (o) => {   // a square on the graphics card again, drawn beside the map
+    if (!rt) return;   // (shadows off: then with the first map)
+    const was = renderer.getRenderTarget(), { visible } = o;
+    rt.scissor.set(-2, -2, 1, 1); rt.scissorTest = o.visible = true;
+    renderer.setRenderTarget(rt); renderer.render(o, cam); renderer.setRenderTarget(was);
+    rt.scissorTest = false; rt.scissor.set(0, 0, size, size); o.visible = visible;
+  };
   function* baking(roots, set = { on: true }) {   // yields between its pieces, for a region that loads while you play
     const bins = new Map();
     const part = (g, box, d) => {   // a mesh for the shadow pass alone, drawn when its box reaches the map
@@ -164,11 +172,13 @@ export function createShadow(renderer, scene, heightAt) {
         I[j++] = slots[h];
       }
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(P.slice(0, count * 4), 4, true).onUpload(free));
-      g.setIndex(new THREE.BufferAttribute(count < 65536 ? new Uint16Array(I) : I, 1).onUpload(free));
+      g.setAttribute('position', new THREE.BufferAttribute(P.slice(0, count * 4), 4, true).onUpload(shelf?.keep || free));
+      g.setIndex(new THREE.BufferAttribute(count < 65536 ? new Uint16Array(I) : I, 1).onUpload(shelf?.keep || free));
+      g.index.isIndex = true;
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0.5, 0.5, 0.5), 0.9);
       const m = part(g, box, null);
       m.matrix.compose(min, new THREE.Quaternion(), span); m.matrixWorld.copy(m.matrix);
+      casters.at(-1).pack = shelf?.pack([m], put);
       scene.add(m);
     }
   }
@@ -208,7 +218,9 @@ export function createShadow(renderer, scene, heightAt) {
 
     for (let i = 0; i < casters.length; i++) {
       const e = casters[i], o = e.o;   // kind read every pass: instanceColor can appear after registration
-      if (e.mid) o.visible = e.set.on && reaches(e.mid, e.ext, right, atR) && reaches(e.mid, e.ext, up, atU) && view.seesBox(e.mid, e.ext, L);
+      // Phones: a square so far off that it throws no shadow into the map leaves the graphics card.
+      const far = e.pack && Math.hypot(Math.max(0, Math.abs(focus.x - e.mid.x) - e.ext.x), Math.max(0, Math.abs(focus.z - e.mid.z) - e.ext.z));
+      if (e.mid) o.visible = (!e.pack || shelf.want(e.pack, e.set.on && far < half * 2 + (e.pack.on ? 240 : 160))) && e.set.on && reaches(e.mid, e.ext, right, atR) && reaches(e.mid, e.ext, up, atU) && view.seesBox(e.mid, e.ext, L);
       else if (o.visible) { if (!o.frustumCulled || seen(o, view, L)) o.layers.enable(SHADOW_LAYER); else o.layers.disable(SHADOW_LAYER); }
       e.prev = o.material; o.material = e.d || DEPTH[o.isInstancedMesh ? (o.instanceColor ? 2 : 1) : 0];
     }
@@ -227,5 +239,5 @@ export function createShadow(renderer, scene, heightAt) {
   // Every caster with the material it wears in the shadow pass, and the map: warm.js draws each once before the game starts.
   const worn = () => casters.map(({ o, d }) => [o, d || DEPTH[o.isInstancedMesh ? (o.instanceColor ? 2 : 1) : 0]]);
 
-  return { configure, add, remove, bake, baking, update, worn, redraw() { frame = -1; }, get target() { return rt; }, camera: cam, get casters() { return casters.length; }, get calls() { return calls; }, get tris() { return tris; } };
+  return { set shelf(s) { shelf = s; }, configure, add, remove, bake, baking, update, worn, redraw() { frame = -1; }, get target() { return rt; }, camera: cam, get casters() { return casters.length; }, get calls() { return calls; }, get tris() { return tris; } };
 }

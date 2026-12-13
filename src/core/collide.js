@@ -12,10 +12,9 @@ export function createCollide(bounds, heightAt, cell = 16) {
   const TOP = 0, BOT = 1, X0 = 2, X1 = 3, Z0 = 4, Z1 = 5, N = 6, ALIVE = 1, WALK = 2, ids = [], rises = new Map();
   let num = new Float32Array(N << 16), flag = new Uint8Array(1 << 16), from = new Uint32Array(1 << 16);
   const more = (a, k) => { const g = new a.constructor(k); g.set(a); return g; };
-  let segs = new Float32Array(1 << 20), sn = 0;   // ax, az, bx, bz, poly index of every segment end to end; numbers used
+  let segs = new Float32Array(5 << 18), sn = 0;   // ax, az, bx, bz, poly index of every segment end to end; numbers used
   let stamp = 1;
-  const seen = new Uint32Array(1 << 20);   // per-segment visit stamps (grown on demand)
-  const pseen = new Uint32Array(1 << 18);
+  let seen = new Uint16Array(segs.length / 5);   // per-segment visit stamps
 
   const ci = (x) => Math.max(0, Math.min(nx - 1, Math.floor((x - x0) / cell)));
   const cj = (z) => Math.max(0, Math.min(nz - 1, Math.floor((z - z0) / cell)));
@@ -44,7 +43,7 @@ export function createCollide(bounds, heightAt, cell = 16) {
       for (let i = 0; i < n; i++) {
         const a = i * 2, b = ((i + 1) % n) * 2;
         const si = sn / 5;
-        if (sn + 5 > segs.length) segs = more(segs, Math.ceil(segs.length * 1.4));
+        if (sn + 5 > segs.length) { segs = more(segs, 5 * Math.ceil(segs.length / 5 * 1.4)); seen = new Uint16Array(segs.length / 5); }
         segs[sn++] = r[a]; segs[sn++] = r[a + 1]; segs[sn++] = r[b]; segs[sn++] = r[b + 1]; segs[sn++] = pi;
         for (let j = ci(Math.min(r[a], r[b])); j <= ci(Math.max(r[a], r[b])); j++)
           for (let k = cj(Math.min(r[a + 1], r[b + 1])); k <= cj(Math.max(r[a + 1], r[b + 1])); k++) push(segCells, k * nx + j, si);
@@ -106,7 +105,7 @@ export function createCollide(bounds, heightAt, cell = 16) {
     if (!(f & ALIVE) || y >= top - 0.05 || y + height <= num[pi * N + BOT] || (step && f & WALK && top <= y + step)) return false;
     return !rises.has(pi) || topAt(pi, x, z) > y + Math.max(step, 0.05);
   }
-  function nextStamp() { if (++stamp > 0xfffffff0) { seen.fill(0); pseen.fill(0); stamp = 1; } return stamp; }
+  function nextStamp() { if (++stamp > 0xffff) { seen.fill(0); stamp = 1; } return stamp; }
 
   // Highest walkable surface at (x, z) that is at most `stepUp` above y (terrain if none).
   function groundAt(x, z, y = Infinity, stepUp = 0.5) {
@@ -153,7 +152,8 @@ export function createCollide(bounds, heightAt, cell = 16) {
         if (!sc) continue;
         for (let c = 0; c < sc.length; c++) {
           const si = sc[c];
-          if (si < seen.length) { if (seen[si] === st) continue; seen[si] = st; }
+          if (seen[si] === st) continue;
+          seen[si] = st;
           const s = si * 5;
           if (!stops(segs[s + 4], pos.x, pos.z, pos.y, height, step)) continue;
           const q = closest(pos.x, pos.z, segs[s], segs[s + 1], segs[s + 2], segs[s + 3]);
@@ -191,7 +191,8 @@ export function createCollide(bounds, heightAt, cell = 16) {
         if (!sc) continue;
         for (let c = 0; c < sc.length; c++) {
           const si = sc[c];
-          if (si < seen.length) { if (seen[si] === st) continue; seen[si] = st; }
+          if (seen[si] === st) continue;
+          seen[si] = st;
           const g = si * 5, pi = segs[g + 4];
           if (!(flag[pi] & ALIVE)) continue;
           const t = segX(ax, az, bx, bz, segs[g], segs[g + 1], segs[g + 2], segs[g + 3]);
@@ -236,5 +237,12 @@ export function createCollide(bounds, heightAt, cell = 16) {
 
   const forEach = (fn) => { for (let pi = 0; pi < ids.length; pi++) if (flag[pi] & ALIVE) fn(new Shape(pi)); };   // every live shape (boot-time use)
 
-  return { forEach, addPolygon, addCircle, addBox, remove, groundAt, resolve, segmentHit, shapesAt, get count() { return ids.length; } };
+  // Boot and a region's end: lists and numbers without the room they kept to grow.
+  function trim() {
+    for (const m of [segCells, polyCells]) for (const [k, a] of m) m.set(k, a.slice());
+    segs = segs.slice(0, sn); seen = new Uint16Array(sn / 5);
+    const n = ids.length + 1; num = num.slice(0, n * N); flag = flag.slice(0, n); from = from.slice(0, n);
+  }
+
+  return { forEach, addPolygon, addCircle, addBox, remove, groundAt, resolve, segmentHit, shapesAt, trim, get count() { return ids.length; } };
 }
