@@ -56,7 +56,7 @@ Plain ES modules + three.js r187 (import map: `three`, `three/addons/`). No buil
 | Shadow pass | 90 calls, 0.60M triangles | 61 calls, 0.52M; with a low sun (18:36) up to 90 and 0.61M. Other players come on top, about 2,500 triangles each and no calls: 0.79M with 38 in view |
 | Different GL programs in a frame | 85 (the M1's frame time jumps at about 95) | 51 |
 | Frame at 2433x1520 on an M1 Pro | 5 ms on a street, 8 ms anywhere | 3.7 to 5.0 ms; the Fox 6.0 ms |
-| GPU buffers / textures | 220 MB / 340 MB | 201 / 324 MB; 229 / 327 MB after a tour of the whole map. A room's sign textures leave the GPU when you leave it |
+| GPU buffers / textures (phones: "Memory on phones") | 220 MB / 340 MB | 201 / 324 MB; 229 / 327 MB after a tour of the whole map. A room's sign textures leave the GPU when you leave it; 353 / 390 MiB with both regions in |
 | JS heap after a collection (MiB: CDP HeapProfiler.collectGarbage four times, then Runtime.getHeapUsage usedSize / 1048576) / live canvases | 140 MiB, 165 MiB with downtown / 75 MB | 114 MiB, 146 MiB with downtown / 57 MB |
 | Download, gzipped | JavaScript up to the first frame 1.40 MB (rooms, MARTA, downtown and the outer roads load later and do not count: `AFTER` in tools/build.mjs), data 0.95 MB | 1.344 MB in 15 files (gzip -9) / 0.957 MB; downtown 0.22 MB of data on top |
 
@@ -89,6 +89,34 @@ How the frame stays inside them (main.js, `src/core/share.js`, `src/core/shadow.
   `src/landmarks/index.js`: add new ones at the end, so that a release changes few files. What loads later (rooms, MARTA,
   the multiplayer kit) comes by `import('./x.js')`, with a literal path in single quotes or the build does not find it.
 - **Textures.** A mask of which the shader reads one channel gets `tex.format = THREE.RedFormat` (a quarter of the memory).
+
+### Memory on phones
+An iPhone closes a page that holds too much. Counted together in MiB: JS heap, array buffers, GL buffers and GL textures (canvases come
+on top). Emulated phone 390x844, December 2026, after a collection (the perf scripts' `mem.mjs`):
+
+| | Start | Ponce (east side in) | Five Points (both regions in) | Campus again |
+|---|---|---|---|---|
+| High (before: 697, 937, 1140, 1117) | 436 | 560 | 630 | 580 |
+| Low (before: 686, 927, 1132, 1106) | 370 | 492 | 552 | 501 |
+
+`test/memory.test.js` holds the sizes of one vertex, one sign sheet and one shelved buffer. The rest is for you to measure.
+- **`ctx.lean`**, fixed for the life of the page: 0 computer, 1 phone, 2 phone that starts on Low (chosen, or the page died before). At 2
+  there is no antialiasing, so `alphaToCoverage` materials drop whole pixels (`uGrain`, look.js).
+- **Arrays.** After the first frame a still mesh has no arrays left in the page (`freeArrays`, share.js; its bounding box and sphere
+  stay), so nothing may read or change `attribute.array` later. A mesh of which somebody does gets `userData.keep = true`.
+- **Shelf** (`ctx.shelf`, core/shelf.js; phones only, undefined on a computer). `pack(meshes)` makes a pack, `want(pack, on)` fetches
+  it or puts it away, `pack.up` says whether it can be drawn, `await settle()` waits. Away means compressed in the page and off the
+  graphics card. Street blocks, signals, both regions (and the campus' far picture of each while it is shown), shadow squares and rooms
+  use it. `ctx.ground.blocks` lists `{ m, pack, box }` by place. Draw a pack only while it is `up`. Never pack a mesh whose attributes
+  another mesh draws with (`ground:outer`). Colliders and heights never ask the shelf.
+- **Regions** on a phone load only near (`walkIn`), and go off the graphics card 8 s after the player is 100 m past that; their far
+  picture stays until they are back on it.
+- **Sign textures** are halved on a phone and smaller still on Low (`sheetSize`). `tex.userData.fine = true` is for one that is
+  read from close by (only a sheet four times as big shrinks); `tex.userData.open = true` for one that several landmarks write on.
+  Shaders ask `textureSize`, never a fixed number.
+- **Buildings** keep their colours in one texture of looks (`ctx.buildings.looks`); a vertex holds only the number of its look (28
+  bytes). Streets take 32 bytes a vertex (`roadGeometry`, ground.js).
+- `collide.trim()` after many colliders were added gives back the room the lists had to grow.
 
 ## Graphics settings (`src/core/quality.js`, tested by `test/quality.test.js`)
 - One table of presets (`presets`), one list of what Auto takes away (`STEPS`), and `resolve()`, which makes `ctx.quality` of
