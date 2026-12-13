@@ -39,13 +39,14 @@ const oct = (w, h, l, y, z) => new THREE.CylinderGeometry(0.5, 0.5, l, 8).rotate
 
 // The markers, each its own silhouette (original designs, the game's plain shapes). Their origin is the right hand on the grip; the
 // muzzle is -z. Body in gunmetal, grips in rubber, metal parts in steel; the white parts take the tier's colour. hand: the left hand's
-// place; butt: where the stock meets the shoulder (none: held out in both hands); loot: its scale on the ground, mid: its middle (z).
+// place; butt: where the stock meets the shoulder (none: held out in both hands); loot: its scale on the ground, mid: its middle (z);
+// ready: the right hand at the ready, [x, y, z, pitch, yaw, roll] in the chest's frame; aim: the stock's place aimed (a sidearm: the hand's).
 const GUNMETAL = '#2C323B', RUBBER = '#16181B', STEEL = '#9EA5AD', DARK = '#3D444E', PALE = '#C9D2DA';
 export const GUNS = {
-  1: { part: PART.POP, hand: [-0.036, -0.03, 0.01], butt: null, loot: 2.3, mid: -0.08 },
-  2: { part: PART.SWARM, hand: [0, -0.005, -0.15], butt: [0, 0.03, 0.2], loot: 1.65, mid: -0.13 },
-  3: { part: PART.BUCKET, hand: [0, 0.02, -0.18], butt: [0, 0.03, 0.2], loot: 1.55, mid: -0.15 },
-  4: { part: PART.THEO, hand: [0, 0.0, -0.15], butt: [0, 0.045, 0.22], loot: 1.4, mid: -0.2 },
+  1: { part: PART.POP, hand: [-0.036, -0.03, 0.01], butt: null, loot: 2.3, mid: -0.08, ready: [0.3, 0.24, -0.17, 1.2, -0.35, 0.3], aim: [0.2, 0.47, -0.42] },
+  2: { part: PART.SWARM, hand: [0, -0.005, -0.14], butt: [0, 0.03, 0.2], loot: 1.65, mid: -0.13, ready: [0.3, 0.06, -0.19, 1, -0.35, 0.4], aim: [0.16, 0.46, -0.085] },
+  3: { part: PART.BUCKET, hand: [0, 0.02, -0.15], butt: [0, 0.03, 0.2], loot: 1.55, mid: -0.15, ready: [0.3, 0.05, -0.2, 0.9, -0.3, -0.5], aim: [0.16, 0.46, -0.085] },
+  4: { part: PART.THEO, hand: [0, 0.0, -0.12], butt: [0, 0.045, 0.22], loot: 1.4, mid: -0.2, ready: [0.3, 0.06, -0.19, 1, -0.35, 0.4], aim: [0.16, 0.46, -0.085] },
 };
 const grip = (z = 0.005) => [[box(0.034, 0.1, 0.046, 0, -0.012, z, -0.26), RUBBER], [box(0.012, 0.01, 0.062, 0, -0.038, z - 0.05), STEEL],
   [box(0.012, 0.036, 0.01, 0, -0.02, z - 0.08), STEEL], [box(0.008, 0.03, 0.01, 0, -0.012, z - 0.042, 0.35), RUBBER]];   // grip, trigger guard, trigger
@@ -198,6 +199,18 @@ export function reach(r, j, side, t) {   // r: the joints' angles (c.rot), side 
   r[j] = ikE.x; r[j + 1] = ikE.y; r[j + 2] = ikE.z; r[j + 3] = bend; r[j + 4] = 0; r[j + 5] = 0;
 }
 
+// Where marker k sits in the chest's frame (its matrix into m): a from 0 (at the ready, barrel up beside the right shoulder) to 1 (aimed
+// at pitch p: the stock in the right shoulder's pocket, a sidearm out at eye height)
+const gE = new THREE.Euler(), gA = new THREE.Vector3(), gB = new THREE.Vector3();
+export function gunPose(k, a, p, m) {
+  const G = GUNS[k], rd = G.ready;
+  m.makeRotationFromEuler(gE.set(p, 0, 0, 'YXZ'));
+  gA.set(...G.aim);
+  if (G.butt) gA.sub(gB.set(...G.butt).applyMatrix4(m));
+  m.makeRotationFromEuler(gE.set(rd[3] + (p - rd[3]) * a, rd[4] * (1 - a), rd[5] * (1 - a), 'YXZ'));
+  return m.setPosition(gB.set(rd[0], rd[1], rd[2]).lerp(gA, a));
+}
+
 function make(ctx) {
   const { look, scene } = ctx, merge = ctx.utils.mergeGeometries, lean = ctx.lean || 0;
   const group = new THREE.Group();
@@ -297,21 +310,22 @@ function make(ctx) {
   splats.count = 0;
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), col = new THREE.Color(), up = new THREE.Vector3(0, 0, 1), nrm = new THREE.Vector3();
-  // ---- a marker in the hands: in the chest's frame (player.js joint 1) the stock sits at the right shoulder (a sidearm is held out), the
-  // arms reach its grips (two bones, the elbows down and out), and after the joints are known it is drawn on the chest
-  const gunM = new THREE.Matrix4(), hand = new THREE.Vector3();
+  // ---- a marker in the hands, in the chest's frame (player.js joint 1). At the ready it is carried barrel up (the paintball way) in the
+  // right hand beside the shoulder, where the camera behind sees it, the left arm swinging free; aimed, the stock sits in the right
+  // shoulder's pocket (a sidearm is held out at eye height) and the left hand takes the front grip. The arms reach the grips (two
+  // bones, the elbows down and out); after the joints are known the marker is drawn on the chest.
+  const gunM = new THREE.Matrix4(), hand = new THREE.Vector3(), holders = new Set();
   function holdPose(c) {
     const h = c.paintHold;
     if (!h || h.f !== ctx.frame) return;
-    const r = c.rot, G = GUNS[h.k], a = (c.aimW = (c.aimW ?? h.aim) + (h.aim - (c.aimW ?? h.aim)) * (1 - Math.exp(-14 * (ctx.dt || 0.016))));
+    const r = c.rot, w = c.aimW ?? h.aim;
+    const a = (c.aimW = w + (h.aim - w) * (1 - Math.exp(-(h.aim > w ? 30 : 9) * (ctx.dt || 0.016))));   // up fast, down slowly
     r[4] = -r[1]; r[7] = 0; r[3] -= 0.06 * a; r[6] += h.pitch * 0.6 * a;   // the chest faces the aim (no twist with the stride) and leans in, the head looks along it
-    e.set(G.butt ? -0.46 * (1 - a) + (h.pitch - r[3]) * a : -0.55 * (1 - a) + (h.pitch - r[3]) * a, 0.16 * (1 - a), 0, 'YXZ');
-    gunM.makeRotationFromEuler(e);
-    if (G.butt) hand.set(...G.butt).applyMatrix4(gunM).negate().add(v.set(0.15, 0.42, -0.085));   // the stock in the right shoulder's pocket
-    else hand.set(0.1 + 0.02 * a, 0.14 + 0.3 * a, -0.25 - 0.17 * a);   // a sidearm low and near, or out at eye height
-    gunM.setPosition(hand);
-    reach(r, 15, 1, hand);
-    reach(r, 9, -1, hand.set(...G.hand).applyMatrix4(gunM));
+    reach(r, 15, 1, hand.setFromMatrixPosition(gunPose(h.k, a, h.pitch - r[3], gunM)));
+    const l = c.paintL ||= new Float32Array(6);
+    l.set(r.subarray(9, 15));   // the left arm as the stride swings it, kept at the ready
+    reach(r, 9, -1, hand.set(...GUNS[h.k].hand).applyMatrix4(gunM));
+    if (a < 1) for (let j = 0; j < 6; j++) r[9 + j] = l[j] + (r[9 + j] - l[j]) * a;
   }
   function holdPlace(c, J) {
     const h = c.paintHold;
@@ -335,8 +349,9 @@ function make(ctx) {
     loot(k, x, y, z, yaw, hex, glow) { const G = GUNS[k], m = -G.mid * G.loot; S.prop(G.part, x - Math.sin(yaw) * m, y, z + Math.cos(yaw) * m, yaw, G.loot, hex, 0, 0, glow); },
     /** c (a student of ctx.characters) holds marker kind k this frame, in hex: aim 0 (at the ready) to 1 (shouldered, at pitch up) */
     hold(c, k, hex, aim = 0, pitch = 0) {
-      c.paintHold = { f: ctx.frame, i: S.prop(GUNS[k].part, 0, -1e4, 0, 0, 0, hex), k, aim, pitch };
-      if (c.over !== holdPose) { c.over = holdPose; c.after = c.paintAfter ||= (J) => holdPlace(c, J); }
+      const h = c.paintHold ||= {};
+      h.f = ctx.frame; h.i = S.prop(GUNS[k].part, 0, -1e4, 0, 0, 0, hex); h.k = k; h.aim = aim; h.pitch = pitch;
+      if (c.over !== holdPose) { c.over = holdPose; c.after = c.paintAfter ||= (J) => holdPlace(c, J); holders.add(c); }
     },
     /** light this frame: GLOW.BEAM (a column w wide, h high, from y up), HALO (w the radius) or TRAIL (from x y z to x1 y1 z1, w wide), k its strength */
     glow(g, x, y, z, w, h, hex, k = 1, x1 = 0, y1 = 0, z1 = 0) {
@@ -440,7 +455,11 @@ function make(ctx) {
       props.count = np; trucks.count = nt; balls.count = nb; glow.count = ng;
       np = nt = nb = ng = 0;
     },
-    hide() { hive.visible = false; wall.visible = false; },
+    hide() {
+      hive.visible = false; wall.visible = false;
+      for (const c of holders) if (c.over === holdPose) c.over = c.after = null;   // (the students go back as they came)
+      holders.clear();
+    },
     warm() { return ctx.renderer.compileAsync?.(group, ctx.camera, scene).catch(() => {}); },
   };
   return S;

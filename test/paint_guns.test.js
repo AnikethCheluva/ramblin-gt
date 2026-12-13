@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { reach, GUNS } from '../src/modules/paint_stage.js';
+import { reach, gunPose, GUNS } from '../src/modules/paint_stage.js';
 import { MARKERS } from '../src/modules/paint_rules.js';
 
 // player.js forward kinematics of one arm in the chest's frame: upper arm at the shoulder, forearm 0.29 down it, the hand 0.305 down that
@@ -30,4 +30,17 @@ test('every marker has its own model', () => {
   const kinds = Object.keys(MARKERS).map(Number);
   assert.deepEqual(Object.keys(GUNS).map(Number), kinds);
   assert.equal(new Set(kinds.map((k) => GUNS[k].part)).size, kinds.length);
+});
+
+test('a marker is in both hands aimed, and barrel up beside the right shoulder at the ready', () => {
+  const m = new THREE.Matrix4(), g = new THREE.Vector3(), R = new THREE.Vector3(0.21, 0.395, 0), L = new THREE.Vector3(-0.21, 0.395, 0);
+  for (const k of Object.keys(GUNS).map(Number)) for (const a of [0, 0.5, 1]) for (const p of [-0.9, 0, 0.9]) {
+    gunPose(k, a, p, m);
+    assert.ok(g.setFromMatrixPosition(m).distanceTo(R) < 0.595, `kind ${k} a ${a} p ${p}: right hand out of reach`);
+    if (a === 1) assert.ok(g.set(...GUNS[k].hand).applyMatrix4(m).distanceTo(L) < 0.595, `kind ${k} p ${p}: left hand out of reach`);
+    if (a === 0) {
+      const muzzle = new THREE.Vector3(0, 0, -0.3).applyMatrix4(m);
+      assert.ok(muzzle.y > g.setFromMatrixPosition(m).y + 0.15 && muzzle.x > 0.2, `kind ${k}: barrel up and out at the ready`);
+    }
+  }
 });
