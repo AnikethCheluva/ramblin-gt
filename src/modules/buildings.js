@@ -90,6 +90,7 @@ export async function init(ctx) {
     const key = `${l0 = B4[0]},${l1 = B4[1]},${l2 = B4[2]},${l3 = B4[3]}`;
     lookId = lookOf.get(key);
     if (lookId === undefined) {
+      if (looks.n > 65535) throw new Error('buildings: no free look (aLook is 16 bit)');   // (all regions in: about 46,000)
       lookOf.set(key, (lookId = looks.n++));
       if (looks.n * 16 > looks.data.length) { const a = new Uint8Array(looks.data.length * 2); a.set(looks.data); looks.data = a; }
       looks.data.set(B, lookId * 16);

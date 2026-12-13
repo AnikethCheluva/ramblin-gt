@@ -38,13 +38,16 @@ export async function inflate(data, size, stride, rest = () => {}) {
 }
 
 // Draws one mesh outside the picture: its buffers go to the graphics card now, not all together in the first frame that shows them.
-export const createPut = (renderer, camera) => (o) => {
-  const { frustumCulled, visible } = o, { mask } = o.layers;
-  o.frustumCulled = false; o.visible = true; o.layers.enable(0);
-  renderer.setScissor(-2, -2, 1, 1); renderer.setScissorTest(true);
-  renderer.render(o, camera);
-  renderer.setScissorTest(false);
-  o.frustumCulled = frustumCulled; o.visible = visible; o.layers.mask = mask;
+// Into a pixel of its own with a plain material, never the canvas: while main.js holds the picture after a jump, a draw on the
+// canvas would show a black one. (Its own program is made once; the mesh's are there already.)
+export const createPut = (renderer, camera, THREE) => {
+  const rt = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false }), stub = new THREE.MeshBasicMaterial();
+  return (o) => {
+    const { frustumCulled, visible, material } = o, { mask } = o.layers, was = renderer.getRenderTarget();
+    o.frustumCulled = false; o.visible = true; o.layers.enable(0); o.material = stub;
+    renderer.setRenderTarget(rt); renderer.render(o, camera); renderer.setRenderTarget(was);
+    o.frustumCulled = frustumCulled; o.visible = visible; o.layers.mask = mask; o.material = material;
+  };
 };
 
 // put: the above. report(where, error).
@@ -60,7 +63,9 @@ export function createShelf(renderer, put, report) {
   const buffers = (meshes) => new Set(meshes.flatMap(all).filter((b) => b.kept || b.onUploadCallback === keep));
   const frame = () => new Promise((r) => { const id = setTimeout(r, 200); requestAnimationFrame(() => { clearTimeout(id); r(); }); });   // (a hidden tab has no frames)
   let t0 = 0, hurry = false, at = null, open = false, rush = 0;
-  const rest = async () => { if (performance.now() - t0 > (hurry ? 40 : performance.now() < rush ? 16 : 4)) { await frame(); t0 = performance.now(); } };
+  const coming = () => packs.some((q) => q.on && !q.up);
+  const urgent = () => performance.now() < rush && coming();   // just arrived and not all there yet: main.js holds the picture meanwhile
+  const rest = async () => { if (performance.now() - t0 > (hurry || urgent() ? 40 : performance.now() < rush ? 16 : 4)) { await frame(); t0 = performance.now(); } };
 
   async function goes(p) {
     const held = [];
@@ -72,10 +77,10 @@ export function createShelf(renderer, put, report) {
         gl.getBufferSubData(gl.COPY_READ_BUFFER, at, raw, at, Math.min(READ, raw.length - at));
         gl.bindBuffer(gl.COPY_READ_BUFFER, null);
         await rest();
-        if (p.on) return;
+        if (p.on || urgent()) return;   // (what is wanted at once comes first; this one goes again later)
       }
       held.push([b, await deflate(raw, type.BYTES_PER_ELEMENT, b.isIndex ? 1 : b.stride || b.itemSize, rest), type]);
-      if (p.on || gl.isContextLost()) return;   // somebody came back meanwhile
+      if (p.on || urgent() || gl.isContextLost()) return;   // somebody came back meanwhile
     }
     for (const [b, z, type] of held) { b.kept = { type, n: b.kept?.n || b.array.byteLength, z }; b.array = null; }
     for (const m of p.meshes) m.geometry.dispose();
@@ -106,6 +111,7 @@ export function createShelf(renderer, put, report) {
     pack(meshes, put) { const p = { meshes, put, on: true, up: true }; packs.push(p); return p; },
     want(p, on) { if (open && p.on !== on) { p.on = on; at ??= run(); } return p.up; },
     rush() { rush = performance.now() + 4000; },   // somebody has just arrived from afar: more of it per frame
+    coming,   // something wanted is not on the graphics card yet
     start() { open = true; },   // once all there is has been drawn (warm.js)
     async settle() { hurry = true; while (at) await at; hurry = false; },   // for tests and pictures
   };

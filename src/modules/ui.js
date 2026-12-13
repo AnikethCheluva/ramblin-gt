@@ -478,7 +478,10 @@ export async function init(ctx) {
     setTimeout(() => {
       teleport(x, z, yaw, y);
       then();
-      f.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' }).onfinish = () => { f.remove(); fadeEl = null; };
+      let n = 0;   // (phones: until the new place is all there; what it wants is known after a frame)
+      const out = () => { if (n++ < 2 || ctx.holding?.()) { requestAnimationFrame(out); return; }
+        f.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' }).onfinish = () => { f.remove(); fadeEl = null; }; };
+      out();
     }, 230);
   }
   const toGreen = () => travel(GREEN.x, GREEN.z, GREEN.yaw, () => { forceBanner = true; ctx.ui.toast('Back at Tech Green'); });

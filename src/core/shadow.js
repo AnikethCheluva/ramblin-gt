@@ -137,7 +137,9 @@ export function createShadow(renderer, scene, heightAt, short = false) {   // sh
         for (const ids of cells.values()) {
           const c = new THREE.BufferGeometry();
           for (const name in g.attributes) c.setAttribute(name, g.attributes[name]);
-          c.setIndex(new THREE.BufferAttribute(pos.count < 65536 ? new Uint16Array(ids) : new Uint32Array(ids), 1).onUpload(free));
+          const ix = new THREE.BufferAttribute(pos.count < 65536 ? new Uint16Array(ids) : new Uint32Array(ids), 1);
+          ix.isIndex = true;   // (phones: the part leaves the graphics card with its mesh, whose buffers it shares: same pack, core/shelf.js)
+          c.setIndex(ix.onUpload(shelf?.keep || free));
           c.boundingSphere = g.boundingSphere;   // only for the draw order
           const m = part(c, boxOf([[w, ids]]), e.d);
           o.add(m); m.matrixWorld.copy(o.matrixWorld);

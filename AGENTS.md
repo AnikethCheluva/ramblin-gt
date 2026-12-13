@@ -109,6 +109,10 @@ on top). Emulated phone 390x844, December 2026, after a collection (the perf scr
   graphics card. Street blocks, signals, both regions (and the campus' far picture of each while it is shown), shadow squares and rooms
   use it. `ctx.ground.blocks` lists `{ m, pack, box }` by place. Draw a pack only while it is `up`. Never pack a mesh whose attributes
   another mesh draws with (`ground:outer`). Colliders and heights never ask the shelf.
+- **After a jump** (any `'teleport'`) a phone keeps the last picture, at most 2.5 s, while something wanted is still on its way
+  (`ctx.holding()`, main.js): never the far picture or a street missing near the player. Draw nothing on the canvas meanwhile (it
+  would show black): the shelf's `put` draws into a pixel of its own. Map travel stays dark until then. `rb.bench` right after
+  `rb.tp` on a phone counts nothing: wait for `ctx.holding()` to be false.
 - **Regions** on a phone load only near (`walkIn`), and go off the graphics card 8 s after the player is 100 m past that; their far
   picture stays until they are back on it.
 - **Sign textures** are halved on a phone and smaller still on Low (`sheetSize`). `tex.userData.fine = true` is for one that is

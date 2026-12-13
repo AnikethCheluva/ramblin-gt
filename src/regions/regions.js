@@ -222,6 +222,7 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
   // Draws one mesh outside the picture: its buffers go to the graphics card now, not all together in the first frame
   // that shows them.
   function upload(o) {
+    if (ctx.holding?.()) return;   // (main.js holds the picture: a draw on the canvas would show a black one; it comes with the first frame)
     const cull = o.frustumCulled, vis = o.visible;
     o.frustumCulled = false; o.visible = true;
     renderer.setScissor(-2, -2, 1, 1); renderer.setScissorTest(true);

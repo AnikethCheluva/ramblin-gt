@@ -263,7 +263,7 @@ async function main() {
   }
   ctx.report = report;
   // Phones: what is far off leaves the graphics card (core/shelf.js, loaded with the boot only there).
-  if (lean) { const { createShelf, createPut } = await import('./core/shelf.js'); ctx.shelf = shadow.shelf = createShelf(renderer, createPut(renderer, camera), report); }
+  if (lean) { const { createShelf, createPut } = await import('./core/shelf.js'); ctx.shelf = shadow.shelf = createShelf(renderer, createPut(renderer, camera, THREE), report); }
 
   // --------------------------------------------------------------- avatar (player.js owns walking and the rig)
   const was = tab.get('back'), back = was && Date.now() - was.t < 600000 ? was : null;   // after a lost graphics card
@@ -427,7 +427,10 @@ async function main() {
   }
   addEventListener('visibilitychange', () => auto.rest());
   ctx.on('state', () => auto.rest());
-  ctx.on('teleport', () => { auto.rest(2000); ctx.shelf?.rush(); });
+  // Phones: after a jump the picture holds (at most 2.5 s) until what is near is back on the graphics card, not the far picture first.
+  let arrive = 0;
+  ctx.holding = () => !!ctx.shelf && performance.now() < arrive && ctx.shelf.coming();
+  ctx.on('teleport', () => { auto.rest(2000); ctx.shelf?.rush(); arrive = performance.now() + 2500; });
   let lastW = 0, lastH = 0;
   function resize() {
     const w = innerWidth, h = innerHeight;
@@ -508,7 +511,7 @@ async function main() {
     if (!dead.has('shadow')) { try { shadow.update(focus, camera); } catch (e) { fault('shadow', e); } }
     skipSmall();
     cells?.look(camera, ctx.quality.trees === 'simple' ? 350 : Infinity, ctx.lowEye);
-    renderer.render(scene, camera);
+    if (!ctx.holding()) renderer.render(scene, camera);
     input.endFrame();
   }
 

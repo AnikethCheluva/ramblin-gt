@@ -553,7 +553,7 @@ export function trafficRows(ctx) {
   };
   grid.clear(); bgrid.clear(); streetAt.clear();   // (hits keeps this function's scope alive)
   for (const [k, l] of near8) near8.set(k, l.slice());   // (without the room to grow)
-  ctx.on('region', () => near8.clear());   // hits is asked while things are put up, downtown's last
+  ctx.on('region', ({ n }) => { if (n === 0) near8.clear(); });   // hits is asked while things are put up, downtown's (n 0) last: on a phone the east side can come first
   return (ctx.trafficRows = { rows, rnd, hits });
 }
 
