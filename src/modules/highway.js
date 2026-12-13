@@ -507,22 +507,20 @@ export function trafficRows(ctx) {
   const rows = [], cut = [];
   const med = (a) => a.map((_, i) => { const w = a.slice(Math.max(0, i - 2), i + 3).sort((p, q) => p - q); return w[w.length >> 1]; });
   for (const rw of raw) {
-    const ym = med(rw.pts.map((p) => p[2]));
-    let xs = rw.pts.map((p) => p[0]), zs = rw.pts.map((p) => p[1]), ys = ym;
+    let xs = rw.pts.map((p) => p[0]), zs = rw.pts.map((p) => p[1]), ys = med(rw.pts.map((p) => p[2]));
     for (let pass = 0; pass < 2; pass++) {
       const sm = (a) => a.map((_, i) => { let s = 0, n = 0; for (let j = Math.max(0, i - 3); j <= Math.min(a.length - 1, i + 3); j++) { s += a[j]; n++; } return s / n; });
       xs = sm(xs); zs = sm(zs); ys = sm(ys);
     }
     ys = ys.map((y, i) => (rw.pts[i][3] ? Math.max(y, rw.pts[i][2]) : y));
     // Off the decks, smoothing only rounds off jogs: a height never drops under the terrain or rises more than 0.3 m
-    // over the surface the row rides there (steep ramps under Ted Turner Dr and far off campus sank or floated 1-2 m; the
-    // surface is the median one, so a lone sample on the street under a viaduct cannot pull the row down 10 m: Auburn Ave).
+    // over the surface the row rides there (steep ramps under Ted Turner Dr and far off campus sank or floated 1-2 m).
     // A deck within 2 m of the car (one it may be on) is left alone; one 2 m or more above it is a bridge it runs under.
     ys = ys.map((y, i) => {
       const x = xs[i], z = zs[i];
       if (rw.pts[i][3] || dks.some(({ d, bb }) => x >= bb[0] && x <= bb[2] && z >= bb[1] && z <= bb[3] && inRing(x, z, d.ring) && d.heightAt(x, z) - y < 2)) return y;
       const h = H(x, z);
-      return Math.min(Math.max(y, h), Math.max(h, ym[i]) + 0.3);
+      return Math.min(Math.max(y, h), Math.max(h, rw.pts[i][2]) + 0.3);
     });
     const bad = xs.map((x, i) => {
       const d = !rw.pts[i][3] && lowDeck(x, ys[i], zs[i]);
