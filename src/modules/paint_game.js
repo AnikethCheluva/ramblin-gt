@@ -1164,12 +1164,11 @@ export function create(ctx, { last }) {
         return { x: it.x, y: gy + (it.cell != null ? 1.5 : it.drop != null ? 2.2 : mk ? 1.25 : 1), z: it.z, text, hex: it.code ? (mk ? R.TIER_HEX[R.tierOf(it.code)] : LOOK[k][1]) : CHEST_HEX };
       });
     }
-    if (input.pressed('interact') && !O.use && !noUse) {
+    if (input.pressed('interact') && !O.use && !noUse && !rinseStart()) {   // a splatted squadmate first, then things
       if (nearest?.cell != null || nearest?.drop != null) O.use = { t: 0, dur: nearest.cell != null ? 1 : 3, hold: true, label: nearest.cell != null ? 'Opening the Hive Cell' : 'Opening the Hive Drop', done: ((id) => () => grab(id, O.code))(nearest.id) };
       else if (nearest) grab(nearest.id, O.code);
       else if (nearBench >= 0) O.use = { t: 0, dur: 3, hold: true, label: 'Tuning up', done: ((b) => () => { const h = held(); if (h && R.tierOf(h.code) < 4) { h.code += 1; O.benches.add(b); ui.toast(`${R.itemName(h.code)}`, 1500); } })(nearBench) };
       else if (nearVeh >= 0) enterVehicle(nearVeh);
-      else rinseStart();
     }
     if (O.rinse) rinseTick(dt);
   }
@@ -1192,9 +1191,10 @@ export function create(ctx, { last }) {
   const useKey = () => (ctx.isTouch ? 'USE' : 'E');
   function rinseStart() {
     const mate = O.W.jackets.findIndex((J, i) => i !== O.me && J.life === 1 && teamOf(i) === teamOf(O.me) && posOf(i) && dist2(posOf(i), A.pos) < R.RINSE_R ** 2);
-    if (mate < 0) return;
+    if (mate < 0) return false;
     O.rinse = { mate, t: 0 };
     send('rinse', [mate, 1], 'all', 1);
+    return true;
   }
   function rinseTick(dt) {
     const r = O.rinse, p = posOf(r.mate);
@@ -1281,7 +1281,7 @@ export function create(ctx, { last }) {
     else if (O.t < 0 && O.go === false) mid = '';
     const down = W.jackets.findIndex((J, i) => i !== O.me && J.life === 1 && teamOf(i) === teamOf(O.me) && posOf(i) && dist2(posOf(i), A.pos) < R.RINSE_R ** 2);
     O.useHint = !!(nearest || nearBench >= 0 || nearVeh >= 0 || down >= 0);
-    const use = O.use ? `${O.use.label} ${Math.round((O.use.t / O.use.dur) * 100)}%` : O.reload ? 'Reloading' : O.rinse ? `Rinsing ${Math.round((O.rinse.t / R.RINSE_S) * 100)}%` : nearest && O.mode === 'foot' ? `[${useKey()}] ${nearest.cell != null ? 'Open the Hive Cell (hold)' : nearest.drop != null ? 'Open the Hive Drop (hold)' : R.itemName(nearest.code)}` : nearBench >= 0 && O.mode === 'foot' ? `[${useKey()}] Tune up (hold)` : nearVeh >= 0 && O.mode === 'foot' ? `[${useKey()}] ${W.vehicles[nearVeh].kind === 'truck' ? 'Tailgate Truck' : 'Scooter'}` : down >= 0 && O.mode === 'foot' && O.life === 0 ? `[${useKey()}] Rinse ${esc(nameOf(down))} (hold)` : '';
+    const use = O.use ? `${O.use.label} ${Math.round((O.use.t / O.use.dur) * 100)}%` : O.reload ? 'Reloading' : O.rinse ? `Rinsing ${Math.round((O.rinse.t / R.RINSE_S) * 100)}%` : down >= 0 && O.mode === 'foot' && O.life === 0 ? `[${useKey()}] Rinse ${esc(nameOf(down))} (hold)` : nearest && O.mode === 'foot' ? `[${useKey()}] ${nearest.cell != null ? 'Open the Hive Cell (hold)' : nearest.drop != null ? 'Open the Hive Drop (hold)' : R.itemName(nearest.code)}` : nearBench >= 0 && O.mode === 'foot' ? `[${useKey()}] Tune up (hold)` : nearVeh >= 0 && O.mode === 'foot' ? `[${useKey()}] ${W.vehicles[nearVeh].kind === 'truck' ? 'Tailgate Truck' : 'Scooter'}` : '';
     hud.set({
       left: W.alive, tags: O.tags, spray, clean: Math.round(O.clean), coat: Math.round(O.coat), spectate: O.mode === 'out' || flying(),   // (no gear in the air: the ground ahead stays clear)
       cards: [card(O.slots[0], 0), card(O.slots[1], 1), p ? { name: R.KIND_NAME[R.kindOf(p.code)], ammo: `×${p.n}${O.pouch.length > 1 ? ` · ${O.pi + 1}/${O.pouch.length}` : ''}`, sel: O.sel === 2 } : { name: 'Pouch', ammo: 'empty', sel: O.sel === 2 }],
