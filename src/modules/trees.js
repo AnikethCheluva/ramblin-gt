@@ -466,7 +466,7 @@ export async function place(ctx) {
   const PROPS = { lamp: [], banner: [], street: [], tear: [], kiosk: [], bench: [], bin: [], bikes: [] };   // flat [x, y, z, yaw]
   const lamps = new Map(), LG = 18;   // generated lamps keep LG metres from any other lamp
   function putProp(type, x, z, yaw, street) {   // street: the height of the street a lamp belongs to
-    const o = offRoad(x, z);
+    const o = type === 'bikes' ? offRoad(x, z, 1.4, 1.4) : offRoad(x, z);   // (a rack is 1.8 m long: one across the kerb stood 0.4 m into the lane)
     if (!o) return;
     [x, z] = offStrip(o[0], o[1]);
     // not on a bridge or lid deck (or a raised street lane): the prop would stand at the terrain under it

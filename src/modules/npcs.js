@@ -534,7 +534,8 @@ export function createNpcs(ctx) {
 }
 
 // ---------------------------------------------------------------- street traffic
-// Cars on the campus streets around the player (about 18 at rush hour, a few at night). Each follows the OSM street
+// Cars on the streets around the player (about 18 at rush hour, a few at night), anywhere on the drawn map (the outer
+// streets between the campus and the regions too, without stop lines there). Each follows the OSM street
 // graph in its own lane on the right (one-way streets respected), slows for turns, keeps its distance to the car or
 // Stinger bus ahead (buses are stingers.js's, read from ctx.stingers), stops for the player and the parked Wreck, and
 // obeys the traffic signals (ctx.signals.stopAhead: stop at the stop bar on red, and on yellow when there is room).
@@ -547,7 +548,7 @@ export function createNpcs(ctx) {
 // ponytail: no traffic colliders (cars yield to the player instead); add them if traffic gets busier.
 const DRIVE = { trunk: 15, primary: 14, secondary: 13, tertiary: 11, unclassified: 10, residential: 9, trunk_link: 11, primary_link: 11, secondary_link: 10, tertiary_link: 9 };
 const BIG_TUNNEL = /^(trunk|primary|secondary)/;
-const MAXC = 24, T_IN = 55, T_OUT = 210, T_GONE = 260, T_FAR = 340, TCELL2 = 32;
+const MAXC = 24, T_IN = 55, T_OUT = 210, T_GONE = 260, T_FAR = 700, TCELL2 = 32;   // T_FAR: a car you can see goes only this far off
 const TBUSY = [0, 0.25, 5, 0.12, 7, 0.6, 8.5, 1, 16, 1, 18.5, 1, 21, 0.55, 24, 0.25];
 const CAR_COL = ['#E8E8E4', '#1E1F22', '#6B6E72', '#A9ACAF', '#2C4A6E', '#8E1E1E', '#D9D6CF', '#3A3D40', '#E8E8E4', '#6B6E72'];
 
@@ -573,10 +574,10 @@ export function mayGo(me, others) {
 }
 
 function createTraffic(ctx) {
-  const col = ctx.collide, A = ctx.avatar, TR = ctx.terrain, core = ctx.world.core;
+  const col = ctx.collide, A = ctx.avatar, TR = ctx.terrain;
   // ---- directed street graph: OSM vertices are nodes, segments edges (a -> b in way order; one-way: only that way)
   const key = new Map(), nxA = [], nzA = [], ea = [], eb = [], ow = [], hw = [], ln = [], vm = [], br = [], iL = [], iR = [], lbk = [], way = [];
-  const inCore = (x, z) => !core || (x > core[0] && x < core[2] && z > core[1] && z < core[3]);
+  const inCore = (x, z) => x > TR.x0 && x < TR.xMax && z > TR.z0 && z < TR.zMax;   // the drawn map (streets that leave it end there)
   let NE = 0, E0 = Infinity, NX, NZ, EA, EB, EL, AS, AE, CS, CE, LANES;   // E0: the first edge of downtown's own
   const APS = new Map(), dead = new Set();
   const GX0 = TR.x0, GZ0 = TR.z0, GW = Math.ceil((TR.xMax - TR.x0) / TCELL2) + 1, GH = Math.ceil((TR.zMax - TR.z0) / TCELL2) + 1;
@@ -628,14 +629,14 @@ function createTraffic(ctx) {
     NE = NE1; NX = NX1; NZ = NZ1; EA = EA1; EB = EB1; EL = EL1; AS = AS1; AE = AE1; CS = CS1; CE = CE1; LANES = L1;
   }
   run(addWays(ctx.world.roads, inCore)); run(index(ctx.ground?.approaches || []));
-  ctx.on('region', inTurns(ctx.world.roads)(async ({ world, rect }, had) => {
-    const now = new Set(world.roads), old = new Set(had), inRect = (x, z) => inside(rect, x, z);
+  ctx.on('region', inTurns(ctx.world.roads)(async ({ world }, had) => {
+    const now = new Set(world.roads), old = new Set(had);
     for (const r of had) if (!now.has(r)) dead.add(r);
-    // the region's streets, and the rest of the campus streets that run on into it
+    // the region's streets, and the campus streets that run on into it as the region has them now (all of their length)
     const e0 = NE;
-    function* both() { yield* addWays(world.roads.filter((r) => old.has(r)), (x, z) => !inCore(x, z) && inRect(x, z)); yield* addWays(world.roads.filter((r) => !old.has(r)), inRect); yield; yield* index(api.approaches || []); E0 = Math.min(E0, e0); }
+    function* both() { yield* addWays(world.roads.filter((r) => !old.has(r)), inCore); yield; yield* index(api.approaches || []); E0 = Math.min(E0, e0); }
     await runSlowly(both());
-    for (const c of list) if (c.on && (dead.has(way[c.e]) || c.path.some((p) => dead.has(way[p[0]])))) c.on = false;
+    for (const c of list) if (c.on && !c.own && (dead.has(way[c.e]) || c.path.some((p) => dead.has(way[p[0]])))) rejoin(c);   // onto the region's street there
   }));
 
   // ---- model: the shared car body (src/core/cars.js). aCar: which of its four body types, brake lights on. The instance
@@ -724,6 +725,11 @@ function createTraffic(ctx) {
   }
   // Plan to the far side of the next junction (or stop line): c.path, the edges to it and the one out of it; c.k, the
   // lane for that; c.ap, its stop line, if any.
+  // Does (e, dir) run, with no turn to take, into the end of a one-way street (the map's edge), where a car can only vanish?
+  function trapped(e, dir) {
+    for (let hop = 0; hop < 40; hop++) { const o = waysOn(e, dir); if (o.length !== 1) return !o.length && !!ow[e]; [e, dir] = o[0]; }
+    return false;
+  }
   function plan(c) {
     let e = c.e, dir = c.dir;
     c.path.length = 0; c.ap = null; c.wait = 0;
@@ -732,9 +738,11 @@ function createTraffic(ctx) {
       if (!o.length) { if (!ow[e]) c.path.push([e, -dir, -1, 'u']); return; }   // dead end: turn around
       if (o.length === 1 && !ap) { c.path.push(o[0]); [e, dir] = o[0]; continue; }
       const codes = codesOf(e, dir), n = lanesFor(e, dir);
-      const ok = codes.length === n ? o.filter((q) => codes.some((s) => s.includes(q[3]) || (q[3] === 't' && s === '-'))) : o;
+      let ok = codes.length === n ? o.filter((q) => codes.some((s) => s.includes(q[3]) || (q[3] === 't' && s === '-'))) : o;
+      if (!ok.length) ok = o;
+      const out = ok.filter((q) => !trapped(q[0], q[1]));
       let sum = 0, pick = o[0];
-      for (const q of ok.length ? ok : o) { const w = 0.1 + (1 + q[2]) ** 2 + Math.random() * 0.3; sum += w; if (Math.random() * sum < w) pick = q; }
+      for (const q of out.length ? out : ok) { const w = 0.1 + (1 + q[2]) ** 2 + Math.random() * 0.3; sum += w; if (Math.random() * sum < w) pick = q; }
       c.path.push(pick); c.ap = ap || null; c.k = laneFor(codes, pick[3], c.k, n);
       return;
     }
@@ -803,11 +811,12 @@ function createTraffic(ctx) {
       if (cell < 0 || CS[cell + 1] === CS[cell]) continue;
       const e = CE[CS[cell] + Math.floor(Math.random() * (CS[cell + 1] - CS[cell]))];
       c.e = e; c.dir = ow[e] || Math.random() < 0.5 ? 1 : -1; c.t = Math.random() * EL[e]; c.k = Math.floor(Math.random() * 2);
+      if (trapped(e, c.dir)) continue;
       plan(c); c.off = laneOff(e, c.dir, c.k); c.k0 = c.k; c.held = false; c.by = -1; c.jam = c.hit = 0;
       if (c.ap && (c.ap.x - NX[to(c)]) ** 2 + (c.ap.z - NZ[to(c)]) ** 2 > (EL[e] - c.t) ** 2) c.wait = -1;   // it starts past its line
       lanePoint(e, c.dir, c.t, c.off);
       if (cop && !api.beat(tp.x, tp.z)) continue;
-      if (!anywhere && rr < 190 && npcsInView(tp.x, ctx.heightAt(tp.x, tp.z) + 1, tp.z, c.half)) continue;
+      if (!anywhere && npcsInView(tp.x, ctx.heightAt(tp.x, tp.z) + 1, tp.z, c.half)) continue;
       let close = false;
       for (const o of list) if (o.on && (o.x - tp.x) ** 2 + (o.z - tp.z) ** 2 < 400) close = true;
       for (const b of near) if ((b.x - tp.x) ** 2 + (b.z - tp.z) ** 2 < 225) close = true;
@@ -828,7 +837,13 @@ function createTraffic(ctx) {
   const busyT = (h) => { for (let i = 2; i < TBUSY.length; i += 2) if (h <= TBUSY[i]) return TBUSY[i - 1] + ((TBUSY[i + 1] - TBUSY[i - 1]) * (h - TBUSY[i - 2])) / (TBUSY[i] - TBUSY[i - 2]); return TBUSY[1]; };
   let fill = true, spawnT = 0;
   ctx.on('teleport', () => { fill = true; for (const c of list) c.on = false; });
-  ctx.on('state', ({ from, to: s }) => { if (s === 'play' || s === 'title') { fill = true; for (const c of list) if (!c.own || s === 'title' || from === 'title') c.on = false; } });   // a patrol car at work outlives a look at the map
+  // Back in play from the menu, the map or a room where you left it, the cars drive on; from the title or somewhere else
+  // they start afresh (a patrol car at work outlives a look at the map).
+  let lx = 0, lz = 0;
+  ctx.on('state', ({ from, to: s }) => {
+    if (from === 'play') { lx = A.pos.x; lz = A.pos.z; }
+    if ((s === 'play' && (from === 'title' || (A.pos.x - lx) ** 2 + (A.pos.z - lz) ** 2 > T_IN * T_IN)) || s === 'title') { fill = true; for (const c of list) if (!c.own || s === 'title' || from === 'title') c.on = false; }
+  });
   let wake = false;   // as in the crowd
   ctx.on('quality', () => { if (ctx.quality.traffic !== group.visible) { group.visible = fill = wake = ctx.quality.traffic; for (const c of list) c.on = false; } });
 

@@ -305,6 +305,15 @@ export async function build(ctx) {
   // Nothing solid in a lane the traffic drives in: a piece that would stand in one (another road's, as a rule) is left out or moved.
   const { hits } = trafficRows(ctx);
   const fl = (a) => new Float32Array(a);
+  // A walkable top that slopes as it is drawn, for a piece whose two ends (the middles of its end edges, pa and pb: [x, z])
+  // lie at ya and yb (collide's pitched-roof rise, one-sided): a flat top at the higher end stood up to |yb - ya| over the
+  // lower end, an edge cars on the street there ran into.
+  const ramp = (pa, pb, ya, yb) => {
+    if (Math.abs(yb - ya) < 0.02) return undefined;
+    const [h, lo] = yb > ya ? [pb, pa] : [pa, pb], l = Math.hypot(lo[0] - h[0], lo[1] - h[1]) || 1;
+    return { x: h[0], z: h[1], ax: (lo[0] - h[0]) / l, az: (lo[1] - h[1]) / l, l, w: 1e4, r: 0, y: Math.min(ya, yb) };
+  };
+  const edgeMid = (q, o0, o1) => [q.x + q.nx * (o0 + o1) / 2, q.z + q.nz * (o0 + o1) / 2];
   const treeless = [];
   const tops = [];   // wall tops for the high masts
   let nWalls = 0, jc = null;   // jc: the barrier samples not yet solid (solidJersey)
@@ -515,6 +524,17 @@ export async function build(ctx) {
     // West side of the SB lanes from the 5th St bridge to south of North Ave: black picket fence (p14, p15, and the
     // 2020 Commons photo of the exit 249D gantry); else chain-link.
     const picket = (q) => !r.nb && r.main && side > 0 && q.z > OPEN_Z0 && q.z < 480;
+    // The street slab's height at each sample, a kerb under the sidewalk; where the slab begins or ends along the street it
+    // comes down to the street drawn there, so its first and last pieces are ramps from the street and not a sheet
+    // standing 0.5-2 m over it, which cars ran into.
+    const joined = (i) => i >= 0 && i < run.length - 1 && run[i].Tf && run[i + 1].Tf && Math.hypot(run[i + 1].x - run[i].x, run[i + 1].z - run[i].z) <= STEP * 2.5;
+    run.forEach((q, i) => {
+      q.sl = q.top - 0.05;
+      if (!q.Tf || (joined(i - 1) && joined(i))) return;
+      let g = -Infinity;
+      for (let k = 0; k <= 4; k++) { const o = Math.max(0.6, q.T) + ((q.Tf - Math.max(0.6, q.T)) * k) / 4; g = Math.max(g, ctx.ground.visibleAt(q.x + q.nx * o, q.z + q.nz * o)); }
+      q.sl = Math.min(q.sl, g + 0.05);
+    });
     for (let i = 0; i < run.length - 1; i++) {
       // quads below are wound for the right-hand side; swapping the ends winds them for the left
       const [a, b] = side > 0 ? [run[i], run[i + 1]] : [run[i + 1], run[i]];
@@ -533,14 +553,14 @@ export async function build(ctx) {
       const walk = a.kerb && b.kerb && Ta <= 8 && Tb <= 8, wing = Math.abs(a.top - b.top) > 0.8 * Math.hypot(b.x - a.x, b.z - a.z);   // (wing: the slanted end of a bridge's abutment)
       quad(G, A(b, 0.55, b.top + 0.04), A(a, 0.55, a.top + 0.04), A(a, Ta, a.top + 0.04), A(b, Tb, b.top + 0.04), walk ? col.walk : wing ? col.wall : col.grass, [walk || wing ? PLAIN : TOPG]);
       // the street slab past the sidewalk (top 0.09 under the sidewalk, a kerb), with its far face; else the block's back
-      const slab = a.Tf && b.Tf, sa = a.top - 0.05, sb = b.top - 0.05;
+      const slab = a.Tf && b.Tf, sa = a.sl, sb = b.sl;
       if (slab) {
         quad(G, A(b, Tb, sb), A(a, Ta, sa), A(a, a.Tf, sa), A(b, b.Tf, sb), col.shoulder, [ASPH]);
         quad(G, A(a, Ta, sa), A(b, Tb, sb), A(b, Tb, b.top + 0.04), A(a, Ta, a.top + 0.04), col.coping, [PLAIN]);
         const fa = H(a.x + a.nx * a.Tf, a.z + a.nz * a.Tf) - 0.4, fb = H(b.x + b.nx * b.Tf, b.z + b.nz * b.Tf) - 0.4;
         quad(G, A(a, a.Tf, fa), A(b, b.Tf, fb), A(b, b.Tf, sb), A(a, a.Tf, sa), col.shoulder, [ASPH]);
         coll.addPolygon(fl([a.x + a.nx * Ta, a.z + a.nz * Ta, b.x + b.nx * Tb, b.z + b.nz * Tb, b.x + b.nx * b.Tf, b.z + b.nz * b.Tf, a.x + a.nx * a.Tf, a.z + a.nz * a.Tf]),
-          { top: Math.max(sa, sb), bottom: Math.min(a.yf, b.yf) - 2, id: 'connector:street' });
+          { top: Math.max(sa, sb), bottom: Math.min(a.yf, b.yf) - 2, id: 'connector:street', rise: ramp(edgeMid(a, Ta, a.Tf), edgeMid(b, Tb, b.Tf), sa, sb) });
       } else quad(G, A(a, Ta, Math.min(a.back - 0.4, ya)), A(b, Tb, Math.min(b.back - 0.4, yb)), A(b, Tb, b.top + 0.04), A(a, Ta, a.top + 0.04), col.coping, [PLAIN]);
       jersey(a, b, a.yf + 0.03, b.yf + 0.03);
       // fence on the coping: two-sided, cut out in its shader
@@ -549,7 +569,7 @@ export async function build(ctx) {
       if (fh) quad(F, A(b, f0, b.top + 0.06), A(a, f0, a.top + 0.06), A(a, f0, a.top + 0.06 + fh), A(b, f0, b.top + 0.06 + fh), fc, [kind, 0, 0, fh], [b.s, 0, a.s, 0, a.s, fh, b.s, fh]);
       // collision: the wall block (walkable top at the rim) and the fence
       const poly = fl([a.x, a.z, b.x, b.z, b.x + b.nx * Tb, b.z + b.nz * Tb, a.x + a.nx * Ta, a.z + a.nz * Ta]);
-      coll.addPolygon(poly, { top: Math.max(a.top, b.top) + 0.06, bottom: Math.min(a.yf, b.yf) - 2, id: 'connector:wall' });
+      coll.addPolygon(poly, { top: Math.max(a.top, b.top) + 0.06, bottom: Math.min(a.yf, b.yf) - 2, id: 'connector:wall', rise: ramp(edgeMid(a, 0, Ta), edgeMid(b, 0, Tb), a.top + 0.06, b.top + 0.06) });
       if (fh) coll.addPolygon(fl([a.x + a.nx * 0.15, a.z + a.nz * 0.15, b.x + b.nx * 0.15, b.z + b.nz * 0.15, b.x + b.nx * 0.4, b.z + b.nz * 0.4, a.x + a.nx * 0.4, a.z + a.nz * 0.4]),
         { top: Math.max(a.top, b.top) + fh, bottom: Math.min(a.top, b.top) - 0.3, id: 'connector:fence', walkable: false });
       nWalls++;

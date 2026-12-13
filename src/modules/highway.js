@@ -506,8 +506,7 @@ export function trafficRows(ctx) {
     const bad = xs.map((x, i) => {
       const d = !rw.pts[i][3] && lowDeck(x, ys[i], zs[i]);
       if (d) lowCuts.push([+x.toFixed(1), +zs[i].toFixed(1), d.id, +(d.heightAt(x, zs[i]) - UNDER - ys[i]).toFixed(2)]);
-      // Auburn and Edgewood Avenues with the streetcar's track: really under the Connector's viaduct, here level with it
-      return !!d || (x > 1650 && x < 1800 && Math.min(Math.abs(zs[i] - 2112.5), Math.abs(zs[i] - 2240)) < 8);
+      return !!d;   // (Auburn and Edgewood Avenues run under the viaduct's decks, so the lanes go on over them)
     });
     for (let i = 0; i < bad.length;) {
       if (bad.slice(Math.max(0, i - 3), i + 4).some(Boolean)) { i++; continue; }
@@ -699,7 +698,7 @@ varying float vGlow; varying float vPool;`,
   vec4 V0 = texelFetch(uVeh, vt, 0), V1 = texelFetch(uVeh, vt + ivec2(1, 0), 0);
   int row = int(V0.x + 0.5);
   vec4 L = uL[row], R = uR[row];
-  float b = V0.y + L.x, ph = R.y * V0.y + L.y, s = b - floor(b / R.x) * R.x + L.z * sin(ph);
+  float ph = R.y * V0.y + L.y, s = mod(V0.y + L.x + L.z * sin(ph), R.x);   // (the wave before the wrap: a car fades out at the end, not A m short of it)
   float vis = smoothstep(0.0, 30.0, s) * smoothstep(R.x, R.x - 30.0, s);   // the row ends fade out over 30 m
   float f = clamp(s, 0.0, R.x - 0.01) / ${STEP.toFixed(1)};
   int i = int(f);
@@ -787,16 +786,17 @@ varying float vGlow; varying float vPool;`,
     if (++age < 4 && eye.distanceToSquared(c) < 36 && Math.abs(aim.dot(cam.quaternion)) > 0.99996) return;
     age = 0; eye.copy(c); aim.copy(cam.quaternion);
     const pool = ctx.U.uNight.value > 0.03 && ctx.quality.detail >= 0.6;
+    const far = ctx.lowEye ? 900 : Infinity;   // in a street of the east side: as far as the campus' ground is drawn (regions.js)
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     nearL.n = farL.n = heavyL.n = poolL.n = 0;
     for (let j = 0; j < NR; j++) {
-      const r = rows[j], P = r.P, Lr = r.Lr, D = r.D, K = r.K, U = uL.value[j], ph = U.y, A = U.z, lap0 = (r.lap * 0.618034) % 1, dens = r.dens, c0 = r.c0;
+      const r = rows[j], P = r.P, Lr = r.Lr, D = r.D, K = r.K, U = uL.value[j], ph = U.y, A = U.z, lap0 = (r.lap * 0.618034) % 1, dl = r.dl, c0 = r.c0;
       let k0 = -1, k1 = 0;   // first and last section in view
       for (let k = c0; k < r.c1; k++) {
         const R = sph.radius = CK[k * 4 + 3];
         sph.center.set(CK[k * 4], CK[k * 4 + 1], CK[k * 4 + 2]);
-        if (!frustum.intersectsSphere(sph)) { seen[k] = 0; continue; }
         const d = sph.center.distanceTo(c) - R;
+        if (d > far || !frustum.intersectsSphere(sph)) { seen[k] = 0; continue; }
         seen[k] = 1 + (d < nearR ? 2 : 0) + (pool && d < POOL_R ? 4 : 0);
         if (k0 < 0) k0 = k;
         k1 = k;
@@ -810,11 +810,11 @@ varying float vGlow; varying float vPool;`,
         if (i >= r.v1) i = r.v0;
         if (vS[i] - lo + (vS[i] < lo ? Lr : 0) > span) break;
         if (vPick[i] >= share) continue;
-        const b = vS[i] + D, lap = b >= Lr ? 1 : 0;
+        const b = vS[i] + D + A * Math.sin(K * vS[i] + ph), lap = Math.floor(b / Lr);
         let hv = vHash[i] + lap0 + lap * 0.618034;
-        hv -= hv | 0;
-        if (hv > dens) continue;   // density: this slot is empty on this lap
-        let s = b - lap * Lr + A * Math.sin(K * vS[i] + ph);
+        hv -= Math.floor(hv);
+        if (hv > dl[(r.lap + lap) & 3]) continue;   // density: this slot is empty on this lap
+        let s = b - lap * Lr;
         s = s < 0 ? 0 : s > Lr - 0.01 ? Lr - 0.01 : s;
         const v = seen[c0 + ((s / CHUNK) | 0)];
         if (!v) continue;
@@ -834,6 +834,7 @@ varying float vGlow; varying float vPool;`,
 
   // ---------------------------------------------------------------- update
   const cur = [0, 0, 0, 0];
+  let lastH = -9;
   function today(h) {
     let a = DAY[0], b = DAY[1];
     for (let i = 1; i < DAY.length; i++) if (DAY[i][0] >= h) { a = DAY[i - 1]; b = DAY[i]; break; }
@@ -844,6 +845,8 @@ varying float vGlow; varying float vPool;`,
     if (!ctx.quality.traffic) return;
     dt = ctx.state === 'pause' ? 0 : Math.min(dt, 0.1);
     today(ctx.clock.hour);
+    const jump = Math.abs(ctx.clock.hour - lastH) > 0.25;
+    lastH = ctx.clock.hour;
     for (let j = 0; j < NR; j++) {
       const r = rows[j];
       // ramps: a little slower than the slower carriageway's free flow, never faster than 12 m/s, gentler waves
@@ -853,12 +856,16 @@ varying float vGlow; varying float vPool;`,
       // neighbouring lanes stay lined up (rows of slightly different K differ a little in wave speed, not in phase).
       const W = r.K * V + OMEGA, g = Math.min(0.95, Math.max(0, (20 - V) / 14)) * (r.hov ? 0.4 : r.ramp ? 0.6 : 1);
       const A = Math.min((g * V) / W, AK_MAX / r.K);
+      // Density by lap: a slot is shown or not for a whole lap, by the density its lap was given when it was still
+      // upstream of the row's start (a slot is 1 lap behind to 2 ahead of r.lap), so the hour's density changes only
+      // where the vehicles fade in at the start, never mid-road. A jump of the clock sets them all.
+      const dens = r.ramp ? 0.55 * Math.max(cur[0], cur[1]) : r.nb ? cur[1] : cur[0];
+      if (!r.dl || jump) r.dl = [dens, dens, dens, dens];
       r.D += V * dt;
-      if (r.D >= r.Lr) { r.D -= r.Lr; r.lap++; }
+      if (r.D >= r.Lr) { r.D -= r.Lr; r.lap++; r.dl[(r.lap + 2) & 3] = dens; }
       r.P0 = (r.P0 + W * dt) % TAU;
       uL.value[j].set(r.D, r.P0, A, 0);
       uR.value[j].set(r.Lr, r.K, W, V);
-      r.dens = r.ramp ? 0.55 * Math.max(cur[0], cur[1]) : r.nb ? cur[1] : cur[0];
     }
     pickVisible();
   }

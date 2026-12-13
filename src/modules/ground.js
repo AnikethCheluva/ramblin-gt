@@ -3955,7 +3955,10 @@ export async function init(ctx) {
     }
     // Walkable deck: strips across the travel direction, each flat, at most ~4 cm apart in height (stairs: one per
     // tread, at the tread).
-    const step = d.stairs ? TREAD : d.prof ? 0.75 : Math.min(25, Math.max(0.75, 0.04 / Math.max(Math.abs(d.g), 1e-4)));
+    // Where motorway bridges join, the deck is drawn at the mean of their planes (deckH): there the strips are cut in 1.5 m
+    // cells, each at what is drawn at its middle.
+    const joined = d.mates && !d.stairs && !d.bed;
+    const step = d.stairs ? TREAD : d.prof ? 0.75 : joined ? 1.5 : Math.min(25, Math.max(0.75, 0.04 / Math.max(Math.abs(d.g), 1e-4)));
     const proj = (x, z) => (x - d.cx) * d.dx + (z - d.cz) * d.dz;
     let tmin = Infinity, tmax = -Infinity;
     for (let i = 0; i < n; i++) { const t = proj(r[i * 2], r[i * 2 + 1]); tmin = Math.min(tmin, t); tmax = Math.max(tmax, t); }
@@ -3968,6 +3971,17 @@ export async function init(ctx) {
       poly = clipHalf(poly, -d.dx, -d.dz, c0 + t + step);
       if (poly.length < 6) continue;
       const tm = Math.min(t + step / 2, tmax), top = d.stairs ? d.h0 - (k + 1) * d.stairs.rise : d.plank ? deckH(d, d.cx + d.dx * tm, d.cz + d.dz * tm) - 0.05 : d.bed ? deckH(d, ...middle(poly)) - 0.06 : deckT(d, tm);   // (a bed's ribbon is what carries you: it bends, the strips do not)
+      if (joined) {
+        let s0 = Infinity, s1 = -Infinity;
+        for (let i = 0; i < poly.length; i += 2) { const s = poly[i + 1] * d.dx - poly[i] * d.dz; s0 = Math.min(s0, s); s1 = Math.max(s1, s); }
+        for (let s = s0, j = 0; s < s1 - 1e-3; s += 1.5, j++) {
+          const q = clipHalf(clipHalf(poly, -d.dz, d.dx, -s), d.dz, -d.dx, s + 1.5);
+          if (q.length < 6) continue;
+          const y = deckH(d, ...middle(q)) - (d.plank ? 0.05 : 0);
+          ctx.collide.addPolygon(new Float32Array(q), { top: y + 0.03, bottom: d.fill ? Math.min(y - th, H(q[0], q[1]) - 0.5) : y - th, id: `ground:bridge:${d.id}:${k}.${j}` });
+        }
+        continue;
+      }
       ctx.collide.addPolygon(new Float32Array(poly), { top: top + 0.03, bottom: d.fill ? Math.min(top - th, H(poly[0], poly[1]) - 0.5) : top - th, id: `ground:bridge:${d.id}:${k}` });
     }
   }
@@ -4013,6 +4027,8 @@ export async function init(ctx) {
       if (REG && (!inRect(a.ring[0], a.ring[1]) || a.id === 'w182470309')) continue;   // (the Fourth Ward Park's pond has its own shore)
       if (a.kind !== 'water' || /swim/.test(a.tag) || /fountain/i.test(a.name) || Math.abs(ringArea(a.ring)) < 150) continue;
       const r = a.ring, n = r.length / 2, sg = ringArea(r) > 0 ? 1 : -1, g = REG ? -1 : regionOf(r[0], r[1]), id = g < 0 ? 'ground:water' : `ground:water:far${g}`;   // (a region takes over the walls inside it)
+      const bb = a.ring.reduce((b, v, i) => { const k = i & 1; b[k] = Math.min(b[k], v); b[k + 2] = Math.max(b[k + 2], v); return b; }, [Infinity, Infinity, -Infinity, -Infinity]);
+      const cars = drawn.filter((q) => styles.get(q)?.vehicle && q.pts.some((v, i) => !(i & 1) && v > bb[0] - 60 && v < bb[2] + 60 && q.pts[i + 1] > bb[1] - 60 && q.pts[i + 1] < bb[3] + 60));   // the streets near it
       for (let i = 0; i < n; i++) {
         const ax = r[i * 2], az = r[i * 2 + 1], bx = r[((i + 1) % n) * 2], bz = r[((i + 1) % n) * 2 + 1], L = Math.hypot(bx - ax, bz - az);
         if (L < 0.05) continue;
@@ -4021,6 +4037,7 @@ export async function init(ctx) {
           const x0 = ax + ((bx - ax) * k) / m, z0 = az + ((bz - az) * k) / m, x1 = ax + ((bx - ax) * (k + 1)) / m, z1 = az + ((bz - az) * (k + 1)) / m;
           const wx = (x0 + x1) / 2 + nx * 1.5, wz = (z0 + z1) / 2 + nz * 1.5;
           if (ctx.collide.groundAt(wx, wz) > H(wx, wz) + 0.3) continue;   // something walkable over the water here
+          if (cars.some((q) => [0, 0.5, 1].some((t) => distToLine(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, q.pts) < q.width / 2 + 0.6))) continue;   // a street drawn across the shore line
           const top = Math.max(H(x0, z0), H(x1, z1), H(x0 - nx * 1.5, z0 - nz * 1.5), H(x1 - nx * 1.5, z1 - nz * 1.5)) + 1.2;
           ctx.collide.addPolygon(new Float32Array([x0, z0, x1, z1, x1 + nx * 0.5, z1 + nz * 0.5, x0 + nx * 0.5, z0 + nz * 0.5]), { top, bottom: top - 8, id, walkable: false });
           waterWalls++;
