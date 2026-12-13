@@ -3,8 +3,8 @@
 // the host's 'state' until the game is loaded; the game itself (paint_game.js with paint_stage.js, paint_rules.js, paint_bots.js and
 // paint_spots.js) loads at the first start.
 //   ctx.paint = { makeVisual(kind), start({ opt, seed }), game (once loaded), debug (once loaded) }
-//   makeVisual: another player's form in a round (multiplayer.js, modes veh:pb_<kind>): hive (aboard, nothing shown), foot and fall
-//   (null: the character itself), wing, scoot, truck, ride (a passenger: the character seated), out (spectating: nothing).
+//   makeVisual: another player's form in a round (multiplayer.js, modes veh:pb_<kind>): hive (aboard, nothing shown), foot, fall and
+//   m<train> (aboard a MARTA train: src/interiors/marta.js places them) (null: the character itself), wing, scoot, truck, ride (a passenger: the character seated), out (spectating: nothing).
 // A round is a world of its own (ctx.seen, read by multiplayer.js): who plays one is not there for anyone outside it (a player in a
 // round sends a veh:pb_ mode, on foot too: veh:pb_foot), and in it only the players of the same round are there.
 import { BEAM } from './beams.js';
@@ -43,7 +43,7 @@ export async function init(ctx) {
   ctx.paint = {
     TITLE, OPTIONS, game: null, debug: { load: async () => (await load()).debug.load() },   // tests: a round to look at
     makeVisual(kind) {
-      if (kind === 'fall' || kind === 'foot') return null;
+      if (kind === 'fall' || kind === 'foot' || kind[0] === 'm') return null;
       const o = new THREE.Group();
       o.name = `paint:${kind}`;
       o.userData.tagY = kind === 'truck' ? 2.6 : 2.2;

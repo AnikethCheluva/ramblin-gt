@@ -24,6 +24,7 @@ const CSS = `
 .pb-bars small i { font-style: normal; opacity: .75; } .pb-bars .coat { color: #EAAA00; }
 .pb-bars .pb-hp { height: 12px; } .pb-bars .pb-hp b { transition: width .15s, background-color .3s; }
 body.pb-on .rb-hotbar { visibility: hidden; }
+body.pb-on .rb-prompt.show { display: none; }   /* a station's door or a train: in the [E] line (paint_game.js drawHud) */
 body.pb-on .rb-root:not(.rb-touchui) .rb-toasts { bottom: calc(270px + var(--sab, 0px)); }   /* above the bars, cards and the [E] line */
 .pb-bar { height: 7px; background: #0008; border-radius: 3px; overflow: hidden; margin-top: 3px; }
 .pb-bar b { display: block; height: 100%; width: 0; transition: width .15s; }

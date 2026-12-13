@@ -223,15 +223,16 @@ export async function init(ctx) {
   }
   // Settings shows the name field (ui.js); only where there is a server to play on.
   if (endpoint) ctx.multiplayer = {
-    // Where the others are now, for the maps and games: [{ id, x, y, z, yaw, mode, name }]. Muted players are left out.
+    // Where the others are now, for the maps and games: [{ id, x, y, z, yaw, mode, name, bx, bz }]. Muted players are left out.
+    // Aboard a train x, z are its place on the line; bx, bz the body as sent (in the frame of the platform its car stands at).
     get passengers() { return room ? riders(room.sessionId).size : 0; },   // in this player's car
     get players() {
       const list = [];
       for (const [id, peer] of peers) {
         const p = peer.sample.mode ? peer.sample : peer.poses.samples.at(-1);
         if (!p || muted.has(id) || peer.ride) continue;   // a passenger counts with the driver
-        const n = riders(id).size, at = (p.mode.startsWith('veh:marta_') && ctx.marta?.onMap(p, {})) || p;   // a train's place on its line
-        list.push({ id, x: at.x, y: p.y, z: at.z, yaw: p.yaw, mode: p.mode, name: nameOf(id) + (n ? ` +${n}` : '') });
+        const n = riders(id).size, at = (/^veh:(marta_|pb_m)/.test(p.mode) && ctx.marta?.onMap(p, {})) || p;   // a train's place on its line
+        list.push({ id, x: at.x, y: p.y, z: at.z, bx: p.x, bz: p.z, yaw: p.yaw, mode: p.mode, name: nameOf(id) + (n ? ` +${n}` : '') });
       }
       return list;
     },
@@ -897,7 +898,7 @@ export async function init(ctx) {
         // rocket modes go out as 'veh:yjsp_<id>', with '_c' while its parachute is out (the server accepts veh:<key>
         // modes); y is the rocket's middle
         const rk = a.mode.startsWith('rocket:') ? a.mode.slice(7) : null;
-        const pose = { x: a.pos.x, y: Math.min(a.pos.y, 4990) /* the server drops poses over 5000 */, z: a.pos.z, yaw: a.yaw, mode: ctx.marta?.train ? 'veh:marta_' + ctx.marta.train : rk ? 'veh:yjsp_' + rk + (ctx.rockets?.state(rk)?.phase === 'chute' ? '_c' : '') : a.mode === 'stinger' || a.mode === 'streetcar' ? BUS : a.mode === 'ride' ? ride.mode : ctx.activity?.pose || a.mode };   // pose: a game's own (paint.js: on foot in a round)
+        const pose = { x: a.pos.x, y: Math.min(a.pos.y, 4990) /* the server drops poses over 5000 */, z: a.pos.z, yaw: a.yaw, mode: ctx.marta?.train ? (ctx.activity?.pose ? 'veh:pb_m' : 'veh:marta_') + ctx.marta.train : rk ? 'veh:yjsp_' + rk + (ctx.rockets?.state(rk)?.phase === 'chute' ? '_c' : '') : a.mode === 'stinger' || a.mode === 'streetcar' ? BUS : a.mode === 'ride' ? ride.mode : ctx.activity?.pose || a.mode };   // pose: a game's own (paint.js: on foot in a round)
         if (!lastSent || teleport || heartbeat >= 2 || Math.hypot(pose.x - lastSent.x, pose.y - lastSent.y, pose.z - lastSent.z) > 0.01 ||
             Math.abs(pose.yaw - lastSent.yaw) > 0.01 || pose.mode !== lastSent.mode) {
           room.send('pose', { ...pose, seq: ++sequence, teleport, t: Math.round(performance.now()) });
