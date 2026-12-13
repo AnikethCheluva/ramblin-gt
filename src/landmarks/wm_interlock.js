@@ -467,7 +467,7 @@ export async function build(ctx) {
     g.font = 'bold 92px "Arial Narrow", Helvetica, Arial, sans-serif';
     g.fillText('BELLYARD', 256, 68, 492);
     const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.NoColorSpace;
+    tex.colorSpace = THREE.NoColorSpace; tex.format = THREE.RedFormat;
     tex.anisotropy = 4;
     const [ax, az, bx, bz] = blade.fa, l = Math.hypot(bx - ax, bz - az), ex = (bx - ax) / l, ez = (bz - az) / l, nx = ez, nz = -ex;
     // the face runs east; seen from the north (looking south) the text's left end is the east end (s1)

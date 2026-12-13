@@ -11,3 +11,8 @@ export async function breathe() {
   await wait();
   last = performance.now();
 }
+
+// A long job written as a generator (a bare `yield` between two pieces of it) runs to its end at once with done(job), or
+// as a region builds while you play: `await steps(job, ctx.due, ctx.rest)` rests whenever due() says. Both return its result.
+export function done(job) { for (;;) { const r = job.next(); if (r.done) return r.value; } }
+export async function steps(job, due, rest) { for (;;) { const r = job.next(); if (r.done) return r.value; if (due()) await rest(); } }

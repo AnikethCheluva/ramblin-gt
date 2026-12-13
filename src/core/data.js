@@ -452,7 +452,7 @@ export async function loadRegion(url, terrain, decksOf, rest = async () => {}) {
       T.H[(j0 + j) * T.nx + i0 + i] = (h[a] + h[b] + h[a + c] + h[b + c]) * 0.025;
     }
   }
-  const decks = w.decks && decksOf({ ...w.decks, rings: w.decks.rings.map(m) }, terrain);
+  const decks = w.decks && await decksOf({ ...w.decks, rings: w.decks.rings.map(m) }, terrain);   // (decksOf may take its time)
   await rest();
   return { ...decode(w, decks ? decks.upper : terrain), decks };
 }

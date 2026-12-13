@@ -10,7 +10,7 @@
 // - start() builds it a few milliseconds per frame once the game runs, with ground.js's road material, in three meshes that
 //   cells.js cuts into squares. groundAt, drawnAt and roadAt count the strips from then on. Streets that run on into
 //   downtown come last, once downtown stands with its own heights; where it comes later still (phones), all is laid again.
-import { roadStyle, ribbonHeights } from './ground.js';
+import { roadStyle, ribbonHeights, roadGeometry } from './ground.js';
 import { RECT } from '../regions/downtown.data.js';
 
 const CAR = /^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|service|living_street)(_link)?$/;
@@ -682,13 +682,8 @@ export function start(ctx, { cells, updaters }) {
       tops.push({ q, f: await ribbonHeights([b], q, { due, rest, buckets: 4093 }) });
     }
     const at = (x, z, y) => { let h = -Infinity; for (const { q, f } of tops) if (x > q[0] && x < q[2] && z > q[1] && z < q[3]) h = Math.max(h, f(x, z, y)); return h; };
-    const g = new THREE.BufferGeometry(), idx = new Uint32Array(t);
-    for (const [key, a, k] of [['position', 'pos', 3], ['color', 'col', 3], ['aRoad', 'road', 4], ['aMisc', 'misc', 2]]) {
-      const v = new Float32Array(n * k);
-      let o = 0;
-      for (const b of list) { v.set(b[a], o); o += b[a].length; b[a] = null; if (due()) await rest(); }
-      g.setAttribute(key, new THREE.BufferAttribute(v, k));
-    }
+    const g = await roadGeometry(list, { due, rest }), idx = new Uint32Array(t);
+    for (const b of list) b.pos = b.col = b.road = b.misc = null;
     let o = 0, first = 0;
     for (const b of list) { for (const i of b.idx) idx[o++] = first + i; first += b.n; b.idx = null; if (due()) await rest(); }
     g.setIndex(new THREE.BufferAttribute(idx, 1));

@@ -254,14 +254,16 @@ export async function build(ctx) {
   const surf = (x, z) => { const d = deckAt(x, z); return d ? d.heightAt(x, z) : H(x, z); };
 
   // ---------------------------------------------------------------- geometry builders
-  const mk = () => ({ P: [], N: [], Cc: [], K: [], U: [] });
+  const mk = () => ({ P: [], N: [], Cc: [], K: [], U: [], I: [] });
   const G = mk(), F = mk(), S = mk();
   const quad = (g, a, b, c, d, col, k, uv) => {   // a b c d counter-clockwise seen from the front
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
     const kk = Array.isArray(k[0]) ? k : null;   // per-corner kinds
-    for (const [q, t] of [[a, 0], [b, 1], [c, 2], [a, 0], [c, 2], [d, 3]]) {
+    const n0 = g.P.length / 3;
+    g.I.push(n0, n0 + 1, n0 + 2, n0, n0 + 2, n0 + 3);
+    for (const [q, t] of [[a, 0], [b, 1], [c, 2], [d, 3]]) {
       g.P.push(q[0], q[1], q[2]); g.N.push(nx, ny, nz); g.Cc.push(col.r, col.g, col.b);
       const e = kk ? kk[t] : k;
       g.K.push(e[0], e[1] ?? 0, e[2] ?? 0, e[3] ?? 0);
@@ -1170,21 +1172,22 @@ export async function build(ctx) {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(g.P, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.N, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(g.Cc, 3));
-    geo.setAttribute('aK', new THREE.Float32BufferAttribute(g.K, 4));
+    geo.setAttribute('aK', new THREE.Int16BufferAttribute(g.K.map((v) => Math.round(v * 40)), 4));   // steps of 2.5 cm
     if (uv) geo.setAttribute('aUV', new THREE.Float32BufferAttribute(g.U, 2));
+    geo.setIndex(g.I);
     geo.computeBoundingBox(); geo.computeBoundingSphere();
     return geo;
   };
   const kPars = 'attribute vec4 aK; varying vec4 vK;';
   const concrete = ctx.look.litMaterial({
-    vertexColors: true, vertexPars: kPars, vertexMain: 'vK = aK;',
+    vertexColors: true, vertexPars: kPars, vertexMain: 'vK = aK / 40.0;',
     fragmentPars: 'varying vec4 vK; uniform vec3 uJoint; uniform vec3 uStain; uniform vec3 uLamp; uniform vec3 uPaint; uniform vec3 uYellow;',
     fragmentMain: CONCRETE_FRAG,
     uniforms: { uJoint: { value: ctx.look.linV('#8E8370') }, uStain: { value: ctx.look.linV('#8F8A80') }, uLamp: { value: ctx.look.linV('#FFB45A') },
       uPaint: { value: ctx.look.linV('#ECECE6') }, uYellow: { value: ctx.look.linV('#E0BE4A') } },
   });
   const fence = ctx.look.litMaterial({
-    vertexColors: true, side: THREE.DoubleSide, vertexPars: kPars + ' attribute vec2 aUV; varying vec2 vUV;', vertexMain: 'vK = aK; vUV = aUV;',
+    vertexColors: true, side: THREE.DoubleSide, vertexPars: kPars + ' attribute vec2 aUV; varying vec2 vUV;', vertexMain: 'vK = aK / 40.0; vUV = aUV;',
     fragmentPars: 'varying vec4 vK; varying vec2 vUV;', fragmentMain: FENCE_FRAG,
   });
   fence.alphaToCoverage = true;

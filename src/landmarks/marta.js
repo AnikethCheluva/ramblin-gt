@@ -635,6 +635,7 @@ export async function build(ctx) {
   }
 
   const group = h.finish();
+  group.traverse((o) => { o.userData.keep = true; });   // its arrays: the downtown region lifts two stations (liftStations)
   live = { group, line: null, near: null, at: 0 };
   return group;
 }

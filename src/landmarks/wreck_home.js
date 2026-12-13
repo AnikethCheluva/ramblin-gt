@@ -187,7 +187,7 @@ function textAtlas(THREE) {
   g.fillText('RECK GARAGE', 512, 40);
   const signPx = g.measureText('RECK GARAGE').width;
   const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.NoColorSpace;
+  t.colorSpace = THREE.NoColorSpace; t.format = THREE.RedFormat;
   t.anisotropy = 4;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   return { t, signPx };
