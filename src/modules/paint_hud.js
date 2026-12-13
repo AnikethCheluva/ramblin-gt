@@ -1,0 +1,104 @@
+// Last Jacket Standing: the HUD, all DOM. Navy plates, white mono text, tier colours as thin borders.
+//   top right (under the minimap): who is left, the Overspray line, the kill feed
+//   bottom middle: Coat over Clean, three slot cards, what is being used
+//   top left: squadmates. Middle: the crosshair, hit ticks, damage numbers, the scope.
+import * as THREE from 'three';
+import { TIER_HEX } from './paint_rules.js';
+
+const CSS = `
+.pb-hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; font: 600 13px/1.25 'RB Mono', ui-monospace, monospace; color: #F2F2EE; text-shadow: 0 1px 2px #0008; }
+.pb-hud .pl { background: #0E2240d9; border-radius: 6px; padding: 5px 8px; }
+.pb-tr { position: absolute; right: 12px; top: 226px; width: 230px; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+.pb-left { font-size: 15px; letter-spacing: .04em; }
+.pb-spray.out { color: #FF9A4A; }
+.pb-feed div { background: #0E2240b0; border-radius: 4px; padding: 2px 6px; margin-top: 2px; font-size: 12px; }
+.pb-feed i { color: #9EA3A8; font-style: normal; font-size: 10px; }
+.pb-bm { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.pb-bars { width: 260px; }
+.pb-bar { height: 7px; background: #0008; border-radius: 3px; overflow: hidden; margin-top: 3px; }
+.pb-bar b { display: block; height: 100%; width: 0; transition: width .15s; }
+.pb-cards { display: flex; gap: 6px; }
+.pb-card { min-width: 76px; text-align: center; border: 2px solid #ffffff30; border-radius: 6px; background: #0E2240d9; padding: 3px 6px; font-size: 11px; }
+.pb-card.sel { box-shadow: 0 0 0 2px #F2F2EE; }
+.pb-card b { display: block; font-size: 13px; }
+.pb-use { min-width: 160px; text-align: center; }
+.pb-tl { position: absolute; left: 12px; top: 64px; display: flex; flex-direction: column; gap: 4px; width: 170px; }
+.pb-tl .down { animation: pbBlink .6s infinite alternate; }
+@keyframes pbBlink { to { opacity: .35; } }
+.pb-x { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; }
+.pb-x svg { width: 100%; height: 100%; overflow: visible; }
+.pb-tick { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px; border: 2px solid #fff; transform: rotate(45deg) scale(.6); opacity: 0; }
+.pb-num { position: absolute; font-weight: 800; font-size: 15px; transform: translate(-50%, -50%); opacity: 0; }
+.pb-scope { position: absolute; inset: 0; display: none; background: radial-gradient(circle at 50% 50%, transparent 0 34vmin, #000 34.4vmin); }
+.pb-scope::after { content: ''; position: absolute; left: 50%; top: 50%; width: 68vmin; height: 68vmin; transform: translate(-50%, -50%); background: linear-gradient(#0009, #0009) center/100% 1px no-repeat, linear-gradient(#0009, #0009) center/1px 100% no-repeat; }
+.pb-edge { position: absolute; inset: 0; opacity: 0; }
+.pb-mid { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); text-align: center; font-size: 15px; }
+@media (max-width: 700px), (max-height: 520px) {
+  .pb-tr { top: 150px; width: 180px; } .pb-bars { width: 200px; } .pb-card { min-width: 58px; font-size: 10px; } .pb-tl { top: 54px; width: 130px; font-size: 11px; }
+  .pb-bm { bottom: 64px; left: 8px; transform: none; align-items: flex-start; }
+}`;
+
+export function createHud(ctx) {
+  const D = document, el = (tag, cls, parent, html) => { const e = D.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; parent?.append(e); return e; };
+  if (!D.getElementById('pb-css')) { const s = el('style'); s.id = 'pb-css'; s.textContent = CSS; D.head.append(s); }
+  const root = el('div', 'pb-hud', D.body);
+  root.hidden = true;
+  const tr = el('div', 'pb-tr', root), left = el('div', 'pl pb-left', tr), spray = el('div', 'pl pb-spray', tr), feed = el('div', 'pb-feed', tr);
+  const bm = el('div', 'pb-bm', root), use = el('div', 'pl pb-use', bm), bars = el('div', 'pl pb-bars', bm), cards = el('div', 'pb-cards', bm);
+  const coatB = el('b', '', el('div', 'pb-bar', bars)), cleanB = el('b', '', el('div', 'pb-bar', bars));
+  coatB.style.background = '#EAAA00'; cleanB.style.background = '#F2F2EE';
+  const card = [0, 1, 2].map(() => el('div', 'pb-card', cards));
+  const tl = el('div', 'pb-tl', root), mid = el('div', 'pl pb-mid', root);
+  const scope = el('div', 'pb-scope', root), edge = el('div', 'pb-edge', root);
+  const x = el('div', 'pb-x', root, '<svg viewBox="-12 -12 24 24"><polygon fill="none" stroke="#F2F2EE" stroke-width="1.6" points="0,-6 5.2,-3 5.2,3 0,6 -5.2,3 -5.2,-3"/><circle r="1" fill="#F2F2EE"/></svg>');
+  const poly = x.querySelector('polygon'), tick = el('div', 'pb-tick', root);
+  const nums = Array.from({ length: ctx.lean ? 4 : 8 }, () => el('div', 'pb-num', root));
+  let ni = 0;
+  const lines = [];
+  const v = new THREE.Vector3();
+  const txt = (e, s) => { if (e._t !== s) { e._t = s; e.innerHTML = s; } };
+  const show = (e, on) => { if (e._on !== on) { e._on = on; e.style.display = on ? '' : 'none'; } };
+
+  return {
+    root,
+    show(on) { root.hidden = !on; if (!on) { lines.length = 0; feed.textContent = ''; } },
+    /** h: { left, tags, spray: { text, out }, clean, coat, cards: [{ name, tier, ammo, sel }], use, mates: [{ name, clean, coat, down }], mid, spread, scope, cross } */
+    set(h) {
+      txt(left, `${h.left} LEFT · ${h.tags} TAG${h.tags === 1 ? '' : 'S'}`);
+      txt(spray, h.spray.text); spray.classList.toggle('out', !!h.spray.out);
+      coatB.style.width = `${h.coat}%`; cleanB.style.width = `${h.clean}%`;
+      show(bars, h.clean != null && !h.spectate); show(cards, !!h.cards && !h.spectate);
+      if (h.cards) h.cards.forEach((c, i) => {
+        txt(card[i], c ? `<b>${c.name}</b>${c.ammo}` : '<b>—</b>empty');
+        card[i].style.borderColor = c && c.tier != null ? TIER_HEX[c.tier] : '#ffffff30';
+        card[i].classList.toggle('sel', !!c?.sel);
+      });
+      show(use, !!h.use); if (h.use) txt(use, h.use);
+      txt(tl, (h.mates || []).map((m) => `<div class="pl${m.down ? ' down' : ''}">${m.name}${m.down ? ' · SPLATTED' : m.out ? ' · out' : ''}<div class="pb-bar"><b style="width:${m.coat}%;background:#EAAA00"></b></div><div class="pb-bar"><b style="width:${m.clean}%;background:#F2F2EE"></b></div></div>`).join(''));
+      show(mid, !!h.mid); if (h.mid) txt(mid, h.mid);
+      show(x, !!h.cross && !h.scope); show(scope, !!h.scope);
+      if (h.cross) { const k = 1 + Math.min(3, h.spread || 0); poly.setAttribute('transform', `scale(${k.toFixed(2)})`); }
+    },
+    feed(html) {
+      const d = el('div', '', null, html);
+      feed.prepend(d); lines.push(d);
+      while (feed.children.length > 4) feed.lastChild.remove();
+      setTimeout(() => d.remove(), 6000);
+    },
+    tick(coat) { tick.style.borderColor = coat ? '#EAAA00' : '#FFFFFF'; tick.animate([{ opacity: 1, transform: 'rotate(45deg) scale(.5)' }, { opacity: 0, transform: 'rotate(45deg) scale(.8)' }], { duration: 220 }); },
+    num(px, py, pz, n, coat) {
+      v.set(px, py, pz).project(ctx.camera);
+      if (v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) return;
+      const e = nums[ni = (ni + 1) % nums.length];
+      e.textContent = String(Math.round(n)); e.style.color = coat ? '#EAAA00' : '#FFFFFF';
+      e.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`; e.style.top = `${(0.5 - v.y * 0.5) * innerHeight}px`;
+      e.animate([{ opacity: 1, transform: 'translate(-50%, -50%)' }, { opacity: 0, transform: 'translate(-50%, -190%)' }], { duration: 800 });
+    },
+    edge(angle) {   // paint from this side of the screen (radians, 0 ahead, clockwise)
+      const xs = 50 + Math.sin(angle) * 60, ys = 50 - Math.cos(angle) * 60;
+      edge.style.background = `radial-gradient(circle at ${xs}% ${ys}%, #FF5DA2aa, transparent 38%)`;
+      edge.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 700 });
+    },
+    dispose() { root.remove(); },
+  };
+}

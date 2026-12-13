@@ -47,11 +47,18 @@ export const CONTROLS = {
   mini: ['', [PEDAL, [['sprint'], 'stand up', 'Mini 500: stand up, 1.5 s at most'], [['interact'], 'pit stop', 'Mini 500: hold in the pit box'], CHAT, [['reset'], 'last gate', 'Mini 500: back to the last gate'], PAUSE]],
   course: ['', [DRIVE, FAST, CHAT, BACK, DRIFT, PAUSE]],
   parade: ['', [DRIVE, [['horn'], 'klaxon', 'Wreck Parade: klaxon at the crowds'], BACK, CHAT, PAUSE]],
+  // Last Jacket Standing (paint_game.js): on foot, in the air, in a vehicle, and watching after being tagged out
+  paint: ['Last Jacket Standing', [MOVE, [['fire'], 'fire', 'Paintball: fire, throw a Paint Balloon, raise a Banner, use the pouch item'], [['ability'], 'aim', 'Paintball: aim (hold); the Theodolite scopes'], CHAT,
+    [['slot1', 'slot2', 'slot3'], 'gear', 'Paintball: marker 1 or 2 (again: reload), 3 the pouch (again: its next kind)'], [['interact'], 'take', 'Paintball: take, open, tune up, get in; hold by a splatted squadmate to rinse'],
+    [['reset'], 'reload', 'Paintball: tap to reload'], RUN]],
+  paintAir: ['', [[WASD, 'steer', 'Paintball: steer in the air; W dives'], [['jump'], 'jump, wing', 'Paintball: jump from the Hive, open the wing'], CHAT, MAP]],
+  paintCar: ['', [DRIVE, [['interact'], 'get out', 'Paintball: get in and out; 1 to 4 change seat'], CHAT, [['horn'], 'horn', 'Horn'], [['jump'], 'brake', 'Handbrake'], MAP]],
+  paintOut: ['', [[['left', 'right'], 'watch', 'Paintball: watch the previous or next jacket'], [['interact'], 'results', 'Paintball: leave for the results'], CHAT, MAP]],
 };
 
 // The running game (ctx.activity.name) to its rows, by what it is played in. A game that is not here keeps those of its mode.
 export const GAMES = {
-  walk: { 'Late for Class': 'race', 'Pi Mile': 'race', 'Freshman Cake Race': 'race', 'Dining Wars': 'food', 'Eighteen Straight': 'kick', 'Rooftop hoops': 'shoot', Football: 'ball', Basketball: 'court', Baseball: 'bat' },
+  walk: { 'Last Jacket Standing': 'paint', 'Late for Class': 'race', 'Pi Mile': 'race', 'Freshman Cake Race': 'race', 'Dining Wars': 'food', 'Eighteen Straight': 'kick', 'Rooftop hoops': 'shoot', Football: 'ball', Basketball: 'court', Baseball: 'bat' },
   trike: { 'Mini 500': 'mini' },
   buzz: { 'Steal the T together': 'heist' },
   drive: { Autocross: 'course', 'Baja course': 'course', 'Wreck Parade': 'parade' },
@@ -60,6 +67,7 @@ const MODES = { walk: 'walk', buzz: 'buzz', 'rocket-bike': 'bike', trike: 'trike
 const PHASES = { pad: 'pad', fly: 'flight', chute: 'chute' };   // rockets.js
 
 export function controlsNow({ avatar: { mode }, activity, inside, marta, rockets }) {   // -> a key of CONTROLS, '' for none
+  if (mode.startsWith('veh:pb_')) return mode === 'veh:pb_out' ? 'paintOut' : /^veh:pb_(hive|fall|wing)$/.test(mode) ? 'paintAir' : 'paintCar';
   const m = MODES[mode] || (mode.startsWith('veh:') ? 'drive' : ''), game = GAMES[m]?.[activity?.name];
   if (game) return game;
   if (mode === 'walk' && inside) return inside.key === 'marta' && marta?.train != null ? 'train' : 'room';

@@ -33,7 +33,7 @@ try {
     page.on('pageerror', (e) => page.errors.push('pageerror ' + String(e).slice(0, 300)));
     page.ev = (body, arg) => page.evaluate(new Function('arg', `const rb = window.rb, c = rb && rb.ctx; return (async () => { ${body} })();`), arg);
     await page.goto(base + '?' + query + (o.mp === false ? '' : mpq), { timeout: 180000 });
-    await page.waitForFunction(() => window.rb?.ready, null, { timeout: 180000 });
+    await page.waitForFunction(() => window.rb?.ready && window.rb.ctx.paint, null, { timeout: 180000 });
     return page;
   }
   const shot = async (page, name) => { await page.screenshot({ path: `out/paint/${name}.jpg`, type: 'jpeg', quality: 82 }); log('picture', name); };

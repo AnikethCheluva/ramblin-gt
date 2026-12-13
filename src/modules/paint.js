@@ -1,0 +1,70 @@
+// Last Jacket Standing, boot part: a paintball battle royale over the whole map, as a minigame. Loaded after the first frame
+// (main.js; tools/build.mjs AFTER), so it costs the boot nothing. It pins the start on Tech Green, joins the party list and keeps
+// the host's 'state' until the game is loaded; the game itself (paint_game.js with paint_stage.js, paint_rules.js, paint_bots.js and
+// paint_spots.js) loads at the first start.
+//   ctx.paint = { makeVisual(kind), start({ opt, seed }), game (once loaded), debug (once loaded) }
+//   makeVisual: another player's form in a round (multiplayer.js, modes veh:pb_<kind>): hive (aboard, nothing shown), fall (null: the
+//   character in the air), wing, scoot, truck, ride (a passenger: the character seated), out (spectating: nothing).
+import { BEAM } from './beams.js';
+
+export const TITLE = 'Last Jacket Standing', START = { x: -36, z: -30 };
+const OPTIONS = ['Solo', 'Duos', 'Squads'].flatMap((m, i) => ['Freshman', 'Sophomore', 'Senior'].map((s, j) => ({ label: `${m} · ${s} bots`, value: i * 3 + j })));
+
+export async function init(ctx) {
+  const { THREE, ui, games: G, avatar: A } = ctx;
+  if (!G) return null;
+  let game = null, loading = null, last = null, run = 0;
+  const load = () => (loading ||= import('./paint_game.js').then((m) => { game = m.create(ctx, { last: () => last }); ctx.paint.game = game; ctx.paint.debug = game.debug; return game; }));
+  const shells = [];   // other players' forms made before the stage was loaded
+  ctx.paint = {
+    TITLE, OPTIONS, game: null, debug: { load: async () => (await load()).debug.load() },   // tests: a round to look at
+    makeVisual(kind) {
+      if (kind === 'fall') return null;
+      const o = new THREE.Group();
+      o.name = `paint:${kind}`;
+      o.userData.tagY = kind === 'truck' ? 2.6 : 2.2;
+      if (kind === 'ride' || kind === 'scoot' || kind === 'truck' || kind === 'wing') o.userData.seat = kind === 'wing' ? [0.2, 0] : kind === 'scoot' ? [0.85, 0.1] : [1.25, 0.4];
+      if (kind === 'scoot') Object.assign(o.userData, { size: [0.35, 0.8] });
+      if (kind === 'truck') Object.assign(o.userData, { size: [1.05, 3], base: [1.85, 0.8] });
+      shells.push([o, kind]);
+      import('./paint_stage.js').then((S) => { for (const [g, k] of shells.splice(0)) S.fillVisual(ctx, g, k); }).catch((e) => ctx.report('paint', e));
+      return o;
+    },
+    start: (o = {}) => begin({ seed: o.seed ?? Math.floor(Math.random() * 2 ** 30), opt: o.opt ?? 0, late: false, party: false }),
+  };
+
+  async function begin(o) {
+    const my = ++run;
+    const stop = () => { run++; if (game?.on) game.stop(); else G.release(); };
+    if (!(await G.claim(TITLE, stop, { allow: [], hands: true, digits: true, timed: true, seen: (id) => game?.seen(id) ?? true }))) return;
+    const slow = setTimeout(() => ui.toast('Filling the Hive', 2400), 700);
+    try {
+      await load();
+      if (my === run) await game.start(o);
+    } catch (e) {
+      ctx.report('paint', e);
+      if (my === run) { stop(); ui.toast('Last Jacket Standing did not load. Refresh the page.', 3600); }
+    } finally { clearTimeout(slow); }
+  }
+  // From the pin: alone, or a round of one that others can join while nobody else is online
+  async function play() {
+    const how = !ctx.party ? true : await ctx.party.ask('paint');
+    if (!how) return;
+    const opt = await ui.choose(TITLE, OPTIONS);
+    if (opt == null) return;
+    if (how === 'open' && !ctx.activity) ctx.party.host('paint', opt, 0);
+    else begin({ seed: Math.floor(Math.random() * 2 ** 30), opt, late: false, party: false });
+  }
+
+  G.register({ id: 'paint', title: TITLE, x: START.x, z: START.z, range: 300, unit: 'outlasted', pin: TITLE, hint: 'On foot on Tech Green, by the Hive sign' });
+  G.party({
+    id: 'paint', title: TITLE, live: true, unit: 'outlasted', options: OPTIONS,
+    start: ({ seed, opts, late }) => begin({ seed, opt: OPTIONS[opts] ? opts : 0, late, party: true }),
+  });
+  ctx.interact.add({
+    id: 'paint:start', pos: new THREE.Vector3(START.x, ctx.heightAt(START.x, START.z), START.z), r: 3, beam: BEAM.game, label: `Board the Hive: ${TITLE}`,
+    when: () => A.mode === 'walk' && !ctx.activity, use: play,
+  });
+  ctx.party?.on('state', (from, n) => { last = n; game?.hear('state', from, n); });   // here: a state that comes while the game loads is kept
+  return { update(dt) { game?.update(dt); ctx.paint.stageTick?.(dt); } };
+}

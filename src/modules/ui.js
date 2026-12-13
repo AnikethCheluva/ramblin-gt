@@ -1708,6 +1708,8 @@ export async function init(ctx) {
   }
 
   // ---------------------------------------------------------------- minimap
+  // Other players for the maps; a game may hide some (ctx.activity.seen: Last Jacket Standing shows only squadmates)
+  const seenPlayers = () => { const all = ctx.multiplayer?.players || [], seen = ctx.activity?.seen; return seen ? all.filter((p) => seen(p.id)) : all; };
   const miniEl = $('.rb-mini'), miniC = miniEl.querySelector('canvas'), miniG = miniC.getContext('2d'), miniR = $('.rb-mini-r');
   const mini = { size: 176, x: NaN, z: NaN, h: NaN, yaw: NaN, r: 140, rr: 0, n: 0 };
   miniEl.addEventListener('click', () => { if (ctx.state === 'play') openMap(); });
@@ -1720,11 +1722,15 @@ export async function init(ctx) {
     }
     const A = ctx.avatar, P = here(), target = A.mode === 'buzz' || A.mode.startsWith('rocket:') ? 420 : A.mode === 'wreck' ? 240 : 140;
     mini.r += (target - mini.r) * 0.06;
-    const others = ctx.multiplayer?.players || [], has = ctx.markers.size > 0 || others.length > 0;
+    const others = seenPlayers(), has = ctx.markers.size > 0 || others.length > 0 || !!ctx.mapOverlay;
     if (Math.abs(P.x - mini.x) < 0.25 && Math.abs(P.z - mini.z) < 0.25 && Math.abs(hdg - mini.h) < 0.003 && Math.abs(A.yaw - mini.yaw) < 0.01
       && Math.abs(mini.r - mini.rr) < 0.5 && !(has && ++mini.n % 6 === 0)) return;
     mini.x = P.x; mini.z = P.z; mini.h = hdg; mini.yaw = A.yaw; mini.rr = mini.r;
     drawMinimap(miniG, art, mini.size, P.x, P.z, hdg, A.yaw, mini.r, ctx.markers, markerColor, others);
+    if (ctx.mapOverlay) {   // a game's own drawing (Last Jacket Standing: its rings), heading up as the minimap
+      const c = mini.size / 2, k = c / mini.r, co = Math.cos(-hdg), si = Math.sin(-hdg);
+      ctx.mapOverlay(miniG, (x, z) => { const dx = (x - P.x) * k, dz = (z - P.z) * k; return [c + co * dx - si * dz, c + si * dx + co * dz]; }, k, true);
+    }
     setText(miniR, `${Math.round(mini.r * 2 / 10) * 10} m`);
   }
 
@@ -1912,6 +1918,7 @@ export async function init(ctx) {
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     lineMap(g, MAP_LINES, LINE_COLORS, s, ox, oz);
     if (ctx.streetcar) loopMap(g, ctx.streetcar.line, PIN.streetcar, s, ox, oz);
+    ctx.mapOverlay?.(g, (x, z) => [(x - ox) * s, (z - oz) * s], s, false);
     const placed = [...(fm.hud || [])];
     const free = (x0, y0, x1, y1) => { for (const r of placed) if (x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]) return false; placed.push([x0, y0, x1, y1]); return true; };
     const text = (x, y, t, f) => { g.font = FONTS[f]; g.lineWidth = 3.5; g.strokeStyle = 'rgba(2,22,42,.92)'; g.strokeText(t, x, y); g.fillStyle = FILL[f]; g.fillText(t, x, y); };
@@ -1940,7 +1947,7 @@ export async function init(ctx) {
     const P = here(), px = (P.x - ox) * s, pz = (P.z - oz) * s;
     free(px - 12, pz - 12, px + 12, pz + 12);
     const you = label(px, pz, 'YOU', 'm', 20), others = [];
-    for (const p of ctx.multiplayer?.players || []) {
+    for (const p of seenPlayers()) {
       const x = (p.x - ox) * s, y = (p.z - oz) * s;
       if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
       others.push([p, x, y]); placed.push([x - 7, y - 7, x + 7, y + 7]);
@@ -2335,7 +2342,7 @@ export async function init(ctx) {
         hdg = l > 0.03 ? Math.atan2(_dir.x, -_dir.z) : ctx.avatar.camYaw;
         miniFrame(); compassFrame(); wpFrame();
         if (scan.on) scanFrame();
-      } else if (overlay === 'map' && (fm.dirty || (ctx.time - fm.at > 0.25 && (ctx.mapPos || ctx.multiplayer?.players.length)))) { fm.dirty = false; fm.at = ctx.time; fmDraw(); }
+      } else if (overlay === 'map' && (fm.dirty || (ctx.time - fm.at > 0.25 && (ctx.mapPos || ctx.mapOverlay || ctx.multiplayer?.players.length)))) { fm.dirty = false; fm.at = ctx.time; fmDraw(); }
     } catch (e) { if (!frameErr) { frameErr = true; ctx.report('ui frame', e); } }
   }
   function update(dt) {

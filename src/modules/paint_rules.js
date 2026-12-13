@@ -275,14 +275,14 @@ export const MAGIC = 7311, HEAD = 12, ROSTER = 8, JACK = 32, LOOT_CHUNK = 12, VE
 export const STATE_LEN = HEAD + ROSTER * 2 + JACK * 4 + LOOT_CHUNK + VEH_CHUNK * 3;   // 192, the server takes 240
 // act: what a jacket does, for drawing it
 export const ACT = { IDLE: 0, FIRE: 1, HEAL: 2, FALL: 3, WING: 4, HIVE: 5, DRIVE: 6, RIDE: 7 };
-/** The round as numbers: W = { round, t, phase, opt, entrants, winner (team, -1), roster [{ code, j }], jackets [{ team, life, act, x, z, yaw, clean, held }],
+/** The round as numbers: W = { round, t, phase, opt, entrants, winner (team, -1), roster [{ code, j }], jackets [{ keeper (roster index, -1 the host), team, life, act, x, z, yaw, clean, held }],
  *  taken (Uint8Array IDS: 1 taken), vehicles [{ x, z, yaw, driver (jacket + 1, 0 none) }] }. k: which chunk of loot and vehicles this time. */
 export function pack(W, k) {
   const n = [MAGIC, W.round & 0x7fff, Math.round(W.t * 10), W.phase, W.opt, W.entrants, W.alive, W.winner + 1, W.roster.length, W.mark & 0x7fff, k % 12, (k * VEH_CHUNK) % VEHICLES];
   for (let i = 0; i < ROSTER; i++) { const r = W.roster[i]; n.push(r ? r.code : 0, r ? r.j * 64 + (r.place & 63) : 0); }
   for (const j of W.jackets) {
     const yaw8 = ((Math.round(j.yaw / (2 * Math.PI) * 256) % 256) + 256) % 256;
-    n.push(j.team * 64 + j.life * 16 + j.act, Math.round(j.x * 4), Math.round(j.z * 4), yaw8 + 256 * clamp(Math.round(j.clean / 100 * 15), 0, 15) + 4096 * (j.held & 7));
+    n.push(((j.keeper ?? -1) + 1) * 2048 + j.team * 64 + j.life * 16 + j.act, Math.round(j.x * 4), Math.round(j.z * 4), yaw8 + 256 * clamp(Math.round(j.clean / 100 * 15), 0, 15) + 4096 * (j.held & 7));
   }
   const c = k % 12;
   for (let i = 0; i < LOOT_CHUNK; i++) {
@@ -301,7 +301,7 @@ export function check(n) {
   for (let i = 0; i < ROSTER; i++) { const c = n[HEAD + i * 2], f = n[HEAD + i * 2 + 1]; if (c < 0 || c > 32767 || f < 0 || f >= JACK * 64) return false; }
   for (let i = 0; i < JACK; i++) {
     const o = HEAD + ROSTER * 2 + i * 4, a = n[o];
-    if (a < 0 || a >= 32 * 64 || ((a >> 4) & 3) > 2 || Math.abs(n[o + 1]) > 20000 || Math.abs(n[o + 2]) > 20000 || n[o + 3] < 0 || n[o + 3] > 32767) return false;
+    if (a < 0 || a >= (ROSTER + 1) * 2048 || ((a >> 4) & 3) > 2 || Math.abs(n[o + 1]) > 20000 || Math.abs(n[o + 2]) > 20000 || n[o + 3] < 0 || n[o + 3] > 32767) return false;
   }
   const lo = HEAD + ROSTER * 2 + JACK * 4;
   for (let i = 0; i < LOOT_CHUNK; i++) if (n[lo + i] < 0 || n[lo + i] > 32767) return false;
@@ -315,7 +315,7 @@ export function unpack(n, W) {
   for (let i = 0; i < n[8]; i++) { const c = n[HEAD + i * 2], f = n[HEAD + i * 2 + 1]; W.roster.push({ code: c, j: f >> 6, place: f & 63 }); }
   for (let i = 0; i < JACK; i++) {
     const o = HEAD + ROSTER * 2 + i * 4, a = n[o], j = W.jackets[i] || (W.jackets[i] = {});
-    j.team = a >> 6; j.life = (a >> 4) & 3; j.act = a & 15; j.x = n[o + 1] / 4; j.z = n[o + 2] / 4;
+    j.keeper = (a >> 11) - 1; j.team = (a >> 6) & 31; j.life = (a >> 4) & 3; j.act = a & 15; j.x = n[o + 1] / 4; j.z = n[o + 2] / 4;
     j.yaw = (n[o + 3] & 255) / 256 * 2 * Math.PI; j.clean = ((n[o + 3] >> 8) & 15) / 15 * 100; j.held = n[o + 3] >> 12;
   }
   const lo = HEAD + ROSTER * 2 + JACK * 4, c = n[10];
@@ -327,11 +327,11 @@ export function unpack(n, W) {
   return W;
 }
 /** A 'shot' [by, item, x*10, y*10, z*10, yawMrad, pitchMrad, n, gapMs, dyaw, dpitch, seed] as balls { x, y, z, vx, vy, vz, at (s after the first) }. */
-export function shotBalls(m, out = []) {
+export function shotBalls(m, out = [], aim = 1) {   // aim: the spread's share (aiming down the sights: the marker's aimed spread)
   const [, item, x, y, z, yaw, pitch, n, gap, dyaw, dpitch, seed] = m, M = MARKERS[kindOf(item)];
   out.length = 0;
   if (!M) return out;
-  const r = rng(seed), pellets = M.pellets || 1, spread = (M.spread[0] * TIER_SPREAD[tierOf(item)]) * Math.PI / 180;
+  const r = rng(seed), pellets = M.pellets || 1, spread = (M.spread[0] * TIER_SPREAD[tierOf(item)]) * aim * Math.PI / 180;
   for (let i = 0; i < n; i++) {
     const k = n > 1 ? i / (n - 1) : 0, yw = (yaw + dyaw * k) / 1000, pt = (pitch + dpitch * k) / 1000;
     for (let p = 0; p < pellets; p++) {
@@ -344,3 +344,22 @@ export function shotBalls(m, out = []) {
 }
 /** A message's numbers: all finite, as many as wanted, each within its [lo, hi]. */
 export const fits = (n, ranges) => Array.isArray(n) && n.length === ranges.length && n.every((v, i) => Number.isFinite(v) && v >= ranges[i][0] && v <= ranges[i][1]);
+
+// ---------------------------------------------------------------- sending
+/** A browser's own purse under the server's (server/party.js: 45 a second, 90 saved up): 40 a second, 60 saved. A message costs
+ *  1 + recipients * numbers / 25. Knock-outs and hits (pri 2+) go while there is enough for them; shots and takes (1) keep 3 times
+ *  their cost in hand, and vit and bot reports (0) 6 times, so they wait a frame rather than crowd out what matters. */
+export function governor(rate = 40, burst = 60) {
+  let left = burst, t = null;
+  return {
+    take(cost, pri, now) {   // now: seconds
+      if (t !== null) left = Math.min(burst, left + (now - t) * rate);
+      t = now;
+      if (left < cost * (pri >= 2 ? 1 : pri ? 3 : 6)) return false;
+      left -= cost;
+      return true;
+    },
+    get left() { return left; },
+  };
+}
+export const msgCost = (recipients, numbers) => 1 + (recipients * numbers) / 25;
