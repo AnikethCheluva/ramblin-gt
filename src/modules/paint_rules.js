@@ -128,7 +128,7 @@ export function zoneAt(R, t, o = {}) {
 }
 export const inBounds = (x, z) => x >= BOUNDS[0] && x <= BOUNDS[2] && z >= BOUNDS[1] && z <= BOUNDS[3];
 /** Clean a second taken at (x, z), 0 on dry ground. */
-export const sprayAt = (Z, x, z) => (!inBounds(x, z) || (x - Z.x) ** 2 + (z - Z.z) ** 2 > Z.r * Z.r ? Z.dps : 0);
+export const sprayAt = (Z, x, z) => (!inBounds(x, z) || Z.r <= 0 || (x - Z.x) ** 2 + (z - Z.z) ** 2 > Z.r * Z.r ? Z.dps : 0);
 
 // ---------------------------------------------------------------- the Hive's line
 function rectDist(rc, x, z) { const dx = Math.max(rc[0] - x, 0, x - rc[2]), dz = Math.max(rc[1] - z, 0, z - rc[3]); return Math.sqrt(dx * dx + dz * dz); }
