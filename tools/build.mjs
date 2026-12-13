@@ -47,7 +47,9 @@ const packer = { name: 'packs', setup(b) {
   b.onLoad({ filter: /\.js$/, namespace: 'file' }, (a) => {
     const file = path.relative(root, a.path);
     if (!file.startsWith('src/')) return null;
-    const text = fs.readFileSync(a.path, 'utf8');
+    let text = fs.readFileSync(a.path, 'utf8');
+    // The stylesheet's comments and indents are for people (3 KB of the boot, gzipped): the page gets it without them.
+    if (file === 'src/ui/style.js') { const i = text.indexOf('String.raw`'); text = text.slice(0, i) + text.slice(i).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\n\s*/g, '\n').replace(/([;:,]) +/g, '$1'); }
     const contents = text.replace(/\bimport\('(\.[^']+)'\)/g, (_, p) => {
       const f = path.relative(root, path.resolve(path.dirname(a.path), p)), i = packs.findIndex((k) => k.includes(f));
       return i >= 0 && LISTS.includes(file) ? `import('pack:${i}').then((m) => m.${name(f)})` : `import('pack:${f}').catch(rbGone)`;   // rbGone: index.html
