@@ -881,7 +881,7 @@ void lamp(float mk, vec3 c, bool on, inout vec3 A, inout vec3 E, float K) {
   const CELL = ctx.shelf ? 512 : REG ? 4096 : 1600;   // (the few signals west of -CELL go with their neighbours)
   const group = new THREE.Group();
   let tris = 0;
-  function place(geo) {
+  function* place(geo) {
     const idx = geo.index.array, pos = geo.attributes.position.array, cells = new Map();
     for (let t = 0; t < idx.length; t += 3) {
       const v = idx[t] * 3, k = Math.max(ctx.shelf ? -99 : -1, Math.floor(pos[v] / CELL)) * 4096 + Math.floor(pos[v + 2] / CELL);
@@ -890,6 +890,7 @@ void lamp(float mk, vec3 c, bool on, inout vec3 A, inout vec3 E, float K) {
       c.push(idx[t], idx[t + 1], idx[t + 2]);
     }
     for (const I of cells.values()) {
+      yield;
       const g = new THREE.BufferGeometry();
       const own = ctx.shelf && [...new Set(I)], at = own && new Map(own.map((v, i) => [v, i]));
       for (const [n, a] of Object.entries(geo.attributes)) {
@@ -914,7 +915,7 @@ void lamp(float mk, vec3 c, bool on, inout vec3 A, inout vec3 E, float K) {
     }
     tris = idx.length / 3;
   }
-  place(await steps(build()));   // whole at every quality; `Simple` does not draw the far ones (cells.js)
+  await steps(place(await steps(build())));   // whole at every quality; `Simple` does not draw the far ones (cells.js)
   await rest();
   ctx.addLayer('signals', group);
   for (const p of poles) ctx.collide.addCircle(p.x, p.z, p.kind === 'post' ? 0.1 : 0.22, { top: p.y + (p.top || p.h), bottom: p.y - 1, id: 'signals', walkable: false }, 8);

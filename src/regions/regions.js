@@ -84,7 +84,7 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
   let t0 = performance.now(), hurry = false, share = BUDGET;   // share: ms now; a quarter of long frames, or a slow machine would never finish
   const due = () => performance.now() - t0 > (hurry ? 40 : share);
   const rest = () => new Promise((r) => {   // the next frame; a hidden tab has none
-    const go = () => { const t = performance.now(); share = Math.max(BUDGET, (t - t0) / 4); t0 = t; r(); };
+    const go = () => { const t = performance.now(); share = Math.min(4 * BUDGET, Math.max(BUDGET, (t - t0) / 4)); t0 = t; r(); };   // (never more: one long frame would make the next long too)
     const id = setTimeout(() => { cancelAnimationFrame(f); go(); }, hurry ? 0 : 200), f = requestAnimationFrame(() => { clearTimeout(id); go(); });
   });
 
