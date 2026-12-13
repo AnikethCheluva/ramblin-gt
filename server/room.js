@@ -110,6 +110,7 @@ export class CampusRoom extends Room {
       everyone: (type, message) => this.broadcast(type, message),
       active: (id, now) => now - (this.players.get(id)?.lastUpdate || 0) < 4000,   // a running game sends a pose at least every 2 s
       browserOf: (id) => this.players.get(id)?.browser || id,
+      here: (id) => this.players.has(id) && !!this.clients.getById(id),
     });
     this.onMessage('party', (client, message) => { if (this.players.has(client.sessionId)) this.parties.op(client.sessionId, message); });
     this.onMessage('pm', (client, message) => this.parties.relay(client.sessionId, message));
@@ -239,7 +240,7 @@ export class CampusRoom extends Room {
   }
 
   time() {
-    return { hour: hourAt(Date.now() - this.epoch), rate: DAY.rate };
+    return { hour: hourAt(Date.now() - this.epoch), rate: DAY.rate, i: 1 };   // i: invitations to one player work here (party.js)
   }
 
   // Of several in a row the last one: at once, or with the next round of the clock.

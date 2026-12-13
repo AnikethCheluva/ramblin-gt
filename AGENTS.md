@@ -362,9 +362,11 @@ Shared named things. The owner sets them; readers must cope with them missing.
   the strips that cover their bent-down edges follow from `CUTS` in `src/marta/cuts.js` (a boot module: `core/data.js` grades by it).
 - Chat and names pass `server/moderation.js`. Keep it mild: strong swearing becomes stars, slurs are refused.
 - Save keys in use: look, hour, graphics, graphicsFails, quality (the preset for the next run only, after the graphics were lost), settings, hotbar, pin, log, pos, guide, hints, games, dining, traditions, rockets,
-  teamVehicles, welcome.
+  teamVehicles, welcome, news.
 - `ctx.welcome` (welcome.js): the five pages for a new player. `open()` shows them, `due` says that Play will. They read their
   keys from `input.KEYMAP` and from the Controls sheet (`ctx.ui.controls`): change a key there and the pages follow.
+  The same box shows the update card "What is new" (src/modules/news.js, pictures in assets/news): once per browser, after Play,
+  until save 'news' equals welcome.js `NEWS`. For the next update: new pages and pictures, and a new `NEWS`.
 - `ctx.wreck` (wreck.js): `{ object, pos, yaw, speed, occupied, park(pos, yaw) }`.
 - `ctx.buzz` (buzz.js): `{ active, carry(object3d), drop() -> object3d | null, carrying }`. `carry` reparents the
   object under Buzz (it dangles below); `drop` hands it back, detached.

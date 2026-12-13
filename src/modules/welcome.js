@@ -3,10 +3,14 @@
 // behind them and the connection is made meanwhile. "How to play" on the title and in the pause menu brings them back.
 // Keys come from input.KEYMAP and from the Controls sheet (ctx.ui.controls), so a new key is right here by itself.
 // Save 'welcome': false while they are open for the first time, true once finished or skipped.
+// The same box shows the update card, "What is new" (news.js, loaded when it opens): once per browser for each NEWS, right after
+// Play (after the welcome pages for a new player), and from its row by How to play. Save 'news' = NEWS once it has been shut.
+export const NEWS = '2026-12-dec';
 const STARTS = ['play', 'inside', 'snap', 'cam', 'spawn'];   // addresses that say where to start
 
 // A new player: nobody who has played before these pages existed ('pos' and 'log' are written in the first seconds).
 export const isNew = (save, params) => !STARTS.some((k) => params.has(k)) && (save('welcome', null) ?? !!(save('pos', null) || save('log', null))) === false;
+export const seesNews = (save, params) => !STARTS.some((k) => params.has(k)) && save('news', null) !== NEWS;
 
 const CSS = `
 dialog.rb-wl { position: fixed; inset: 0; margin: auto; padding: 0; border: 0; background: none; color: #fff; overflow: visible; pointer-events: auto; zoom: var(--ui);
@@ -55,11 +59,19 @@ dialog.rb-wl { position: fixed; inset: 0; margin: auto; padding: 0; border: 0; b
 .rb-wl ol li { display: contents; } .rb-wl ol li > div { white-space: nowrap; display: flex; align-items: center; gap: 8px; }
 .rb-wl ol .rb-btn { min-height: 38px; padding: 0 12px; font-size: 13px; letter-spacing: .04em; text-transform: none; color: #fff; background-color: #01203d; } .rb-wl ol .rb-btn-p { color: #001c36; }
 .rb-wl ol .rb-btn:hover { background-color: #01203d; }
+.rb-wl.news .rb-wl-pic { height: auto; aspect-ratio: 16 / 9; zoom: 1; } .rb-wl-pic img { width: 100%; height: 100%; object-fit: cover; } .rb-wl [data-wl="pin"] { max-width: 100%; white-space: normal; }
 .rb-wl-dots { display: flex; gap: 7px; } .rb-wl-dots i { width: 11px; height: 12.7px; clip-path: var(--rb-hexclip); background: rgba(255,255,255,.28); } .rb-wl-dots i.on { background: var(--rb-buzz); }
-@media (max-height: 760px) {   /* the title's last four rows in pairs: room for this one */
+@media (max-height: 760px) {   /* the title's rows from Customize on in pairs: room for these */
   .rb-title .rb-menu { grid-template-columns: 1.12fr 1fr; }
-  .rb-title .rb-mi:is([data-act="howto"], [data-act="controls"], [data-act="credits"], a) { grid-column: auto; gap: 12px; padding: 4px 4px 4px 16px; font-size: 14px; letter-spacing: .08em; white-space: nowrap; }
-  .rb-title .rb-mi:is([data-act="controls"], a) { padding-left: 8px; }
+  .rb-title .rb-mi:is([data-act="customize"], [data-act="settings"], [data-act="howto"], [data-act="news"], [data-act="controls"], [data-act="credits"], a) { grid-column: auto; gap: 12px; padding: 4px 4px 4px 16px; font-size: 14px; letter-spacing: .08em; white-space: nowrap; }
+  .rb-title .rb-mi:is([data-act="settings"], [data-act="news"], [data-act="credits"]) { padding-left: 8px; }
+}
+@media (max-height: 760px) and (orientation: portrait) { .rb-title .rb-mi:not(.go) { min-height: 40px; } }   /* one row in a column more than before */
+@media (max-height: 760px) and (min-height: 481px) and (orientation: landscape) {   /* the update card on a low screen: the picture beside the words */
+  dialog.rb-wl.news { width: min(800px, calc((100vw - 24px) / var(--ui))); }
+  .rb-wl.news .rb-wl-pages { padding-top: 6px; }
+  .rb-wl.news section { position: relative; min-height: 200px; padding-left: calc(46% + 18px); }
+  .rb-wl.news .rb-wl-pic { position: absolute; left: 0; top: 0; width: 46%; } .rb-wl.news h2 { margin-top: 0; }
 }
 @media (max-height: 360px) and (orientation: landscape) {   /* a phone on its side with the browser's bars */
   .rb-t-main > .rb-k { display: none; } .rb-title .rb-wordmark { font-size: 38px; } .rb-title .rb-menu .rb-mi { min-height: 38px; }
@@ -71,6 +83,7 @@ dialog.rb-wl { position: fixed; inset: 0; margin: auto; padding: 0; border: 0; b
   .rb-wl-pages { padding: 0 14px; } .rb-wl-end { padding-left: 16px; padding-right: 12px; }
   .rb-wl .rb-wl-me { flex-direction: column; } .rb-wl-me .rb-text { flex: none; }
   .rb-wl-pic > div.rb-wl-move { gap: 22px; } .rb-wl-bar { --slot: 42px; }
+  .rb-wl.news .rb-wl-dots { gap: 4px; } .rb-wl.news .rb-wl-dots i { width: 9px; height: 10.4px; }   /* seven pages: room for Start playing */
 }
 @media (max-width: 380px) {
   .rb-wl-end { gap: 8px; } .rb-wl-dots { gap: 5px; } .rb-wl-end .rb-btn { padding: 8px 10px; letter-spacing: .06em; } .rb-wl h2 { font-size: 20px; }
@@ -79,11 +92,12 @@ dialog.rb-wl { position: fixed; inset: 0; margin: auto; padding: 0; border: 0; b
   dialog.rb-wl { width: min(800px, calc(100vw - 24px - var(--sal) - var(--sar))); }
   .rb-wl-end { padding: 6px 10px 6px 16px; }
   .rb-wl-end:first-child { position: absolute; left: 102px; bottom: 0; } .rb-wl-end .rb-k { display: none; }   /* Skip goes down beside the dots */
+  .rb-wl.news .rb-wl-end:first-child { left: 142px; }
   .rb-wl-pages { padding-top: 14px; }
   .rb-wl section { position: relative; min-height: 200px; padding-left: calc(46% + 18px); }
-  .rb-wl-pic { position: absolute; left: 0; top: 0; bottom: 0; width: 46%; height: auto; zoom: 1; }
+  .rb-wl-pic { position: absolute; left: 0; top: 0; bottom: 0; width: 46%; height: auto; zoom: 1; } .rb-wl.news .rb-wl-pic { aspect-ratio: auto; }
   .rb-wl h2 { margin: 2px 0 8px; font-size: 20px; } .rb-wl p { font-size: 14px; }
-  .rb-t-sub { margin-bottom: 8px; } .rb-title .rb-menu { padding: 6px 0 2px; } .rb-title [data-act="play"] { min-height: 44px; margin-bottom: 0; }
+  .rb-t-sub { margin-bottom: 8px; } .rb-title .rb-menu { padding: 6px 0 2px; } .rb-title [data-act="play"] { min-height: 44px; margin-bottom: 0; } .rb-title .rb-mi:not(.go) { min-height: 36px; }
   .rb-wl .rb-wl-me { flex-direction: column; } .rb-wl-me .rb-text { flex: none; }
   .rb-wl-pic > div.rb-wl-move { gap: 22px; } .rb-wl-bar { --slot: 44px; }
 }
@@ -103,6 +117,8 @@ export async function init(ctx) {
   if (!root || !window.HTMLDialogElement) return;   // Safari before 15.4: the field guide is still there
   const { input } = ctx, tone = (f, f1) => ctx.audio.tone({ type: 'triangle', f, f1, dur: 0.1, gain: 0.045 });
   let due = isNew(ctx.save.get, ctx.params), at = 0, from = null;   // from: the state they were opened in, null while closed
+  let fresh = seesNews(ctx.save.get, ctx.params), kind = 'howto', N = null, loading = null, wait = false;   // fresh: the update card is due; N: news.js; wait: it opens soon
+  const news = () => (loading ||= import('./news.js').then((m) => { N = m; }, () => { loading = null; }));
 
   // ---------------------------------------------------------------- what is on the pages
   const cap = (t) => `<span class="rb-cap">${t}</span>`;
@@ -145,12 +161,13 @@ export async function init(ctx) {
   const dlg = document.createElement('dialog'), $ = (s) => dlg.querySelector(s);
   dlg.className = 'rb-wl';
   root.appendChild(dlg);
-  for (const b of root.querySelectorAll('.rb-mi[data-act="controls"]')) b.insertAdjacentHTML('beforebegin', '<button class="rb-mi" data-act="howto"><span class="rb-mi-i"></span>How to play</button>');
+  for (const b of root.querySelectorAll('.rb-mi[data-act="controls"]')) b.insertAdjacentHTML('beforebegin', '<button class="rb-mi" data-act="howto"><span class="rb-mi-i"></span>How to play</button><button class="rb-mi" data-act="news"><span class="rb-mi-i"></span>What is new</button>');
 
   function build() {
-    const P = pages();
-    dlg.innerHTML = `<div class="rb-panel rb-wl-box"><div class="rb-wl-end"><div class="rb-k"><i class="rb-hexi"></i>How to play</div><button type="button" class="rb-btn" data-wl="skip">${from === 'play' ? 'Skip' : 'Close'}</button></div>
-      <div class="rb-wl-pages">${P.map(([title, pic, extra, ...lines], i) => `<section aria-labelledby="rb-wl-${i}"><div class="rb-wl-pic" aria-hidden="true" inert>${pic}</div><h2 class="rb-h2" id="rb-wl-${i}" tabindex="-1">${title}</h2>${extra}${lines.filter(Boolean).map((l) => `<p>${l}</p>`).join('')}</section>`).join('')}</div>
+    const news = kind === 'news', P = news ? N.pages(root.classList.contains('rb-touchui') ? 'tap the gold button' : `press ${key('interact')}`) : pages();
+    dlg.classList.toggle('news', news);
+    dlg.innerHTML = `<div class="rb-panel rb-wl-box"><div class="rb-wl-end"><div class="rb-k"><i class="rb-hexi"></i>${news ? 'What is new' : 'How to play'}</div><button type="button" class="rb-btn" data-wl="skip">${from === 'play' ? 'Skip' : 'Close'}</button></div>
+      <div class="rb-wl-pages">${P.map(([title, pic, extra, ...lines], i) => `<section aria-labelledby="rb-wl-${i}"><div class="rb-wl-pic"${news ? '' : ' aria-hidden="true" inert'}>${pic}</div><h2 class="rb-h2" id="rb-wl-${i}" tabindex="-1">${title}</h2>${extra}${lines.filter(Boolean).map((l) => `<p>${l}</p>`).join('')}</section>`).join('')}</div>
       <div class="rb-wl-end"><div class="rb-wl-dots" role="img">${'<i></i>'.repeat(P.length)}</div><button type="button" class="rb-btn" data-wl="back">Back</button><button type="button" class="rb-btn rb-btn-p" data-wl="next"></button></div></div>`;
     const nm = $('input'), mp = ctx.multiplayer;
     if (nm) {   // the same name as in Customize and Settings
@@ -167,39 +184,42 @@ export async function init(ctx) {
     $('.rb-wl-dots').setAttribute('aria-label', `Page ${at + 1} of ${all.length}`);
     $('[data-wl="back"]').style.visibility = at ? '' : 'hidden';
     $('[data-wl="next"]').textContent = !last ? 'Next' : from === 'play' ? 'Start playing' : 'Done';
-    $('.rb-wl-tag').textContent = ctx.multiplayer?.name || 'You';
-    $('.rb-wl-fig').innerHTML = figure(ctx.avatar.look || {});
+    if (kind === 'howto') { $('.rb-wl-tag').textContent = ctx.multiplayer?.name || 'You'; $('.rb-wl-fig').innerHTML = figure(ctx.avatar.look || {}); }
     $('.rb-wl-pages').scrollTop = 0;
     all[at].querySelector('h2').focus({ preventScroll: true });
   }
-  function open() {
+  function open(k = 'howto', was = ctx.state) {   // news: once news.js is loaded
     if (from) return;
-    from = ctx.state; at = 0;
+    from = was; at = 0; kind = k;
     root.dataset.overlay = 'welcome';   // no pause menu behind
-    if (from === 'play') { ctx.save.set('welcome', false); ctx.setState('pause'); } else tone(520, 820);
+    if (from !== 'play') tone(520, 820); else if (k === 'howto') ctx.save.set('welcome', false);
+    if (ctx.state === 'play') ctx.setState('pause');
     dlg.classList.toggle('late', !!root.querySelector('.rb-wipe'));
     build(); dlg.showModal(); show();
   }
   function shut() {
+    if (kind === 'news') { fresh = false; ctx.save.set('news', NEWS); }
     from = null; due = false;
     if (dlg.contains(document.activeElement)) document.activeElement.blur();   // a name still being typed
     delete root.dataset.overlay;   // first: the focus goes back to the menu row they were opened from
     dlg.close(); dlg.textContent = '';
   }
   function close(read) {
-    const was = from;
+    const was = from, howto = kind === 'howto';
     if (!was) return;
     shut();
-    ctx.save.set('welcome', true);
-    if (read) ctx.emit('welcome:read');
+    if (howto) ctx.save.set('welcome', true);
+    if (read && howto) ctx.emit('welcome:read');
     tone(read ? 660 : 740, read ? 990 : 440);
-    if (was === 'play') { ctx.setState('play'); input.requestLock(); }
+    if (was !== 'play') return;
+    if (howto && fresh && N && !ctx.activity) return open('news', 'play');   // a new player: the update card next
+    ctx.setState('play'); input.requestLock(); ctx.canvas.focus({ preventScroll: true });
   }
   const nameLine = (text) => { const p = $('.rb-wl-me + p'); p.textContent = text; p.classList.toggle('bad', text !== NAME_LINE); };
   // A toast would run out unseen under the pages: it waits for the game. A refused name shows at the name.
-  const held = [];
+  const held = [], flush = () => { for (const t of held.splice(0).slice(-3)) ctx.ui.toast(...t); };
   function hold(text, ms) {
-    if (!from && !(due && ctx.state === 'play')) return false;
+    if (!from && !((due || wait) && ctx.state === 'play')) return false;
     if (from && at < 2 && /old name/.test(text) && $('input')) { nameLine(text); if (at) go(-1); } else held.push([text, ms]);
     return true;
   }
@@ -210,9 +230,13 @@ export async function init(ctx) {
     at += d; tone(1480, 1480); show();
   }
 
-  dlg.addEventListener('click', (e) => { const a = e.target.closest('[data-wl]')?.dataset.wl; if (a === 'skip') close(false); else if (a) go(a === 'next' ? 1 : -1); });
+  dlg.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-wl]'), a = b?.dataset.wl, was = from;
+    if (a === 'pin') { ctx.ui.pin({ x: +b.dataset.x, z: +b.dataset.z, label: b.dataset.l }); close(true); if (was === 'pause') { ctx.setState('play'); input.requestLock(); } }
+    else if (a === 'skip') close(false); else if (a) go(a === 'next' ? 1 : -1);
+  });
   dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(false); });   // Android's back
-  root.addEventListener('click', (e) => { if (e.target.closest('[data-act="howto"]')) open(); });
+  root.addEventListener('click', (e) => { if (e.target.closest('[data-act="howto"]')) open(); else if (e.target.closest('[data-act="news"]')) news().then(() => N && open('news')); });
   addEventListener('keydown', (e) => {   // first of all listeners: neither the game nor its menus hear a key meanwhile
     if (!dlg.open) return;
     e.stopPropagation();
@@ -224,12 +248,17 @@ export async function init(ctx) {
     else if (enter && !e.isComposing && t.tagName !== 'BUTTON') { e.preventDefault(); go(1); }
   }, true);
   ctx.on('state', ({ from: was, to }) => {
+    if (to === 'title' && fresh) news();   // after the boot: the update card is loaded by Play (without it by then, it waits for the next Play)
     if (was === 'title' && to === 'play' && due) queueMicrotask(() => { if (ctx.state === 'play') open(); });   // when everybody has heard of 'play'
+    else if (was === 'title' && to === 'play' && fresh && N) {   // the update card now (after the welcome pages: close() opens it)
+      wait = true;
+      queueMicrotask(() => { wait = false; if (ctx.state === 'play' && !from && !ctx.activity) open('news'); else { flush(); if (ctx.state === 'play') input.requestLock(); } });
+    }
     if (to === 'play' && from) { shut(); ctx.canvas.focus({ preventScroll: true }); }   // a party's round starts under them
-    if (to === 'play') for (const t of held.splice(0).slice(-3)) ctx.ui.toast(...t);
+    if (to === 'play') flush();
     if (!from) return;
     if (to === 'editor') { dlg.close(); root.querySelector('.rb-ed-body button')?.focus({ preventScroll: true }); }   // Change your look, and back
     else if (was === 'editor') { root.dataset.overlay = 'welcome'; dlg.classList.remove('late'); dlg.showModal(); show(); }
   });
-  ctx.welcome = { get due() { return due; }, open, hold };
+  ctx.welcome = { get due() { return due || (fresh && !!N); }, open, hold };
 }
