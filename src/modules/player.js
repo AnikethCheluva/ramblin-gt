@@ -539,8 +539,7 @@ bool chOn(float code, vec4 s0, float s4) {
 
   // ---------------------------------------------- the player
   const player = make(A.look || DEFAULT_LOOK);
-  A.object = player.object;
-  scene.add(player.object);
+  scene.add(A.object = (A.body = player).object);   // A.body: the student (paint_stage.js poses its arms)
   A.LOOK_OPTIONS = LOOK_OPTIONS;
   A.look = player.look;
   A.applyLook = (look) => { const l = player.setLook(look); A.look = l; ctx.save.set('look', l); ctx.emit('player:look', l); return l; };

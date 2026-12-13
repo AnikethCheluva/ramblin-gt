@@ -8,7 +8,7 @@
 import * as R from './paint_rules.js';
 import * as B from './paint_bots.js';
 import { BENCH, SCOOT, TRUCK } from './paint_spots.js';
-import { stage, PART } from './paint_stage.js';
+import { stage, PART, GLOW, WING_UP } from './paint_stage.js';
 import { createHud, esc } from './paint_hud.js';
 import { createKept } from './paint_kept.js';
 
@@ -17,14 +17,19 @@ const NAMES = ['Riley', 'Sam', 'Jordan', 'Casey', 'Avery', 'Quinn', 'Rowan', 'Em
   'Kai', 'Logan', 'Micah', 'Nico', 'Oakley', 'Peyton', 'Remy', 'Sage', 'Tatum', 'Wren', 'Ash', 'Blair', 'Cody', 'Drew', 'Ellis', 'Finley'];
 const CAM = { foot: { dist: 3.4, height: 1.6, fov: 62, shoulder: 0.7, follow: false }, aim: { dist: 2.2, height: 1.55, fov: 48, shoulder: 0.75, follow: false },
   scope: { dist: 0.4, height: 1.62, fov: 14, shoulder: 0.2, follow: false }, air: { dist: 7, height: 2, fov: 62, shoulder: 0, follow: false },
+  wing: { dist: 9, height: 2.6, fov: 64, shoulder: 0, follow: true },
   hive: { dist: 120, height: 28, fov: 62, shoulder: 0, follow: false }, car: { dist: 7.5, height: 2.4, fov: 62, shoulder: 0, follow: true }, out: { dist: 5, height: 2, fov: 62, shoulder: 0.4, follow: false } };
 const SEATS = { scoot: [[0, 0.25, 0.05]], truck: [[0.45, 0, -0.2], [-0.45, 0, -0.2], [0.45, 0.9, 1.3], [-0.45, 0.9, 1.3]] };   // [x, y over the floor, z] from the middle
 const NEAR = 180;   // m: messages go to members this near
 const REACH = 320;   // m: the furthest a ball flies (the Theodolite's, 4 s), with room for a late drawn place: hits from further are forged
+// loot that is not a marker: [its shape, its colour, scale] by kind (markers: the marker shape in their tier's colour)
+const LOOK = { 5: [PART.AMMO, '#9B6BFF', 1.2], 6: [PART.AMMO, '#FF9A4A', 1.2], 7: [PART.AMMO, '#4CD3E0', 1.2], 8: [PART.HEAL, '#4CC46A', 1.1], 9: [PART.HEAL, '#4CC46A', 1.45],
+  10: [PART.COAT, '#EAAA00', 1.2], 11: [PART.COAT, '#F2F2EE', 1.3], 12: [PART.BALLOON, '#FF5DA2', 1.1], 13: [PART.FLAG, '#2EC4B6', 1.3] };
+const CHEST_HEX = '#EAAA00', LAND_HEX = '#5BE7FF';   // chests; where I land from the air
 const fmtT = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
 
-export function create(ctx, { last }) {
+export function create(ctx, { last, home }) {
   const { THREE, ui, games: G, avatar: A, input, collide: col } = ctx;
   const S = stage(ctx), hud = createHud(ctx), lean = ctx.lean || 0;
   const FAST = ctx.params?.has?.('paintfast') && /^(localhost|127\.|\[::1\])/.test(location.hostname) ? 4 : 1;
@@ -34,6 +39,7 @@ export function create(ctx, { last }) {
   const ground = (x, z, y = 9999) => col.groundAt(x, z, Math.min(y, ctx.heightAt(x, z) + 60), 0.5);
   let O = null;   // the round
   ctx.paint.stageTick = () => S.flush();
+  addEventListener('keydown', (e) => { if (O?.on && e.code === 'Tab' && ctx.state === 'play') e.preventDefault(); }, true);   // Tab is the pouch: the page's focus stays
 
   // ---------------------------------------------------------------- the round
   function newRound({ seed, opt, late, party: inParty }) {
@@ -172,7 +178,8 @@ export function create(ctx, { last }) {
   }
   function dropped(first, x, z, codes) {
     codes.forEach((c, k) => {
-      if (!c) return;
+      const j = R.kindOf(c);
+      if (!(R.isMarker(j) || R.isAmmo(j) || R.isPouch(j))) return;   // 0 or a kind that does not exist (a forged code): nothing
       const id = R.ID_FREE + ((first - R.ID_FREE + k) % (R.IDS - R.ID_FREE));
       O.W.taken[id] = 0;
       O.items.set(id, { code: c, x: x + Math.cos(k * 1.9) * 0.9, z: z + Math.sin(k * 1.9) * 0.9 });
@@ -207,7 +214,7 @@ export function create(ctx, { last }) {
 
   // ---------------------------------------------------------------- damage to me
   function hurtMe(dmg, by, item, head, from) {
-    if (O.life === 2 || dmg <= 0 || O.mode === 'hive') return;
+    if (O.life === 2 || dmg <= 0 || O.mode === 'hive' || O.frozen) return;
     if (O.life === 1) { O.grit -= dmg / 10; return; }
     const r = R.hurt(O, dmg * (O.mode === 'car' && O.seat?.k === 'truck' && O.seat.s < 2 ? 0.6 : 1));
     O.lastHurt = O.t;
@@ -233,7 +240,7 @@ export function create(ctx, { last }) {
   function mineKnocked(by, item) {
     const J = O.W.jackets[O.me];
     O.life = J.life; O.reload = null; O.use = null;
-    if (O.life === 1) { O.grit = R.GRIT; O.clean = 0; if (O.mode === 'car') leaveVehicle(); ui.banner('SPLATTED', 'Crawl to cover. A squadmate can rinse you.', 2600); return; }
+    if (O.life === 1) { O.grit = R.GRIT; O.clean = 0; if (O.mode === 'car') leaveVehicle(); O.slide = slideTo(); ui.banner('SPLATTED', 'Crawl to cover. A squadmate can rinse you.', 2600); return; }
     O.outBy = by >= 0 ? `${nameOf(by)}${isHuman(by) ? '' : ' (bot)'}${item ? ` · ${R.itemName(item)}` : ''}` : 'the Overspray';
     O.outAt = O.t;
     if (O.mode === 'car') leaveVehicle();
@@ -241,6 +248,18 @@ export function create(ctx, { last }) {
     O.slots = [null, null]; O.pouch = [];
     toMode('out');
     G.sfx.beep(220, 0.5);
+  }
+  // splatted on a roof or a high floor, where squadmates on foot (bots cannot climb) never come: I slide down to the nearest open
+  // ground, a spot with room round it that no building covers, and the rinse is the same for everyone
+  const open = (x, z) => R.inBounds(x, z) && [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]].every(([dx, dz]) => !col.shapesAt(x + dx, z + dz).some((q) => q.top > ctx.heightAt(x + dx, z + dz) + 0.6));
+  function slideTo() {
+    const x0 = A.pos.x, z0 = A.pos.z;
+    if (O.mode !== 'foot' || A.pos.y - ctx.heightAt(x0, z0) < 2.5) return null;
+    for (let r = 2; r <= 120; r += 2) for (let k = 0, n = Math.ceil(r * 1.5); k < n; k++) {
+      const a = (k / n) * Math.PI * 2, x = x0 + Math.cos(a) * r, z = z0 + Math.sin(a) * r;
+      if (open(x, z)) return { x, z };
+    }
+    return null;
   }
   function feed(i, by, item, life) {
     const sq = (j) => R.squadHex(teamOf(j)), bot = (j) => (j >= 0 && !isHuman(j) ? ' <i>bot</i>' : '');
@@ -255,6 +274,7 @@ export function create(ctx, { last }) {
   const hideAir = () => { airChar?.object.removeFromParent(); };
   function toMode(m) {
     O.mode = m;
+    legsOff();
     const name = { hive: 'veh:pb_hive', fall: 'veh:pb_fall', wing: 'veh:pb_wing', car: O.seat ? (O.seat.s === 0 ? `veh:pb_${O.seat.k}` : 'veh:pb_ride') : 'veh:pb_ride', out: 'veh:pb_out' }[m] || 'walk';
     if (A.mode !== name) A.setMode(name);
     if (m === 'foot') Object.assign(A.cam, CAM.foot);
@@ -262,11 +282,15 @@ export function create(ctx, { last }) {
   const modeDef = (label, enter, update) => ({ label, enter() { enter?.(); }, exit() { hideAir(); ctx.emit('ui:buttons', { owner: 'paint', buttons: [] }); }, update(dt) { if (O?.on) update(dt); } });
   A.modes.set('veh:pb_hive', modeDef('Aboard the Hive', () => { Object.assign(A.cam, CAM.hive); ctx.emit('ui:buttons', { owner: 'paint', buttons: [{ action: 'jump', label: 'JUMP' }] }); }, hiveUpdate));
   A.modes.set('veh:pb_fall', modeDef('Falling', () => { Object.assign(A.cam, CAM.air); ctx.emit('ui:buttons', { owner: 'paint', buttons: [{ action: 'jump', label: 'WING' }] }); }, (dt) => airUpdate(dt, false)));
-  A.modes.set('veh:pb_wing', modeDef('Gliding', () => { Object.assign(A.cam, CAM.air); ctx.emit('ui:buttons', { owner: 'paint', buttons: [] }); }, (dt) => airUpdate(dt, true)));
+  A.modes.set('veh:pb_wing', modeDef('Gliding', () => { Object.assign(A.cam, CAM.wing); ctx.emit('ui:buttons', { owner: 'paint', buttons: [] }); }, (dt) => airUpdate(dt, true)));
   for (const k of ['scoot', 'truck', 'ride']) A.modes.set(`veh:pb_${k}`, modeDef(k === 'scoot' ? 'Scooter' : k === 'truck' ? 'Tailgate Truck' : 'Riding', () => { Object.assign(A.cam, CAM.car); vehButtons(); }, carUpdate));
   A.modes.set('veh:pb_out', modeDef('Watching', () => { Object.assign(A.cam, CAM.out); ctx.emit('ui:buttons', { owner: 'paint', buttons: [{ action: 'ability', label: '<' }, { action: 'fire', label: '>' }, { action: 'interact', label: 'LEAVE' }] }); }, outUpdate));   // (thumb places: ui.js THUMB)
   const vehButtons = () => ctx.emit('ui:buttons', { owner: 'paint', buttons: O?.seat?.s === 0 ? [{ action: 'forward', label: 'GAS' }, { action: 'back', label: 'BRAKE' }, { action: 'interact', label: 'OUT' }] : [{ action: 'fire', label: 'FIRE' }, { action: 'interact', label: 'OUT' }] });
-  const footButtons = () => ctx.emit('ui:buttons', { owner: 'paint', buttons: [{ action: 'fire', label: 'FIRE' }, { action: 'ability', label: 'AIM' }, { action: 'jump', label: 'JUMP' }, { action: 'reset', label: 'RELOAD' }] });   // (the slot cards are tapped: paint_hud.js)
+  // phones: FIRE is the big button under the right thumb, AIM, RELOAD and JUMP round it (late: after the others); a second FIRE on the
+  // left (paint_hud.js) fires while the right thumb aims; the slot cards are tapped
+  const footButtons = () => ctx.emit('ui:buttons', { owner: 'paint', buttons: [{ action: 'fire', label: 'FIRE' }, { action: 'ability', label: 'AIM' }, { action: 'reset', label: 'RELOAD' }, { action: 'jump', label: 'JUMP', late: true }] });
+  // fire: the key, the mouse, the FIRE buttons (the left one is the HUD's own)
+  const firePressed = () => input.pressed('fire') || hud.fire.tap, fireHeld = () => input.held('fire') || hud.fire.held;
 
   function hiveUpdate() {
     const L = O.W.L, h = R.hiveAt(L, Math.max(0, O.t));
@@ -282,19 +306,13 @@ export function create(ctx, { last }) {
     send('vit', vit(), 'all', 0);
   }
   function airUpdate(dt, wing) {
-    const a = O.air, m = input.move, yaw = A.camYaw, fx = Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = Math.sin(yaw);
+    const a = O.air, m = input.move, yaw = A.camYaw;
     const agl = A.pos.y - ground(A.pos.x, A.pos.z, A.pos.y);
-    let tx, tz, ty;
     if (!wing) {
-      const across = m.y > 0.3 ? 10 : m.y < -0.3 ? 14 : 28;
-      tx = fx * across + rx * m.x * 16; tz = fz * across + rz * m.x * 16; ty = m.y > 0.3 ? -70 : -40;
-      if ((input.pressed('jump') && agl < 250) || agl < 70) { toMode('wing'); G.sfx.beep(330, 0.2); return; }
+      if ((input.pressed('jump') && agl < 250) || agl < 70) { toMode('wing'); O.wingT = 0; G.sfx.beep(330, 0.2); return; }
       if (input.pressed('jump')) ui.toast('Too high: the wing would tear', 1200);
-    } else {
-      A.yaw += m.x * 1.3 * dt;
-      const w = Math.sin(A.yaw), wz = -Math.cos(A.yaw), sp = m.y > 0.3 ? 22 : m.y < -0.3 ? 10 : 17;
-      tx = w * sp; tz = wz * sp; ty = m.y > 0.3 ? -13 : m.y < -0.3 ? -5 : -8;
-    }
+    } else A.yaw += m.x * 1.3 * dt;
+    const [tx, ty, tz] = airPull(m, wing, A.yaw, yaw);
     const k = 1 - Math.exp(-2.5 * dt);
     a.vx += (tx - a.vx) * k; a.vz += (tz - a.vz) * k; a.vy += (ty - a.vy) * k;
     A.pos.x += a.vx * dt; A.pos.y += a.vy * dt; A.pos.z += a.vz * dt;
@@ -306,11 +324,42 @@ export function create(ctx, { last }) {
     if (A.pos.y <= g + 0.05) { A.pos.y = g; land(); return; }
     const c = airVis();
     if (c.object.parent !== ctx.scene) ctx.scene.add(c.object);
-    c.object.position.copy(A.pos); c.object.rotation.y = -A.yaw;
-    c.update(dt, wing ? 1 : 0, true, a.vy);
-    if (wing) S.prop(PART.WING, A.pos.x, A.pos.y, A.pos.z, A.yaw, 1, R.squadHex(teamOf(O.me)));
+    if (!wing) { c.object.position.copy(A.pos); c.object.rotation.set(0, -A.yaw, 0); c.update(dt, 0, true, a.vy); return; }
+    // the glider banks into a turn and noses down in a dive; I hang in the harness under it, swinging with it about the harness
+    const ek = Math.min(1, 4 * dt);
+    O.bank = (O.bank || 0) + (-m.x * 0.38 - (O.bank || 0)) * ek;
+    O.pitch = (O.pitch || 0) + ((m.y > 0.3 ? -0.2 : m.y < -0.3 ? 0.12 : 0) - (O.pitch || 0)) * ek;
+    O.wingT = (O.wingT || 0) + dt;
+    c.update(dt, 0, false); c.landT = 0; c.landK = 1.45;
+    hang.set(0, 0.2 - c.pelvisY - WING_UP, 0).applyEuler(hangE.set(O.pitch, -A.yaw, O.bank, 'YXZ'));
+    c.object.position.set(A.pos.x + hang.x, A.pos.y + WING_UP + hang.y, A.pos.z + hang.z); c.object.rotation.copy(hangE);
+    S.wing('me', A.pos.x, A.pos.y, A.pos.z, A.yaw, R.squadHex(teamOf(O.me)), O.wingT / 0.6, O.pitch, O.bank);
+  }
+  const hang = new THREE.Vector3(), hangE = new THREE.Euler();
+  // where the air pulls me for the stick m: falling, the way I look (camera yaw cy) and across; on the wing, its heading yaw
+  function airPull(m, wing, yaw, cy) {
+    if (wing) { const sp = m.y > 0.3 ? 22 : m.y < -0.3 ? 10 : 17; return [Math.sin(yaw) * sp, m.y > 0.3 ? -13 : m.y < -0.3 ? -5 : -8, -Math.cos(yaw) * sp]; }
+    const across = m.y > 0.3 ? 10 : m.y < -0.3 ? 14 : 28;
+    return [Math.sin(cy) * across + Math.cos(cy) * m.x * 16, m.y > 0.3 ? -70 : -40, -Math.cos(cy) * across + Math.sin(cy) * m.x * 16];
+  }
+  // where I come down if the stick stays as it is and the wing keeps its heading: the same air run ahead, the wing opening at 70 m
+  function landingAt() {
+    const m = input.move, a = O.air, dt = 0.25, k = 1 - Math.exp(-2.5 * dt);
+    let x = A.pos.x, y = A.pos.y, z = A.pos.z, vx = a.vx, vy = a.vy, vz = a.vz, wing = O.mode === 'wing', yaw = A.yaw;
+    for (let i = 0; i < 480; i++) {
+      const h = ctx.heightAt(x, z);
+      if (!wing && y - h < 70) { wing = true; yaw = Math.atan2(vx, -vz); }
+      const [tx, ty, tz] = airPull(m, wing, yaw, A.camYaw);
+      vx += (tx - vx) * k; vy += (ty - vy) * k; vz += (tz - vz) * k;
+      x = B.clampTo(x + vx * dt, R.BOUNDS[0], R.BOUNDS[2]); y += vy * dt; z = B.clampTo(z + vz * dt, R.BOUNDS[1], R.BOUNDS[3]);
+      const g = y - h < 400 ? ground(x, z, y + 1) : h;
+      if (y <= g) return { x, y: g, z };
+    }
+    return null;
   }
   function land() {
+    if (O.mode === 'wing') S.fold(A.pos.x, A.pos.y, A.pos.z, A.yaw, R.squadHex(teamOf(O.me)));
+    airVis().object.rotation.set(0, 0, 0);
     O.landX = A.pos.x; O.landZ = A.pos.z;
     toMode('foot');
     A.vel.set(0, 0, 0); A.grounded = true;
@@ -437,9 +486,9 @@ export function create(ctx, { last }) {
     O.fireCD -= dt;
     if (O.reload) { O.reload.t -= dt; if (O.reload.t <= 0) finishReload(); return; }
     if (O.sel === 2) { usePouch(); return; }
-    if (!h) { if (input.pressed('fire') && O.fireCD <= 0) { O.fireCD = R.ROLLER.swing; roller(); } return; }
+    if (!h) { if (firePressed() && O.fireCD <= 0) { O.fireCD = R.ROLLER.swing; roller(); } return; }
     const M = R.MARKERS[R.kindOf(h.code)];
-    const want = M.auto ? input.held('fire') : input.pressed('fire');
+    const want = M.auto ? fireHeld() : firePressed();
     if (!want || O.fireCD > 0) return;
     if (h.hop <= 0) { startReload(); return; }
     O.fireCD = 1 / M.rate;
@@ -564,11 +613,11 @@ export function create(ctx, { last }) {
     const p = O.pouch[O.pi];
     if (!p || O.use) return;
     const k = R.kindOf(p.code);
-    if (!input.pressed('fire')) return;
+    if (!firePressed()) return;
     if (k === R.K.BALLOON) { take(p); throwBalloon(); return; }
     if (k === R.K.BANNER) { if (placeBanner()) take(p); return; }
     const P = R.POUCH[k];
-    if ((P.clean && O.clean >= P.upTo) || (P.coat && O.coat >= P.upTo)) { ui.toast(P.clean ? 'Already clean' : 'Coat is full', 1000); return; }
+    if ((P.clean && O.clean >= P.upTo) || (P.coat && O.coat >= P.upTo)) { ui.toast(P.clean ? 'Health is full' : 'Coat is full', 1000); return; }
     O.use = { t: 0, dur: P.use, label: R.KIND_NAME[k], done: () => { take(p); R.usePouchOn(O, k); } };
   }
   function take(p) { p.n -= 1; if (p.n <= 0) { O.pouch.splice(O.pouch.indexOf(p), 1); O.pi = 0; if (!O.pouch.length) O.sel = O.slots[0] ? 0 : O.slots[1] ? 1 : 0; } }
@@ -595,7 +644,7 @@ export function create(ctx, { last }) {
         O.booms.splice(k, 1);
         continue;
       }
-      S.prop(PART.POD, b.x, b.y - 0.45, b.z, b.age * 6, 0.8, R.squadHex(teamOf(b.by)));
+      S.prop(PART.BALLOON, b.x, b.y - 0.6, b.z, b.age * 6, 1, R.squadHex(teamOf(b.by)));
     }
   }
   function placeBanner() {
@@ -624,8 +673,10 @@ export function create(ctx, { last }) {
     if (isHuman(i)) { const p = drawnOf(idOfJ(i)); return p ? { x: p.x, y: p.y, z: p.z, yaw: p.yaw } : null; }
     const lead = !J.landed && B.leadOf(W, i);
     if (lead) {   // flying with its person (paint_bots.js abstractStep): beside them, doing what they do
-      const p = posOf(lead.j), [ox, oz] = B.SIDE[i % 4];
-      return p && { x: p.x + ox, y: p.y, z: p.z + oz, yaw: p.yaw, act: airAct(lead.j) };
+      const p = posOf(lead.j);
+      if (!p) return null;
+      const [x, z] = B.beside(p.x, p.z, p.yaw, i), dy = B.SIDE[i % 4][2] * B.clampTo((p.y - ground(p.x, p.z, p.y)) / 15, 0, 1);   // level with them near the ground
+      return { x, y: p.y + dy, z, yaw: p.yaw, act: airAct(lead.j) };
     }
     if (!J.landed && W.air[i] && O.t < W.air[i].jt + W.air[i].dur) {
       const P = R.botAirAt(W.air[i], W.L, O.t, P0), gy = ground(P.x, P.z);
@@ -664,7 +715,7 @@ export function create(ctx, { last }) {
 
   // ---------------------------------------------------------------- kept bots (paint_kept.js)
   const kept = createKept(ctx, {
-    get O() { return O; }, S, PART, posOf, airAct, targetsNear, itemsNear, grab, drop, ko, dealHit, spawnShot, sendNear, send, isHuman, teamOf, ground, segCapsule, sound,
+    get O() { return O; }, S, posOf, airAct, targetsNear, itemsNear, grab, drop, ko, dealHit, spawnShot, sendNear, send, isHuman, teamOf, ground, segCapsule, sound,
   });
 
   // ---------------------------------------------------------------- the host: clock, abstract bots, keepers, state
@@ -784,13 +835,14 @@ export function create(ctx, { last }) {
   // (x, z) near the sender, or near a bot it keeps (where the host has them): takes and drops from far away are forged (25 m: far
   // players are drawn up to 2 s late, server/wire.js)
   const nearFrom = (from, x, z, r) => { const p = drawnOf(from); if (p && (p.x - x) ** 2 + (p.z - z) ** 2 < r * r) return true; return O.W.jackets.some((J, i) => keeps(from, i) && (J.x - x) ** 2 + (J.z - z) ** 2 < r * r); };
-  ctx.party?.on('vit', P((from, n) => { const j = jOfId(from); if (j < 0 || !R.fits(n, [[0, 100], [0, 100], [0, 2], [0, 255]])) return; const J = O.W.jackets[j]; J.clean = n[0]; J.coat = n[1]; if (n[2] > J.life) J.life = n[2]; J.held = n[3] >> 3; J.landed = true; }));
+  ctx.party?.on('vit', P((from, n) => { const j = jOfId(from); if (j < 0 || !R.fits(n, [[0, 100], [0, 100], [0, 2], [0, 255]])) return; const J = O.W.jackets[j]; J.clean = n[0]; J.coat = n[1]; if (n[2] > J.life) J.life = n[2]; J.held = n[3] >> 3; J.hc = n[3]; J.landed = true; }));
   ctx.party?.on('shot', P((from, n) => {
     if (!R.fits(n, [[0, 31], [8, 40], [-30000, 50000], [-1000, 10000], [-30000, 30000], [-7000, 7000], [-1600, 1600], [1, 12], [0, 500], [-800, 800], [-800, 800], [0, 2 ** 31]])) return;
     const j = jOfId(from), by = n[0];
     if (!(by === j || (bots(by) && O.W.jackets[by].keeper >= 0 && O.W.roster[O.W.jackets[by].keeper]?.code === R.code(from, O.seed)))) return;
     const p = by === j ? drawnOf(from) : O.W.jackets[by];
     if (p && (p.x - n[2] / 10) ** 2 + (p.z - n[4] / 10) ** 2 > 12 * 12) return;   // far from where it was drawn
+    O.W.jackets[by].shotF = ctx.frame;
     spawnShot(n, false);
   }));
   // a hit is taken from the shooter only: the sender's own jacket while up, or a live bot it keeps, within a ball's reach of the target
@@ -904,6 +956,13 @@ export function create(ctx, { last }) {
     for (const d of O.W.drops) if (O.t >= d.t && !O.W.taken[R.ID_DROPS + O.W.drops.indexOf(d)]) { const p = proj(d.x, d.z); hex(g, p[0], p[1], 6, '#EAAA00'); }
     for (const v of O.W.vehicles) if ((v.x - A.pos.x) ** 2 + (v.z - A.pos.z) ** 2 < 200 * 200 && !v.driver) { const p = proj(v.x, v.z); hex(g, p[0], p[1], 3, '#9EA3A8'); }
     for (const [i, J] of O.W.jackets.entries()) if (i !== O.me && J.life < 2 && teamOf(i) === teamOf(O.me) && !isHuman(i)) { const p = posOf(i); if (p) { const q = proj(p.x, p.z); hex(g, q[0], q[1], 4, R.squadHex(J.team)); } }
+    if (O.landAt) {   // where I land: a cyan dot in a cross, outlined (the sites are white rings, the Hive's line gold)
+      const p = proj(O.landAt.x, O.landAt.z), s = mini ? 5 : 7;
+      g.beginPath();
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(p[0] + dx * s, p[1] + dy * s); g.lineTo(p[0] + dx * s * 2, p[1] + dy * s * 2); }
+      g.lineCap = 'round'; g.strokeStyle = 'rgba(2,22,42,.9)'; g.lineWidth = 5; g.stroke(); g.strokeStyle = LAND_HEX; g.lineWidth = 2.5; g.stroke();
+      g.beginPath(); g.arc(p[0], p[1], s, 0, Math.PI * 2); g.fillStyle = LAND_HEX; g.fill(); g.lineWidth = 2; g.strokeStyle = 'rgba(2,22,42,.9)'; g.stroke();
+    }
     g.restore();
   };
   let named = null;   // sites the map names already (a district, a landmark): the game shows them without a name
@@ -911,18 +970,58 @@ export function create(ctx, { last }) {
   function hex(g, x, y, r, c) { g.fillStyle = c; g.beginPath(); for (let a = 0; a < 6; a++) g.lineTo(x + Math.cos(a * 1.047) * r, y + Math.sin(a * 1.047) * r); g.closePath(); g.fill(); }
 
   // ---------------------------------------------------------------- start, update, end
-  const hidden = ['traffic', 'highway', 'stingers', 'streetcar', 'npcs'];   // room for the round's draw calls; no crowd to mistake for jackets
+  // room for the round's draw calls; no crowd to mistake for jackets. None of them collides: the patrol cars drive in the traffic
+  // (gtpd_patrol.js draws them outside its layer: 2 calls), Dining Wars' zones and food are always drawn (not culled: 2-3 calls)
+  const hidden = ['traffic', 'highway', 'stingers', 'streetcar', 'npcs', 'gtpd', 'gtpd_suv', 'dining', 'dining-food', 'dining-table'];
   // hidden for the round (visible: what cells.js and the owners read) and out of the scene (streetcar.js sets its visible every frame);
   // after it back in, as Settings has Traffic now, the rest as they were
   const putAway = new Map();
   function hideLayers() {
     for (const l of hidden) {
-      const o = ctx.layers.get(l);
+      const o = ctx.layers.get(l) || ctx.scene.children.find((q) => q.name === l);
       if (!o) continue;
       if (!putAway.has(o)) putAway.set(o, { l, parent: o.parent, visible: o.visible });
       o.visible = false; o.removeFromParent();
     }
   }
+  // Where the city alone fills the budget (the whole campus in view from north of the east side reads 280-296 calls), small far
+  // things leave the main pass sooner: main.js skipSmall drops a mesh whose size is under ctx.least of its distance (regions.js sets
+  // it each frame). In a round ctx.least is that times K: K grows fast while the last frame drew more than 250 calls (or 3.1 M
+  // triangles; room for what a quick turn brings in before the next frame) and shrinks slowly once it is well under (half in some
+  // 4 s, so a look back over the shoulder finds it still up; the 240-250 gap keeps things from coming and going in turn, and is
+  // narrow, so a K that overshot after a spike comes back down to what the view needs). Near things are
+  // never that small; shadows stay.
+  let least = ctx.least, leastK = 1;
+  function govern() {
+    const { calls: n, triangles: t } = ctx.renderer.info.render;
+    leastK = n > 250 || t > 3.1e6 ? Math.min(16, leastK * Math.min(3, 1.2 + Math.max(0, n - 250) / 10)) : n < 240 && t < 3e6 ? Math.max(1, leastK * 0.997) : leastK;
+  }
+  const leastOn = (on) => {
+    leastK = 1;
+    if (on && !Object.getOwnPropertyDescriptor(ctx, 'least')?.get) { least = ctx.least; Object.defineProperty(ctx, 'least', { get: () => least * leastK, set: (v) => { least = v; }, configurable: true }); }
+    else if (Object.getOwnPropertyDescriptor(ctx, 'least')?.get) { delete ctx.least; ctx.least = least; }
+  };
+  // On a scooter or in a truck the camera keeps its whole near plane out of walls: player.js keeps the middle of it 0.3 m off them
+  // (camera pull-in), but the corners reach 0.47 m out, so backing up to a wall or looking sideways along one showed the inside.
+  // Where a corner would be past a wall, the camera comes in along its line to the first place all four are clear.
+  const NEAR = [[-1, -1], [1, -1], [1, 1], [-1, 1]], cTo = new THREE.Vector3(), cAt = new THREE.Vector3(), cK = new THREE.Vector3();
+  let rigPlay = null;
+  function camClear(dt, c) {
+    rigPlay(dt, c);
+    if (!O?.on || O.mode !== 'car' || ctx.camOverride) return;
+    const cam = ctx.camera, h = Math.tan((cam.fov * Math.PI) / 360) * cam.near, w = h * cam.aspect;
+    cTo.set(A.pos.x, A.pos.y + A.cam.height, A.pos.z);
+    cam.updateMatrixWorld();
+    for (let s = 1; s > 0.05; s -= 0.1) {
+      cAt.copy(cam.position).sub(cTo).multiplyScalar(s).add(cTo);
+      const ok = NEAR.every(([a, b]) => { cK.set(a * w, b * h, -cam.near).applyQuaternion(cam.quaternion).add(cAt); return col.segmentHit(cTo.x, cTo.y, cTo.z, cK.x, cK.y, cK.z) >= 1; });
+      if (ok) { if (s < 1) cam.position.copy(cAt); return; }
+    }   // (no clear place on the line: the rig's own stays)
+  }
+  const camOn = (on) => {
+    if (on && !rigPlay) { rigPlay = ctx.cameraDrivers.play; ctx.cameraDrivers.play = camClear; }
+    else if (!on && rigPlay) { if (ctx.cameraDrivers.play === camClear) ctx.cameraDrivers.play = rigPlay; rigPlay = null; }
+  };
   function showLayers() {
     for (const [o, w] of putAway) { if (w.parent && !o.parent) w.parent.add(o); o.visible = (w.l === 'traffic' || w.l === 'highway') && ctx.quality?.traffic != null ? ctx.quality.traffic : w.visible; }
     putAway.clear();
@@ -941,10 +1040,10 @@ export function create(ctx, { last }) {
       if (last?.()) hearState(last());
       O.go = true;
     }
-    ctx.activity.seen = seenId;
-    input.state.keys = { ...input.HANDS, Semicolon: 'ability', Comma: 'reset' };
+    // the keys players of the kind expect: E takes and uses (Q too), R reloads, Tab the pouch; the right hand's keys stay (K L J U I O, ; ,)
+    input.state.keys = { ...input.HANDS, KeyE: 'interact', KeyR: 'reload', Tab: 'pouch', Semicolon: 'ability', Comma: 'reload' };
     ctx.mapOverlay = ctx.paint.overlay;
-    hideLayers();
+    hideLayers(); leastOn(true); camOn(true);
     for (const it of useItems) ctx.interact.add(it);
     S.clearSplats();
     hud.show(true);
@@ -956,7 +1055,7 @@ export function create(ctx, { last }) {
     if (!lean) for (const [k, rect] of [['downtown', R.RECTS[0]], ['eastside', R.RECTS[1]]]) if (Z1.x + Z1.r > rect[0] && Z1.x - Z1.r < rect[2] && Z1.z + Z1.r > rect[1] && Z1.z - Z1.r < rect[3]) ctx[k]?.load?.();
     if (!o.late) {
       if (O.me >= 0) toMode('hive');
-      ui.banner('BOARDING THE HIVE', ctx.isTouch ? 'JUMP leaves the Hive. Land with nothing, find markers, stay out of the orange.' : 'Space jumps. Land with nothing, find markers, stay out of the orange.', 4200);
+      ui.banner('BOARDING THE HIVE', ctx.isTouch ? 'JUMP leaves the Hive. Land with nothing, find markers, stay out of the orange.' : 'Space jumps, Space again opens the glider. Land with nothing, find markers, stay out of the orange.', 4200);
       G.countdown(8, () => { O.go = true; O.t = 0; }, 'Last Jacket Standing');
     } else if (O.me < 0) { O.life = 2; toMode('out'); ui.banner('WATCHING', 'You join the next round', 2200); }
   }
@@ -967,17 +1066,18 @@ export function create(ctx, { last }) {
     const host = isHost();
     if (host && !O.wasHost && O.party) { O.wasHost = true; ui.toast('You run the round now', 1600); noteDrawn(); }
     O.wasHost = host;
-    if (O.frozen) { A.pos.set(O.frozen.x, O.frozen.y, O.frozen.z); A.vel.set(0, 0, 0); }
+    if (O.frozen && !O.frozen.loose) { A.pos.set(O.frozen.x, O.frozen.y, O.frozen.z); A.vel.set(0, 0, 0); }
+    if (ctx.activity) ctx.activity.pose = A.mode === 'walk' ? 'veh:pb_foot' : null;   // (multiplayer.js) on foot in a round: not there for the world outside
     // others as drawn by multiplayer.js
     drawn.clear();
     for (const p of ctx.multiplayer?.players || []) drawn.set(p.id, p);
     if (host) hostTick(dt);
     else if (performance.now() - (O.lastState || 0) > 1000) for (let s = 0; s < 1; s++) { /* the host is quiet: hold */ }
     const W = O.W, Z = R.zoneAt(W.R, Math.max(0, O.t));
-    if (W.phase === 3 && !O.over) { if (host && O.party) sendState(); end(); return; }   // (members see the end and its places)
+    if (W.phase === 3 && !O.over && !O.frozen) { if (host && O.party) sendState(); end(); return; }   // (members see the end and its places)
     // me
     if (O.mode === 'foot' && O.life < 2) footUpdate(dt, Z);
-    if (O.mode !== 'hive' && O.mode !== 'out' && O.mode !== 'wait' && O.mode !== 'fall' && O.mode !== 'wing' && O.life < 2 && O.t > 0) {   // the mist lies on the ground: fliers are safe
+    if (O.mode !== 'hive' && O.mode !== 'out' && O.mode !== 'wait' && O.mode !== 'fall' && O.mode !== 'wing' && O.life < 2 && O.t > 0 && !O.frozen) {   // the mist lies on the ground: fliers are safe
       const h = R.sprayAt(Z, A.pos.x, A.pos.z) * dt;
       if (h > 0) { if (O.life === 1) O.grit -= h / 5; else { R.hurt(O, h, true); if (O.clean <= 0) ko(O.me, -1, 0); } }
     }
@@ -992,14 +1092,17 @@ export function create(ctx, { last }) {
     stepBooms(dt);
     O.banners = O.banners.filter((b) => { if (O.t < b.until) { S.prop(PART.BANNER, b.x, b.y, b.z, b.yaw, 1, R.squadHex(0)); return true; } col.remove(b.id); return false; });
     drawWorld(Z);
+    hud.labels(O.mode === 'foot' && O.life === 0 ? O.close : null);
     // pending takes go again
     for (const [id, p] of O.pend) if ((p.t += dt) > 1) { p.t = 0; if (++p.n > 3) O.pend.delete(id); else send('grab', [id, p.forCode], 'host', 1); }
     if (O.me >= 0 && (O.vitT += dt) > 0.5) { O.vitT = 0; const v = vit().map(Math.round), s = v.join(); if (s !== O.vitLast) { O.vitLast = s; send('vit', v, 'all', 0); } }
     if ((O.hudT += dt) > 0.1) { O.hudT = 0; drawHud(Z); }
+    hud.fire.tap = false;
     // in the Hive and the air the maps fit the first circle, the line and the sites (ui.js: minimap radius, the full map's view)
     if (flying()) { const R0 = W.R[0], f = O.fit, r = R0.r + 150; const F = (f.fm ||= {}); F.vx = R0.x; F.vz = R0.z; F.s = Math.min(innerWidth, innerHeight) / r / 2; f.mini = Math.hypot(A.pos.x - R0.x, A.pos.z - R0.z) + r; ctx.mapFit = f; }
     else if (ctx.mapFit === O.fit) ctx.mapFit = null;
     if ((O.layT = (O.layT || 0) + dt) > 1) { O.layT = 0; hideLayers(); }
+    govern();
     W.drops.forEach((D, d) => { if (O.t >= D.t && !(O.dropsSaid ||= new Set()).has(d)) { O.dropsSaid.add(d); if (O.t < D.t + 5) ui.banner('HIVE DROP', 'Top gear is falling: the gold smoke on the map', 2600); } });
     party()?.progress(R.ENTRANTS - W.alive);
   }
@@ -1019,15 +1122,24 @@ export function create(ctx, { last }) {
     A.object.visible = !scope;
     A.object.rotation.order = 'YXZ';
     A.object.rotation.x = O.life === 1 ? -1.4 : 0;   // splatted: on the ground
-    if (O.aim || input.held('fire')) A.yaw = A.camYaw;
-    if (O.life === 1) return;
+    // armed and not sprinting, I face where I aim and strafe (walk mode turns me to where I go); aiming slows the view with the zoom
+    const face = O.aim || fireHeld() || (h && O.life === 0 && !sprint);
+    if (face) A.yaw = A.camYaw;
+    legs(face && O.life === 0);
+    if (O.aim) { const k = (scope ? CAM.scope.fov : CAM.aim.fov) / CAM.foot.fov; input.look.dx *= k; input.look.dy *= k; }
+    if (O.life === 1) {   // (walk mode lets me fall once I am off the edge)
+      const L = O.slide, dx = L ? L.x - A.pos.x : 0, dz = L ? L.z - A.pos.z : 0, d = Math.hypot(dx, dz), st = Math.min(d, 6 * dt);
+      if (d > 0.2) { A.pos.x += (dx / d) * st; A.pos.z += (dz / d) * st; } else O.slide = null;
+      return;
+    }
     // slots
     for (const [k, a] of [[0, 'slot1'], [1, 'slot2'], [2, 'slot3']]) if (input.pressed(a)) {
       O.use = null;
       if (k === 2) { if (O.sel === 2 && O.pouch.length) O.pi = (O.pi + 1) % O.pouch.length; else if (O.pouch.length) O.sel = 2; }
       else if (O.sel === k) startReload(); else if (O.slots[k]) { O.sel = k; O.reload = null; }
     }
-    if (input.pressed('reset')) startReload();
+    if (input.pressed('reload') || input.pressed('reset')) startReload();   // (R on a keyboard, RELOAD on a phone)
+    if (input.pressed('pouch')) { O.use = null; if (O.sel === 2 && O.pouch.length) O.pi = (O.pi + 1) % O.pouch.length; else if (O.pouch.length) O.sel = 2; }
     if (O.use) { O.use.t += dt; if (O.use.t >= O.use.dur) { const u = O.use; O.use = null; u.done(); } else if (O.use.hold && !input.held('interact')) O.use = null; }
     else if (O.mode === 'foot') fire(dt);
     // walk over: ammo and pouch items with room
@@ -1045,22 +1157,46 @@ export function create(ctx, { last }) {
       if (dI > Math.min(dB, dV)) nearest = null;
       if (dB > Math.min(dI, dV)) nearBench = -1;
       if (dV > Math.min(dI, dB)) nearVeh = -1;
+      // names over what lies near (the nearest three within 9 m): which marker, what a pouch item does, how a chest opens
+      O.close = itemsNear(A.pos.x, A.pos.z, 9).sort((a, b) => a.d2 - b.d2).slice(0, 3).map((it) => {
+        const k = it.code ? R.kindOf(it.code) : 0, P = R.POUCH[k], mk = R.isMarker(k), gy = ground(it.x, it.z, A.pos.y + 2);
+        const text = it.cell != null ? `Hive Cell · hold ${useKey()}` : it.drop != null ? `Hive Drop · hold ${useKey()}` : mk ? R.itemName(it.code)
+          : R.isAmmo(k) ? `${R.KIND_NAME[k]} ×${R.AMMO_PACK[k]}` : P?.clean ? `${R.KIND_NAME[k]} · +${P.clean} health` : P?.coat ? `${R.KIND_NAME[k]} · +${P.coat} coat` : `${R.KIND_NAME[k]}${P?.n > 1 ? ` ×${P.n}` : ''}`;
+        return { x: it.x, y: gy + (it.cell != null ? 1.5 : it.drop != null ? 2.2 : mk ? 1.25 : 1), z: it.z, text, hex: it.code ? (mk ? R.TIER_HEX[R.tierOf(it.code)] : LOOK[k][1]) : CHEST_HEX };
+      });
     }
-    if (input.pressed('interact') && !O.use && !noUse) {
+    if (input.pressed('interact') && !O.use && !noUse && !rinseStart()) {   // a splatted squadmate first, then things
       if (nearest?.cell != null || nearest?.drop != null) O.use = { t: 0, dur: nearest.cell != null ? 1 : 3, hold: true, label: nearest.cell != null ? 'Opening the Hive Cell' : 'Opening the Hive Drop', done: ((id) => () => grab(id, O.code))(nearest.id) };
       else if (nearest) grab(nearest.id, O.code);
       else if (nearBench >= 0) O.use = { t: 0, dur: 3, hold: true, label: 'Tuning up', done: ((b) => () => { const h = held(); if (h && R.tierOf(h.code) < 4) { h.code += 1; O.benches.add(b); ui.toast(`${R.itemName(h.code)}`, 1500); } })(nearBench) };
       else if (nearVeh >= 0) enterVehicle(nearVeh);
-      else rinseStart();
     }
     if (O.rinse) rinseTick(dt);
   }
+  // facing the aim while going another way: the legs turn to where I go (up to 75 degrees) and step backwards when I back up
+  // (player.js has already moved the stride this frame: backing up, it is moved back as far instead)
+  function legs(on) {
+    const c = A.body, sp = Math.hypot(A.vel.x, A.vel.z);
+    if (!c) return;
+    let rel = Math.atan2(A.vel.x, -A.vel.z) - A.yaw;
+    rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+    const back = on && sp > 0.3 && Math.abs(rel) > 1.9;
+    if (back) { c.phase = (((2 * (O.legPh ?? c.phase) - c.phase) % 1) + 1) % 1; rel = Math.atan2(Math.sin(rel + Math.PI), Math.cos(rel + Math.PI)); }
+    O.legPh = c.phase;
+    O.legYaw = (O.legYaw || 0) + ((on && sp > 0.3 ? B.clampTo(rel, -1.3, 1.3) : 0) - (O.legYaw || 0)) * Math.min(1, 10 * ctx.dt);
+    c.legs = Math.abs(O.legYaw) > 0.01 ? legPose : null;   // while a marker is held, paint_stage.js holdPose runs it
+    if (c.over == null || c.over === legPose) c.over = c.legs;
+  }
+  const legsOff = () => { const c = A.body; if (c) { if (c.over === legPose) c.over = null; c.legs = null; } O.legYaw = 0; };
+  const legPose = (c) => { c.rot[1] -= O.legYaw; c.rot[4] += O.legYaw; };   // pelvis and spine yaw (player.js joints P 0, S 1)
   let nearest = null, nearVeh = -1, nearBench = -1;
+  const useKey = () => (ctx.isTouch ? 'USE' : 'E');
   function rinseStart() {
     const mate = O.W.jackets.findIndex((J, i) => i !== O.me && J.life === 1 && teamOf(i) === teamOf(O.me) && posOf(i) && dist2(posOf(i), A.pos) < R.RINSE_R ** 2);
-    if (mate < 0) return;
+    if (mate < 0) return false;
     O.rinse = { mate, t: 0 };
     send('rinse', [mate, 1], 'all', 1);
+    return true;
   }
   function rinseTick(dt) {
     const r = O.rinse, p = posOf(r.mate);
@@ -1079,16 +1215,35 @@ export function create(ctx, { last }) {
   // ---------------------------------------------------------------- drawing
   function drawWorld(Z) {
     const W = O.W, cam = ctx.camera.position, r2 = (lean ? 70 : 110) ** 2;
-    // loot pods and boxes near the camera, the nearest first (the props hold 320, and vehicles, bots and benches come after)
-    if (O.mode !== 'hive') for (const it of itemsNear(cam.x, cam.z, lean ? 70 : 110).sort((a, b) => a.d2 - b.d2).slice(0, lean ? 70 : 130)) {
+    // Hive Cells: chests that glow gold, under a column of light that shows them from 400 m and more (the chest itself from 220 m)
+    const T = ctx.time, pulse = 0.85 + 0.15 * Math.sin(T * 2.4);
+    if (O.mode !== 'hive') for (let c = 0; c < R.L_CELLS; c++) {
+      const x = R.CELLS[c * 2], z = R.CELLS[c * 2 + 1], d2 = (x - cam.x) ** 2 + (z - cam.z) ** 2;
+      if (d2 > (lean ? 300 : 450) ** 2 || W.taken[R.L_LOOT + c]) continue;
+      const gy = ground(x, z, cam.y + 50), d = Math.sqrt(d2);
+      S.glow(GLOW.BEAM, x, gy, z, Math.max(1.1, d * 0.012), Math.max(30, d * 0.1), CHEST_HEX, 0.65 * pulse);   // wider far off: some 6 px at any distance
+      if (d2 > 220 * 220) continue;
+      S.prop(PART.CELL, x, gy, z, (c * 2.39) % 6.28, 1.15, CHEST_HEX, 0, 0, 0.45);
+      S.glow(GLOW.HALO, x, gy, z, 2.4, 0, CHEST_HEX, 0.6 * pulse);
+    }
+    // loot near the camera, the nearest first (the props hold 360, and vehicles, bots and benches come after): each kind its shape,
+    // turning slowly over a halo and a short column in its tier's (markers) or kind's colour
+    if (O.mode !== 'hive') for (const it of itemsNear(cam.x, cam.z, lean ? 70 : 110).sort((a, b) => a.d2 - b.d2).slice(0, lean ? 60 : 110)) {
+      if (it.cell != null) continue;
       const gy = ground(it.x, it.z, cam.y + 50);
-      if (it.cell != null || (it.code && R.isMarker(R.kindOf(it.code)))) S.prop(PART.GLINT, it.x, gy + 0.4, it.z, ctx.time * 1.5 + it.id, 1, it.cell != null ? '#EAAA00' : R.TIER_HEX[R.tierOf(it.code)]);   // what is worth running to shines
-      if (it.cell != null) S.prop(PART.CELL, it.x, gy, it.z, 0, 1, '#EAAA00');
-      else if (it.drop != null) { const D = W.drops[it.drop], y = Math.max(gy, R.DROP_Y - (O.t - D.t) * R.DROP_V); S.prop(PART.CRATE, it.x, y, it.z, 0.6, 1); if (y > gy + 1) S.prop(PART.CHUTE, it.x, y + 1, it.z, 0, 1); }
-      else { const k = R.kindOf(it.code), hex = R.isMarker(k) ? R.TIER_HEX[R.tierOf(it.code)] : R.isAmmo(k) ? '#B8BCC2' : R.isPouch(k) && k <= R.K.LABCOAT ? (k >= R.K.PONCHO ? '#EAAA00' : '#F2F2EE') : '#FF5DA2'; const bob = Math.sin(ctx.time * 2 + it.id) * 0.06; if (R.isMarker(k)) S.prop(PART.GUN, it.x, gy + 0.75 + bob, it.z, ctx.time + it.id, 1.6, hex); S.prop(PART.POD, it.x, gy + (R.isMarker(k) ? -0.2 : 0) + bob, it.z, ctx.time * 0.8 + it.id, 1, hex); }
+      if (it.drop != null) {   // a Hive Drop: a big chest under a chute, then on the ground under its own column
+        const D = W.drops[it.drop], y = Math.max(gy, R.DROP_Y - (O.t - D.t) * R.DROP_V);
+        S.prop(PART.CELL, it.x, y, it.z, 0.6, 1.6, CHEST_HEX, 0, 0, 0.6);
+        if (y > gy + 1) S.prop(PART.CHUTE, it.x, y + 1.3, it.z, 0, 1); else S.glow(GLOW.HALO, it.x, gy, it.z, 3.2, 0, CHEST_HEX, 0.7 * pulse);
+        continue;
+      }
+      const k = R.kindOf(it.code), mk = R.isMarker(k), [part, kh, sc] = mk ? [0, R.TIER_HEX[R.tierOf(it.code)]] : LOOK[k], bob = Math.sin(T * 2 + it.id) * 0.06;
+      if (mk) S.loot(k, it.x, gy + 0.7 + bob, it.z, T * 0.9 + it.id, kh, 0.5); else S.prop(part, it.x, gy + 0.12 + bob, it.z, T * 0.9 + it.id, sc, kh, 0, 0, 0.5);
+      S.glow(GLOW.HALO, it.x, gy, it.z, mk ? 0.95 : 0.7, 0, kh, 0.55);
+      S.glow(GLOW.BEAM, it.x, gy, it.z, 0.22, mk ? 2.6 : 1.5, kh, mk ? 0.55 : 0.32);
     }
     // the drops' smoke, from anywhere
-    W.drops.forEach((D, d) => { if (O.t >= D.t && !W.taken[R.ID_DROPS + d]) S.prop(PART.SMOKE, D.x, ground(D.x, D.z), D.z, 0, 1, '#F2C14E'); });
+    W.drops.forEach((D, d) => { if (O.t >= D.t && !W.taken[R.ID_DROPS + d]) { const gy = ground(D.x, D.z); S.prop(PART.SMOKE, D.x, gy, D.z, 0, 1, '#F2C14E'); S.glow(GLOW.BEAM, D.x, gy, D.z, 2.6, 70, CHEST_HEX, 0.6 * pulse); } });
     // benches near
     for (let b = 0; b < BENCH.length / 2; b++) if ((BENCH[b * 2] - cam.x) ** 2 + (BENCH[b * 2 + 1] - cam.z) ** 2 < r2) S.prop(PART.BENCH, BENCH[b * 2], ground(BENCH[b * 2], BENCH[b * 2 + 1]), BENCH[b * 2 + 1], b, 1, O.benches.has(b) ? '#555' : '#EAAA00');
     // vehicles
@@ -1101,10 +1256,23 @@ export function create(ctx, { last }) {
     });
     // the Hive and the Overspray
     S.hive.visible = O.t < W.L.dur + 6;
-    if (S.hive.visible) { const h = R.hiveAt(W.L, Math.max(0, O.t)); S.hive.position.set(h.x, h.y, h.z); S.hive.rotation.y = Math.atan2(W.L.dx, W.L.dz); }
+    if (S.hive.visible) { const h = R.hiveAt(W.L, Math.max(0, O.t)); S.hive.position.set(h.x, h.y, h.z); S.hive.rotation.y = Math.atan2(-W.L.dx, -W.L.dz); }   // (= -yaw: the model's nose is -z, as every model's)
     S.setWall(Z.x, Z.z, Z.r, O.t > 0);
-    // bots: bodies from the pool
+    // where I land at this heading and speed: a light on the ground (and a mark on the maps), worked out 5 times a second
+    if (O.mode === 'fall' || O.mode === 'wing') {
+      if ((O.landT = (O.landT || 0) - ctx.dt) <= 0) { O.landT = 0.2; O.landAt = landingAt(); }
+      const L = O.landAt;
+      if (L) { const r = Math.max(3, (A.pos.y - L.y) * 0.035); S.glow(GLOW.HALO, L.x, L.y, L.z, r, 0, LAND_HEX, 1); S.glow(GLOW.HALO, L.x, L.y, L.z, r * 0.35, 0, '#FFFFFF', 1); S.glow(GLOW.BEAM, L.x, L.y, L.z, Math.min(2, r * 0.25), 40, LAND_HEX, 0.9); }
+    } else O.landAt = null;
+    // bots: bodies from the pool; my marker in my hands (shouldered while I aim or fire, and half a second after a shot)
     kept.draw(Z, cam);
+    const h = held();
+    if (O.mode === 'foot' && O.life === 0 && h && A.body) S.hold(A.body, R.kindOf(h.code), R.TIER_HEX[R.tierOf(h.code)], O.aim || fireHeld() || O.fireCD > -0.5 ? 1 : 0, A.camPitch);
+    // the other players' markers (multiplayer.js lends their students), shouldered for half a second after a shot
+    for (const { j } of O.W.roster) {
+      const J = O.W.jackets[j], id = j !== O.me && J.life === 0 && R.isMarker(J.held) ? idOfJ(j) : null, c = id && drawnOf(id)?.mode === 'veh:pb_foot' && ctx.multiplayer?.net.body?.(id);
+      if (c) S.hold(c, J.held, R.TIER_HEX[R.tierOf(J.hc || J.held * 8 + 1)], ctx.frame - (J.shotF ?? -99) < 30 ? 1 : 0);
+    }
   }
   // where my squad stands while the round goes on (my jacket has no place yet): among the squads up, or after them
   const standing = () => B.teamsUp(O.W).size + (B.teamUp(O.W, teamOf(O.me)) ? 0 : 1);
@@ -1117,15 +1285,16 @@ export function create(ctx, { last }) {
     const p = O.pouch[O.pi];
     const mates = W.jackets.map((J, i) => ({ J, i })).filter(({ J, i }) => i !== O.me && J.team === teamOf(O.me)).map(({ J, i }) => ({ name: nameOf(i), clean: Math.round(J.clean), coat: Math.round(J.coat || 0), down: J.life === 1, out: J.life === 2 }));
     let mid = '';
-    if (O.mode === 'out') mid = O.over ? '' : `${O.outAt ? `Tagged out · ${O.squad > 1 && B.teamUp(W, teamOf(O.me)) ? 'your squad is still in' : `#${W.jackets[O.me]?.place || standing()} of ${ofAll()}`} · ` : ''}Watching ${esc(nameOf(O.watch))} · ${W.alive} left<br><small>${ctx.isTouch ? '< > to switch · hold LEAVE for the results' : 'A / D to switch · hold Q for the results'}${O.leaveT ? ` ${Math.round(O.leaveT / 0.8 * 100)}%` : ''}</small>`;
+    if (O.mode === 'out') mid = O.over ? '' : `${O.outAt ? `Tagged out · ${O.squad > 1 && B.teamUp(W, teamOf(O.me)) ? 'your squad is still in' : `#${W.jackets[O.me]?.place || standing()} of ${ofAll()}`} · ` : ''}Watching ${esc(nameOf(O.watch))} · ${W.alive} left<br><small>${ctx.isTouch ? '< > to switch · hold LEAVE for the results' : 'A / D or click to switch · hold E for the results'}${O.leaveT ? ` ${Math.round(O.leaveT / 0.8 * 100)}%` : ''}</small>`;
     else if (O.life === 1) mid = `SPLATTED · ${Math.ceil(O.grit)} s of grit`;
     else if (O.t < 0 && O.go === false) mid = '';
-    O.useHint = !!(nearest || nearBench >= 0 || nearVeh >= 0 || W.jackets.some((J, i) => i !== O.me && J.life === 1 && teamOf(i) === teamOf(O.me) && posOf(i) && dist2(posOf(i), A.pos) < R.RINSE_R ** 2));
-    const use = O.use ? `${O.use.label} ${Math.round((O.use.t / O.use.dur) * 100)}%` : O.reload ? 'Reloading' : O.rinse ? `Rinsing ${Math.round((O.rinse.t / R.RINSE_S) * 100)}%` : nearest && O.mode === 'foot' ? `[${ctx.isTouch ? 'USE' : 'Q'}] ${nearest.cell != null ? 'Open the Hive Cell' : nearest.drop != null ? 'Open the Hive Drop' : R.itemName(nearest.code)}` : nearBench >= 0 && O.mode === 'foot' ? `[${ctx.isTouch ? 'USE' : 'Q'}] Tune up (hold)` : nearVeh >= 0 && O.mode === 'foot' ? `[${ctx.isTouch ? 'USE' : 'Q'}] ${W.vehicles[nearVeh].kind === 'truck' ? 'Tailgate Truck' : 'Scooter'}` : '';
+    const down = W.jackets.findIndex((J, i) => i !== O.me && J.life === 1 && teamOf(i) === teamOf(O.me) && posOf(i) && dist2(posOf(i), A.pos) < R.RINSE_R ** 2);
+    O.useHint = !!(nearest || nearBench >= 0 || nearVeh >= 0 || down >= 0);
+    const use = O.use ? `${O.use.label} ${Math.round((O.use.t / O.use.dur) * 100)}%` : O.reload ? 'Reloading' : O.rinse ? `Rinsing ${Math.round((O.rinse.t / R.RINSE_S) * 100)}%` : down >= 0 && O.mode === 'foot' && O.life === 0 ? `[${useKey()}] Rinse ${esc(nameOf(down))} (hold)` : nearest && O.mode === 'foot' ? `[${useKey()}] ${nearest.cell != null ? 'Open the Hive Cell (hold)' : nearest.drop != null ? 'Open the Hive Drop (hold)' : R.itemName(nearest.code)}` : nearBench >= 0 && O.mode === 'foot' ? `[${useKey()}] Tune up (hold)` : nearVeh >= 0 && O.mode === 'foot' ? `[${useKey()}] ${W.vehicles[nearVeh].kind === 'truck' ? 'Tailgate Truck' : 'Scooter'}` : '';
     hud.set({
       left: W.alive, tags: O.tags, spray, clean: Math.round(O.clean), coat: Math.round(O.coat), spectate: O.mode === 'out' || flying(),   // (no gear in the air: the ground ahead stays clear)
       cards: [card(O.slots[0], 0), card(O.slots[1], 1), p ? { name: R.KIND_NAME[R.kindOf(p.code)], ammo: `×${p.n}${O.pouch.length > 1 ? ` · ${O.pi + 1}/${O.pouch.length}` : ''}`, sel: O.sel === 2 } : { name: 'Pouch', ammo: 'empty', sel: O.sel === 2 }],
-      use, mates, mid, cross: O.mode === 'foot' && O.life === 0, scope: O.aim && h && R.MARKERS[R.kindOf(h.code)]?.scope, spread: O.aim ? 0 : Math.hypot(A.vel.x, A.vel.z) / 4,
+      use, mates, mid, cross: O.mode === 'foot' && O.life === 0, lfire: (O.mode === 'foot' && O.life === 0) || (O.mode === 'car' && O.seat?.s > 0), scope: O.aim && h && R.MARKERS[R.kindOf(h.code)]?.scope, spread: O.aim ? 0 : Math.hypot(A.vel.x, A.vel.z) / 4,
     });
   }
 
@@ -1142,11 +1311,17 @@ export function create(ctx, { last }) {
         ...(O.outBy && !mates ? [{ k: 'Tagged out by', v: O.outBy }] : [])],   // (the card holds 4 lines; the title says the squad's place)
       retry: O.party ? undefined : () => ctx.paint.start({ opt: O.opt }),
     };
-    const was = O, fin = () => { if (O !== was) return; cleanup(); G.finish(res); };   // (a new round in the 2.5 s keeps going)
+    const was = O, fin = () => { if (O !== was) return; cleanup(); goHome(); G.finish(res); };   // (a new round in the 2.5 s keeps going)
     if (won) setTimeout(fin, 2500); else fin();
   }
   function leave() { if (!O?.on) return; O.over = true; end(); }
-  function seenId(id) { if (!O?.on) return true; const j = jOfId(id); return j < 0 || O.me < 0 || teamOf(j) === teamOf(O.me); }
+  // another player online (paint.js ctx.seen): in this round and in it now (a veh:pb_ mode, not watching), else not there at all;
+  // a name tag and a map arrow over squadmates only
+  function seenId(id, mode) {
+    if (!O?.on) return 2;
+    const j = /^veh:pb_/.test(mode || '') && mode !== 'veh:pb_out' ? jOfId(id) : -1;
+    return j < 0 ? 0 : O.me >= 0 && teamOf(j) === teamOf(O.me) ? 2 : 1;
+  }
   function cleanup() {
     if (!O) return;
     O.on = false;
@@ -1154,13 +1329,14 @@ export function create(ctx, { last }) {
     kept.clear();
     hud.show(false);
     S.hide();
-    showLayers();
+    showLayers(); leastOn(false); camOn(false);
     for (const it of useItems) ctx.interact.remove(it.id);
     ctx.emit('ui:buttons', { owner: 'paint', buttons: [] });   // (a round that ends on foot leaves no mode whose exit would)
     if (ctx.mapOverlay === ctx.paint.overlay) ctx.mapOverlay = null;
     if (ctx.mapFit === O.fit) ctx.mapFit = null;
     S.clearSplats();   // no paint of this round left on the streets
     A.buffs.delete('paint');
+    legsOff();
     hideAir();
     A.object.visible = true;
     A.object.rotation.x = 0;
@@ -1168,7 +1344,9 @@ export function create(ctx, { last }) {
     Object.assign(A.cam, { dist: 4.6, height: 1.55, fov: 55, shoulder: 0.45, follow: false });
     for (let d = 0; d < 3; d++) ctx.markers.delete(`paint:drop${d}`);
   }
-  function stop() { if (!O?.on) return; cleanup(); G.release(); }
+  function stop() { if (!O?.on) return; cleanup(); goHome(); G.release(); }
+  // a round over by any way (the end, Quit, a party ended) puts the player back by the start beam on Tech Green, facing it
+  const goHome = () => ctx.ui.travel?.(home.x + 4, home.z, -Math.PI / 2, () => {});
 
   return {
     get on() { return !!O?.on; },
@@ -1176,21 +1354,30 @@ export function create(ctx, { last }) {
     seen: seenId,
     hear(type, from, n) { if (type === 'state' && O?.on && !isHost()) hearState(n); },
     debug: {
-      state: () => O && { t: O.t, phase: O.W.phase, mode: O.mode, life: O.life, clean: O.clean, coat: O.coat, me: O.me, alive: O.W.alive, winner: O.W.winner, kept: kept.ids().length, host: isHost(), slots: O.slots, sel: O.sel, ammo: O.ammo, pouch: O.pouch, tags: O.tags, place: O.W.jackets[O.me]?.place, roster: O.W.roster.length, x: A.pos.x, z: A.pos.z, balls: O.balls.length, stats: O.stats, landX: O.landX, landZ: O.landZ },
-      // a busy frozen round beside a place, for benches: every bot near, paint in the air, the Overspray in view
+      state: () => O && { t: O.t, phase: O.W.phase, mode: O.mode, life: O.life, clean: O.clean, coat: O.coat, me: O.me, alive: O.W.alive, winner: O.W.winner, kept: kept.ids().length, host: isHost(), slots: O.slots, sel: O.sel, ammo: O.ammo, pouch: O.pouch, tags: O.tags, place: O.W.jackets[O.me]?.place, roster: O.W.roster.length, x: A.pos.x, z: A.pos.z, balls: O.balls.length, stats: O.stats, landX: O.landX, landZ: O.landZ, landAt: O.landAt },
+      // a busy frozen round beside a place, for benches: every bot near, paint in the air, the Overspray in view. Nothing hurts me.
+      // mode: foot (default), out, car (on a scooter, truck: true a truck), fall or wing (h m up, 250 by default; air: true is wing),
+      // hive (the Hive's line through the place, heading yaw); loose: true lets me move (still unhurt). While frozen it does not end.
       freeze: (f) => {
         if (!O) return;
         if (!f) { O.frozen = null; return; }
-        O.go = true; O.t = f.air ? 30 : 200;
-        const y = f.air ? ground(f.x, f.z) + 250 : ground(f.x, f.z);
-        O.frozen = { x: f.x, y, z: f.z };
+        const mode = f.mode || (f.air ? 'wing' : 'foot'), air = mode === 'fall' || mode === 'wing';
+        if (O.seat) leaveVehicle();
+        O.go = true; O.t = air ? 30 : 200; O.life = 0;
+        if (mode === 'hive') { O.t = 1; O.frozen = { loose: true }; Object.assign(O.W.L, { ax: f.x, az: f.z, dx: Math.sin(f.yaw || 0), dz: -Math.cos(f.yaw || 0) }); toMode('hive'); return; }
+        const y = ground(f.x, f.z) + (air ? f.h ?? 250 : 0);
+        O.frozen = { x: f.x, y, z: f.z, loose: !!f.loose };
         A.pos.set(f.x, y, f.z);
-        if (f.air) { O.air = { vx: 0, vy: 0, vz: 0 }; toMode('wing'); } else { toMode('foot'); footButtons(); }
+        if (air) { O.air = { vx: 0, vy: 0, vz: 0 }; O.wingT = 0; toMode(mode); }
+        else if (mode === 'car') { const i = f.truck ? 24 : 0; Object.assign(O.W.vehicles[i], { x: f.x, z: f.z, driver: 0, riders: [] }); enterVehicle(i); }
+        else if (mode === 'out') toMode('out');
+        else { toMode('foot'); footButtons(); }
         O.W.jackets.forEach((J, i) => { if (i === O.me) return; const a = i * 2.4, r = 8 + (i % 8) * 6; Object.assign(J, { landed: !f.air, life: 0, x: f.x + Math.cos(a) * r, z: f.z + Math.sin(a) * r, held: 1 + (i % 4), gear: 3 }); });
         noteDrawn();
       },
       land: (x, z) => { if (!O) return; O.frozen = null; A.pos.set(x, ground(x, z) + 1, z); land(); },
       give: (code) => give(code),
+      hurt: (n) => { R.hurt(O, n); },
       load: async () => { if (!O?.on) await ctx.paint.start({ opt: 4, seed: 99 }); for (let i = 0; i < 100 && !O?.on; i++) await new Promise((r) => { setTimeout(r, 100); }); },
       fast: (k) => { if (O) O.t += k; },
       jacket: (i) => O?.W.jackets[i],
@@ -1198,6 +1385,7 @@ export function create(ctx, { last }) {
       W: () => O?.W,
       items: (r = 60) => O && itemsNear(A.pos.x, A.pos.z, r).map((q) => ({ d: Math.round(Math.sqrt(q.d2)), what: q.cell != null ? 'cell' : q.drop != null ? 'drop' : R.itemName(q.code), marker: q.cell != null || (!!q.code && R.isMarker(R.kindOf(q.code))) })),
       props: () => S.props.count,
+      leastK: () => leastK,
       knock: (i) => ko(i, O.me, 0),
       // a jacket back up and clean (tests: one duel after another); mine stands where it is
       reset: (i) => {
