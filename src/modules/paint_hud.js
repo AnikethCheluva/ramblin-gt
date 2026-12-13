@@ -53,6 +53,10 @@ body.pb-on .rb-root:not(.rb-touchui) .rb-toasts { bottom: calc(270px + var(--sab
   .pb-tr { top: 150px; width: 180px; } .pb-bars { width: 200px; } .pb-card { min-width: 58px; font-size: 10px; } .pb-tl { top: 106px; width: 130px; font-size: 11px; }   /* under the speed plate */
   .pb-mid { top: 40%; font-size: 13px; width: 78vw; } .pb-feed div { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
   .pb-bm { bottom: 50px; left: 8px; transform: none; align-items: flex-start; }   /* under the touch stick */
+}
+@media (max-width: 760px) and (orientation: portrait) {   /* the top is full (squadmates, who is left, the Overspray, the feed): big words go under */
+  body.pb-on .rb-touchui .rb-banner { top: calc(50% + 30px); left: 96px; right: 96px; }   /* the crosshair, clear of the left FIRE */
+  body.pb-on .rb-touchui .rb-toasts { top: auto; bottom: 186px; left: 8px; right: auto; max-width: calc(100vw - 210px); align-items: flex-start; }   /* over the HEALTH bar */
 }`;
 
 export function createHud(ctx) {
