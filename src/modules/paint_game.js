@@ -995,6 +995,27 @@ export function create(ctx, { last }) {
     if (on && !Object.getOwnPropertyDescriptor(ctx, 'least')?.get) { least = ctx.least; Object.defineProperty(ctx, 'least', { get: () => least * leastK, set: (v) => { least = v; }, configurable: true }); }
     else if (Object.getOwnPropertyDescriptor(ctx, 'least')?.get) { delete ctx.least; ctx.least = least; }
   };
+  // On a scooter or in a truck the camera keeps its whole near plane out of walls: player.js keeps the middle of it 0.3 m off them
+  // (camera pull-in), but the corners reach 0.47 m out, so backing up to a wall or looking sideways along one showed the inside.
+  // Where a corner would be past a wall, the camera comes in along its line to the first place all four are clear.
+  const NEAR = [[-1, -1], [1, -1], [1, 1], [-1, 1]], cTo = new THREE.Vector3(), cAt = new THREE.Vector3(), cK = new THREE.Vector3();
+  let rigPlay = null;
+  function camClear(dt, c) {
+    rigPlay(dt, c);
+    if (!O?.on || O.mode !== 'car' || ctx.camOverride) return;
+    const cam = ctx.camera, h = Math.tan((cam.fov * Math.PI) / 360) * cam.near, w = h * cam.aspect;
+    cTo.set(A.pos.x, A.pos.y + A.cam.height, A.pos.z);
+    cam.updateMatrixWorld();
+    for (let s = 1; s > 0.05; s -= 0.1) {
+      cAt.copy(cam.position).sub(cTo).multiplyScalar(s).add(cTo);
+      const ok = NEAR.every(([a, b]) => { cK.set(a * w, b * h, -cam.near).applyQuaternion(cam.quaternion).add(cAt); return col.segmentHit(cTo.x, cTo.y, cTo.z, cK.x, cK.y, cK.z) >= 1; });
+      if (ok) { if (s < 1) cam.position.copy(cAt); return; }
+    }   // (no clear place on the line: the rig's own stays)
+  }
+  const camOn = (on) => {
+    if (on && !rigPlay) { rigPlay = ctx.cameraDrivers.play; ctx.cameraDrivers.play = camClear; }
+    else if (!on && rigPlay) { if (ctx.cameraDrivers.play === camClear) ctx.cameraDrivers.play = rigPlay; rigPlay = null; }
+  };
   function showLayers() {
     for (const [o, w] of putAway) { if (w.parent && !o.parent) w.parent.add(o); o.visible = (w.l === 'traffic' || w.l === 'highway') && ctx.quality?.traffic != null ? ctx.quality.traffic : w.visible; }
     putAway.clear();
@@ -1016,7 +1037,7 @@ export function create(ctx, { last }) {
     // the keys players of the kind expect: E takes and uses (Q too), R reloads, Tab the pouch; the right hand's keys stay (K L J U I O, ; ,)
     input.state.keys = { ...input.HANDS, KeyE: 'interact', KeyR: 'reload', Tab: 'pouch', Semicolon: 'ability', Comma: 'reload' };
     ctx.mapOverlay = ctx.paint.overlay;
-    hideLayers(); leastOn(true);
+    hideLayers(); leastOn(true); camOn(true);
     for (const it of useItems) ctx.interact.add(it);
     S.clearSplats();
     hud.show(true);
@@ -1276,7 +1297,7 @@ export function create(ctx, { last }) {
     kept.clear();
     hud.show(false);
     S.hide();
-    showLayers(); leastOn(false);
+    showLayers(); leastOn(false); camOn(false);
     for (const it of useItems) ctx.interact.remove(it.id);
     ctx.emit('ui:buttons', { owner: 'paint', buttons: [] });   // (a round that ends on foot leaves no mode whose exit would)
     if (ctx.mapOverlay === ctx.paint.overlay) ctx.mapOverlay = null;
