@@ -1901,6 +1901,7 @@ export async function init(ctx) {
     return P;
   }
   ctx.ui.mapPins = gamePins;   // debug / tests: what the full map pins right now
+  ctx.ui.pin = setPin;   // the update card's waypoint buttons (welcome.js)
   // Markers the static pins already show (the full map skips them; the minimap and waypoints keep them).
   // The Wreck and the nearest Stinger stop are no places, games or collectibles: not on the full map either.
   const PINNED = new Set(['scc', 'trad:cake', 'trad:mini', 'trad:t', 'dining:join-nav', 'dining:join-willage', 'wreck', 'stingers:stop', 'marta:stop', 'streetcar:stop']);
