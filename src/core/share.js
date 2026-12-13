@@ -5,6 +5,7 @@
 // else in another body (functions, constants, uniforms, varyings) get a number behind them.
 import * as THREE from 'three';
 import { U, SOURCE, vertexShader, fragmentShader } from './look.js';
+import { done } from './breathe.js';
 
 const LIMIT = 45000;   // characters of landmark code in one program: measured best (20000 leaves too many programs in the far views)
 
@@ -120,10 +121,13 @@ export function halves(v) {
   for (let i = 0; i < v.length; i++) if (!(Math.abs(v[i]) < 6e4) || Math.abs(fromHalfFloat((h[i] = toHalfFloat(v[i]))) - v[i]) > 0.004) return null;
   return new THREE.Float16BufferAttribute(h, 4);
 }
-export function packGeometry(root, lean = 0) {
-  root.traverse(({ isMesh, isInstancedMesh, geometry: g }) => {
-    if (!isMesh || isInstancedMesh) return;
+export const packGeometry = (root, lean) => done(packSteps(root, lean));
+export function* packSteps(root, lean = 0) {   // the same, an attribute at a time (breathe.js)
+  const all = [];
+  root.traverse((o) => { if (o.isMesh && !o.isInstancedMesh) all.push(o.geometry); });
+  for (const g of all) {
     for (const [name, a] of Object.entries(g.attributes)) {
+      yield;
       if (a.itemSize === 4 && a.array instanceof Float32Array && a.usage === THREE.StaticDrawUsage && !a.isInterleavedBufferAttribute && !a.isInstancedBufferAttribute) {
         let b = packed.get(a);
         if (b === undefined) packed.set(a, (b = halves(a.array)));
@@ -150,7 +154,7 @@ export function packGeometry(root, lean = 0) {
     }
     const i = g.index;
     if (i && i.array instanceof Uint32Array && g.attributes.position.count < 65536) g.setIndex(new THREE.Uint16BufferAttribute(i.array, 1));
-  });
+  }
 }
 
 // Landmark signs are painted once on a canvas. After the upload the canvas only costs memory (4 bytes a pixel).
@@ -182,7 +186,8 @@ export function freeCanvases(renderer, roots, lean = 0, all = true) {
 // static, instances, userData.keep on the mesh); geometries share attributes, so every bound is worked out first.
 // shelf (core/shelf.js, or none): where they may be put away later. Call it before the upload then.
 function free() { this.array = null; }   // (out here: made inside, it would keep the roots)
-export function freeArrays(roots, shelf) {
+export const freeArrays = (roots, shelf) => done(freeSteps(roots, shelf));
+export function* freeSteps(roots, shelf) {   // the same, a mesh at a time (breathe.js)
   const all = [];
   for (const root of roots) root.traverse((o) => { if (o.isMesh && !o.userData.keep) all.push(o); });
   for (const { geometry: g } of all) {
@@ -190,6 +195,7 @@ export function freeArrays(roots, shelf) {
     if (!(p?.data || p)?.array) continue;
     if (!g.boundingSphere) g.computeBoundingSphere();
     if (!g.boundingBox) g.computeBoundingBox();
+    yield;
   }
   for (const o of all) if (o.name !== 'shadow part') {   // (those free what is theirs)
     let shown = true;

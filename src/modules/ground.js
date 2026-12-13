@@ -20,7 +20,8 @@
 //   main.js calls pave(groups) when the landmarks are built: groundAt and drawnAt then count their paving too.
 
 import * as THREE from 'three';
-import { joinEnds, outline, halfAt, across, gradeStreets, cutLine, lengthOf } from './streets.js';
+import { joinSteps, outlineSteps, halfAt, across, gradeStreets, gradeSteps, cutLine, lengthOf } from './streets.js';
+import { steps, done } from '../core/breathe.js';
 import { TRENCH, DECK_Y, b17At } from '../core/trench.js';
 import { bedAt, hasBed, hasLane, laneAt, rimAt } from '../core/roadbeds.js';
 import { CY_W } from '../core/data.js';
@@ -429,8 +430,14 @@ function quadHeights(Q, [FX0, FZ0, FX1, FZ1], CS, buckets) {
 // Water is blue. What lies less than LO over the ground is left out, and what lies over REACH: there a floor needs a
 // collider. (Where the ground falls away under a plaza, its floor is the same one.)
 const LO = 0.04, HI = 0.35, NEAR = 0.6, REACH = 2, WIDE = 0.6, KERB = 0.25;
-export function pavingQuads(groups, heightAt, box) {
-  const L = levelTriangles(groups, heightAt), { tri, top } = L, n = top.length, { id, part, slots } = joinCorners(tri, n), floor = wide(L, n, id, part, slots);
+export const pavingQuads = (...a) => done(pavingSteps(...a));
+export function* pavingSteps(groups, heightAt, box) {   // the same, a mesh or a loop at a time (breathe.js)
+  const L = yield* levelTriangles(groups, heightAt), { tri, top } = L, n = top.length;
+  yield;
+  const { id, part, slots } = joinCorners(tri, n);
+  yield;
+  const floor = wide(L, n, id, part, slots);
+  yield;
   const put = packer(box), Q = new Uint16Array(n * 12), has = (i, v) => id[i * 3] === v || id[i * 3 + 1] === v || id[i * 3 + 2] === v;
   let q = 0, last = -1;   // last: the triangle of the quad before, while it is alone
   for (let i = 0; i < n; i++) {
@@ -451,7 +458,7 @@ export function pavingQuads(groups, heightAt, box) {
 // (These run once, on 0.5M triangles. One loop each: a loop compiles alone, so boot pays for few recompilations.)
 // -> tri: x y z of three corners; mid, top: how far the middle and the highest sample are over the ground.
 const AT = [0.9, 0.05, 0.05, 0.34, 0.05, 0.9, 0.05, 0.33];   // where a triangle is sampled: near the corners, last the middle
-function levelTriangles(groups, heightAt) {
+function* levelTriangles(groups, heightAt) {
   const out = { tri: [], mid: [], top: [] };
   const scan = (o) => {
     const A = o.geometry?.attributes, P = A?.position?.array;
@@ -464,7 +471,9 @@ function levelTriangles(groups, heightAt) {
     }
     levelIn(W, I, A.color, heightAt, out, o.userData?.floor);   // floor: everything of this mesh that faces up is ground (bowls, basins)
   };
-  for (const g of groups) { g.updateMatrixWorld(); g.traverseVisible(scan); }
+  const all = [];
+  for (const g of groups) { g.updateMatrixWorld(); g.traverseVisible((o) => all.push(o)); }
+  for (const o of all) { scan(o); yield; }
   return out;
 }
 function levelIn(W, I, C, heightAt, { tri, mid, top }, all) {
@@ -992,7 +1001,7 @@ export async function init(ctx) {
       const [a, rest] = tips.has(nodeKey(p[0], p[1])) ? cutLine(p, 70) : [[], p], [b, c] = tips.has(nodeKey(p[n], p[n + 1])) ? cutLine(rest, lengthOf(rest) - 70) : [rest, []];
       return [{ p: a, hw, keep: true }, { p: b, hw }, { p: c, hw, keep: true }];
     });
-    gradeStreets(T, DK ? DK.low : T.heightAt, lines, [RECT[0] + 5, RECT[1] + 15, RECT[2] - 5, RECT[3] - 5], (x, z) => (!DK || !DK.on(x, z)) && !deep.some((r) => distToLine(x, z, r.pts) < r.width / 2 + 12));
+    await steps(gradeSteps(T, DK ? DK.low : T.heightAt, lines, [RECT[0] + 5, RECT[1] + 15, RECT[2] - 5, RECT[3] - 5], (x, z) => (!DK || !DK.on(x, z)) && !deep.some((r) => distToLine(x, z, r.pts) < r.width / 2 + 12)), due, ctx.rest);
     await REG.grade();   // what its landmarks dig
   }
   // Under the Piedmont Ave deck (AREA_DECKS) and round its mouths the bake kept the ground of the streets over the
@@ -1892,10 +1901,10 @@ export async function init(ctx) {
         y: (x, z) => { const d = deckAt(x, z, false, r.id) || deckAt(x, z); return d && (d.plaza || d.src.has(r.id)) ? deckH(d, x, z) : r.tunnel ? H(x, z) - 6 : hasLane(r.id) ? laneAt(r.id, x, z, (DK ? DK.low : H)(x, z)) : r.low && DK ? DK.low(x, z) : H(x, z); } });
       for (const i of [0, r.pts.length - 2]) { const k = nodeKey(r.pts[i], r.pts[i + 1]); vEnd.set(k, (vEnd.get(k) || 0) + 1); }
     }
-    joinEnds([...ways.values()], nodeKey, drawn.flatMap((r) => (r.footway === 'crossing' && styles.get(r)?.T === T_ZEBRA && !styles.get(r).hide ? Array.from({ length: r.pts.length / 2 - 1 }, (_, i) => r.pts.slice(i * 2, i * 2 + 4)) : [])).concat(CUTS));
+    await steps(joinSteps([...ways.values()], nodeKey, drawn.flatMap((r) => (r.footway === 'crossing' && styles.get(r)?.T === T_ZEBRA && !styles.get(r).hide ? Array.from({ length: r.pts.length / 2 - 1 }, (_, i) => r.pts.slice(i * 2, i * 2 + 4)) : [])).concat(CUTS)), due, ctx.rest);
     for (const w of ways.values()) if (w.opp) styles.get(w.r).F |= F_DIV;   // half of a divided street: yellow on its left
     if (due()) await ctx.rest();
-    shape = outline([...ways.values()].filter((w) => roadIn(w.r)), cornerR);
+    shape = await steps(outlineSteps([...ways.values()].filter((w) => roadIn(w.r)), cornerR), due, ctx.rest);
     if (due()) await ctx.rest();
     fitWalks();
     if (due()) await ctx.rest();
@@ -1940,6 +1949,9 @@ export async function init(ctx) {
   const strokeLine = (g, p) => { g.beginPath(); g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); g.stroke(); };
 
   async function paint(g, cls, bounds, fine) {
+    // A region's class canvas draws what it was given now and then (a read draws all of it): not all at the read at its end.
+    let beat = 0;
+    const pause = async () => { if (cls && REG && !(++beat & 7)) g.getImageData(0, 0, 1, 1); if (due()) await ctx.rest(); };
     const style = (key) => (cls ? `rgb(${CLS[COVER[key][1]] * 25},0,0)` : COVER[key][0]);
     const fillAreas = (ring, holes, key) => { g.beginPath(); trace(g, ring); if (holes) for (const h of holes) trace(g, h); g.fillStyle = style(key); g.fill('evenodd'); };
     const [x0, z0, x1, z1] = bounds;
@@ -1964,7 +1976,7 @@ export async function init(ctx) {
     };
     for (const { a, key, o } of areas) {
       if (!urb && o >= 2) urban();
-      if (due()) await ctx.rest();
+      await pause();
       if (!vis(a.ring) || laneStrips.has(a)) continue;
       if (key !== 'water') { fillAreas(a.ring, a.holes, key); continue; }
       if (cls) { fillAreas(a.ring, a.holes, 'water'); continue; }
@@ -1984,7 +1996,7 @@ export async function init(ctx) {
     const bare = !fine && !cls && !REG;   // (not beside the ribbons: at 4 m a pixel they would show as smudges)
     if (bare) { g.save(); g.beginPath(); g.rect(x0 - 10, z0 - 10, x1 - x0 + 20, z1 - z0 + 20); for (const b of MORE) g.rect(b[0], b[1], b[2] - b[0], b[3] - b[1]); g.clip('evenodd'); }
     for (const r of list) {
-      if (due()) await ctx.rest();
+      await pause();
       const s = styles.get(r);
       g.strokeStyle = cls ? style(s.vehicle ? 'road' : 'path') : `${s.col}`;
       // In the fine canvas paint stays a little inside the ribbon (and its tapered ends) so the shader's edge
@@ -2006,11 +2018,13 @@ export async function init(ctx) {
     g.fillStyle = cls ? style('road') : ASPHALT;
     for (const h of shape.holes) if (vis(h.flat())) { g.beginPath(); trace(g, h.flat()); g.fill(); }
     if (bare) g.restore();
+    await pause();
     g.fillStyle = style('building');
     for (const b of W.buildings) {
       if (b.part || b.type === 'roof' || !vis(b.ring)) continue;
       g.beginPath(); trace(g, b.ring); g.fill();
     }
+    await pause();
     if (cls) {  // what you stand on, on top of a deck
       const ids = new Set(decks.flatMap((d) => [...d.src])), onDecks = drawn.filter((r) => ids.has(r.id));
       for (const d of decks) {
@@ -2158,6 +2172,7 @@ export async function init(ctx) {
     const c = canvas(w, h), g = c.getContext('2d', { willReadFrequently: true });
     g.setTransform(w / (x1 - x0), 0, 0, h / (z1 - z0), (-x0 * w) / (x1 - x0), (-z0 * h) / (z1 - z0));
     await paint(g, true, bounds, false);
+    if (REG) { g.getImageData(0, 0, 1, 1); if (due()) await ctx.rest(); }
     const px = g.getImageData(0, 0, w, h).data, data = new Uint8Array(w * h);
     const codes = Uint8Array.from({ length: 256 }, (_, R) => { const k = Math.round(R / 25); return Math.abs(R - k * 25) <= 5 && k < CLASSES.length ? k : 255; });
     let last = CLS.grass;
@@ -4088,9 +4103,10 @@ export async function init(ctx) {
     feet,
     // The landmarks are built: groundAt and drawnAt count the floors they lay over the ground from now on (main.js).
     // n: the groups are region n's far versions, whose floors go when it comes in.
-    pave(groups, n = 'all') {
+    pave(groups, n = 'all') { done(this.paving(groups, n)); },
+    *paving(groups, n = 'all') {   // the same as a generator (breathe.js): a region's, while you play
       const box = [T.x0, T.z0, T.xMax, T.zMax];
-      paved[n] = quadHeights(pavingQuads(groups, (x, z) => (inFiveM(x, z) ? H(x, z) : Math.min(H(x, z), h20(x, z))), box), box, 2, n === 'all' ? 65521 : 8191);
+      paved[n] = quadHeights(yield* pavingSteps(groups, (x, z) => (inFiveM(x, z) ? H(x, z) : Math.min(H(x, z), h20(x, z))), box), box, 2, n === 'all' ? 65521 : 8191);
     },
     // How much wider or narrower than its own width way `id` is drawn s metres along it (length L).
     taper(id, s, L) { const r = drawn.find((q) => q.id === id), st = r && styles.get(r); return st && st.vehicle ? taperAt(r, L, s) : 1; },

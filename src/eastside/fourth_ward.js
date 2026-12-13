@@ -9,6 +9,7 @@ import { furnish, skate } from './fourth_ward_things.js';
 import { town, TOWN_IDS } from './fourth_ward_town.js';
 import { unpack } from './fourth_ward_tin.js';
 import { PARK, SKATE, WALLS, STAIRS, FAN, POND, IDS } from './fourth_ward_data.js';
+import { done } from '../core/breathe.js';
 
 // short walks that lie wholly on the fine ground, which shows them already
 const OVER = ['w182470297', 'w496236683', 'w496236707', 'w496236717', 'w496236749', 'w182527943', 'w182527944', 'w1434487774', 'w1434487775', 'w182529834', 'w182529851', 'w496236690'];
@@ -23,15 +24,17 @@ export const meta = {
 const KEY = 'es_fourth_ward', YW = -13.85, DECK = -12.68;
 const inRing = (r, x, z) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > z) !== (r[j + 1] > z) && x < (r[j] - r[i]) * (z - r[i + 1]) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
 // Wherever the 5 m grid would still come through the fine ground, its nodes under that ground go down (those outside keep their height).
-function sink(T) {
+function* sink(T) {
   const { H, nx } = T, at = (x, z) => [Math.floor((x - T.x0) / 5), Math.floor((z - T.z0) / 5)], under = new Set(), S = [];
   for (const u of U) for (const [, I] of u.T) for (let i = 0; i < I.length; i += 3) {
+    if (!(i % 3072)) yield;
     const P = u.P, [a, b, c] = [I[i] * 3, I[i + 1] * 3, I[i + 2] * 3], d = (P[b + 2] - P[c + 2]) * (P[a] - P[c]) + (P[c] - P[b]) * (P[a + 2] - P[c + 2]), [i0, j0] = at(Math.min(P[a], P[b], P[c]), Math.min(P[a + 2], P[b + 2], P[c + 2])), [i1, j1] = at(Math.max(P[a], P[b], P[c]), Math.max(P[a + 2], P[b + 2], P[c + 2]));
     for (let q = i0; q <= i1 + 1; q++) for (let w = j0; w <= j1 + 1; w++) { const x = T.x0 + q * 5, z = T.z0 + w * 5, s = ((P[b + 2] - P[c + 2]) * (x - P[c]) + (P[c] - P[b]) * (z - P[c + 2])) / d, t = ((P[c + 2] - P[a + 2]) * (x - P[c]) + (P[a] - P[c]) * (z - P[c + 2])) / d; if (s > -0.01 && t > -0.01 && s + t < 1.01) under.add(w * nx + q); }
     const m = Math.max(1, Math.ceil(Math.max(Math.hypot(P[a] - P[b], P[a + 2] - P[b + 2]), Math.hypot(P[c] - P[b], P[c + 2] - P[b + 2]), Math.hypot(P[a] - P[c], P[a + 2] - P[c + 2])) / 1.5));
     for (let q = 0; q <= m; q++) for (let w = 0; w <= m - q; w++) { const f = q / m, g = w / m, h = 1 - f - g; S.push(P[a] * f + P[b] * g + P[c] * h, P[a + 1] * f + P[b + 1] * g + P[c + 1] * h, P[a + 2] * f + P[b + 2] * g + P[c + 2] * h); }
   }
   for (let pass = 0; pass < 5; pass++) for (let i = 0; i < S.length; i += 3) {
+    if (!(i % 30000)) yield;
     const fx = (S[i] - T.x0) / 5, fz = (S[i + 2] - T.z0) / 5, q = Math.floor(fx), w = Math.floor(fz), a = fx - q, c = fz - w, k = w * nx + q, V = a + c <= 1 ? [[k, 1 - a - c], [k + 1, a], [k + nx, c]] : [[k + nx + 1, a + c - 1], [k + nx, 1 - a], [k + 1, 1 - c]];
     const over = V.reduce((s, [n, v]) => s + H[n] * v, 0) - S[i + 1] + 0.06;
     if (over <= 0) continue;
@@ -43,11 +46,15 @@ function sink(T) {
 // the height of the 5 m grid at a place, as terrain.js has it
 const heightOn = ({ x0, z0, nx, H }, x, z) => { const a = (x - x0) / 5, c = (z - z0) / 5, i = Math.floor(a), j = Math.floor(c), u = a - i, v = c - j, k = j * nx + i; return u + v <= 1 ? H[k] * (1 - u - v) + H[k + 1] * u + H[k + nx] * v : H[k + nx + 1] * (u + v - 1) + H[k + nx] * (1 - u) + H[k + 1] * (1 - v); };
 let U = null, WAS = null;   // the two grounds, and the 5 m grid as it was, between grade() and build()
-export function grade(T) {
-  U = [unpack(PARK), unpack(SKATE)]; WAS = { ...T, H: T.H.slice(), now: T };
+export const grade = (T) => done(gradeSteps(T));
+export function* gradeSteps(T) {   // the same, a piece at a time (regions.js)
+  U = [unpack(PARK)];
+  yield;
+  U.push(unpack(SKATE));
+  yield; WAS = { ...T, H: T.H.slice(), now: T };
   // the nodes were numbered on the grid as it was 1217 wide (x -2400 to 3680, z from -2720, 5 m)
   for (const u of U) for (const [k, y] of u.grid) T.H[((k / 1217) | 0) * T.nx + (k % 1217)] = y;
-  sink(T);
+  yield* sink(T);
   for (let z = 600; z < 740; z += 5) for (let x = 2965; x < 3036; x += 5) if (inRing(POND, x, z)) { const k = Math.round((z - T.z0) / 5) * T.nx + Math.round((x - T.x0) / 5); T.H[k] = Math.min(T.H[k], YW - 1.2); }   // the pond's bed
 }
 
@@ -61,16 +68,17 @@ const LOOK = {
 // the level of the street at (x, z), or Infinity beside it: the park's ground and its verge stay under the lanes
 let LANES = [];
 const street = (ctx, x, z) => {
-  for (const { pts: p, width: w } of LANES) for (let i = 0; i + 3 < p.length; i += 2) {
+  for (const { pts: p, width: w, box: b } of LANES) for (let i = 0; i + 3 < p.length && x > b[0] && x < b[2] && z > b[1] && z < b[3]; i += 2) {
     const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], m = Math.abs(dx) + Math.abs(dz) + 12; if (Math.abs(x - p[i]) > m || Math.abs(z - p[i + 1]) > m) continue;
     const t = Math.max(0, Math.min(1, ((x - p[i]) * dx + (z - p[i + 1]) * dz) / (dx * dx + dz * dz || 1)));
     if (Math.hypot(x - p[i] - dx * t, z - p[i + 1] - dz * t) < w / 2 + 0.3) return ctx.ground.drawnAt(x, z) - 0.05;
   }
   return Infinity;
 };
-function ground(ctx, u, name, more) {
-  LANES = ctx.world.roads.filter((r) => /^(trunk|residential|living_street|tertiary)/.test(r.kind) && !r.tunnel && !r.bridge && r.pts.some((v, i) => i % 2 === 0 && v > 2850 && v < 3560 && r.pts[i + 1] > 500 && r.pts[i + 1] < 1200));
-  for (let i = 0; i < u.P.length; i += 3) u.P[i + 1] = Math.min(u.P[i + 1], street(ctx, u.P[i], u.P[i + 2]));
+async function ground(ctx, u, name, more) {
+  LANES = ctx.world.roads.filter((r) => /^(trunk|residential|living_street|tertiary)/.test(r.kind) && !r.tunnel && !r.bridge && r.pts.some((v, i) => i % 2 === 0 && v > 2850 && v < 3560 && r.pts[i + 1] > 500 && r.pts[i + 1] < 1200))
+    .map(({ pts, width }) => { const X = pts.filter((_, i) => !(i & 1)), Z = pts.filter((_, i) => i & 1), e = width / 2 + 1; return { pts, width, box: [Math.min(...X) - e, Math.min(...Z) - e, Math.max(...X) + e, Math.max(...Z) + e] }; });   // box: nothing further off is on it
+  for (let i = 0; i < u.P.length; i += 3) { u.P[i + 1] = Math.min(u.P[i + 1], street(ctx, u.P[i], u.P[i + 2])); if (!(i % 6144) && ctx.due()) await ctx.rest(); }
   const G = sheet(ctx), at = new Map(), CELL = 4, key = (i, j) => i * 4096 + j;
   for (const [kind, I] of u.T) {
     const [k, hex, seed = 0] = LOOK[kind] || LOOK[kind.slice(0, 5)], col = G.rgb(hex), own = new Map();
@@ -89,7 +97,7 @@ function ground(ctx, u, name, more) {
     }
     return null;
   };
-  more?.(G, y);
+  await more?.(G, y);
   return { mesh: G.mesh(trailMaterial(ctx), `${KEY}:${name}`, true), y };
 }
 
@@ -97,7 +105,7 @@ function ground(ctx, u, name, more) {
 // surface is laid again in squares of 1.25 m, up to that edge and a little under it (on the street's side lower still: its kerb and lanes lie on top).
 // The engine's walks would sag with the grid: those that cross such a place are laid here, on the old surface.
 // ponytail: not between the pond's walls, where two levels meet inside one cell and nobody sees the ground
-function verge(ctx, G, was, fine, roads) {
+async function verge(ctx, G, was, fine, roads) {
   const T = was.now, { nx, x0, z0, H } = T, D = 1.25, old = (x, z) => heightOn(was, x, z), own = new Map();
   const pond = (x, z) => (x > 2936 && x < 3036 && z > 575 && z < 762) || (x > 3003 && x < 3028 && z > 1032 && z < 1047);   // (and the steps at the south gate)
   const pt = (i, j) => {
@@ -107,6 +115,7 @@ function verge(ctx, G, was, fine, roads) {
   };
   const vx = (v) => (v.i ??= (() => { const a = old(v.x - 1, v.z) - old(v.x + 1, v.z), b = old(v.x, v.z - 1) - old(v.x, v.z + 1), l = Math.hypot(a, 2, b), city = v.z < 575 || (v.x > 3015 && v.z > 770 && v.z < 793); return G.vx(v.x, v.y, v.z, [a / l, 2 / l, b / l], v.x, v.z, city ? M.CON : M.LAWN, G.rgb(city ? '#C4BDAF' : '#6B9844'), 0); })());
   for (const [X0, Z0, X1, Z1] of [[2920, 540, 3060, 1080], [3355, 1030, 3500, 1150]]) for (let z = Z0; z < Z1; z += 5) for (let x = X0; x < X1; x += 5) {
+    if (x === X0 && ctx.due()) await ctx.rest();
     const k = Math.round((z - z0) / 5) * nx + Math.round((x - x0) / 5);
     if (![k, k + 1, k + nx, k + nx + 1].some((n) => was.H[n] - H[n] > 0.1)) continue;
     const i0 = Math.round((x - x0) / D), j0 = Math.round((z - z0) / D);
@@ -245,9 +254,9 @@ function park(ctx, k, R, y) {
 export async function build(ctx) {
   const { THREE } = ctx, g = new THREE.Group(), k = things(ctx, KEY), R = sheet(ctx), F = sheet(ctx);
   if (!U) return null;
-  const A = ground(ctx, U[0], 'park');
+  const A = await ground(ctx, U[0], 'park');
   if (ctx.due()) await ctx.rest();
-  const B = ground(ctx, U[1], 'skatepark', (G, y) => verge(ctx, G, WAS, (x, z) => A.y(x, z) ?? y(x, z), ctx.world?.roads || []));
+  const B = await ground(ctx, U[1], 'skatepark', (G, y) => verge(ctx, G, WAS, (x, z) => A.y(x, z) ?? y(x, z), ctx.world?.roads || []));
   U = WAS = null;
   if (ctx.due()) await ctx.rest();
   park(ctx, k, R, A.y);

@@ -12,9 +12,10 @@ import downtown from './downtown.js';
 import eastside from './eastside.js';
 import { inside, regionOf } from './rects.js';
 import { meetCampus } from './seam.js';
-import { makeDecks } from './decks.js';
+import { deckSteps } from './decks.js';
+import { steps } from '../core/breathe.js';
 import { loadRegion } from '../core/data.js';
-import { shareMaterials, packGeometry, freeCanvases, freeArrays } from '../core/share.js';
+import { shareMaterials, packSteps, freeCanvases, freeSteps } from '../core/share.js';
 
 const REGIONS = [downtown, eastside];   // in the order of RECTS
 const LOW = ['sculptures', 'scc', 'wreck_home', 'stingers'];   // nor are these low things of the campus: 15 draw calls for a few pixels
@@ -90,11 +91,12 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
   // ---------------------------------------------------------------- loading
   async function build() {
     D.state = 'loading';
+    t0 = performance.now();
     const s0 = performance.now(), mark = (k) => { D.stats[k] = Math.round(performance.now() - s0); };
     const mods = R.landmarks.map((L) => L.load().then((mod) => ({ key: L.key, mod }), (e) => { ctx.report(`landmark ${L.key} import`, e); return null; }));
     // The same module objects main.js loaded: no second download.
     const [world, ground, buildings, trees, first, ...lms] = await Promise.all([
-      loadRegion('./' + R.file, ctx.terrain, (d, T) => makeDecks(d, T, ctx.ground.decks), rest), import('../modules/ground.js'), import('../modules/buildings.js'), ctx.trees, R.first?.(), ...mods]);
+      loadRegion('./' + R.file, ctx.terrain, (d, T) => steps(deckSteps(d, T, ctx.ground.decks), due, rest), rest), import('../modules/ground.js'), import('../modules/buildings.js'), ctx.trees, R.first?.(), ...mods]);
     mark('decoded');
     await rest();
     const W = ctx.world;
@@ -126,7 +128,7 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
       world, due, rest, terrain: world.terrain, heightAt: world.terrain.heightAt,   // (the tops of the decks; ctx.region.decks.low: the earth)
       region: { n, key: R.key, rect: RECT, urban: R.urban, ground: ctx.ground, buildings: ctx.buildings, decks: world.decks,
         // ground.js calls it when the streets have shaped the 5 m grid (T.H): a landmark may then lower it under what it digs out, well inside RECT (the decks read the same grid)
-        async grade() { for (const { mod } of landmarks) if (mod.grade) { mod.grade(ctx.terrain); await rest(); } } },
+        async grade() { for (const { mod } of landmarks) if (mod.gradeSteps || mod.grade) { if (mod.gradeSteps) await steps(mod.gradeSteps(ctx.terrain), due, rest); else mod.grade(ctx.terrain); await rest(); } } },   // gradeSteps: grade as a generator (breathe.js)
       collide: Object.assign(Object.create(collide), { addPolygon: later('addPolygon'), addCircle: later('addCircle'), addBox: later('addBox'), remove: later('remove') }),
       addLayer(name, o) { o.name ||= name; group.add(o); return o; },
     });
@@ -156,12 +158,14 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
     const groups = landmarks.map((L) => ctx.landmarks.get(L.key)?.group).filter(Boolean), mats = [];
     for (const g of groups) g.traverse((o) => { if (o.isMesh) mats.push(o.material); });
     shareMaterials(mats);
-    rctx.ground.pave(groups);
+    if (due()) await rest();
+    await steps(rctx.ground.paving(groups), due, rest);
     const plant = await trees.extend(rctx); mark('trees');
+    if (due()) await rest();
 
     // ---------------------------------------------------------------- shadows and the graphics card, piece by piece
-    await Promise.all(groups.map((g) => renderer.compileAsync(g, camera, scene)));
-    for (const o of group.children) { packGeometry(o, ctx.lean); if (due()) await rest(); }
+    for (const g of groups) { await renderer.compileAsync(g, camera, scene); if (due()) await rest(); }   // (each starts its programs at once)
+    await steps(packSteps(group, ctx.lean), due, rest);
     freeCanvases(renderer, [group], ctx.lean);
     group.updateMatrixWorld(true);
     for (const _ of shadow.baking([group], nearSet)) if (due()) await rest();
@@ -169,7 +173,7 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
     const meshes = [];
     await rest();
     group.traverse((o) => { if (o.isMesh) meshes.push(o); });
-    freeArrays([group], ctx.shelf);
+    await steps(freeSteps([group], ctx.shelf), due, rest);
     for (const o of meshes) { upload(o); if (due()) await rest(); }
     streets = rctx.ground.blocks;   // phones: what goes and comes with the region; its street blocks go each by itself
     const apart = new Set(streets.map((b) => b.m));
@@ -195,9 +199,11 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
     collide.trim();
     R.joined?.(ctx, rctx.ground);
     await plant();
+    if (due()) await rest();
     group.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && o.frustumCulled && o.layers.mask & 1) small.push(o); });
     rctx.ground.waterWall();
     mark('swapped');
+    await rest();   // what listens to 'region' starts at the start of a frame
     // The map: everything there is outside RECT, then the region's.
     const outside = (r) => !inRect(r[0], r[1]) || !inRect(r[r.length - 2], r[r.length - 1]);
     D.merge((W) => ({ ...W,

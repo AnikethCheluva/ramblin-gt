@@ -254,6 +254,7 @@ export async function place(ctx) {
   const AREA_F = { campus: region?.urban ? F_URBAN : F_CAMPUS, lu_residential: F_HOME, lu_commercial: F_URBAN, lu_retail: F_URBAN, lu_industrial: F_URBAN, lu_railway: F_URBAN, lu_garages: F_URBAN };
   for (const r of world.campus) fillPoly([r], setF(F_CAMPUS));
   for (const a of world.areas) {
+    if (due()) await ctx.rest();
     const rings = a.holes ? [a.ring, ...a.holes] : [a.ring];
     if (AREA_F[a.kind]) fillPoly(rings, setF(AREA_F[a.kind]));
   }
@@ -1516,7 +1517,10 @@ export async function init(ctx) {
       if (rctx.due()) await rctx.rest();
       const g = farGeo();
       far.geometry.dispose(); far.geometry = g;
-      sortFar(); trunkGrid();
+      if (rctx.due()) await rctx.rest();
+      sortFar();
+      if (rctx.due()) await rctx.rest();
+      trunkGrid();
       if (rctx.due()) await rctx.rest();
       for (const k in PROPS) {
         const l = PROPS[k], a = [];
