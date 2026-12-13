@@ -56,7 +56,7 @@ body.pb-on .rb-root:not(.rb-touchui) .rb-toasts { bottom: calc(270px + var(--sab
 }
 @media (max-width: 760px) and (orientation: portrait) {   /* the top is full (squadmates, who is left, the Overspray, the feed): big words go under */
   body.pb-on .rb-touchui .rb-banner { top: calc(50% + 30px); left: 96px; right: 96px; }   /* the crosshair, clear of the left FIRE */
-  body.pb-on .rb-touchui .rb-toasts { top: auto; bottom: 186px; left: 8px; right: auto; max-width: calc(100vw - 210px); align-items: flex-start; }   /* over the HEALTH bar */
+  body.pb-on .rb-touchui .rb-toasts { top: auto !important; bottom: 160px !important; left: 8px; right: auto; max-width: calc(100vw - 166px); align-items: flex-start; gap: 4px; }   /* just over the HEALTH bar, left of AIM and RELOAD (!important: ui.js would move them under the banner, onto the buttons) */
 }`;
 
 export function createHud(ctx) {
