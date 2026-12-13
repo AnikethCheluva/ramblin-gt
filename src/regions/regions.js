@@ -18,7 +18,7 @@ import { shareMaterials, packGeometry, freeCanvases } from '../core/share.js';
 
 const REGIONS = [downtown, eastside];   // in the order of RECTS
 const LOW = ['sculptures', 'scc', 'wreck_home', 'stingers'];   // nor are these low things of the campus: 15 draw calls for a few pixels
-const DEEP = ['highway', 'connector', 'student_apts'];   // nor are these, 2 km behind the houses, from a street of the east side,
+const DEEP = ['connector', 'student_apts'];   // nor are these, 2 km behind the houses, from a street of the east side (highway.js draws its lanes within 900 m),
 const WIDE = ['dining', 'dining-food', 'gt_signs', 'signals', 'fifth_street_bridge', 'stamps_field', 'frat_row'];   // and these small things of the campus, 900 m and more away, from anywhere on the east side
 const BUDGET = 5;              // ms of building per frame
 
@@ -50,7 +50,7 @@ export function start(ctx, host) {
     const D = all.find((q) => q.shown && q.low && inside(q.rect, p.x, p.z)), was = ctx.lowEye;
     ctx.lowEye = !!D && low; ctx.least = !D ? (ctx.downtown.shown ? 0.004 : 0.0025) :   // (downtown's streets have the most to draw)
        p.y > 200 ? 0.014 : 0.0095;
-    if (ctx.lowEye !== was) { show(DEEP, !ctx.lowEye); if (!ctx.quality.traffic) show(['highway'], false); }
+    if (ctx.lowEye !== was) show(DEEP, !ctx.lowEye);
     if (!!D === wide) show(WIDE, (wide = !D));
     const streets = Math.min(...all.map((D) => (D.shown ? D.streets : Infinity))), lows = streets === Infinity || (p.z < ctx.world.core[3] + 450 && p.x < ctx.world.core[2] + 450);
     if (lows !== lowOn) show(LOW, (lowOn = lows));

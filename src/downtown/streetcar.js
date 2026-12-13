@@ -454,7 +454,7 @@ export async function build(ctx) {
     rest2.visible = Math.hypot(Math.max(1400 - cam.x, 0, cam.x - 2130), Math.max(2100 - cam.z, 0, cam.z - 2250)) < 520;
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z2 = -Infinity, y0 = Infinity, y1 = -Infinity, best = null, bd = 16;
     for (let k = 0; k < list.length; k++) {
-      const c = list[k], seen = (c.x - cam.x) ** 2 + (c.z - cam.z) ** 2 < 360000;
+      const c = list[k], seen = (c.x - cam.x) ** 2 + (c.z - cam.z) ** 2 < 1100 * 1100;   // (as far as a car is drawn)
       pose(c, t);
       if (!seen && c !== ride.car) c.late = 0;   // out of sight it is on time again
       else if (!c.dwell) {

@@ -3927,7 +3927,7 @@ export async function init(ctx) {
           vert(DB, x0, h0 + 0.01, z0, 0, 0, 0, plain, 1, 0, cSide); vert(DB, x1, h1 + 0.01, z1, 0, 0, 0, plain, 1, 0, cSide);
           quad(p, p + 2, p + 1, p + 3); quad(p + 2, p + 4, p + 3, p + 5); quad(p, p + 6, p + 1, p + 7);
         }
-        ctx.collide.addPolygon(new Float32Array([x0, z0, x1, z1, x1 + nx * 0.35, z1 + nz * 0.35, x0 + nx * 0.35, z0 + nz * 0.35]), { top: hh + 1.0, bottom: hh - DECK_T - 0.5, id: `ground:parapet:${d.id}` });
+        ctx.collide.addPolygon(new Float32Array([x0, z0, x1, z1, x1 + nx * 0.35, z1 + nz * 0.35, x0 + nx * 0.35, z0 + nz * 0.35]), { top: hh + 1.0, bottom: d.fill ? hh - DECK_T - 0.5 : hh - th, id: `ground:parapet:${d.id}` });   // (no lower than the drawn deck: a street may pass under its edge)
       }
     }
     // footbridge piers: a slim wall across the deck at a joint off the street, from the ground to the underside
@@ -3960,6 +3960,9 @@ export async function init(ctx) {
     }
     // Walkable deck: strips across the travel direction, each flat, at most ~4 cm apart in height (stairs: one per
     // tread, at the tread).
+    // Where motorway bridges join, the deck is drawn at the mean of their planes (deckH): a strip another bridge's plane
+    // reaches into is cut in 1.5 m cells, each at what is drawn at its middle.
+    const joined = d.mates && !d.stairs && !d.bed;
     const step = d.stairs ? TREAD : d.prof ? 0.75 : Math.min(25, Math.max(0.75, 0.04 / Math.max(Math.abs(d.g), 1e-4)));
     const proj = (x, z) => (x - d.cx) * d.dx + (z - d.cz) * d.dz;
     let tmin = Infinity, tmax = -Infinity;
@@ -3973,6 +3976,39 @@ export async function init(ctx) {
       poly = clipHalf(poly, -d.dx, -d.dz, c0 + t + step);
       if (poly.length < 6) continue;
       const tm = Math.min(t + step / 2, tmax), top = d.stairs ? d.h0 - (k + 1) * d.stairs.rise : d.plank ? deckH(d, d.cx + d.dx * tm, d.cz + d.dz * tm) - 0.05 : d.bed ? deckH(d, ...middle(poly)) - 0.06 : deckT(d, tm);   // (a bed's ribbon is what carries you: it bends, the strips do not)
+      // (cut only where what is drawn strays more than 8 cm from the strip's flat top, checked every 1.5 m across it)
+      let cut = false;
+      if (joined) {
+        let s0 = Infinity, s1 = -Infinity;
+        for (let i = 0; i < poly.length; i += 2) { const s = poly[i + 1] * d.dx - poly[i] * d.dz; s0 = Math.min(s0, s); s1 = Math.max(s1, s); }
+        for (const T of [t, tm, Math.min(t + step, tmax)]) for (let S = s0; S < s1 + 1.5 && !cut; S += 1.5) {
+          const u = Math.min(S, s1), x = (T + c0) * d.dx - u * d.dz, z = (T + c0) * d.dz + u * d.dx;
+          cut = Math.abs(deckH(d, x, z) - (d.plank ? 0.05 : 0) - top) > 0.08;
+        }
+      }
+      if (cut) {
+        let j = 0;
+        for (let u = t; u < Math.min(t + step, tmax) - 1e-3; u += 1.5) {
+          const sp = clipHalf(clipHalf(r, d.dx, d.dz, -(c0 + u)), -d.dx, -d.dz, c0 + Math.min(u + 1.5, t + step));
+          let s0 = Infinity, s1 = -Infinity;
+          for (let i = 0; i < sp.length; i += 2) { const s = sp[i + 1] * d.dx - sp[i] * d.dz; s0 = Math.min(s0, s); s1 = Math.max(s1, s); }
+          // 1.5 m cells across, those next to each other within 3 cm of the same height as one
+          const cell = (a, b) => clipHalf(clipHalf(sp, -d.dz, d.dx, -a), d.dz, -d.dx, b);
+          let g0 = s0, gy = null;
+          const flush = (b) => {
+            const q = cell(g0, b);
+            if (gy !== null && q.length >= 6) ctx.collide.addPolygon(new Float32Array(q), { top: gy + 0.03, bottom: d.fill ? Math.min(gy - th, H(q[0], q[1]) - 0.5) : gy - th, id: `ground:bridge:${d.id}:${k}.${j++}` });
+          };
+          for (let s = s0; s < s1 - 1e-3; s += 1.5) {
+            const q = cell(s, s + 1.5);
+            if (q.length < 6) continue;
+            const y = deckH(d, ...middle(q)) - (d.plank ? 0.05 : 0);
+            if (gy === null || Math.abs(y - gy) > 0.03) { flush(s); g0 = s; gy = y; }
+          }
+          flush(s1);
+        }
+        continue;
+      }
       ctx.collide.addPolygon(new Float32Array(poly), { top: top + 0.03, bottom: d.fill ? Math.min(top - th, H(poly[0], poly[1]) - 0.5) : top - th, id: `ground:bridge:${d.id}:${k}` });
     }
   }
@@ -4020,6 +4056,9 @@ export async function init(ctx) {
       if (REG && (!inRect(a.ring[0], a.ring[1]) || a.id === 'w182470309')) continue;   // (the Fourth Ward Park's pond has its own shore)
       if (a.kind !== 'water' || /swim/.test(a.tag) || /fountain/i.test(a.name) || Math.abs(ringArea(a.ring)) < 150) continue;
       const r = a.ring, n = r.length / 2, sg = ringArea(r) > 0 ? 1 : -1, g = REG ? -1 : regionOf(r[0], r[1]), id = g < 0 ? 'ground:water' : `ground:water:far${g}`;   // (a region takes over the walls inside it)
+      const bb = a.ring.reduce((b, v, i) => { const k = i & 1; b[k] = Math.min(b[k], v); b[k + 2] = Math.max(b[k + 2], v); return b; }, [Infinity, Infinity, -Infinity, -Infinity]);
+      const cars = drawn.filter((q) => styles.get(q)?.vehicle && q.pts.some((v, i) => !(i & 1) && v > bb[0] - 60 && v < bb[2] + 60 && q.pts[i + 1] > bb[1] - 60 && q.pts[i + 1] < bb[3] + 60));   // the streets near it
+      const ps = [];   // the shore pieces: [x0, z0, x1, z1, nx, nz, o (how far out into the water), top]
       for (let i = 0; i < n; i++) {
         const ax = r[i * 2], az = r[i * 2 + 1], bx = r[((i + 1) % n) * 2], bz = r[((i + 1) % n) * 2 + 1], L = Math.hypot(bx - ax, bz - az);
         if (L < 0.05) continue;
@@ -4027,12 +4066,22 @@ export async function init(ctx) {
         for (let k = 0, m = Math.ceil(L / 6); k < m; k++) {
           const x0 = ax + ((bx - ax) * k) / m, z0 = az + ((bz - az) * k) / m, x1 = ax + ((bx - ax) * (k + 1)) / m, z1 = az + ((bz - az) * (k + 1)) / m;
           const wx = (x0 + x1) / 2 + nx * 1.5, wz = (z0 + z1) / 2 + nz * 1.5;
-          if (ctx.collide.groundAt(wx, wz) > H(wx, wz) + 0.3) continue;   // something walkable over the water here
-          const top = Math.max(H(x0, z0), H(x1, z1), H(x0 - nx * 1.5, z0 - nz * 1.5), H(x1 - nx * 1.5, z1 - nz * 1.5)) + 1.2;
-          ctx.collide.addPolygon(new Float32Array([x0, z0, x1, z1, x1 + nx * 0.5, z1 + nz * 0.5, x0 + nx * 0.5, z0 + nz * 0.5]), { top, bottom: top - 8, id, walkable: false });
-          waterWalls++;
+          if (ctx.collide.groundAt(wx, wz) > H(wx, wz) + 0.3) { ps.push(null); continue; }   // something walkable over the water here
+          // a street drawn over the shore line: the wall moves out into the water, just past the street's edge (none where
+          // the street runs on into the water, a causeway)
+          const onStreet = (o) => cars.some((q) => [0, 0.5, 1].some((t) => distToLine(x0 + (x1 - x0) * t + nx * o, z0 + (z1 - z0) * t + nz * o, q.pts) < q.width / 2 + 0.6));
+          let o = 0;
+          while (o <= 12 && onStreet(o)) o += 0.5;
+          ps.push(o > 12 ? null : [x0, z0, x1, z1, nx, nz, o, Math.max(H(x0, z0), H(x1, z1), H(x0 - nx * 1.5, z0 - nz * 1.5), H(x1 - nx * 1.5, z1 - nz * 1.5)) + 1.2]);
         }
       }
+      // each piece reaches out as far as its neighbours start, so no gap opens where the offset steps
+      ps.forEach((p, k) => {
+        if (!p) return;
+        const [x0, z0, x1, z1, nx, nz, o, top] = p, o1 = Math.max(o, ps[(k + ps.length - 1) % ps.length]?.[6] ?? 0, ps[(k + 1) % ps.length]?.[6] ?? 0) + 0.5;
+        ctx.collide.addPolygon(new Float32Array([x0 + nx * o, z0 + nz * o, x1 + nx * o, z1 + nz * o, x1 + nx * o1, z1 + nz * o1, x0 + nx * o1, z0 + nz * o1]), { top, bottom: top - 8, id, walkable: false });
+        waterWalls++;
+      });
     }
     ctx.ground.stats.waterWalls = waterWalls;
   };
