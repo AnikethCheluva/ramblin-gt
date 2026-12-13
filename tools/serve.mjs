@@ -10,7 +10,7 @@ const root = path.resolve(process.argv[3] || path.join(path.dirname(fileURLToPat
 const port = Number(process.argv[2]) || 5173;
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
-  '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml',
+  '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2', '.bin': 'application/octet-stream', '.gz': 'application/octet-stream', '.wav': 'audio/wav',
   '.mp3': 'audio/mpeg', '.glb': 'model/gltf-binary', '.md': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
 };
