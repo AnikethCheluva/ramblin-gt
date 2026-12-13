@@ -176,6 +176,7 @@ export async function init(ctx) {
       else if (mode === 'trike') o = ctx.traditions?.makeTrike?.();
       else if (mode === 'rocket-bike' && ctx.characters.makeBikeMesh) { o = ctx.characters.makeBikeMesh(); }
       else if (mode.startsWith('veh:yjsp_')) o = ctx.rockets?.makeVisual?.(mode.slice(9));   // YJSP rockets (see pose below)
+      else if (mode.startsWith('veh:pb_')) o = ctx.paint?.makeVisual?.(mode.slice(7)) || null;   // Last Jacket Standing (paint.js): null while falling
       else if (mode.startsWith('veh:')) o = ctx.teamVehicles?.makeVisual?.(mode.slice(4));
       if (o) {
         o.traverse((m) => m.layers.set(0));   // a clone keeps the shadow layer but is no registered caster: drawn there with its own material, a feedback loop
@@ -188,6 +189,7 @@ export async function init(ctx) {
   ctx.vehicles = { make: makeForm };
 
   const tags = createTags(ctx);
+  let hid = false;   // name tags were hidden by a game's `seen`
 
   const panel = document.createElement('section');
   panel.setAttribute('aria-label', 'Campus chat');
@@ -234,6 +236,8 @@ export async function init(ctx) {
       }
       return list;
     },
+    // The players the maps show: a game may hide some (ctx.activity.seen; Last Jacket Standing shows only squadmates)
+    get shown() { const s = ctx.activity?.seen, l = this.players; return s ? l.filter((p) => s(p.id)) : l; },
     // For src/modules/party.js: the connection itself, null and silent on a server without parties. on() handlers outlive a
     // reconnect; online counts this player too.
     net: {
@@ -517,7 +521,7 @@ export async function init(ctx) {
 
   // The car or trike a player gets out of stands there for the others too: until they go away, take something else, or leave.
   // Then it shrinks away, as a rocket or the rocket bike does at once. Back in the same one: the same form drives on.
-  const STANDS = /^(wreck|trike|veh:(?!marta_|stinger|yjsp_))/, standing = [];   // { peer, mode, form, at (its place), t (s), k (size) }
+  const STANDS = /^(wreck|trike|veh:(?!marta_|stinger|yjsp_|pb_))/, standing = [];   // { peer, mode, form, at (its place), t (s), k (size) }
   function park(peer, next) {
     const { form, mode, root } = peer, stands = STANDS.test(mode) && !peer.motion.air;
     if (!(stands || (next === 'walk' && /^(rocket-bike|veh:yjsp_)/.test(mode))) || root.position.distanceToSquared(ctx.camera.position) > 200 * 200) { releaseForm(mode, form); return; }
@@ -937,6 +941,9 @@ export async function init(ctx) {
       snap = false;
       standTick(dt);
       followCar();
+      // A round of Last Jacket Standing shows names only over squadmates: tags draw through walls (ctx.activity.seen, paint_game.js)
+      const seen = ctx.activity?.seen;
+      if (seen || hid) { hid = !!seen; for (const [id, peer] of peers) peer.tag.visible = !muted.has(id) && (!seen || seen(id)); }
       tags.update();
       if ((carT -= dt) <= 0) { carT = 0.2; findCar(); }
     },

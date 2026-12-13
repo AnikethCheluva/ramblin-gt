@@ -60,6 +60,8 @@ const MODES = { walk: 'walk', buzz: 'buzz', 'rocket-bike': 'bike', trike: 'trike
 const PHASES = { pad: 'pad', fly: 'flight', chute: 'chute' };   // rockets.js
 
 export function controlsNow({ avatar: { mode }, activity, inside, marta, rockets }) {   // -> a key of CONTROLS, '' for none
+  const own = activity?.controls?.(mode);   // a game with rows of its own (paint.js adds them to CONTROLS)
+  if (own) return own;
   const m = MODES[mode] || (mode.startsWith('veh:') ? 'drive' : ''), game = GAMES[m]?.[activity?.name];
   if (game) return game;
   if (mode === 'walk' && inside) return inside.key === 'marta' && marta?.train != null ? 'train' : 'room';

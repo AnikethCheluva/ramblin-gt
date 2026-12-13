@@ -36,7 +36,7 @@ const used = THREE.map(() => new Set());
 const three = path.basename(Object.keys((await build({ ...opts, stdin: { contents: THREE.map((m, i) => `export { ${[...used[i]].sort().join(', ')} } from '${m}';`).join(''), resolveDir: root }, entryNames: 'three-[hash]' })).metafile.outputs)[0]);
 
 const main = 'src/main.js', LISTS = [main, 'src/landmarks/index.js'];   // the files whose import() calls all run at boot,
-const AFTER = ['src/regions/regions.js', 'src/modules/outer_roads.js', 'src/core/shelf.js'];   // but for these: they come while you play (the shelf: phones)
+const AFTER = ['src/regions/regions.js', 'src/modules/outer_roads.js', 'src/core/shelf.js', 'src/modules/paint.js'];   // but for these: they come while you play (the shelf: phones; paint: the battle royale's pin)
 const app = { ...opts, entryPoints: [main], splitting: true, entryNames: '[name]-[hash]', chunkNames: 'c-[hash]' };
 const keepThree = { name: 'three', setup(b) { b.onResolve({ filter: /^three/ }, (a) => (THREE.includes(a.path) ? { path: './' + three, external: true } : null)); } };
 
@@ -56,13 +56,23 @@ const shared = [...users].filter(([f, u]) => f.startsWith('src/') && u.length > 
 // esbuild puts all files with the same users into one chunk, so every pack imports all of shared.
 const js = (f) => JSON.stringify('./' + f), useShared = shared.map((f) => `import ${js(f)};`).join('');
 const name = (f) => path.basename(f, '.js');
+// Also no spaces or line ends round { } ; in the rules themselves, outside the ${...} in them (the SVGs there keep theirs).
+function tightCss(t) {
+  let out = '', css = '', depth = 0;
+  for (let k = 0; k < t.length; k++) {
+    if (!depth && t[k] === '$' && t[k + 1] === '{') { out += css.replace(/\s*([{};])\s*/g, '$1'); css = ''; depth = 1; out += '${'; k++; continue; }
+    if (depth) { if (t[k] === '{') depth++; else if (t[k] === '}') depth--; out += t[k]; continue; }
+    css += t[k];
+  }
+  return out + css.replace(/\s*([{};])\s*/g, '$1');
+}
 const packer = { name: 'packs', setup(b) {
   b.onLoad({ filter: /\.js$/, namespace: 'file' }, (a) => {
     const file = path.relative(root, a.path);
     if (!file.startsWith('src/')) return null;
     let text = fs.readFileSync(a.path, 'utf8');
     // The stylesheet's comments and indents are for people (3 KB of the boot, gzipped): the page gets it without them.
-    if (file === 'src/ui/style.js') { const i = text.indexOf('String.raw`'); text = text.slice(0, i) + text.slice(i).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\n\s*/g, '\n').replace(/([;:,]) +/g, '$1'); }
+    if (file === 'src/ui/style.js') { const i = text.indexOf('String.raw`'); text = text.slice(0, i) + tightCss(text.slice(i).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\n\s*/g, '\n').replace(/([;:,]) +/g, '$1')); }
     const contents = text.replace(/\bimport\('(\.[^']+)'\)/g, (_, p) => {
       const f = path.relative(root, path.resolve(path.dirname(a.path), p)), i = packs.findIndex((k) => k.includes(f));
       return i >= 0 && LISTS.includes(file) ? `import('pack:${i}').then((m) => m.${name(f)})` : `import('pack:${f}').catch(rbGone)`;   // rbGone: index.html

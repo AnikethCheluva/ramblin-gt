@@ -1718,13 +1718,14 @@ export async function init(ctx) {
       miniC.width = miniC.height = mini.size;
       miniSized = true; mini.x = NaN;
     }
-    const A = ctx.avatar, P = here(), target = A.mode === 'buzz' || A.mode.startsWith('rocket:') ? 420 : A.mode === 'wreck' ? 240 : 140;
+    const A = ctx.avatar, P = here(), target = ctx.mapFit?.mini || (A.mode === 'buzz' || A.mode.startsWith('rocket:') ? 420 : A.mode === 'wreck' ? 240 : 140);
     mini.r += (target - mini.r) * 0.06;
-    const others = ctx.multiplayer?.players || [], has = ctx.markers.size > 0 || others.length > 0;
+    const others = ctx.multiplayer?.shown || [], has = ctx.markers.size > 0 || others.length > 0 || ctx.mapOverlay;   // shown: players a game lets the maps show
     if (Math.abs(P.x - mini.x) < 0.25 && Math.abs(P.z - mini.z) < 0.25 && Math.abs(hdg - mini.h) < 0.003 && Math.abs(A.yaw - mini.yaw) < 0.01
       && Math.abs(mini.r - mini.rr) < 0.5 && !(has && ++mini.n % 6 === 0)) return;
     mini.x = P.x; mini.z = P.z; mini.h = hdg; mini.yaw = A.yaw; mini.rr = mini.r;
     drawMinimap(miniG, art, mini.size, P.x, P.z, hdg, A.yaw, mini.r, ctx.markers, markerColor, others);
+    ctx.mapOverlay?.(miniG, mini.size / 2 / mini.r, P.x, P.z, hdg);   // a game's own drawing (Last Jacket Standing: its rings), heading up as the minimap
     setText(miniR, `${Math.round(mini.r * 2 / 10) * 10} m`);
   }
 
@@ -1733,6 +1734,7 @@ export async function init(ctx) {
     c: $('.rb-map-c'), cur: $('.rb-map-cur'), s: 1, at: 0, vx: 0, vz: 0, W: 0, H: 0, dpr: 1, dirty: false, labels: [], ptrs: new Map(), down: null,
     open() {
       fm.vx = here().x; fm.vz = here().z; fm.s = touch() ? 0.7 : 0.95;
+      Object.assign(fm, ctx.mapFit?.fm);   // a game's view of its whole field ({ vx, vz, s }: Last Jacket Standing in the air)
       fm.resize(); fm.labels = buildLabels(); fm.pins = gamePins(); fm.dirty = true;   // the world is paused while the map is open
       // A pin on a landmark's own spot (Field goals, Late for Class, Steal the T) is drawn beside the gold one: fmDraw sets dx dy (px).
       for (const p of fm.pins) for (const l of fm.labels) {
@@ -1912,6 +1914,7 @@ export async function init(ctx) {
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     lineMap(g, MAP_LINES, LINE_COLORS, s, ox, oz);
     if (ctx.streetcar) loopMap(g, ctx.streetcar.line, PIN.streetcar, s, ox, oz);
+    ctx.mapOverlay?.(g, s, ox, oz);
     const placed = [...(fm.hud || [])];
     const free = (x0, y0, x1, y1) => { for (const r of placed) if (x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]) return false; placed.push([x0, y0, x1, y1]); return true; };
     const text = (x, y, t, f) => { g.font = FONTS[f]; g.lineWidth = 3.5; g.strokeStyle = 'rgba(2,22,42,.92)'; g.strokeText(t, x, y); g.fillStyle = FILL[f]; g.fillText(t, x, y); };
@@ -1940,7 +1943,7 @@ export async function init(ctx) {
     const P = here(), px = (P.x - ox) * s, pz = (P.z - oz) * s;
     free(px - 12, pz - 12, px + 12, pz + 12);
     const you = label(px, pz, 'YOU', 'm', 20), others = [];
-    for (const p of ctx.multiplayer?.players || []) {
+    for (const p of ctx.multiplayer?.shown || []) {
       const x = (p.x - ox) * s, y = (p.z - oz) * s;
       if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
       others.push([p, x, y]); placed.push([x - 7, y - 7, x + 7, y + 7]);

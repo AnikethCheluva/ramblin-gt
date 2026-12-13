@@ -1,0 +1,20 @@
+export default async ({ open, sleep, shot, log }) => {
+  const page = await open('play&paintfast&hour=13');
+  log('ground', await page.ev(`return [c.heightAt(0,0), c.heightAt(2000,1500), c.heightAt(3000,0), !!c.paint, !!c.party]`));
+  await page.ev(`c.paint.start({ opt: 0, seed: 12345 }); return 1`);
+  for (let i = 0; i < 30 && !(await page.ev(`return !!c.paint.game?.on`)); i++) await sleep(300);
+  log('started', await page.ev(`return c.paint.debug.state?.()`));
+  await sleep(2500);
+  await shot(page, 'smoke_board');
+  await sleep(7000);
+  log('after go', await page.ev(`return c.paint.debug.state()`));
+  await shot(page, 'smoke_hive');
+  await page.ev(`c.input.press('jump'); return 1`);
+  await sleep(4000);
+  log('falling', await page.ev(`return c.paint.debug.state()`));
+  await shot(page, 'smoke_fall');
+  await sleep(15000);
+  log('later', await page.ev(`return c.paint.debug.state()`));
+  await shot(page, 'smoke_later');
+  log('errors', page.errors.slice(0, 12));
+};

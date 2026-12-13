@@ -629,6 +629,8 @@ async function main() {
   requestAnimationFrame(loop);
   // Downtown and the east side in detail, loaded while you play. ?nodt: without them.
   if (!only && !params.has('nodt')) import('./regions/regions.js').then((m) => m.start(ctx, { shadow, farSets, updaters, small })).catch((e) => report('regions', e));
+  // Last Jacket Standing, the paintball battle royale: its pin and party entry come a moment after the first frame (the game at its first start).
+  if (!only || only.has('paint')) import('./modules/paint.js').then((m) => m.start(ctx, updaters)).catch((e) => report('paint', e));
   // The streets of the far map, laid while you play. ?noor: without them.
   if (!only && !params.has('noor')) import('./modules/outer_roads.js').then((m) => m.start(ctx, { cells: squares, updaters })).catch((e) => report('outer_roads', e));
   if (params.has('dbg')) {   // ?dbg: on-screen input and error readout for phones, where there is no console
