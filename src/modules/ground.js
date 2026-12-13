@@ -4047,7 +4047,7 @@ export async function init(ctx) {
     }
   }
   // (the decks' ends, parapets and abutments above stand on the ground as it was: they meet the streets beside them)
-  LV.under(T, flats.splice(0), tiles, LEVELS, freeAfterUpload, REG ? inRect : undefined);
+  await steps(LV.underSteps(T, flats.splice(0), tiles, LEVELS, freeAfterUpload, REG ? inRect : undefined), due, ctx.rest);
   if (DK) {   // downtown's: their tops are ground, the rest joins the bridges
     const bents = [], rail = plain + 8;   // (the see-through railing)
     for (const r of drawn) {

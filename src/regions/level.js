@@ -1,3 +1,5 @@
+import { done } from '../core/breathe.js';
+
 // The Connector's ground round the Piedmont Ave deck, for ground.js (its campus run; why there). Kept out of the boot
 // bundle: ground.js loads it when it runs.
 export function levelArea(T, roads, nearArea, distToLine, NEVER_LIFT, RANK) {
@@ -108,7 +110,9 @@ export function gap(list, r, x, z) {
 // already, in a cut or under a lid, digs nothing): the corners of the 5 m triangle under each point, every 2 m, each by
 // its share (the least that does it, and none further down than the row there). Only corners own(x, z) holds move (a region keeps to its rectangle).
 // The tiles built already are built again where it moved. -> [x0, z0, x1, z1] of the corners moved, or null.
-export function under(T, list, tiles = [], LEVELS, free, own = () => true) {
+// underSteps is the same as a generator, a row or a tile at a time (breathe.js steps: a region builds while you play).
+export const under = (...a) => done(underSteps(...a));
+export function* underSteps(T, list, tiles = [], LEVELS, free, own = () => true) {
   const { H, nx, x0, z0, dx } = T, was = new Map();   // corner -> its height before
   let b = null;
   for (const [rows, lift] of list) for (let k = 0; k + 1 < rows.length; k++) {
@@ -128,14 +132,16 @@ export function under(T, list, tiles = [], LEVELS, free, own = () => true) {
         b = b ? [Math.min(b[0], x), Math.min(b[1], z), Math.max(b[2], x), Math.max(b[3], z)] : [x, z, x, z];
       }
     }
+    yield;
   }
   if (b) for (const t of tiles) {
     const [p, q, r, s] = t.box;
     if (t.level < 0 || p > b[2] + 5 || r < b[0] - 5 || q > b[3] + 5 || s < b[1] - 5) continue;
-    t.geo.forEach((g) => g.dispose());
+    t.geo.forEach((g) => g?.dispose());   // (a phone's tile holds null where it went coarser: ground.js setLevels)
     const g = T.gridGeometry(...t.at, LEVELS[t.level], 5);
     g.computeBoundingSphere(); free(g);
     t.geo = []; t.geo[t.level] = t.m.geometry = g;
+    yield;
   }
   return b;
 }
