@@ -274,6 +274,7 @@ export function create(ctx, { last }) {
   const hideAir = () => { airChar?.object.removeFromParent(); };
   function toMode(m) {
     O.mode = m;
+    legsOff();
     const name = { hive: 'veh:pb_hive', fall: 'veh:pb_fall', wing: 'veh:pb_wing', car: O.seat ? (O.seat.s === 0 ? `veh:pb_${O.seat.k}` : 'veh:pb_ride') : 'veh:pb_ride', out: 'veh:pb_out' }[m] || 'walk';
     if (A.mode !== name) A.setMode(name);
     if (m === 'foot') Object.assign(A.cam, CAM.foot);
@@ -1120,7 +1121,9 @@ export function create(ctx, { last }) {
     A.object.rotation.order = 'YXZ';
     A.object.rotation.x = O.life === 1 ? -1.4 : 0;   // splatted: on the ground
     // armed and not sprinting, I face where I aim and strafe (walk mode turns me to where I go); aiming slows the view with the zoom
-    if (O.aim || fireHeld() || (h && O.life === 0 && !sprint)) A.yaw = A.camYaw;
+    const face = O.aim || fireHeld() || (h && O.life === 0 && !sprint);
+    if (face) A.yaw = A.camYaw;
+    legs(face && O.life === 0);
     if (O.aim) { const k = (scope ? CAM.scope.fov : CAM.aim.fov) / CAM.foot.fov; input.look.dx *= k; input.look.dy *= k; }
     if (O.life === 1) {   // (walk mode lets me fall once I am off the edge)
       const L = O.slide, dx = L ? L.x - A.pos.x : 0, dz = L ? L.z - A.pos.z : 0, d = Math.hypot(dx, dz), st = Math.min(d, 6 * dt);
@@ -1169,6 +1172,21 @@ export function create(ctx, { last }) {
     }
     if (O.rinse) rinseTick(dt);
   }
+  // facing the aim while going another way: the legs turn to where I go (up to 75 degrees) and step backwards when I back up
+  // (player.js has already moved the stride this frame: backing up, it is moved back as far instead)
+  function legs(on) {
+    const c = A.body, sp = Math.hypot(A.vel.x, A.vel.z);
+    if (!c) return;
+    let rel = Math.atan2(A.vel.x, -A.vel.z) - A.yaw;
+    rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+    const back = on && sp > 0.3 && Math.abs(rel) > 1.9;
+    if (back) { c.phase = (((2 * (O.legPh ?? c.phase) - c.phase) % 1) + 1) % 1; rel = Math.atan2(Math.sin(rel + Math.PI), Math.cos(rel + Math.PI)); }
+    O.legPh = c.phase;
+    O.legYaw = (O.legYaw || 0) + ((on && sp > 0.3 ? B.clampTo(rel, -1.3, 1.3) : 0) - (O.legYaw || 0)) * Math.min(1, 10 * ctx.dt);
+    c.over = Math.abs(O.legYaw) > 0.01 ? legPose : null;
+  }
+  const legsOff = () => { if (A.body?.over === legPose) A.body.over = null; O.legYaw = 0; };
+  const legPose = (c) => { c.rot[1] -= O.legYaw; c.rot[4] += O.legYaw; };   // pelvis and spine yaw (player.js joints P 0, S 1)
   let nearest = null, nearVeh = -1, nearBench = -1;
   const useKey = () => (ctx.isTouch ? 'USE' : 'E');
   function rinseStart() {
@@ -1260,8 +1278,9 @@ export function create(ctx, { last }) {
     if (O.mode === 'out') mid = O.over ? '' : `${O.outAt ? `Tagged out · ${O.squad > 1 && B.teamUp(W, teamOf(O.me)) ? 'your squad is still in' : `#${W.jackets[O.me]?.place || standing()} of ${ofAll()}`} · ` : ''}Watching ${esc(nameOf(O.watch))} · ${W.alive} left<br><small>${ctx.isTouch ? '< > to switch · hold LEAVE for the results' : 'A / D or click to switch · hold E for the results'}${O.leaveT ? ` ${Math.round(O.leaveT / 0.8 * 100)}%` : ''}</small>`;
     else if (O.life === 1) mid = `SPLATTED · ${Math.ceil(O.grit)} s of grit`;
     else if (O.t < 0 && O.go === false) mid = '';
-    O.useHint = !!(nearest || nearBench >= 0 || nearVeh >= 0 || W.jackets.some((J, i) => i !== O.me && J.life === 1 && teamOf(i) === teamOf(O.me) && posOf(i) && dist2(posOf(i), A.pos) < R.RINSE_R ** 2));
-    const use = O.use ? `${O.use.label} ${Math.round((O.use.t / O.use.dur) * 100)}%` : O.reload ? 'Reloading' : O.rinse ? `Rinsing ${Math.round((O.rinse.t / R.RINSE_S) * 100)}%` : nearest && O.mode === 'foot' ? `[${useKey()}] ${nearest.cell != null ? 'Open the Hive Cell (hold)' : nearest.drop != null ? 'Open the Hive Drop (hold)' : R.itemName(nearest.code)}` : nearBench >= 0 && O.mode === 'foot' ? `[${useKey()}] Tune up (hold)` : nearVeh >= 0 && O.mode === 'foot' ? `[${useKey()}] ${W.vehicles[nearVeh].kind === 'truck' ? 'Tailgate Truck' : 'Scooter'}` : '';
+    const down = W.jackets.findIndex((J, i) => i !== O.me && J.life === 1 && teamOf(i) === teamOf(O.me) && posOf(i) && dist2(posOf(i), A.pos) < R.RINSE_R ** 2);
+    O.useHint = !!(nearest || nearBench >= 0 || nearVeh >= 0 || down >= 0);
+    const use = O.use ? `${O.use.label} ${Math.round((O.use.t / O.use.dur) * 100)}%` : O.reload ? 'Reloading' : O.rinse ? `Rinsing ${Math.round((O.rinse.t / R.RINSE_S) * 100)}%` : nearest && O.mode === 'foot' ? `[${useKey()}] ${nearest.cell != null ? 'Open the Hive Cell (hold)' : nearest.drop != null ? 'Open the Hive Drop (hold)' : R.itemName(nearest.code)}` : nearBench >= 0 && O.mode === 'foot' ? `[${useKey()}] Tune up (hold)` : nearVeh >= 0 && O.mode === 'foot' ? `[${useKey()}] ${W.vehicles[nearVeh].kind === 'truck' ? 'Tailgate Truck' : 'Scooter'}` : down >= 0 && O.mode === 'foot' && O.life === 0 ? `[${useKey()}] Rinse ${esc(nameOf(down))} (hold)` : '';
     hud.set({
       left: W.alive, tags: O.tags, spray, clean: Math.round(O.clean), coat: Math.round(O.coat), spectate: O.mode === 'out' || flying(),   // (no gear in the air: the ground ahead stays clear)
       cards: [card(O.slots[0], 0), card(O.slots[1], 1), p ? { name: R.KIND_NAME[R.kindOf(p.code)], ammo: `×${p.n}${O.pouch.length > 1 ? ` · ${O.pi + 1}/${O.pouch.length}` : ''}`, sel: O.sel === 2 } : { name: 'Pouch', ammo: 'empty', sel: O.sel === 2 }],
@@ -1307,6 +1326,7 @@ export function create(ctx, { last }) {
     if (ctx.mapFit === O.fit) ctx.mapFit = null;
     S.clearSplats();   // no paint of this round left on the streets
     A.buffs.delete('paint');
+    legsOff();
     hideAir();
     A.object.visible = true;
     A.object.rotation.x = 0;

@@ -24,11 +24,12 @@ function addControls() {
       TAKE('take', 'take, open (hold), tune up (hold), get in; hold by a splatted squadmate to rinse'), [['KeyR'], 'reload', 'Paintball: reload (also ,)'],
       ['1 2', 'markers', 'Paintball: marker 1 or 2 (again: reload)'], [['Tab'], 'pouch', 'Paintball: the pouch (again: its next kind; also 3)'], RUN, JUMP, MAP, CHAT]],
     paintAir: ['', [[WASD, 'steer', 'Paintball: steer in the air; W dives, S floats'], [['jump'], 'jump, glider', 'Paintball: jump from the Hive, open the glider'], ['Mouse', 'look', 'Look; the glider view follows a turn'], MAP, CHAT]],
-    paintCar: ['', [DRIVE, TAKE('get out', 'get in and out'), [['jump'], 'brake', 'Handbrake'], ['Click', 'fire', 'Paintball: a passenger fires'], [['horn'], 'horn', 'Horn'], MAP, CHAT]],
+    paintCar: ['', [DRIVE, TAKE('get out', 'get in and out'), [['jump'], 'brake', 'Handbrake'], [['horn'], 'horn', 'Horn'], MAP, CHAT]],
+    paintRide: ['', [TAKE('get out', 'get in and out'), ['Click', 'fire', 'Paintball: a passenger fires'], ['Mouse', 'look', 'Look'], MAP, CHAT]],
     paintOut: ['', [[['left', 'right'], 'watch', 'Paintball: watch another jacket (also click, right click)'], TAKE('results (hold)', 'hold for the results'), MAP, CHAT]],
   });
 }
-const controls = (mode) => (mode === 'walk' ? 'paint' : mode === 'veh:pb_out' ? 'paintOut' : /^veh:pb_(hive|fall|wing)$/.test(mode) ? 'paintAir' : mode.startsWith('veh:pb_') ? 'paintCar' : '');
+const controls = (mode) => (mode === 'walk' ? 'paint' : mode === 'veh:pb_out' ? 'paintOut' : /^veh:pb_(hive|fall|wing)$/.test(mode) ? 'paintAir' : mode === 'veh:pb_ride' ? 'paintRide' : mode.startsWith('veh:pb_') ? 'paintCar' : '');
 
 // main.js, a moment after the first frame: the pin, the party entry and an updater
 export async function start(ctx, updaters) { const u = await init(ctx); if (u) updaters.push({ name: 'paint', fn: u.update }); }
