@@ -37,17 +37,19 @@ function smooth({ H, nx, nz }) {
 // A carriageway is one plane across and rises smoothly along: draped on the 5 m grid its rows fold wherever a corner of
 // the grid stands on a bank beside it (the 248C ramp under Piedmont Ave), and crease between the grid's triangles.
 // Each row (R.v: [x, y, z] across at prof's offsets) is laid on the line through it that most of its points lie on (within
-// 5 cm, the flattest such), at most `lim` across; a main road's rows (jn null) also take the mean height and fall of the
-// rows up to 6 m either side, its ends kept. A street keeps its drape where it meets or runs beside another (jn(x, z): how
-// far off the nearest other carriageway is), so the two still lie on the same ground: fully on it, fading out over 10 m
-// (not where it folds).
-// Rows on a deck (ons) are left alone. -> the rows laid, for under().
-export function flat(rows, S, prof, ons, jn, lim) {
-  const u = prof.map((p) => p[0]), dy = prof.map((p) => p[1]), n = u.length, L = [];
+// 5 cm, the flattest such), at most `lim` across. jn(x, z): how far off the nearest other carriageway is.
+// A main road's rows (main) also take the mean height and fall of the rows up to 6 m either side, its ends kept; where a
+// point of one lies on or beside another carriageway (a ramp beside the main line, the next way end to end) its line
+// goes through that point's drape (up to 8 % across), so the two still meet edge to edge, unless the row folds there
+// (25 cm off the line through the rest of it: a bank under the edge).
+// A street moves no point more than 3 cm down or 4 cm up, so its kerbs, walks and crossings still meet it and it stays
+// over the ground it lies on (lift 5 cm); where it meets or runs beside another it keeps its drape, fading in over 10 m.
+// Rows on a deck (ons) are left alone. -> the rows laid ([x, y, z, how far it went down] across), for under().
+export function flat(rows, S, prof, ons, jn, lim, main) {
+  const u = prof.map((p) => p[0]), dy = prof.map((p) => p[1]), n = u.length, L = [], c01 = (e) => Math.max(0, Math.min(1, e));
   rows.forEach((R, k) => {
-    let w = ons[k] || !R.inside ? 0 : 1;
-    if (!w || n < 2) return;
-    const y = R.v.map((p, q) => p[1] - dy[q]);
+    if (ons[k] || !R.inside || n < 2) return;
+    const v = R.v, y = v.map((p, q) => p[1] - dy[q]);
     let best = [0, y[0], 0];
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
       const b = (y[j] - y[i]) / (u[j] - u[i] || 1), a = y[i] - b * u[i];
@@ -55,17 +57,22 @@ export function flat(rows, S, prof, ons, jn, lim) {
       for (let q = 0; q < n; q++) if (Math.abs(y[q] - a - b * u[q]) < 0.05) c++;
       if (c > best[0] || (c === best[0] && Math.abs(b) < Math.abs(best[2]))) best = [c, a, b];
     }
-    let su = 0, sy = 0, c = 0, sxy = 0, sxx = 0;
-    const on = y.map((v, q) => Math.abs(v - best[1] - best[2] * u[q]) < 0.05);
-    for (let q = 0; q < n; q++) if (on[q]) { su += u[q]; sy += y[q]; c++; }
-    su /= c; sy /= c;
-    for (let q = 0; q < n; q++) if (on[q]) { sxy += (u[q] - su) * (y[q] - sy); sxx += (u[q] - su) ** 2; }
-    const b0 = sxx > 1e-6 ? sxy / sxx : best[2], b = Math.max(-lim, Math.min(lim, b0));
-    // (a row folded over a bank, a point 25 cm and more off the line through the rest, is laid flat whatever it meets there)
-    if (jn && y.every((v, q) => Math.abs(v - sy - b0 * (u[q] - su)) < 0.25)) { const v = R.v, m = v[v.length >> 1]; w = Math.max(0, Math.min(1, Math.min(jn(v[0][0], v[0][2]), jn(m[0], m[2]), jn(v[n - 1][0], v[n - 1][2])) / 10)); }
-    if (w) L[k] = [sy - b * su, b, w];
+    // (a main road's point on or within 1.5 m of another carriageway, not folded, holds the line to its drape)
+    const fit = (wt) => {
+      let su = 0, sy = 0, c = 0, sxy = 0, sxx = 0;
+      for (let q = 0; q < n; q++) { su += wt[q] * u[q]; sy += wt[q] * y[q]; c += wt[q]; }
+      su /= c; sy /= c;
+      for (let q = 0; q < n; q++) { sxy += wt[q] * (u[q] - su) * (y[q] - sy); sxx += wt[q] * (u[q] - su) ** 2; }
+      return [su, sy, sxx > 1e-6 ? sxy / sxx : best[2]];
+    };
+    const [su, sy, b0] = fit(y.map((e, q) => +(Math.abs(e - best[1] - best[2] * u[q]) < 0.05))), m = v[n >> 1];
+    const held = main ? y.map((e, q) => Math.abs(e - sy - b0 * (u[q] - su)) < 0.25 && jn(v[q][0], v[q][2]) < 1.5) : [];
+    let [tu, ty, tb] = [su, sy, b0], lm = lim;
+    if (held.some((h) => h)) { [tu, ty, tb] = fit(y.map((e, q) => (held[q] ? 50 : +(Math.abs(e - sy - b0 * (u[q] - su)) < 0.05)))); lm = Math.max(lim, 0.08); }
+    const b = Math.max(-lm, Math.min(lm, tb)), w = main ? 1 : c01(Math.min(jn(v[0][0], v[0][2]), jn(m[0], m[2]), jn(v[n - 1][0], v[n - 1][2])) / 10);
+    if (w) L[k] = [ty - b * tu, b, w];
   });
-  if (!jn) {   // along: the mean of the rows up to 6 m either side, as far as both sides reach (so the ends stay)
+  if (main) {   // along: the mean of the rows up to 6 m either side, as far as both sides reach (so the ends stay)
     const a = L.map((l) => l && [l[0], l[1]]);
     L.forEach((l, k) => {
       let r = 0, t = 0, c = 0;
@@ -77,8 +84,12 @@ export function flat(rows, S, prof, ons, jn, lim) {
   return rows.map((R, k) => {
     const l = L[k];
     if (!l) return null;
-    R.v.forEach((p, q) => { p[1] += l[2] * (l[0] + l[1] * u[q] + dy[q] - p[1]); });
-    return R.v;
+    return R.v.map((p, q) => {
+      let e = l[2] * (l[0] + l[1] * u[q] + dy[q] - p[1]);
+      if (!main) e = Math.max(-0.03, Math.min(0.04, e));
+      p[1] += e;
+      return [p[0], p[1], p[2], Math.max(0, -e)];
+    });
   });
 }
 
@@ -93,22 +104,27 @@ export function gap(list, r, x, z) {
 }
 
 // The ground under rows laid by flat() (list: [rows, lift] each, null rows skipped) goes down until it stands nowhere
-// over them less their lift (the corners of the 5 m triangle under each point, every 2 m, by what is missing there).
+// over them less their lift, but never by more than the row itself went down there (a row that lay under the ground
+// already, in a cut or under a lid, digs nothing): the corners of the 5 m triangle under each point, every 2 m, each by
+// its share (the least that does it, and none further down than the row there). Only corners own(x, z) holds move (a region keeps to its rectangle).
 // The tiles built already are built again where it moved. -> [x0, z0, x1, z1] of the corners moved, or null.
-export function under(T, list, tiles = [], LEVELS, free) {
-  const { H, nx, x0, z0, dx } = T;
+export function under(T, list, tiles = [], LEVELS, free, own = () => true) {
+  const { H, nx, x0, z0, dx } = T, was = new Map();   // corner -> its height before
   let b = null;
   for (const [rows, lift] of list) for (let k = 0; k + 1 < rows.length; k++) {
     const A = rows[k], B = rows[k + 1];
     if (A && B) for (let q = 0; q + 1 < A.length; q++) for (const [a, e, f] of [[A[q], A[q + 1], B[q]], [A[q + 1], B[q + 1], B[q]]]) {
+      if (!(a[3] || e[3] || f[3])) continue;
       const m = Math.max(1, Math.ceil(Math.max(Math.hypot(e[0] - a[0], e[2] - a[2]), Math.hypot(f[0] - a[0], f[2] - a[2]), Math.hypot(f[0] - e[0], f[2] - e[2])) / 2));
       for (let i = 0; i <= m; i++) for (let j = 0; i + j <= m; j++) {
-        const s = i / m, t = j / m, x = a[0] + (e[0] - a[0]) * s + (f[0] - a[0]) * t, z = a[2] + (e[2] - a[2]) * s + (f[2] - a[2]) * t;
+        const s = i / m, t = j / m, at = (c) => a[c] + (e[c] - a[c]) * s + (f[c] - a[c]) * t, x = at(0), z = at(2);
         const fx = (x - x0) / dx, fz = (z - z0) / dx, I = Math.floor(fx), J = Math.floor(fz), U = fx - I, V = fz - J, o = J * nx + I;
         const C = U + V <= 1 ? [[o, 1 - U - V], [o + 1, U], [o + nx, V]] : [[o + nx + 1, U + V - 1], [o + nx, 1 - U], [o + 1, 1 - V]];
-        const d = C.reduce((h, [c, w]) => h + w * H[c], 0) - (a[1] + (e[1] - a[1]) * s + (f[1] - a[1]) * t - lift + 0.01);
+        const h = C.reduce((h, [c, w]) => h + w * H[c], 0), d = h - Math.max(at(1) - lift + 0.01, C.reduce((h, [c, w]) => h + w * (was.get(c) ?? H[c]), 0) - at(3));
         if (!(d > 0)) continue;   // (NaN: off the grid)
-        for (const [c] of C) H[c] -= d;
+        const M = C.filter(([c]) => own(x0 + (c % nx) * dx, z0 + Math.floor(c / nx) * dx)), w2 = M.reduce((h, [, w]) => h + w * w, 0);
+        if (w2 < 0.1) continue;
+        for (const [c, w] of M) { if (!was.has(c)) was.set(c, H[c]); H[c] = Math.max(H[c] - (d * w) / w2, was.get(c) - at(3)); }
         b = b ? [Math.min(b[0], x), Math.min(b[1], z), Math.max(b[2], x), Math.max(b[3], z)] : [x, z, x, z];
       }
     }

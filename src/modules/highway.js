@@ -199,7 +199,7 @@ export function trafficRows(ctx) {
   // Road height under a lane point, as ground.js draws the road. A motorway or ramp rides only its own bridge deck,
   // which also reaches over the ways that meet the bridge end to end (its approaches), and nobody else's: under a
   // street deck or a lid it stays down on the terrain. Streets ride any deck (surfaceAt).
-  const surfaceAt = ctx.ground?.surfaceAt, visibleAt = ctx.ground?.visibleAt;
+  const surfaceAt = ctx.ground?.surfaceAt, visibleAt = ctx.ground?.visibleAt, feet = ctx.ground?.feet;
   const deckOf = new Map((ctx.ground?.decks || []).map((d) => [d.id, d]));
   const inRing = (x, z, r) => {
     let c = false;
@@ -223,13 +223,15 @@ export function trafficRows(ctx) {
   };
   // yOwn: the last height came from the way's own deck (smoothing below never lets a car sink into it).
   let yOwn = 0;
+  // The ribbon as it is drawn where it is within 0.6 m under or 2.3 m over (laid flat over the ground, which went down under
+  // it), 4 m on a raised way (layer 1 and up: a bridge's approach, level with its deck over the ground falling away).
+  const drawn = (x, z, y, r) => { const f = feet ? feet(x, z, y + (r.layer > 0 ? 4 : 2.3)) : -Infinity; return f > y - 0.6 ? f : y; };
   const yOf = (q, x, z) => {
     yOwn = 0;
-    if (!/^motorway/.test(q.r.kind)) return (q.r.bridge ? b17At(x, z) : null) ?? (surfaceAt ? surfaceAt(x, z) : H(x, z));
+    if (!/^motorway/.test(q.r.kind)) return drawn(x, z, (q.r.bridge ? b17At(x, z) : null) ?? (surfaceAt ? surfaceAt(x, z) : H(x, z)), q.r);
     for (const d of decksOf(q.r)) if (inRing(x, z, d.ring)) { yOwn = 1; return d.heightAt(x, z); }   // the drawn point, not the centreline
-    if (hasLane(q.r.id)) return laneAt(q.r.id, x, z, H(x, z));
     const h = H(x, z), v = visibleAt ? visibleAt(x, z) : h;
-    return v > h + 1 ? h : v;
+    return drawn(x, z, hasLane(q.r.id) ? laneAt(q.r.id, x, z, h) : v > h + 1 ? h : v, q.r);
   };
   // Every sample of both chains (every other one), for keeping ramp lanes off the main-line lanes beside them.
   const SS = [];
