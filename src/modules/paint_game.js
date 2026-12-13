@@ -20,6 +20,7 @@ const CAM = { foot: { dist: 3.4, height: 1.6, fov: 62, shoulder: 0.7, follow: fa
   hive: { dist: 120, height: 28, fov: 62, shoulder: 0, follow: false }, car: { dist: 7.5, height: 2.4, fov: 62, shoulder: 0, follow: true }, out: { dist: 5, height: 2, fov: 62, shoulder: 0.4, follow: false } };
 const SEATS = { scoot: [[0, 0.25, 0.05]], truck: [[0.45, 0, -0.2], [-0.45, 0, -0.2], [0.45, 0.9, 1.3], [-0.45, 0.9, 1.3]] };   // [x, y over the floor, z] from the middle
 const NEAR = 180;   // m: messages go to members this near
+const REACH = 320;   // m: the furthest a ball flies (the Theodolite's, 4 s), with room for a late drawn place: hits from further are forged
 const fmtT = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
 
@@ -48,10 +49,10 @@ export function create(ctx, { last }) {
       on: true, seed, opt, squad: W.squad, W, code, late: !!late, party: !!inParty, t: -8, go: false, over: false, host: true,
       me: W.roster.findIndex((r) => r.code === code), mode: 'wait', life: 0, clean: 100, coat: 0, grit: R.GRIT,
       slots: [null, null], sel: 0, ammo: { 5: 0, 6: 0, 7: 0 }, pouch: [], pi: 0, use: null, reload: null, fireCD: 0, aim: false, aimTouch: false,
-      tags: 0, dealt: 0, outBy: '', outAt: 0, watch: -1, drawn: [], items: new Map(), owner: new Map(), freeId: R.ID_FREE, opened: new Set(), benches: new Set(),
+      tags: 0, dealt: 0, outBy: '', outAt: 0, watch: -1, leaveT: 0, drawn: [], items: new Map(), owner: new Map(), freeId: R.ID_FREE, opened: new Set(), benches: new Set(),
       balls: [], banners: [], booms: [], feedT: 0, vitT: 0, vitLast: '', stateK: 0, stateT: 0, stepT: 0, botsT: 0, keepT: 0, hudT: 0, pend: new Map(),
       seat: null, veh: null, air: { vx: 0, vy: 0, vz: 0, wing: false }, lastHurt: 0, frozen: null, splatT: 0, landX: 0, landZ: 0, stash: 0,
-      idOf: new Map(), gov: R.governor(), fit: {}, stats: { shots: 0, hits: 0, botShots: [0, 0, 0], botHits: [0, 0, 0], hurtAt: -1 }, wasHost: !inParty || ctx.party?.isHost,
+      idOf: new Map(), gov: R.governor(), had: new Map(), fit: {}, stats: { shots: 0, hits: 0, botShots: [0, 0, 0], botHits: [0, 0, 0], hurtAt: -1 }, wasHost: !inParty || ctx.party?.isHost,
     };
     o.mine = (i) => i === o.me;
     return o;
@@ -141,6 +142,7 @@ export function create(ctx, { last }) {
     O.owner.set(id, forCode);
     const it = id < R.L_LOOT ? { code: R.roll(O.seed, id) } : id >= R.ID_FREE ? O.items.get(id) : id >= R.ID_CONTENT ? itemAtTaken(id) : null;
     O.items.delete(id);
+    if (it?.code) { const k = `${forCode}:${R.kindOf(it.code)}`; O.had.set(k, (O.had.get(k) || 0) + (R.POUCH[R.kindOf(it.code)]?.n || 1)); }
     if (forCode === O.code && it?.code) give(it.code);
     else if (forCode >= 1 && forCode <= R.JACK && it?.code) kept.give(forCode - 1, it.code);
     if (forCode === O.code && !it?.code) { G.sfx.gate(); }   // a Cell or a Drop opened
@@ -148,6 +150,15 @@ export function create(ctx, { last }) {
   function itemAtTaken(id) {
     const k = id - R.ID_CONTENT, box = Math.floor(k / 3), slot = k % 3;
     return { code: box < R.L_CELLS ? R.cellItems(O.seed, box)[slot] : R.dropItems(O.seed, box - R.L_CELLS)[slot] };
+  }
+  // a member's 'drop' takes what it was given ('got' to it or to a bot it keeps; a kept bot's marker of its own; a late drop's Pop).
+  // Kinds are counted, not tiers: a bench tunes a marker up.
+  function spend(from, c) {
+    const k = R.kindOf(c), t = R.tierOf(c), M = R.MARKERS[k];
+    if (k < 1 || k > 13 || (M ? t < M.tiers[0] || t > M.tiers[1] : t)) return false;
+    const mine = R.code(from, O.seed), codes = [mine, ...O.W.jackets.map((J, i) => (keeps(from, i) ? i + 1 : 0)).filter(Boolean)];
+    for (const f of codes) { const key = `${f}:${k}`; if (O.had.get(key) > 0) { O.had.set(key, O.had.get(key) - 1); return true; } }
+    return O.W.jackets.some((J, i) => keeps(from, i) && J.held === k) || (k === R.K.POP && !O.had.has(`${mine}:late`) && O.had.set(`${mine}:late`, 1));
   }
   // things that leave a hand: a swap, a pouch swap, a spill. The host numbers them.
   function drop(x, z, codes) {
@@ -288,6 +299,7 @@ export function create(ctx, { last }) {
     a.vx += (tx - a.vx) * k; a.vz += (tz - a.vz) * k; a.vy += (ty - a.vy) * k;
     A.pos.x += a.vx * dt; A.pos.y += a.vy * dt; A.pos.z += a.vz * dt;
     A.pos.x = B.clampTo(A.pos.x, R.BOUNDS[0], R.BOUNDS[2]); A.pos.z = B.clampTo(A.pos.z, R.BOUNDS[1], R.BOUNDS[3]);
+    if (col.resolve(A.pos, 0.4, 1.8)) { a.vx *= 0.3; a.vz *= 0.3; }   // walls stop a glide: out of a building's footprint, never into one
     if (!wing) A.yaw = Math.atan2(a.vx, -a.vz) || A.yaw;
     A.vel.set(a.vx, a.vy, a.vz);
     const g = ground(A.pos.x, A.pos.z, A.pos.y + 1);
@@ -313,7 +325,8 @@ export function create(ctx, { last }) {
     if (prev || next) { const k = alive.indexOf(O.watch), d = prev ? -1 : 1; O.watch = alive[(k + d + alive.length) % alive.length]; }
     const p = posOf(O.watch);
     if (p) { A.pos.set(p.x, p.y, p.z); A.vel.set(0, 0, 0); }
-    if (input.pressed('interact')) leave();
+    O.leaveT = input.held('interact') ? O.leaveT + dt : 0;   // a hold: Q is the key pressed most, a tap meant for a take must not end the watch
+    if (O.leaveT >= 0.8) leave();
   }
 
   // ---------------------------------------------------------------- vehicles
@@ -364,7 +377,7 @@ export function create(ctx, { last }) {
     const v = O.W.vehicles[st.v];
     if (input.pressed('interact')) { leaveVehicle(); return; }
     if (st.s === 0) {
-      const truck = st.k === 'truck', top = truck ? 22 : 10, acc = truck ? 6 : 5, m = input.move, V = O.veh;
+      const truck = st.k === 'truck', top = truck ? 22 : 13, acc = truck ? 6 : 5, m = input.move, V = O.veh;
       const want = m.y * top * (m.y < 0 ? 0.4 : 1) * (input.held('sprint') ? 1.1 : 1);
       V.v += B.clampTo(want - V.v, -acc * dt * (input.held('jump') ? 3 : 1), acc * dt);
       if (input.held('jump')) V.v *= 1 - Math.min(1, 3 * dt);
@@ -556,7 +569,7 @@ export function create(ctx, { last }) {
     if (k === R.K.BANNER) { if (placeBanner()) take(p); return; }
     const P = R.POUCH[k];
     if ((P.clean && O.clean >= P.upTo) || (P.coat && O.coat >= P.upTo)) { ui.toast(P.clean ? 'Already clean' : 'Coat is full', 1000); return; }
-    O.use = { t: 0, dur: P.use, label: R.KIND_NAME[k], done: () => { take(p); if (P.clean) O.clean = Math.max(O.clean, Math.min(P.upTo, O.clean + P.clean)); if (P.coat) O.coat = Math.max(O.coat, Math.min(P.upTo, O.coat + P.coat)); } };
+    O.use = { t: 0, dur: P.use, label: R.KIND_NAME[k], done: () => { take(p); R.usePouchOn(O, k); } };
   }
   function take(p) { p.n -= 1; if (p.n <= 0) { O.pouch.splice(O.pouch.indexOf(p), 1); O.pi = 0; if (!O.pouch.length) O.sel = O.slots[0] ? 0 : O.slots[1] ? 1 : 0; } }
   function throwBalloon() {
@@ -597,7 +610,7 @@ export function create(ctx, { last }) {
   let bannerN = 0;
   function banner(m) {
     const x = m[0] / 5, z = m[1] / 5, yaw = m[2] / 1000, id = `paint:bn:${bannerN++}`;
-    col.addBox(x, z, R.BANNER.w / 2, 0.08, -yaw, { id, y0: ground(x, z) - 0.2, y1: ground(x, z) + R.BANNER.h });
+    col.addBox(x, z, R.BANNER.w / 2, 0.08, -yaw, { id, bottom: ground(x, z) - 0.2, top: ground(x, z) + R.BANNER.h, walkable: false });
     O.banners.push({ x, z, yaw, y: ground(x, z), id, until: O.t + R.BANNER.life });
   }
 
@@ -609,6 +622,11 @@ export function create(ctx, { last }) {
     if (i === O.me) return { x: A.pos.x, y: A.pos.y, z: A.pos.z, yaw: A.yaw };
     if (kept.has(i)) return kept.pos(i);
     if (isHuman(i)) { const p = drawnOf(idOfJ(i)); return p ? { x: p.x, y: p.y, z: p.z, yaw: p.yaw } : null; }
+    const lead = !J.landed && B.leadOf(W, i);
+    if (lead) {   // flying with its person (paint_bots.js abstractStep): beside them, doing what they do
+      const p = posOf(lead.j), [ox, oz] = B.SIDE[i % 4];
+      return p && { x: p.x + ox, y: p.y, z: p.z + oz, yaw: p.yaw, act: airAct(lead.j) };
+    }
     if (!J.landed && W.air[i] && O.t < W.air[i].jt + W.air[i].dur) {
       const P = R.botAirAt(W.air[i], W.L, O.t, P0), gy = ground(P.x, P.z);
       return { x: P.x, y: P.act === 5 ? R.HIVE_Y - 16 : gy + P.y, z: P.z, yaw: Math.atan2(P.x - W.air[i].jx, -(P.z - W.air[i].jz)), act: P.act };
@@ -619,6 +637,11 @@ export function create(ctx, { last }) {
     const x = d.x0 + (d.x1 - d.x0) * k, z = d.z0 + (d.z1 - d.z0) * k;
     if (!d.y || Math.abs(d.gx - x) + Math.abs(d.gz - z) > 0.5) { d.y = ground(x, z); d.gx = x; d.gz = z; }
     return { x, y: d.y, z, yaw: J.yaw };
+  }
+  // what a person does in the air (R.ACT), as their mode says: 0 once landed
+  function airAct(j) {
+    const m = j === O.me ? `veh:pb_${O.mode}` : drawnOf(idOfJ(j))?.mode || '';
+    return m === 'veh:pb_hive' || m === 'veh:pb_wait' ? R.ACT.HIVE : m === 'veh:pb_fall' ? R.ACT.FALL : m === 'veh:pb_wing' ? R.ACT.WING : 0;
   }
   function noteDrawn() {   // a new state or step: interpolation from here
     const now = performance.now();
@@ -641,7 +664,7 @@ export function create(ctx, { last }) {
 
   // ---------------------------------------------------------------- kept bots (paint_kept.js)
   const kept = createKept(ctx, {
-    get O() { return O; }, S, PART, posOf, targetsNear, itemsNear, grab, drop, ko, dealHit, spawnShot, sendNear, send, isHuman, teamOf, ground, segCapsule, sound,
+    get O() { return O; }, S, PART, posOf, airAct, targetsNear, itemsNear, grab, drop, ko, dealHit, spawnShot, sendNear, send, isHuman, teamOf, ground, segCapsule, sound,
   });
 
   // ---------------------------------------------------------------- the host: clock, abstract bots, keepers, state
@@ -665,7 +688,7 @@ export function create(ctx, { last }) {
         return p && party()?.others().some((m) => m.id === O.idOf.get(r.code)) ? { r: k, x: p.x, z: p.z } : null;
       }).filter(Boolean);
       B.keepers(W, focus, lean);
-      if (W.alive <= 0 || (O.t > R.LENGTH + R.BLEED && W.phase < 3)) { W.winner = best(W); for (const j of W.jackets) if (j.team === W.winner) j.place = 1; W.phase = 3; }
+      if (W.alive <= 0 || (O.t > R.LENGTH + R.BLEED && W.phase < 3)) { rank(W); W.phase = 3; }
     }
     // late joiners take a bot's jacket, before 3:00
     if (O.party && (O.lateT = (O.lateT || 0) + dt) > 1) {
@@ -678,15 +701,17 @@ export function create(ctx, { last }) {
         if (j >= 0) { W.roster.push({ code: c, j, place: 0 }); Object.assign(W.jackets[j], { keeper: -1, bot: false }); }
       }
     }
-    for (const r of W.roster) { if (r.code === O.code) continue; const p = drawnOf(O.idOf.get(r.code)), J = W.jackets[r.j]; if (p && J) { J.x = p.x; J.z = p.z; J.yaw = p.yaw; J.landed = J.landed || !/^veh:pb_(hive|fall|wing)$/.test(p.mode || ''); } }
-    if (O.party && O.t >= 0 && (O.stateT += dt) >= 0.2) {
-      O.stateT = 0;
-      W.roster.forEach((r) => { r.place = W.jackets[r.j]?.place || 0; });
-      W.mark = O.code;
-      const me = W.jackets[O.me];
-      if (me) { me.x = A.pos.x; me.z = A.pos.z; me.yaw = A.yaw; me.clean = O.clean; me.coat = O.coat; }
-      party()?.send('state', R.pack(W, O.stateK++), 'all');
-    }
+    for (const r of W.roster) { if (r.code === O.code) continue; const p = drawnOf(O.idOf.get(r.code)), J = W.jackets[r.j]; if (p && J) { J.x = p.x; J.z = p.z; J.yaw = p.yaw; J.landed = J.landed || !/^veh:pb_(hive|fall|wing)$/.test(p.mode || ''); if (!J.landed) J.act = airAct(r.j); } }
+    if (O.party && O.t >= 0 && (O.stateT += dt) >= 0.2) sendState();
+  }
+  function sendState() {
+    const W = O.W;
+    O.stateT = 0;
+    W.roster.forEach((r) => { r.place = W.jackets[r.j]?.place || 0; });
+    W.mark = O.code;
+    const me = W.jackets[O.me];
+    if (me) { me.x = A.pos.x; me.z = A.pos.z; me.yaw = A.yaw; me.clean = O.clean; me.coat = O.coat; }
+    party()?.send('state', R.pack(W, O.stateK++), 'all');
   }
   // a member who left the round up (quit, closed the page) leaves its jacket to a bot after 3 s, so it can still be painted
   function gone(dt) {
@@ -702,10 +727,13 @@ export function create(ctx, { last }) {
       for (const v of W.vehicles) { if (v.driver === r.j + 1) v.driver = 0; if (v.riders) v.riders = v.riders.filter((q) => q.j !== r.j); }
     }
   }
-  // the squad that wins when time runs out: most jackets up, then the most Clean
-  function best(W) {
-    const up = [...B.teamsUp(W)], score = (t) => W.jackets.reduce((s, J) => s + (J.team === t && J.life === 0 ? 1000 + J.clean + (J.coat || 0) : 0), 0);
-    return up.length ? up.reduce((a, b) => (score(b) > score(a) ? b : a)) : 0;
+  // time is up: the squads still up are placed by most jackets up, then the most Clean; the first wins
+  function rank(W) {
+    const score = (t) => W.jackets.reduce((s, J) => s + (J.team === t && J.life === 0 ? 1000 + J.clean + (J.coat || 0) : 0), 0);
+    const up = [...B.teamsUp(W)].sort((a, b) => score(b) - score(a));
+    up.forEach((t, k) => { for (const J of W.jackets) if (J.team === t) J.place = k + 1; });
+    if (up.length) W.winner = up[0];
+    else if (W.winner < 0) W.winner = 0;
   }
   // a state from the host: the round as the host has it (not me, nor the bots I keep)
   function hearState(n) {
@@ -715,6 +743,7 @@ export function create(ctx, { last }) {
     const meJ = O.me >= 0 ? { ...W.jackets[O.me] } : null;
     const landed = W.jackets.map((j) => j.landed);
     R.unpack(n, W);
+    for (const r of W.roster) if (r.place && W.jackets[r.j]) W.jackets[r.j].place = r.place;   // places (a time-out's too) are the host's
     W.jackets.forEach((J, i) => { J.landed = landed[i] || J.act === R.ACT.IDLE || J.act === R.ACT.FIRE || J.act === R.ACT.HEAL || J.act === R.ACT.DRIVE || J.act === R.ACT.RIDE; });
     for (const [i, J] of keep) if (W.jackets[i].keeper === keepIdx && W.jackets[i].life !== 2) Object.assign(W.jackets[i], { x: J.x, z: J.z, yaw: J.yaw, clean: J.clean, coat: J.coat, held: J.held });
     if (meJ) Object.assign(W.jackets[O.me], { x: meJ.x, z: meJ.z, clean: O.clean, coat: O.coat, life: Math.max(mine.life, W.jackets[O.me].life === 2 ? 2 : mine.life) });
@@ -764,14 +793,19 @@ export function create(ctx, { last }) {
     if (p && (p.x - n[2] / 10) ** 2 + (p.z - n[4] / 10) ** 2 > 12 * 12) return;   // far from where it was drawn
     spawnShot(n, false);
   }));
+  // a hit is taken from the shooter only: the sender's own jacket while up, or a live bot it keeps, within a ball's reach of the target
+  const shooter = (from, by, x, z) => {
+    const J = O.W.jackets[by], p = by === jOfId(from) ? drawnOf(from) : keeps(from, by) ? J : null;
+    return !!p && J.life < 2 && (by !== jOfId(from) || J.life === 0) && (p.x - x) ** 2 + (p.z - z) ** 2 < REACH * REACH;
+  };
   ctx.party?.on('hit', P((from, n) => {
-    if (!R.fits(n, [[0, 31], [0, 2000], [0, 255], [0, 1], [0, 31]]) || n[0] !== O.me) return;
-    const j = upOf(from);
-    if (j < 0 && !(bots(n[4]) && O.W.jackets[n[4]].life < 2)) return;
+    if (!R.fits(n, [[0, 31], [0, 2000], [0, 255], [0, 1], [0, 31]]) || n[0] !== O.me || !shooter(from, n[4], A.pos.x, A.pos.z)) return;
     hurtMe(Math.min(n[1] / 10, R.maxHit(n[2])), n[4], n[2], !!n[3], drawnOf(from));
   }));
   ctx.party?.on('hitb', P((from, n) => {
-    if (!R.fits(n, [[0, 31], [0, 2000], [0, 255], [0, 1], [0, 31]]) || upOf(from) < 0 || !bots(n[0])) return;
+    if (!R.fits(n, [[0, 31], [0, 2000], [0, 255], [0, 1], [0, 31]]) || !bots(n[0])) return;
+    const q = posOf(n[0]);
+    if (!q || !shooter(from, n[4], q.x, q.z)) return;
     const dmg = Math.min(n[1] / 10, R.maxHit(n[2]));
     if (kept.has(n[0])) kept.hurt(n[0], dmg, n[4], n[2]); else if (isHost()) hurtBot(n[0], dmg, n[4], n[2]);
   }));
@@ -803,15 +837,18 @@ export function create(ctx, { last }) {
   ctx.party?.on('got', P((from, n) => { if (fromHost(from) && R.fits(n, [[0, R.IDS - 1], [1, 32767]])) got(n[0], n[1]); }));
   ctx.party?.on('drop', P((from, n) => {
     if (!isHost() || !R.fits(n, [[-15000, 25000], [-15000, 15000], [0, 120], [0, 120], [0, 120], [0, 120]]) || !nearFrom(from, n[0] / 5, n[1] / 5, 25)) return;
+    const codes = n.slice(2).map((c) => (c && spend(from, c) ? c : 0));   // gear nobody gave the sender is made of nothing: left out
+    if (!codes.some(Boolean)) return;
     const first = O.freeId;
-    dropped(first, n[0] / 5, n[1] / 5, n.slice(2));
-    send('dropped', [first, ...n], 'all', 1);
+    dropped(first, n[0] / 5, n[1] / 5, codes);
+    send('dropped', [first, n[0], n[1], ...codes], 'all', 1);
   }));
   ctx.party?.on('dropped', P((from, n) => { if (!isHost() && fromHost(from) && R.fits(n, [[R.ID_FREE, R.IDS - 1], [-15000, 25000], [-15000, 15000], [0, 120], [0, 120], [0, 120], [0, 120]])) dropped(n[0], n[1] / 5, n[2] / 5, n.slice(3)); }));
   ctx.party?.on('seat', P((from, n) => {
     if (!isHost() || !R.fits(n, [[0, 31], [0, 3]])) return;
-    const j = upOf(from), v = O.W.vehicles[n[0]];
-    if (j < 0 || !v) return;
+    const j = upOf(from), v = O.W.vehicles[n[0]], p = drawnOf(from), at = v && v.driver ? posOf(v.driver - 1) || v : v;
+    if (j < 0 || !v || !p || (p.x - at.x) ** 2 + (p.z - at.z) ** 2 > 12 * 12) return;   // beside it, or its driver (drawn up to 2 s late)
+    if (O.W.vehicles.some((w, k) => k !== n[0] && (w.driver === j + 1 || (w.riders || []).some((r) => r.j === j)))) return;   // one seat at a time
     const busy = n[1] === 0 ? v.driver && v.driver !== j + 1 : (v.riders || []).some((r) => r.s === n[1] && r.j !== j);
     if (!busy) seated(n[0], n[1], j + 1);
     send('seated', [n[0], n[1], busy ? (n[1] === 0 ? v.driver : (v.riders.find((r) => r.s === n[1]).j + 1)) : j + 1], 'all', 1);
@@ -820,8 +857,8 @@ export function create(ctx, { last }) {
   const sits = (from, v, s) => { const j = jOfId(from); return j >= 0 && (s === 0 ? v.driver === j + 1 : (v.riders || []).some((r) => r.s === s && r.j === j)); };
   ctx.party?.on('seated', P((from, n) => { const v = O.W.vehicles[n[0]]; if (v && R.fits(n, [[0, 31], [0, 3], [0, 32]]) && (fromHost(from) || (n[2] === 0 && sits(from, v, n[1])))) seated(n[0], n[1], n[2]); }));
   ctx.party?.on('park', P((from, n) => { const v = O.W.vehicles[n[0]]; if (v && R.fits(n, [[0, 31], [-15000, 25000], [-15000, 15000], [-7000, 7000]]) && (fromHost(from) || sits(from, v, 0))) { v.x = n[1] / 5; v.z = n[2] / 5; v.yaw = n[3] / 1000; v.driver = 0; } }));
-  ctx.party?.on('throw', P((from, n) => { if (upOf(from) >= 0 && R.fits(n, [[-30000, 50000], [-1000, 10000], [-30000, 30000], [-400, 400], [-400, 400], [-400, 400], [0, 31]])) balloon(n, false); }));
-  ctx.party?.on('wall', P((from, n) => { if (upOf(from) >= 0 && R.fits(n, [[-15000, 25000], [-15000, 15000], [-7000, 7000]]) && O.banners.length < 24) banner(n); }));
+  ctx.party?.on('throw', P((from, n) => { if (upOf(from) >= 0 && R.fits(n, [[-30000, 50000], [-1000, 10000], [-30000, 30000], [-400, 400], [-400, 400], [-400, 400], [0, 31]]) && n[6] === upOf(from) && nearFrom(from, n[0] / 10, n[2] / 10, 25)) balloon(n, false); }));
+  ctx.party?.on('wall', P((from, n) => { if (upOf(from) >= 0 && R.fits(n, [[-15000, 25000], [-15000, 15000], [-7000, 7000]]) && nearFrom(from, n[0] / 5, n[1] / 5, 25) && O.banners.length < 24) banner(n); }));
   ctx.party?.on('bots', P((from, n) => {
     if (!isHost() || !Array.isArray(n) || n.length % 4 || n.length > 12) return;
     const r = O.W.roster.findIndex((q) => q.code === R.code(from, O.seed));
@@ -834,8 +871,11 @@ export function create(ctx, { last }) {
   const vit = () => [O.clean, O.coat, O.life, held()?.code || 0];
 
   // ---------------------------------------------------------------- the map: rings, the Hive's line, drops
-  ctx.paint.overlay = (g, proj, k, mini) => {
+  // ui.js draws it on both maps: g, metres to pixels k, (x0, z0) the minimap's middle (hdg: its heading) or the full map's corner
+  ctx.paint.overlay = (g, k, x0, z0, hdg) => {
     if (!O?.on) return;
+    const mini = hdg != null, m = g.canvas.width / 2, co = Math.cos(-hdg), si = Math.sin(-hdg);
+    const proj = mini ? (x, z) => { const dx = (x - x0) * k, dz = (z - z0) * k; return [m + co * dx - si * dz, m + si * dx + co * dz]; } : (x, z) => [(x - x0) * k, (z - z0) * k];
     const Z = R.zoneAt(O.W.R, Math.max(0, O.t)), c = proj(Z.x, Z.z), r = Z.r * k;
     g.save();
     g.fillStyle = 'rgba(255,122,26,0.22)';
@@ -934,7 +974,7 @@ export function create(ctx, { last }) {
     if (host) hostTick(dt);
     else if (performance.now() - (O.lastState || 0) > 1000) for (let s = 0; s < 1; s++) { /* the host is quiet: hold */ }
     const W = O.W, Z = R.zoneAt(W.R, Math.max(0, O.t));
-    if (W.phase === 3 && !O.over) { end(); return; }
+    if (W.phase === 3 && !O.over) { if (host && O.party) sendState(); end(); return; }   // (members see the end and its places)
     // me
     if (O.mode === 'foot' && O.life < 2) footUpdate(dt, Z);
     if (O.mode !== 'hive' && O.mode !== 'out' && O.mode !== 'wait' && O.mode !== 'fall' && O.mode !== 'wing' && O.life < 2 && O.t > 0) {   // the mist lies on the ground: fliers are safe
@@ -957,7 +997,7 @@ export function create(ctx, { last }) {
     if (O.me >= 0 && (O.vitT += dt) > 0.5) { O.vitT = 0; const v = vit().map(Math.round), s = v.join(); if (s !== O.vitLast) { O.vitLast = s; send('vit', v, 'all', 0); } }
     if ((O.hudT += dt) > 0.1) { O.hudT = 0; drawHud(Z); }
     // in the Hive and the air the maps fit the first circle, the line and the sites (ui.js: minimap radius, the full map's view)
-    if (flying()) { const R0 = W.R[0], f = O.fit; f.x = R0.x; f.z = R0.z; f.r = R0.r + 150; f.mini = Math.hypot(A.pos.x - R0.x, A.pos.z - R0.z) + f.r; ctx.mapFit = f; }
+    if (flying()) { const R0 = W.R[0], f = O.fit, r = R0.r + 150; const F = (f.fm ||= {}); F.vx = R0.x; F.vz = R0.z; F.s = Math.min(innerWidth, innerHeight) / r / 2; f.mini = Math.hypot(A.pos.x - R0.x, A.pos.z - R0.z) + r; ctx.mapFit = f; }
     else if (ctx.mapFit === O.fit) ctx.mapFit = null;
     if ((O.layT = (O.layT || 0) + dt) > 1) { O.layT = 0; hideLayers(); }
     W.drops.forEach((D, d) => { if (O.t >= D.t && !(O.dropsSaid ||= new Set()).has(d)) { O.dropsSaid.add(d); if (O.t < D.t + 5) ui.banner('HIVE DROP', 'Top gear is falling: the gold smoke on the map', 2600); } });
@@ -999,6 +1039,12 @@ export function create(ctx, { last }) {
       nearVeh = nearVehicle();
       nearBench = -1;
       for (let b = 0; b < BENCH.length / 2; b++) if ((BENCH[b * 2] - A.pos.x) ** 2 + (BENCH[b * 2 + 1] - A.pos.z) ** 2 < 6 && !O.benches.has(b) && held()) nearBench = b;
+      // the nearest of them is what Q (one USE button on a phone) does: a scooter beside a bench or a Cell is still a scooter
+      const d2 = (x, z) => (x - A.pos.x) ** 2 + (z - A.pos.z) ** 2, V = O.W.vehicles[nearVeh];
+      const dI = nearest ? nearest.d2 : 1e9, dB = nearBench >= 0 ? d2(BENCH[nearBench * 2], BENCH[nearBench * 2 + 1]) : 1e9, dV = V ? d2(V.x, V.z) : 1e9;
+      if (dI > Math.min(dB, dV)) nearest = null;
+      if (dB > Math.min(dI, dV)) nearBench = -1;
+      if (dV > Math.min(dI, dB)) nearVeh = -1;
     }
     if (input.pressed('interact') && !O.use && !noUse) {
       if (nearest?.cell != null || nearest?.drop != null) O.use = { t: 0, dur: nearest.cell != null ? 1 : 3, hold: true, label: nearest.cell != null ? 'Opening the Hive Cell' : 'Opening the Hive Drop', done: ((id) => () => grab(id, O.code))(nearest.id) };
@@ -1034,11 +1080,12 @@ export function create(ctx, { last }) {
   function drawWorld(Z) {
     const W = O.W, cam = ctx.camera.position, r2 = (lean ? 70 : 110) ** 2;
     // loot pods and boxes near the camera, the nearest first (the props hold 320, and vehicles, bots and benches come after)
-    if (O.mode !== 'hive') for (const it of itemsNear(cam.x, cam.z, lean ? 70 : 110).sort((a, b) => a.d2 - b.d2).slice(0, lean ? 70 : 150)) {
+    if (O.mode !== 'hive') for (const it of itemsNear(cam.x, cam.z, lean ? 70 : 110).sort((a, b) => a.d2 - b.d2).slice(0, lean ? 70 : 130)) {
       const gy = ground(it.x, it.z, cam.y + 50);
+      if (it.cell != null || (it.code && R.isMarker(R.kindOf(it.code)))) S.prop(PART.GLINT, it.x, gy + 0.4, it.z, ctx.time * 1.5 + it.id, 1, it.cell != null ? '#EAAA00' : R.TIER_HEX[R.tierOf(it.code)]);   // what is worth running to shines
       if (it.cell != null) S.prop(PART.CELL, it.x, gy, it.z, 0, 1, '#EAAA00');
       else if (it.drop != null) { const D = W.drops[it.drop], y = Math.max(gy, R.DROP_Y - (O.t - D.t) * R.DROP_V); S.prop(PART.CRATE, it.x, y, it.z, 0.6, 1); if (y > gy + 1) S.prop(PART.CHUTE, it.x, y + 1, it.z, 0, 1); }
-      else { const k = R.kindOf(it.code), hex = R.isMarker(k) ? R.TIER_HEX[R.tierOf(it.code)] : R.isAmmo(k) ? '#B8BCC2' : R.isPouch(k) && k <= R.K.LABCOAT ? (k >= R.K.PONCHO ? '#EAAA00' : '#F2F2EE') : '#FF5DA2'; const bob = Math.sin(ctx.time * 2 + it.id) * 0.06; if (R.isMarker(k)) S.prop(PART.GUN, it.x, gy + 0.55 + bob, it.z, ctx.time + it.id, 1.3, hex); S.prop(PART.POD, it.x, gy + (R.isMarker(k) ? -0.25 : 0) + bob, it.z, ctx.time * 0.8 + it.id, 1, hex); }
+      else { const k = R.kindOf(it.code), hex = R.isMarker(k) ? R.TIER_HEX[R.tierOf(it.code)] : R.isAmmo(k) ? '#B8BCC2' : R.isPouch(k) && k <= R.K.LABCOAT ? (k >= R.K.PONCHO ? '#EAAA00' : '#F2F2EE') : '#FF5DA2'; const bob = Math.sin(ctx.time * 2 + it.id) * 0.06; if (R.isMarker(k)) S.prop(PART.GUN, it.x, gy + 0.75 + bob, it.z, ctx.time + it.id, 1.6, hex); S.prop(PART.POD, it.x, gy + (R.isMarker(k) ? -0.2 : 0) + bob, it.z, ctx.time * 0.8 + it.id, 1, hex); }
     }
     // the drops' smoke, from anywhere
     W.drops.forEach((D, d) => { if (O.t >= D.t && !W.taken[R.ID_DROPS + d]) S.prop(PART.SMOKE, D.x, ground(D.x, D.z), D.z, 0, 1, '#F2C14E'); });
@@ -1059,6 +1106,8 @@ export function create(ctx, { last }) {
     // bots: bodies from the pool
     kept.draw(Z, cam);
   }
+  // where my squad stands while the round goes on (my jacket has no place yet): among the squads up, or after them
+  const standing = () => B.teamsUp(O.W).size + (B.teamUp(O.W, teamOf(O.me)) ? 0 : 1);
   const ofAll = () => (O.squad > 1 ? `${Math.ceil(O.W.entrants / O.squad)} squads` : O.W.entrants);   // places count squads in Duos and Squads
   function drawHud(Z) {
     const W = O.W, h = held(), out = R.sprayAt(Z, A.pos.x, A.pos.z) > 0;
@@ -1068,13 +1117,13 @@ export function create(ctx, { last }) {
     const p = O.pouch[O.pi];
     const mates = W.jackets.map((J, i) => ({ J, i })).filter(({ J, i }) => i !== O.me && J.team === teamOf(O.me)).map(({ J, i }) => ({ name: nameOf(i), clean: Math.round(J.clean), coat: Math.round(J.coat || 0), down: J.life === 1, out: J.life === 2 }));
     let mid = '';
-    if (O.mode === 'out') mid = O.over ? '' : `${O.outAt ? `Tagged out · #${W.jackets[O.me]?.place || W.alive + 1} of ${ofAll()} · ` : ''}Watching ${esc(nameOf(O.watch))} · ${W.alive} left<br><small>${ctx.isTouch ? '< > to switch · LEAVE for the results' : 'A / D to switch · Q for the results'}</small>`;
+    if (O.mode === 'out') mid = O.over ? '' : `${O.outAt ? `Tagged out · ${O.squad > 1 && B.teamUp(W, teamOf(O.me)) ? 'your squad is still in' : `#${W.jackets[O.me]?.place || standing()} of ${ofAll()}`} · ` : ''}Watching ${esc(nameOf(O.watch))} · ${W.alive} left<br><small>${ctx.isTouch ? '< > to switch · hold LEAVE for the results' : 'A / D to switch · hold Q for the results'}${O.leaveT ? ` ${Math.round(O.leaveT / 0.8 * 100)}%` : ''}</small>`;
     else if (O.life === 1) mid = `SPLATTED · ${Math.ceil(O.grit)} s of grit`;
     else if (O.t < 0 && O.go === false) mid = '';
     O.useHint = !!(nearest || nearBench >= 0 || nearVeh >= 0 || W.jackets.some((J, i) => i !== O.me && J.life === 1 && teamOf(i) === teamOf(O.me) && posOf(i) && dist2(posOf(i), A.pos) < R.RINSE_R ** 2));
     const use = O.use ? `${O.use.label} ${Math.round((O.use.t / O.use.dur) * 100)}%` : O.reload ? 'Reloading' : O.rinse ? `Rinsing ${Math.round((O.rinse.t / R.RINSE_S) * 100)}%` : nearest && O.mode === 'foot' ? `[${ctx.isTouch ? 'USE' : 'Q'}] ${nearest.cell != null ? 'Open the Hive Cell' : nearest.drop != null ? 'Open the Hive Drop' : R.itemName(nearest.code)}` : nearBench >= 0 && O.mode === 'foot' ? `[${ctx.isTouch ? 'USE' : 'Q'}] Tune up (hold)` : nearVeh >= 0 && O.mode === 'foot' ? `[${ctx.isTouch ? 'USE' : 'Q'}] ${W.vehicles[nearVeh].kind === 'truck' ? 'Tailgate Truck' : 'Scooter'}` : '';
     hud.set({
-      left: W.alive, tags: O.tags, spray, clean: Math.round(O.clean), coat: Math.round(O.coat), spectate: O.mode === 'out' || O.mode === 'hive',
+      left: W.alive, tags: O.tags, spray, clean: Math.round(O.clean), coat: Math.round(O.coat), spectate: O.mode === 'out' || flying(),   // (no gear in the air: the ground ahead stays clear)
       cards: [card(O.slots[0], 0), card(O.slots[1], 1), p ? { name: R.KIND_NAME[R.kindOf(p.code)], ammo: `×${p.n}${O.pouch.length > 1 ? ` · ${O.pi + 1}/${O.pouch.length}` : ''}`, sel: O.sel === 2 } : { name: 'Pouch', ammo: 'empty', sel: O.sel === 2 }],
       use, mates, mid, cross: O.mode === 'foot' && O.life === 0, scope: O.aim && h && R.MARKERS[R.kindOf(h.code)]?.scope, spread: O.aim ? 0 : Math.hypot(A.vel.x, A.vel.z) / 4,
     });
@@ -1082,15 +1131,15 @@ export function create(ctx, { last }) {
 
   function end() {
     O.over = true;
-    const W = O.W, J = W.jackets[O.me] || { place: 0 }, place = O.me >= 0 ? (W.winner === teamOf(O.me) ? 1 : J.place || W.alive + 1) : 0;
+    const W = O.W, J = W.jackets[O.me] || { place: 0 }, place = O.me >= 0 ? (W.winner === teamOf(O.me) ? 1 : J.place || standing()) : 0, n = Math.ceil(W.entrants / O.squad);
     const won = place === 1, survived = O.outAt || O.t;
     if (won) { ui.banner(won && O.outAt > 0 ? 'SQUAD WINS!' : 'LAST JACKET STANDING!', `${O.tags} tags`, 4200); ctx.traditions?.confetti?.(A.pos.x, A.pos.y + 2.5, A.pos.z); G.sfx.fanfare(); }
     const mates = won && O.outAt > 0;   // the squad won after I was tagged out: a squad win, not my tag-out
     const res = {
-      id: 'paint', value: place ? R.ENTRANTS - place : null, show: place ? `#${place}` : 'watched', medal: !place ? 0 : won ? 3 : place <= 3 ? 2 : place <= 10 ? 1 : 0,
+      id: 'paint', value: place ? R.ENTRANTS - place : null, show: place ? `#${place}` : 'watched', medal: !place ? 0 : won ? 3 : place <= Math.max(2, Math.round(n / 10)) ? 2 : place <= Math.round(n * 0.31) ? 1 : 0,   // 32: 3 and 10; 16: 2 and 5; 8 squads: 2
       title: mates ? 'SQUAD WINS!' : won ? 'LAST JACKET STANDING!' : place ? `#${place} of ${ofAll()}` : 'Round over',
       lines: [{ k: 'Tags', v: String(O.tags) }, { k: 'Paint dealt', v: String(Math.round(O.dealt)) }, { k: mates ? 'You lasted' : 'Survived', v: fmtT(Math.max(0, survived)) },
-        ...(O.outBy && !mates ? [{ k: 'Tagged out by', v: O.outBy }] : []), ...(O.squad > 1 && place ? [{ k: 'Squad placement', v: `#${place}` }] : [])],
+        ...(O.outBy && !mates ? [{ k: 'Tagged out by', v: O.outBy }] : [])],   // (the card holds 4 lines; the title says the squad's place)
       retry: O.party ? undefined : () => ctx.paint.start({ opt: O.opt }),
     };
     const was = O, fin = () => { if (O !== was) return; cleanup(); G.finish(res); };   // (a new round in the 2.5 s keeps going)
@@ -1107,6 +1156,7 @@ export function create(ctx, { last }) {
     S.hide();
     showLayers();
     for (const it of useItems) ctx.interact.remove(it.id);
+    ctx.emit('ui:buttons', { owner: 'paint', buttons: [] });   // (a round that ends on foot leaves no mode whose exit would)
     if (ctx.mapOverlay === ctx.paint.overlay) ctx.mapOverlay = null;
     if (ctx.mapFit === O.fit) ctx.mapFit = null;
     S.clearSplats();   // no paint of this round left on the streets

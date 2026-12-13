@@ -132,3 +132,31 @@ test('the first minute: a bot looks round after landing before it takes anything
   for (const [i, t] of first) assert.ok(t - landed.get(i) >= B.LOOT_WAIT[0] - 0.5, `bot ${i}: first take ${t - landed.get(i)} s after landing`);
   for (const [i, n] of takes) assert.ok(n <= (120 - first.get(i)) / B.LOOT_GAP + 1, `bot ${i}: ${n} takes`);
 });
+
+test('squads: a person\'s bot squadmates stay aboard with them, fly with them and land beside them (5 m, then a step); solo bots fly their own way', () => {
+  const W = B.makeRound(1084, 1, 6, 1);   // Squads · Freshman bots, one person: jacket 0, its squad 1-3
+  W.roster = [{ code: 4242, j: 0, place: 0 }];
+  W.phase = 1;
+  const me = W.jackets[0];
+  Object.assign(me, { bot: false, act: R.ACT.HIVE });
+  const step = (t) => { W.t = t; const h = R.hiveAt(W.L, t); if (!me.landed) { me.x = h.x; me.z = h.z; } B.abstractStep(W, 0.5); };
+  for (let t = 0.5; t < W.L.dur - 1; t += 0.5) step(t);
+  for (const i of [1, 2, 3]) assert.ok(!W.jackets[i].landed && W.jackets[i].act === R.ACT.HIVE, `mate ${i} waits aboard`);
+  assert.ok(W.jackets.slice(4).some((J) => J.landed), 'other squads jump on their own');
+  Object.assign(me, { landed: true, act: R.ACT.IDLE, x: 2915, z: 150 });   // landed at Ponce Market
+  step(W.L.dur);
+  for (const i of [1, 2, 3]) { const J = W.jackets[i]; assert.ok(J.landed && Math.hypot(J.x - 2915, J.z - 150) < 8, `mate ${i} lands beside: ${J.x}, ${J.z}`); }
+  assert.equal(B.leadOf(W, 5), null, 'no person in squad 1');
+  const S = B.makeRound(1084, 1, 0, 1);
+  S.roster = [{ code: 4242, j: 0, place: 0 }];
+  assert.equal(B.leadOf(S, 1), null, 'solo: nobody leads');
+});
+
+test('the pouch: limits of its own, never down', () => {
+  const j = { clean: 70, coat: 55 };
+  R.usePouchOn(j, R.K.WIPES); assert.equal(j.clean, 80);
+  R.usePouchOn(j, R.K.PONCHO); assert.equal(j.coat, 60);
+  R.usePouchOn(j, R.K.LABCOAT); assert.equal(j.coat, 100);
+  j.clean = 90; R.usePouchOn(j, R.K.WIPES); assert.equal(j.clean, 90);
+  j.clean = 10; R.usePouchOn(j, R.K.RINSE); assert.equal(j.clean, 80);
+});

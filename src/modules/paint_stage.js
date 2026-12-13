@@ -9,8 +9,8 @@
 import * as THREE from 'three';
 import { carGeometries, nearCar, CAR_TYPES } from '../core/cars.js';
 
-export const PART = { POD: 0, GUN: 1, CELL: 2, CRATE: 3, CHUTE: 4, BENCH: 5, SCOOT: 6, BANNER: 7, WING: 8, SMOKE: 9 };
-const PROPS = 320, TRUCKS = 16, BALLS = 200;
+export const PART = { POD: 0, GUN: 1, CELL: 2, CRATE: 3, CHUTE: 4, BENCH: 5, SCOOT: 6, BANNER: 7, WING: 8, SMOKE: 9, GLINT: 10 };
+const PROPS = 360, TRUCKS = 16, BALLS = 200;
 
 // One part: merged geometries in its colours, with aPart on every vertex.
 function part(id, list) {
@@ -29,6 +29,17 @@ function part(id, list) {
 const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 const cyl = (r0, r1, h, n, x = 0, y = 0, z = 0) => new THREE.CylinderGeometry(r0, r1, h, n).translate(x, y, z);
 
+// A glint over loot worth running to: two crossed slim diamonds of light, 1.3 m tall, that glow in the item's colour.
+function glintGeometry() {
+  const p = [];
+  for (const [ax, az] of [[0.09, 0], [0, 0.09]]) {
+    const B = [0, 0.8, 0], T = [0, 2.1, 0], L = [-ax, 1.45, -az], Rt = [ax, 1.45, az];
+    p.push(...B, ...Rt, ...T, ...B, ...T, ...L, ...B, ...T, ...Rt, ...B, ...L, ...T);   // both faces
+  }
+  const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  g.computeVertexNormals();
+  return g;
+}
 // The wing: a flat arrow 4.4 m wide over the head, both faces.
 function wingGeometry() {
   const L = [-2.2, 2.4, 0.4], N = [0, 2.6, -0.6], Rt = [2.2, 2.4, 0.4], T = [0, 2.5, 0.5];
@@ -39,7 +50,7 @@ function wingGeometry() {
 function propGeometry(merge) {
   const W = '#FFFFFF';   // white parts take the instance colour (tier, squad); others keep theirs
   const g = [
-    ...part(PART.POD, [[cyl(0.26, 0.26, 0.26, 6, 0, 0.45), W], [cyl(0.34, 0.34, 0.04, 6, 0, 0.02), '#0E2240']]),
+    ...part(PART.POD, [[cyl(0.36, 0.36, 0.34, 6, 0, 0.5), W], [cyl(0.44, 0.44, 0.04, 6, 0, 0.02), '#0E2240']]),
     ...part(PART.GUN, [[box(0.1, 0.16, 0.62, 0, 0, -0.1), '#23272C'], [new THREE.SphereGeometry(0.1, 8, 5).translate(0, 0.14, 0), W], [cyl(0.025, 0.025, 0.3, 6, 0, 0.02, -0.5).rotateX(0), '#9EA3A8']]),
     ...part(PART.CELL, [[cyl(0.62, 0.62, 0.8, 6, 0, 0.4), '#EAAA00'], [cyl(0.66, 0.66, 0.08, 6, 0, 0.82), '#0E2240'], [cyl(0.66, 0.66, 0.08, 6, 0, 0.04), '#0E2240']]),
     ...part(PART.CRATE, [[box(1.3, 1.1, 1.3, 0, 0.55), '#EAAA00'], [box(1.36, 0.14, 1.36, 0, 1.1), '#0E2240'], [box(0.2, 1.12, 1.38, 0, 0.55), '#0E2240']]),
@@ -49,6 +60,7 @@ function propGeometry(merge) {
     ...part(PART.BANNER, [[box(3, 1.7, 0.06, 0, 1.15), W], [box(3.04, 0.2, 0.08, 0, 2.05), '#0E2240'], [cyl(0.05, 0.05, 2.1, 6, -1.5, 1.05), '#3A3F45'], [cyl(0.05, 0.05, 2.1, 6, 1.5, 1.05), '#3A3F45']]),
     ...part(PART.WING, [[wingGeometry(), '#EAAA00'], [cyl(0.02, 0.02, 1.4, 3, -0.4, 1.7, 0).rotateZ(0.25), '#D8D2C0'], [cyl(0.02, 0.02, 1.4, 3, 0.4, 1.7, 0).rotateZ(-0.25), '#D8D2C0']]),
     ...part(PART.SMOKE, [[cyl(0.6, 1.8, 70, 6, 0, 35), '#F2C14E']]),
+    ...part(PART.GLINT, [[glintGeometry(), W]]),
   ];
   return merge(g);
 }
@@ -105,8 +117,10 @@ function make(ctx) {
   pg.setAttribute('iPart', pPart);
   const props = inst(pg, look.litMaterial({
     vertexColors: true,
-    vertexPars: 'attribute float aPart; attribute float iPart;',
-    vertexMain: 'if (abs(aPart - iPart) > 0.5) transformed = vec3(0.0);',
+    vertexPars: 'attribute float aPart; attribute float iPart; varying float vGlow;',
+    vertexMain: 'if (abs(aPart - iPart) > 0.5) transformed = vec3(0.0); vGlow = abs(aPart - 10.0) < 0.5 ? 1.2 : abs(aPart) < 0.5 ? 0.3 : 0.0;',   // glints shine, pods a little
+    fragmentPars: 'varying float vGlow;',
+    fragmentMain: 'emissive = albedo * vGlow;',
   }), PROPS, 'props');
   props.setColorAt(0, new THREE.Color(1, 1, 1));
   // ---- trucks
@@ -192,10 +206,11 @@ function make(ctx) {
         else if (k === 'scoot') S.prop(PART.SCOOT, w[12], w[13], w[14], yaw, 1, '#EAAA00');
         else if (k === 'wing') S.prop(PART.WING, w[12], w[13], w[14], yaw, 1, '#EAAA00');
       }
+      // uploads only while there is something to draw, or was last frame (after a round nothing goes to the graphics card)
+      if (np || props.count) { props.instanceMatrix.needsUpdate = true; props.instanceColor.needsUpdate = true; pPart.needsUpdate = true; }
+      if (nt || trucks.count) trucks.instanceMatrix.needsUpdate = true;
+      if (nb || balls.count) { balls.instanceMatrix.needsUpdate = true; balls.instanceColor.needsUpdate = true; }
       props.count = np; trucks.count = nt; balls.count = nb;
-      props.instanceMatrix.needsUpdate = true; props.instanceColor.needsUpdate = true; pPart.needsUpdate = true;
-      trucks.instanceMatrix.needsUpdate = true;
-      balls.instanceMatrix.needsUpdate = true; balls.instanceColor.needsUpdate = true;
       np = nt = nb = 0;
     },
     hide() { hive.visible = false; wall.visible = false; },

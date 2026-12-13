@@ -6,13 +6,33 @@
 //   makeVisual: another player's form in a round (multiplayer.js, modes veh:pb_<kind>): hive (aboard, nothing shown), fall (null: the
 //   character in the air), wing, scoot, truck, ride (a passenger: the character seated), out (spectating: nothing).
 import { BEAM } from './beams.js';
+import { CONTROLS } from '../ui/controls.js';
 
 export const TITLE = 'Last Jacket Standing', START = { x: -36, z: -30 };
-const OPTIONS = ['Solo', 'Duos', 'Squads'].flatMap((m, i) => ['Freshman', 'Sophomore', 'Senior'].map((s, j) => ({ label: `${m} · ${s} bots`, value: i * 3 + j })));
+const OPTIONS = ['Solo', 'Duos (2)', 'Squads (4)'].flatMap((m, i) => ['Freshman', 'Sophomore', 'Senior'].map((s, j) => ({ label: `${m} · ${s} bots`, value: i * 3 + j })));
+// a party's list starts with the squad modes (party.js makes a new party with the first): friends who team up play on one squad
+const PARTY_OPTIONS = [...OPTIONS.slice(3), ...OPTIONS.slice(0, 3)];
+// its rows of the controls line and sheet (src/ui/controls.js): on foot, in the air, in a vehicle, watching. controls(mode) picks them.
+function addControls() {
+  const [MOVE, RUN, , , CHAT, , MAP] = CONTROLS.walk[1], DRIVE = CONTROLS.drive[1][0], WASD = MOVE[0];
+  Object.assign(CONTROLS, {
+    paint: [TITLE, [MOVE, [['fire'], 'fire', 'Paintball: fire, or use the pouch item'], [['ability'], 'aim', 'Paintball: aim (hold); the Theodolite scopes'], CHAT,
+      [['slot1', 'slot2', 'slot3'], 'gear', 'Paintball: marker 1 or 2 (again: reload), 3 the pouch (again: its next kind)'], [['interact'], 'take', 'Paintball: take, open, tune up, get in; hold by a splatted squadmate to rinse'],
+      [['reset'], 'reload', 'Paintball: tap to reload'], RUN]],
+    paintAir: ['', [[WASD, 'steer', 'Paintball: steer in the air; W dives'], [['jump'], 'jump, wing', 'Paintball: jump from the Hive, open the wing'], CHAT, MAP]],
+    paintCar: ['', [DRIVE, [['interact'], 'get out', 'Paintball: get in and out'], CHAT, [['horn'], 'horn', 'Horn'], [['jump'], 'brake', 'Handbrake'], MAP]],
+    paintOut: ['', [[['left', 'right'], 'watch', 'Paintball: watch another jacket (also aim, fire)'], [['interact'], 'results', 'Paintball: hold for the results'], CHAT, MAP]],
+  });
+}
+const controls = (mode) => (mode === 'walk' ? 'paint' : mode === 'veh:pb_out' ? 'paintOut' : /^veh:pb_(hive|fall|wing)$/.test(mode) ? 'paintAir' : mode.startsWith('veh:pb_') ? 'paintCar' : '');
+
+// main.js, a moment after the first frame: the pin, the party entry and an updater
+export async function start(ctx, updaters) { const u = await init(ctx); if (u) updaters.push({ name: 'paint', fn: u.update }); }
 
 export async function init(ctx) {
   const { THREE, ui, games: G, avatar: A } = ctx;
   if (!G) return null;
+  addControls();
   let game = null, loading = null, last = null, run = 0;
   const load = () => (loading ||= import('./paint_game.js').then((m) => { game = m.create(ctx, { last: () => last }); ctx.paint.game = game; ctx.paint.debug = game.debug; return game; }));
   const shells = [];   // other players' forms made before the stage was loaded
@@ -36,7 +56,7 @@ export async function init(ctx) {
   async function begin(o) {
     const my = ++run;
     const stop = () => { run++; if (game?.on) game.stop(); else G.release(); };
-    if (!(await G.claim(TITLE, stop, { allow: [], hands: true, digits: true, timed: true, seen: (id) => game?.seen(id) ?? true }))) return;
+    if (!(await G.claim(TITLE, stop, { allow: [], hands: true, digits: true, timed: true, controls, seen: (id) => game?.seen(id) ?? true }))) return;
     const slow = setTimeout(() => ui.toast('Filling the Hive', 2400), 700);
     try {
       await load();
@@ -50,7 +70,7 @@ export async function init(ctx) {
   async function play() {
     const how = !ctx.party ? true : await ctx.party.ask('paint');
     if (!how) return;
-    const opt = await ui.choose(TITLE, OPTIONS);
+    const opt = await ui.choose(`${TITLE}: 32 jackets drop in, the last squad up wins`, OPTIONS);
     if (opt == null) return;
     if (how === 'open' && !ctx.activity) ctx.party.host('paint', opt, 0);
     else begin({ seed: Math.floor(Math.random() * 2 ** 30), opt, late: false, party: false });
@@ -58,7 +78,7 @@ export async function init(ctx) {
 
   G.register({ id: 'paint', title: TITLE, x: START.x, z: START.z, range: 300, unit: 'outlasted', pin: TITLE, hint: 'On foot on Tech Green, at the pink beam' });
   G.party({
-    id: 'paint', title: TITLE, live: true, unit: 'outlasted', options: OPTIONS,
+    id: 'paint', title: TITLE, live: true, unit: 'outlasted', options: PARTY_OPTIONS,
     start: ({ seed, opts, late }) => begin({ seed, opt: OPTIONS[opts] ? opts : 0, late, party: true }),
   });
   ctx.interact.add({

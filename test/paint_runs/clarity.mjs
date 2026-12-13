@@ -5,7 +5,7 @@ export default async ({ open, sleep, shot, log }) => {
   await page.ev(`c.paint.start({ opt: 7, seed: 2468 }); return 1`);   // Squads, Sophomore bots
   for (let i = 0; i < 40 && !(await page.ev(`return !!c.paint.game?.on`)); i++) await sleep(300);
   await sleep(10500);   // the Hive is off
-  const fit = () => page.ev(`const f = c.mapFit; return f && { x: Math.round(f.x), z: Math.round(f.z), r: Math.round(f.r), mini: Math.round(f.mini) }`);
+  const fit = () => page.ev(`const f = c.mapFit; return f && { x: Math.round(f.fm.vx), z: Math.round(f.fm.vz), s: +f.fm.s.toFixed(3), mini: Math.round(f.mini) }`);
   log('hive: mapFit', await fit(), 'mode', await page.ev(`return c.paint.debug.state().mode`));
   await sleep(1500);
   log('minimap radius label', await page.ev(`return document.querySelector('.rb-mini-r')?.textContent`));

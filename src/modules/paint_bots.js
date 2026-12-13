@@ -31,6 +31,9 @@ export function makeRound(seed, round, opt, humans) {
   }
   return W;
 }
+/** In Duos and Squads a bot's squad leader: the first person of its squad (a roster entry), or null. The bot flies with them. */
+export const leadOf = (W, i) => (W.squad > 1 && !W.roster.some((r) => r.j === i) ? W.roster.find((r) => W.jackets[r.j]?.team === W.jackets[i].team) || null : null);
+export const SIDE = [[4, 3], [-4, 3], [3, -4], [-3, -4]];   // m from the leader, by jacket
 export const teamUp = (W, team) => W.jackets.some((j) => j.team === team && j.life === 0);
 export function teamsUp(W) { const s = new Set(); for (const j of W.jackets) if (j.life === 0) s.add(j.team); return s; }
 export const countUp = (W) => W.jackets.reduce((n, j) => n + (j.life < 2 ? 1 : 0), 0);
@@ -72,9 +75,16 @@ export function abstractStep(W, dt = 0.5) {
   for (const [i, J] of W.jackets.entries()) {
     if (!J.bot || J.life !== 0 || J.keeper >= 0) continue;
     if (!J.landed) {
-      R.botAirAt(W.air[i], W.L, W.t, P);
-      J.x = P.x; J.z = P.z; J.act = P.act; J.y = P.y;
-      if (P.act !== 0) continue;
+      const lead = leadOf(W, i);
+      if (lead) {   // a person's bot squadmate jumps with them and lands beside them
+        const H = W.jackets[lead.j], [ox, oz] = SIDE[i % 4];
+        J.x = H.x + ox; J.z = H.z + oz; J.act = H.landed ? R.ACT.IDLE : H.act || R.ACT.HIVE;
+        if (!H.landed) continue;
+      } else {
+        R.botAirAt(W.air[i], W.L, W.t, P);
+        J.x = P.x; J.z = P.z; J.act = P.act; J.y = P.y;
+        if (P.act !== 0) continue;
+      }
       J.landed = true; J.goal = -1; J.busy = W.t + LOOT_WAIT[0] + r() * LOOT_WAIT[1];
     }
     J.act = R.ACT.IDLE;
@@ -107,8 +117,7 @@ export function abstractStep(W, dt = 0.5) {
       W.taken[J.goal] = 1;
       const c = R.roll(W.seed, J.goal), k = R.kindOf(c);
       if (R.isMarker(k)) { J.gear = Math.max(J.gear, R.tierOf(c) + 1); J.held = k; }
-      else if (k === R.K.PONCHO || k === R.K.LABCOAT) J.coat = Math.min(k === R.K.PONCHO ? 50 : 100, J.coat + (k === R.K.PONCHO ? 25 : 50));
-      else if (k === R.K.WIPES || k === R.K.RINSE) J.clean = Math.min(k === R.K.WIPES ? 75 : 100, Math.max(J.clean, J.clean + (k === R.K.WIPES ? 15 : 100)));
+      else if (k >= R.K.WIPES && k <= R.K.LABCOAT) R.usePouchOn(J, k);
       J.goal = -1;
     }
   }

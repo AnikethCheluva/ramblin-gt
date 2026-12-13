@@ -68,10 +68,16 @@ export const TIER_DMG = [1, 1.06, 1.12, 1.18, 1.25], TIER_SPREAD = [1, 0.92, 0.8
 export const hopperOf = (code) => { const M = MARKERS[kindOf(code)]; return M.hopper + (M.perTier || 0) * tierOf(code); };
 // Pouch: [seconds to use, what it does, stack]
 export const POUCH = {
-  8: { use: 2, clean: 15, upTo: 75, stack: 10 }, 9: { use: 7, clean: 100, upTo: 100, stack: 2 },
-  10: { use: 3, coat: 25, upTo: 50, stack: 4 }, 11: { use: 5, coat: 50, upTo: 100, stack: 2 },
+  8: { use: 2.5, clean: 20, upTo: 80, stack: 10 }, 9: { use: 7, clean: 70, upTo: 100, stack: 2 },
+  10: { use: 3, coat: 30, upTo: 60, stack: 4 }, 11: { use: 5, coat: 40, upTo: 100, stack: 2 },
   12: { stack: 6, n: 2 }, 13: { stack: 3 },
 };
+/** A pouch item of kind k used by jacket j { clean, coat }: up to its limit, never down. */
+export function usePouchOn(j, k) {
+  const P = POUCH[k];
+  if (P.clean) j.clean = Math.max(j.clean, Math.min(P.upTo, j.clean + P.clean));
+  if (P.coat) j.coat = Math.max(j.coat, Math.min(P.upTo, j.coat + P.coat));
+}
 export const BALLOON = { speed: 18, r: 4.5, max: 50, min: 15 };
 export const BANNER = { w: 3, h: 2, ahead: 2.5, life: 30, level: 0.4 };
 export const GRIT = 30, RINSE_S = 5, RINSE_R = 2.5, RINSE_UP = 30, CRAWL = 1.2;

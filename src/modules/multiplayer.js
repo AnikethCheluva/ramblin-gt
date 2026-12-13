@@ -236,6 +236,8 @@ export async function init(ctx) {
       }
       return list;
     },
+    // The players the maps show: a game may hide some (ctx.activity.seen; Last Jacket Standing shows only squadmates)
+    get shown() { const s = ctx.activity?.seen, l = this.players; return s ? l.filter((p) => s(p.id)) : l; },
     // For src/modules/party.js: the connection itself, null and silent on a server without parties. on() handlers outlive a
     // reconnect; online counts this player too.
     net: {

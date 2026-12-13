@@ -38,10 +38,11 @@ body.pb-on .rb-root:not(.rb-touchui) .rb-toasts { bottom: calc(270px + var(--sab
 .pb-scope { position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, transparent 0 34vmin, #000 34.4vmin); }
 .pb-scope::after { content: ''; position: absolute; left: 50%; top: 50%; width: 68vmin; height: 68vmin; transform: translate(-50%, -50%); background: linear-gradient(#0009, #0009) center/100% 1px no-repeat, linear-gradient(#0009, #0009) center/1px 100% no-repeat; }
 .pb-edge { position: absolute; inset: 0; opacity: 0; }
-.pb-mid { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); text-align: center; font-size: 15px; }
+.pb-mid { position: absolute; left: 50%; top: 32%; transform: translateX(-50%); text-align: center; font-size: 15px; }   /* under the game's arrival and countdown banners */
 @media (max-width: 700px), (max-height: 520px) {
-  .pb-tr { top: 150px; width: 180px; } .pb-bars { width: 200px; } .pb-card { min-width: 58px; font-size: 10px; } .pb-tl { top: 54px; width: 130px; font-size: 11px; }
-  .pb-bm { bottom: 64px; left: 8px; transform: none; align-items: flex-start; }
+  .pb-tr { top: 150px; width: 180px; } .pb-bars { width: 200px; } .pb-card { min-width: 58px; font-size: 10px; } .pb-tl { top: 106px; width: 130px; font-size: 11px; }   /* under the speed plate */
+  .pb-mid { top: 40%; font-size: 13px; width: 78vw; } .pb-feed div { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+  .pb-bm { bottom: 50px; left: 8px; transform: none; align-items: flex-start; }   /* under the touch stick */
 }`;
 
 export function createHud(ctx) {

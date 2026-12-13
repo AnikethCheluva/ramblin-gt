@@ -58,7 +58,7 @@ export function createKept(ctx, env) {
     if (it.cell != null || it.drop != null) return true;
     const c = it.code, kd = R.kindOf(c);
     if (R.isMarker(kd)) return !k.code || R.tierOf(c) > R.tierOf(k.code) || (R.kindOf(k.code) === R.K.POP && kd !== R.K.POP);
-    if (kd === R.K.PONCHO || kd === R.K.LABCOAT) return J.coat < 50;
+    if (kd === R.K.PONCHO || kd === R.K.LABCOAT) return J.coat < R.POUCH[kd].upTo;
     if (kd === R.K.WIPES || kd === R.K.RINSE) return k.heals < 2;
     return false;
   }
@@ -67,8 +67,7 @@ export function createKept(ctx, env) {
     if (!k || !J) return;
     const kd = R.kindOf(code);
     if (R.isMarker(kd)) { if (k.code) env.drop(k.x, k.z, [k.code]); k.code = code; k.hop = R.hopperOf(code); J.held = kd; J.gear = Math.max(J.gear || 0, R.tierOf(code) + 1); }
-    else if (kd === R.K.PONCHO) J.coat = Math.min(50, Math.max(J.coat, J.coat + 25));
-    else if (kd === R.K.LABCOAT) J.coat = Math.min(100, J.coat + 50);
+    else if (kd === R.K.PONCHO || kd === R.K.LABCOAT) R.usePouchOn(J, kd);
     else if (kd === R.K.WIPES || kd === R.K.RINSE) k.heals += 1;
   }
 
@@ -81,7 +80,7 @@ export function createKept(ctx, env) {
       if (!p) continue;
       const d = Math.hypot(p.x - k.x, p.z - k.z), Ji = W.jackets[i];
       if (Ji.team === J.team) { mates.push({ i, x: p.x, z: p.z, d, life: Ji.life, human: env.isHuman(i) }); continue; }
-      if (Ji.life !== 0) continue;
+      if (Ji.life !== 0 || (env.isHuman(i) ? env.airAct(i) : !Ji.landed)) continue;   // nobody paints a jacket still in the air (a person: by their mode)
       // sight, checked now and then for each enemy (chest to chest)
       let s = k.seen.get(i);
       if (!s || o.t - s.t > 0.6) { s = { t: o.t, v: d < 90 && col.segmentHit(k.x, k.y + 1.4, k.z, p.x, p.y + 1.3, p.z) >= 1 }; k.seen.set(i, s); }
