@@ -239,7 +239,7 @@ export function create(ctx, { last }) {
   function mineKnocked(by, item) {
     const J = O.W.jackets[O.me];
     O.life = J.life; O.reload = null; O.use = null;
-    if (O.life === 1) { O.grit = R.GRIT; O.clean = 0; if (O.mode === 'car') leaveVehicle(); ui.banner('SPLATTED', 'Crawl to cover. A squadmate can rinse you.', 2600); return; }
+    if (O.life === 1) { O.grit = R.GRIT; O.clean = 0; if (O.mode === 'car') leaveVehicle(); O.slide = slideTo(); ui.banner('SPLATTED', 'Crawl to cover. A squadmate can rinse you.', 2600); return; }
     O.outBy = by >= 0 ? `${nameOf(by)}${isHuman(by) ? '' : ' (bot)'}${item ? ` · ${R.itemName(item)}` : ''}` : 'the Overspray';
     O.outAt = O.t;
     if (O.mode === 'car') leaveVehicle();
@@ -247,6 +247,18 @@ export function create(ctx, { last }) {
     O.slots = [null, null]; O.pouch = [];
     toMode('out');
     G.sfx.beep(220, 0.5);
+  }
+  // splatted on a roof or a high floor, where squadmates on foot (bots cannot climb) never come: I slide down to the nearest open
+  // ground, a spot with room round it that no building covers, and the rinse is the same for everyone
+  const open = (x, z) => R.inBounds(x, z) && [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]].every(([dx, dz]) => !col.shapesAt(x + dx, z + dz).some((q) => q.top > ctx.heightAt(x + dx, z + dz) + 0.6));
+  function slideTo() {
+    const x0 = A.pos.x, z0 = A.pos.z;
+    if (O.mode !== 'foot' || A.pos.y - ctx.heightAt(x0, z0) < 2.5) return null;
+    for (let r = 2; r <= 120; r += 2) for (let k = 0, n = Math.ceil(r * 1.5); k < n; k++) {
+      const a = (k / n) * Math.PI * 2, x = x0 + Math.cos(a) * r, z = z0 + Math.sin(a) * r;
+      if (open(x, z)) return { x, z };
+    }
+    return null;
   }
   function feed(i, by, item, life) {
     const sq = (j) => R.squadHex(teamOf(j)), bot = (j) => (j >= 0 && !isHuman(j) ? ' <i>bot</i>' : '');
@@ -1045,7 +1057,11 @@ export function create(ctx, { last }) {
     // armed and not sprinting, I face where I aim and strafe (walk mode turns me to where I go); aiming slows the view with the zoom
     if (O.aim || fireHeld() || (h && O.life === 0 && !sprint)) A.yaw = A.camYaw;
     if (O.aim) { const k = (scope ? CAM.scope.fov : CAM.aim.fov) / CAM.foot.fov; input.look.dx *= k; input.look.dy *= k; }
-    if (O.life === 1) return;
+    if (O.life === 1) {   // (walk mode lets me fall once I am off the edge)
+      const L = O.slide, dx = L ? L.x - A.pos.x : 0, dz = L ? L.z - A.pos.z : 0, d = Math.hypot(dx, dz), st = Math.min(d, 6 * dt);
+      if (d > 0.2) { A.pos.x += (dx / d) * st; A.pos.z += (dz / d) * st; } else O.slide = null;
+      return;
+    }
     // slots
     for (const [k, a] of [[0, 'slot1'], [1, 'slot2'], [2, 'slot3']]) if (input.pressed(a)) {
       O.use = null;
