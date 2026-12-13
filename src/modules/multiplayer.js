@@ -545,7 +545,7 @@ export async function init(ctx) {
       if ((s.t += dt) > ALONE || s.peer.gone || s.peer.mode !== 'walk' || s.peer.root.position.distanceToSquared(p) > NEAR * NEAR) { s.t = Infinity; s.k -= dt / 0.4; }
       if (s.k > 0) {
         s.form.scale.setScalar(s.k);
-        const size = s.form.userData.size;
+        const size = (s.at.visible = s.peer.root.visible) && s.form.userData.size;   // (ctx.seen: not there in a round of one's own)
         if (size) ctx.contact?.add(p.x, p.y, p.z, -s.at.rotation.y, size[0] * s.k, size[1] * s.k, s.at.rotation.x);
       } else { unpark(i); s.form.scale.setScalar(1); releaseForm(s.mode, s.form); }
     }
