@@ -29,7 +29,7 @@ const CHEST_HEX = '#EAAA00', LAND_HEX = '#5BE7FF';   // chests; where I land fro
 const fmtT = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
 
-export function create(ctx, { last }) {
+export function create(ctx, { last, home }) {
   const { THREE, ui, games: G, avatar: A, input, collide: col } = ctx;
   const S = stage(ctx), hud = createHud(ctx), lean = ctx.lean || 0;
   const FAST = ctx.params?.has?.('paintfast') && /^(localhost|127\.|\[::1\])/.test(location.hostname) ? 4 : 1;
@@ -1311,7 +1311,7 @@ export function create(ctx, { last }) {
         ...(O.outBy && !mates ? [{ k: 'Tagged out by', v: O.outBy }] : [])],   // (the card holds 4 lines; the title says the squad's place)
       retry: O.party ? undefined : () => ctx.paint.start({ opt: O.opt }),
     };
-    const was = O, fin = () => { if (O !== was) return; cleanup(); G.finish(res); };   // (a new round in the 2.5 s keeps going)
+    const was = O, fin = () => { if (O !== was) return; cleanup(); goHome(); G.finish(res); };   // (a new round in the 2.5 s keeps going)
     if (won) setTimeout(fin, 2500); else fin();
   }
   function leave() { if (!O?.on) return; O.over = true; end(); }
@@ -1344,7 +1344,9 @@ export function create(ctx, { last }) {
     Object.assign(A.cam, { dist: 4.6, height: 1.55, fov: 55, shoulder: 0.45, follow: false });
     for (let d = 0; d < 3; d++) ctx.markers.delete(`paint:drop${d}`);
   }
-  function stop() { if (!O?.on) return; cleanup(); G.release(); }
+  function stop() { if (!O?.on) return; cleanup(); goHome(); G.release(); }
+  // a round over by any way (the end, Quit, a party ended) puts the player back by the start beam on Tech Green, facing it
+  const goHome = () => ctx.ui.travel?.(home.x + 4, home.z, -Math.PI / 2, () => {});
 
   return {
     get on() { return !!O?.on; },

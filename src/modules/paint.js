@@ -39,7 +39,7 @@ export async function init(ctx) {
   if (!G) return null;
   addControls();
   let game = null, loading = null, last = null, run = 0;
-  const load = () => (loading ||= import('./paint_game.js').then((m) => { game = m.create(ctx, { last: () => last }); ctx.paint.game = game; ctx.paint.debug = game.debug; return game; }));
+  const load = () => (loading ||= import('./paint_game.js').then((m) => { game = m.create(ctx, { last: () => last, home: START }); ctx.paint.game = game; ctx.paint.debug = game.debug; return game; }));
   const shells = [];   // other players' forms made before the stage was loaded
   ctx.paint = {
     TITLE, OPTIONS, game: null, debug: { load: async () => (await load()).debug.load() },   // tests: a round to look at
