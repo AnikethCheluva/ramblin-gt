@@ -78,37 +78,67 @@ export function why(x, z, pad = 1.2) {
 }
 
 // ---------------------------------------------------------------- loot spots
-const loot = [], cells = [], taken = new Map();   // taken: cell of 60 m -> count
+// Dense in and around buildings and at every named site, lighter along streets, sparse in empty land. Built-up land (builtUp: three
+// buildings within 70 m) has a spot within 60 m of nearly every point; every site holds SITE_MIN or more within its radius + 20 m.
+export const SITE_MIN = 18, NEAR = 60;
+const FRONT_CELL = 100, KERB_CELL = 180, HOLE = 65;   // m: a front per cell outside sites, a kerb per cell, a hole in built-up land this far from any spot
+const loot = [], cells = [], taken = new Map();   // taken: cell of a size -> count
 const cellKey = (x, z, s) => key(Math.floor(x / s), Math.floor(z / s));
-function put(list, x, z, flags, cap, size) {
+const near = new Map(), NG = 20;   // spots by 20 m cell, for the spacing check
+const nearKey = (x, z) => key(Math.floor(x / NG), Math.floor(z / NG));
+function crowded(x, z, d) {
+  for (let i = Math.floor((x - d) / NG); i <= Math.floor((x + d) / NG); i++) for (let j = Math.floor((z - d) / NG); j <= Math.floor((z + d) / NG); j++)
+    for (const p of near.get(key(i, j)) || []) if ((p[0] - x) ** 2 + (p[1] - z) ** 2 < d * d) return true;
+  return false;
+}
+function put(list, x, z, flags, cap, size, gap = 9) {
+  x = Math.round(x); z = Math.round(z);   // (checked where it is stored)
   const k = cellKey(x, z, size) + size * 1e9;
   if ((taken.get(k) || 0) >= cap) return false;
-  for (const p of list) if (Math.abs(p[0] - x) < 9 && Math.abs(p[1] - z) < 9) return false;
+  if (crowded(x, z, gap)) return false;
   for (const p of cells) if (Math.abs(p[0] - x) < 9 && Math.abs(p[1] - z) < 9) return false;
   if (why(x, z)) return false;
   taken.set(k, (taken.get(k) || 0) + 1);
-  list.push([Math.round(x), Math.round(z), flags]);
+  const p = [Math.round(x), Math.round(z), flags];
+  list.push(p);
+  const nk = nearKey(p[0], p[1]);
+  if (!near.has(nk)) near.set(nk, []);
+  near.get(nk).push(p);
   return true;
 }
-// building fronts: the middle of the longest wall, 2 m out
+const richAt = (x, z) => { const s = siteAt(x, z); return s >= 0 ? SITES[s][4] : 0; };
+// built-up land: three buildings (their middles) within 70 m
+const mids = new Map();
+for (const b of builds) { const x = (b.box[0] + b.box[2]) / 2, z = (b.box[1] + b.box[3]) / 2, k = key(Math.floor(x / 70), Math.floor(z / 70)); if (!mids.has(k)) mids.set(k, []); mids.get(k).push([x, z]); }
+export function builtUp(x, z) {
+  let n = 0;
+  for (let i = Math.floor(x / 70) - 1; i <= Math.floor(x / 70) + 1; i++) for (let j = Math.floor(z / 70) - 1; j <= Math.floor(z / 70) + 1; j++)
+    for (const [bx, bz] of mids.get(key(i, j)) || []) if ((bx - x) ** 2 + (bz - z) ** 2 < 4900 && ++n >= 3) return true;
+  return false;
+}
+// building fronts: the middle of the longest wall, and of every other wall 14 m or longer, 3 or 5 m out
 const fronts = [];
 for (const b of builds) {
-  if (Math.abs(b.a) < 120) continue;
-  const r = b.r, s = Math.sign(b.a);
-  let best = -1, bl = 0;
-  for (let i = 0; i < r.length; i += 2) { const j = (i + 2) % r.length, l = Math.hypot(r[j] - r[i], r[j + 1] - r[i + 1]); if (l > bl) { bl = l; best = i; } }
-  const j = (best + 2) % r.length, dx = (r[j] - r[best]) / bl, dz = (r[j + 1] - r[best + 1]) / bl;
-  for (const out of [3, 5]) {
-    const x = (r[best] + r[j]) / 2 + dz * s * out, z = (r[best + 1] + r[j + 1]) / 2 - dx * s * out;
-    if (!why(x, z, 1.5)) { fronts.push([x, z]); break; }
+  if (Math.abs(b.a) < 60) continue;
+  const r = b.r, s = Math.sign(b.a), walls = [];
+  for (let i = 0; i < r.length; i += 2) { const j = (i + 2) % r.length; walls.push([Math.hypot(r[j] - r[i], r[j + 1] - r[i + 1]), i]); }
+  walls.sort((p, q) => q[0] - p[0] || p[1] - q[1]);
+  for (const [n, [bl, best]] of walls.entries()) {
+    if (n > 0 && bl < 14) break;
+    const j = (best + 2) % r.length, dx = (r[j] - r[best]) / bl, dz = (r[j + 1] - r[best + 1]) / bl;
+    for (const out of [3, 5]) {
+      const x = (r[best] + r[j]) / 2 + dz * s * out, z = (r[best + 1] + r[j + 1]) / 2 - dx * s * out;
+      if (!why(x, z, 1.5)) { fronts.push([x, z]); break; }
+    }
   }
 }
 // a stable order, the same on every run: by place
 fronts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
 const hash = (x, z) => { let h = Math.imul(Math.round(x) * 73856093 ^ Math.round(z) * 19349663, 0x9E3779B1); return ((h >>> 0) % 1000) / 1000; };
+const byHash = (l) => l.sort((a, b) => hash(a[0], a[1]) - hash(b[0], b[1]) || a[0] - b[0] || a[1] - b[1]);
 // Hive Cells: fronts inside sites, one per 40 m of the site's radius
 for (const [i, S] of SITES.entries()) {
-  const want = Math.max(1, Math.round(S[3] / 40)), mine = fronts.filter(([x, z]) => siteAt(x, z) === i).sort((a, b) => hash(a[0], a[1]) - hash(b[0], b[1]));
+  const want = Math.max(1, Math.round(S[3] / 40)), mine = byHash(fronts.filter(([x, z]) => siteAt(x, z) === i));
   let n = 0;
   for (const [x, z] of mine) {
     if (n >= want) break;
@@ -116,16 +146,21 @@ for (const [i, S] of SITES.entries()) {
     cells.push([Math.round(x), Math.round(z)]); n++;
   }
 }
-for (const [x, z] of fronts) { const s = siteAt(x, z); if (s >= 0) put(loot, x, z, SITES[s][4], 6, 60); }
-// open ground in every site: a grid 16 m apart, until the site holds one spot per 9 m of its radius
+// sites: their fronts, then open ground 10 m apart inside, then in a 20 m band round it, until one per 600 m² (SITE_MIN at least)
+for (const [x, z] of byHash(fronts.slice())) if (siteAt(x, z) >= 0) put(loot, x, z, richAt(x, z), 8, 40);
+export const siteCount = (list, i, step = 3) => { const S = SITES[i], R2 = (S[3] + 20) ** 2; let n = 0; for (let k = 0; k < list.length; k += step) if ((list[k] - S[1]) ** 2 + (list[k + 1] - S[2]) ** 2 < R2) n++; return n; };
 for (const [i, S] of SITES.entries()) {
-  const want = Math.max(7, Math.round(S[3] / 9)), have = () => loot.filter((p) => siteAt(p[0], p[1]) === i).length, pts = [];
-  for (let x = S[1] - S[3]; x <= S[1] + S[3]; x += 16) for (let z = S[2] - S[3]; z <= S[2] + S[3]; z += 16) if (siteAt(x, z) === i) pts.push([x, z]);
-  pts.sort((a, b) => hash(a[0], a[1]) - hash(b[0], b[1]));
-  for (const [x, z] of pts) { if (have() >= want) break; put(loot, x, z, S[4], 8, 60); }
+  const want = Math.max(SITE_MIN, Math.round(Math.PI * S[3] * S[3] / 600)), flat = () => loot.flatMap((p) => [p[0], p[1]]);
+  let have = siteCount(flat(), i, 2);
+  for (const band of [[0, S[3]], [S[3], S[3] + 20]]) {
+    const pts = [];
+    for (let x = S[1] - band[1]; x <= S[1] + band[1]; x += 10) for (let z = S[2] - band[1]; z <= S[2] + band[1]; z += 10) { const d = Math.hypot(x - S[1], z - S[2]); if (d >= band[0] && d < band[1]) pts.push([x, z]); }
+    for (const [x, z] of byHash(pts)) { if (have >= want) break; if (put(loot, x, z, S[4], 12, 40)) have++; }
+  }
 }
-for (const [x, z] of fronts) if (siteAt(x, z) < 0 && hash(x, z) < 0.5) put(loot, x, z, 0, 1, 150);
-// kerbs of streets: low-end loot (flag 4)
+// around buildings outside the sites: a front per FRONT_CELL m
+for (const [x, z] of byHash(fronts.slice())) if (siteAt(x, z) < 0) put(loot, x, z, 0, 1, FRONT_CELL);
+// kerbs of streets: low-end loot (flag 4), lighter
 for (const r of roads) {
   if (!r.kerb && !r.foot) continue;
   for (let i = 0; i + 3 < r.p.length; i += 2) {
@@ -133,14 +168,25 @@ for (const r of roads) {
     if (l < 20) continue;
     const dx = (bx - ax) / l, dz = (bz - az) / l, side = hash(ax, az) < 0.5 ? 1 : -1, x = (ax + bx) / 2 + dz * side * (r.hw + 1.6), z = (az + bz) / 2 - dx * side * (r.hw + 1.6);
     if (r.foot && areaOf(x, z) !== 0) continue;
-    if (hash(x, z) < 0.35) put(loot, x, z, 4 | Math.max(0, siteAt(x, z) >= 0 ? SITES[siteAt(x, z)][4] : 0), 1, 200);
+    if (hash(x, z) < 0.35) put(loot, x, z, 4 | richAt(x, z), 1, KERB_CELL);
   }
 }
 for (const [x, z] of busStops) put(loot, x + 2, z + 2, 4, 2, 60);
-for (const o of open) if (o.k === 'plaza') { let cx = 0, cz = 0; for (let i = 0; i < o.r.length; i += 2) { cx += o.r[i]; cz += o.r[i + 1]; } cx /= o.r.length / 2; cz /= o.r.length / 2; if (inRing(o.r, cx, cz)) put(loot, cx, cz, siteAt(cx, cz) >= 0 ? SITES[siteAt(cx, cz)][4] : 0, 2, 60); }
-// Too many: drop low-end kerb spots first, then plain fronts, by hash, until 1124 are left
-const LOOT_MAX = 1124;
-for (const pass of [(p) => p[2] & 4, (p) => (p[2] & 3) === 0]) {
+for (const o of open) if (o.k === 'plaza') { let cx = 0, cz = 0; for (let i = 0; i < o.r.length; i += 2) { cx += o.r[i]; cz += o.r[i + 1]; } cx /= o.r.length / 2; cz /= o.r.length / 2; if (inRing(o.r, cx, cz)) put(loot, cx, cz, richAt(cx, cz), 2, 60); }
+// holes: built-up land HOLE m from any spot gets one (a front near, else open ground), empty land 110 m from any gets a low-end one
+const fcell = new Map();
+for (const f of fronts) { const k = key(Math.floor(f[0] / 30), Math.floor(f[1] / 30)); if (!fcell.has(k)) fcell.set(k, []); fcell.get(k).push(f); }
+const ring = (x, z, rs) => { const out = [[x, z]]; for (const r of rs) for (let a = 0; a < 8; a++) out.push([x + Math.cos(a * 0.785) * r, z + Math.sin(a * 0.785) * r]); return out; };
+for (const [step, gap, urban] of [[30, HOLE, true], [150, 110, false]]) {
+  for (let x = BOUNDS[0] + 25; x < BOUNDS[2] - 20; x += step) for (let z = BOUNDS[1] + 25; z < BOUNDS[3] - 20; z += step) {
+    if (builtUp(x, z) !== urban || crowded(x, z, gap)) continue;
+    const fs = urban ? [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => fcell.get(key(Math.floor(x / 30) + i, Math.floor(z / 30) + j)) || [])).filter((f) => Math.abs(f[0] - x) < 30 && Math.abs(f[1] - z) < 30).sort((a, b) => Math.hypot(a[0] - x, a[1] - z) - Math.hypot(b[0] - x, b[1] - z)) : [];
+    for (const [px, pz] of fs.concat(ring(x, z, urban ? [8, 16, 24] : [15, 30, 50]))) if (put(loot, px, pz, urban ? richAt(px, pz) : 4, 99, 50)) break;
+  }
+}
+// a ceiling: drop low-end kerb spots first, then plain fronts outside sites, by hash
+export const LOOT_MAX = 6500;
+for (const pass of [(p) => p[2] & 4, (p) => (p[2] & 3) === 0 && siteAt(p[0], p[1]) < 0]) {
   const extra = loot.length - LOOT_MAX;
   if (extra <= 0) break;
   const cut = new Set(loot.filter(pass).sort((a, b) => hash(a[0] + 7, a[1]) - hash(b[0] + 7, b[1])).slice(0, extra));

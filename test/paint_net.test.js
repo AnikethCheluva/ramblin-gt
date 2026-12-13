@@ -57,7 +57,7 @@ test('a new host goes on from the last state: the same round, nobody lost', () =
   host.phase = 2;
   while (host.t < 200) { host.t += 0.5; B.abstractStep(host, 0.5); }
   const mirror = round(2024, 1, 4, 3);
-  for (let k = 0; k < 12; k++) R.unpack(R.pack(host, k), mirror);   // a whole cycle of loot chunks
+  for (let k = 0; k < R.CHUNKS; k++) R.unpack(R.pack(host, k), mirror);   // a whole cycle of loot chunks
   for (const [i, J] of host.jackets.entries()) {
     const M = mirror.jackets[i];
     assert.equal(M.life, J.life);

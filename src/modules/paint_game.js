@@ -48,10 +48,10 @@ export function create(ctx, { last }) {
       on: true, seed, opt, squad: W.squad, W, code, late: !!late, party: !!inParty, t: -8, go: false, over: false, host: true,
       me: W.roster.findIndex((r) => r.code === code), mode: 'wait', life: 0, clean: 100, coat: 0, grit: R.GRIT,
       slots: [null, null], sel: 0, ammo: { 5: 0, 6: 0, 7: 0 }, pouch: [], pi: 0, use: null, reload: null, fireCD: 0, aim: false, aimTouch: false,
-      tags: 0, dealt: 0, outBy: '', outAt: 0, watch: -1, drawn: [], items: new Map(), freeId: R.ID_FREE, opened: new Set(), benches: new Set(),
+      tags: 0, dealt: 0, outBy: '', outAt: 0, watch: -1, drawn: [], items: new Map(), owner: new Map(), freeId: R.ID_FREE, opened: new Set(), benches: new Set(),
       balls: [], banners: [], booms: [], feedT: 0, vitT: 0, vitLast: '', stateK: 0, stateT: 0, stepT: 0, botsT: 0, keepT: 0, hudT: 0, pend: new Map(),
       seat: null, veh: null, air: { vx: 0, vy: 0, vz: 0, wing: false }, lastHurt: 0, frozen: null, splatT: 0, landX: 0, landZ: 0, stash: 0,
-      idOf: new Map(), gov: R.governor(), stats: { shots: 0, hits: 0 }, wasHost: !inParty || ctx.party?.isHost,
+      idOf: new Map(), gov: R.governor(), fit: {}, stats: { shots: 0, hits: 0 }, wasHost: !inParty || ctx.party?.isHost,
     };
     o.mine = (i) => i === o.me;
     return o;
@@ -106,10 +106,14 @@ export function create(ctx, { last }) {
     const it = O.items.get(id);
     return it ? { id, ...it } : null;
   }
-  // every item within r of (x, z): [{ id, code | cell | drop, x, z, d2 }]
+  // every item within r of (x, z): [{ id, code | cell | drop, x, z, d2 }]. Loot spots by 64 m square (some 4,800 of them).
+  const LG = 64, lootGrid = new Map();
+  for (let s = 0; s < R.L_LOOT; s++) { const k = Math.floor(R.LOOT[s * 3] / LG) * 4096 + Math.floor(R.LOOT[s * 3 + 1] / LG); if (!lootGrid.has(k)) lootGrid.set(k, []); lootGrid.get(k).push(s); }
   function itemsNear(x, z, r) {
     const out = [], r2 = r * r;
-    for (let s = 0; s < R.L_LOOT; s++) { const dx = R.LOOT[s * 3] - x, dz = R.LOOT[s * 3 + 1] - z; if (dx * dx + dz * dz < r2) { const it = itemAt(s); if (it) out.push(Object.assign(it, { d2: dx * dx + dz * dz })); } }
+    for (let i = Math.floor((x - r) / LG); i <= Math.floor((x + r) / LG); i++) for (let j = Math.floor((z - r) / LG); j <= Math.floor((z + r) / LG); j++) {
+      for (const s of lootGrid.get(i * 4096 + j) || []) { const dx = R.LOOT[s * 3] - x, dz = R.LOOT[s * 3 + 1] - z; if (dx * dx + dz * dz < r2) { const it = itemAt(s); if (it) out.push(Object.assign(it, { d2: dx * dx + dz * dz })); } }
+    }
     for (let c = 0; c < R.L_CELLS; c++) {
       const dx = R.CELLS[c * 2] - x, dz = R.CELLS[c * 2 + 1] - z;
       if (dx * dx + dz * dz >= r2) continue;
@@ -134,6 +138,7 @@ export function create(ctx, { last }) {
     O.pend.delete(id);
     if (O.W.taken[id]) return;
     O.W.taken[id] = 1;
+    O.owner.set(id, forCode);
     const it = id < R.L_LOOT ? { code: R.roll(O.seed, id) } : id >= R.ID_FREE ? O.items.get(id) : id >= R.ID_CONTENT ? itemAtTaken(id) : null;
     O.items.delete(id);
     if (forCode === O.code && it?.code) give(it.code);
@@ -788,7 +793,7 @@ export function create(ctx, { last }) {
     const it = itemAt(n[0]);
     if (!O.W.taken[n[0]] && !(it && nearFrom(from, it.x, it.z, 25))) return;
     if (!O.W.taken[n[0]]) got(n[0], n[1]);
-    send('got', [n[0], O.W.taken[n[0]] ? (O.owner?.get(n[0]) ?? n[1]) : n[1]], 'all', 1);
+    send('got', [n[0], O.owner.get(n[0]) ?? 32767], 'all', 1);   // taken before: its owner (32767: nobody here knows), so it is not had twice
   }));
   ctx.party?.on('got', P((from, n) => { if (fromHost(from) && R.fits(n, [[0, R.IDS - 1], [1, 32767]])) got(n[0], n[1]); }));
   ctx.party?.on('drop', P((from, n) => {
@@ -1006,8 +1011,8 @@ export function create(ctx, { last }) {
   // ---------------------------------------------------------------- drawing
   function drawWorld(Z) {
     const W = O.W, cam = ctx.camera.position, r2 = (lean ? 70 : 110) ** 2;
-    // loot pods and boxes near the camera
-    if (O.mode !== 'hive') for (const it of itemsNear(cam.x, cam.z, lean ? 70 : 110)) {
+    // loot pods and boxes near the camera, the nearest first (the props hold 320, and vehicles, bots and benches come after)
+    if (O.mode !== 'hive') for (const it of itemsNear(cam.x, cam.z, lean ? 70 : 110).sort((a, b) => a.d2 - b.d2).slice(0, lean ? 70 : 150)) {
       const gy = ground(it.x, it.z, cam.y + 50);
       if (it.cell != null) S.prop(PART.CELL, it.x, gy, it.z, 0, 1, '#EAAA00');
       else if (it.drop != null) { const D = W.drops[it.drop], y = Math.max(gy, R.DROP_Y - (O.t - D.t) * R.DROP_V); S.prop(PART.CRATE, it.x, y, it.z, 0.6, 1); if (y > gy + 1) S.prop(PART.CHUTE, it.x, y + 1, it.z, 0, 1); }
@@ -1116,6 +1121,8 @@ export function create(ctx, { last }) {
       jacket: (i) => O?.W.jackets[i],
       near: () => { const it = itemsNear(A.pos.x, A.pos.z, 70).filter((q) => q.cell != null || (q.code && R.isMarker(R.kindOf(q.code)))).sort((a, b) => a.d2 - b.d2)[0]; return it ? { x: it.x, z: it.z, d: Math.sqrt(it.d2), cell: it.cell != null } : null; },
       W: () => O?.W,
+      items: (r = 60) => O && itemsNear(A.pos.x, A.pos.z, r).map((q) => ({ d: Math.round(Math.sqrt(q.d2)), what: q.cell != null ? 'cell' : q.drop != null ? 'drop' : R.itemName(q.code), marker: q.cell != null || (!!q.code && R.isMarker(R.kindOf(q.code))) })),
+      props: () => S.props.count,
       knock: (i) => ko(i, O.me, 0),
       dealt: () => O && Math.round(O.dealt),
       pos: (i) => O && posOf(i),

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as R from '../src/modules/paint_rules.js';
 import { BENCH, SCOOT, TRUCK } from '../src/modules/paint_spots.js';
 import { RECTS } from '../src/regions/rects.js';
-import { why } from './paint_spots.gen.mjs';
+import { why, builtUp, siteCount, SITE_MIN, NEAR, LOOT_MAX } from './paint_spots.gen.mjs';
 
 const { LOOT, CELLS, FINAL, BOUNDS } = R;
 
@@ -98,6 +98,45 @@ test('spots: counts, the box, and never in a building, on a highway, on water or
   assert.ok(armed / sites >= 0.85, `${armed} of ${sites} sites have a marker`);
 });
 
+test('loot: dense where people are, at every named site, sparse in empty land; ids that never collide', () => {
+  const nL = LOOT.length / 3, r = R.rng(2024);
+  assert.ok(nL <= LOOT_MAX, `${nL} spots, at most ${LOOT_MAX}`);
+  // built-up land: a spot within 60 m of all but a few points; the whole box: most points
+  let bu = 0, buE = 0, all = 0, allE = 0;
+  for (let k = 0; k < 3000; k++) {
+    const x = BOUNDS[0] + r() * (BOUNDS[2] - BOUNDS[0]), z = BOUNDS[1] + r() * (BOUNDS[3] - BOUNDS[1]);
+    let ok = false;
+    for (let i = 0; i < LOOT.length && !ok; i += 3) ok = (LOOT[i] - x) ** 2 + (LOOT[i + 1] - z) ** 2 < NEAR * NEAR;
+    all++; if (!ok) allE++;
+    if (builtUp(x, z)) { bu++; if (!ok) buE++; }
+  }
+  assert.ok(bu > 1000 && buE / bu < 0.25, `built-up: ${(buE / bu * 100).toFixed(1)}% of points have no spot within ${NEAR} m`);
+  assert.ok(allE / all < 0.4, `the whole box: ${(allE / all * 100).toFixed(1)}% without`);
+  // every named site arms a squad: SITE_MIN spots (about 5 markers a round) and its Hive Cells
+  for (const [i, S] of R.SITES.entries()) assert.ok(siteCount(LOOT, i) >= SITE_MIN, `${S[0]}: ${siteCount(LOOT, i)} spots`);
+  for (const S of R.SITES) {   // markers on the ground and in Hive Cells, on average over ten rounds
+    let markers = 0;
+    const R2 = (S[3] + 20) ** 2;
+    for (let seed = 1; seed <= 10; seed++) for (let s = 0; s < nL; s++) if ((LOOT[s * 3] - S[1]) ** 2 + (LOOT[s * 3 + 1] - S[2]) ** 2 < R2 && R.isMarker(R.kindOf(R.roll(seed, s)))) markers++;
+    for (let c = 0; c < CELLS.length; c += 2) if ((CELLS[c] - S[1]) ** 2 + (CELLS[c + 1] - S[2]) ** 2 < R2) markers += 10;
+    assert.ok(markers / 10 >= 4, `${S[0]}: ${markers / 10} markers a round`);
+  }
+  // ids: loot, cells, drops, contents and the free ring follow each other and fit the state's bits
+  assert.equal(R.L_LOOT, nL);
+  assert.equal(R.ID_DROPS, R.L_LOOT + R.L_CELLS);
+  assert.equal(R.ID_CONTENT, R.ID_DROPS + 3);
+  assert.equal(R.ID_FREE, R.ID_CONTENT + (R.L_CELLS + 3) * 3, 'three items for every Cell and Drop');
+  assert.ok(R.IDS - R.ID_FREE >= 256, 'room for what leaves hands');
+  assert.ok(R.CHUNKS * R.LOOT_CHUNK * 15 >= R.IDS && R.CHUNKS <= 24, `${R.CHUNKS} chunks carry ${R.IDS} ids`);
+  const used = new Map(), mark = (id, what) => { assert.ok(id >= 0 && id < R.IDS, `${what} ${id} in range`); assert.ok(!used.has(id), `${what} ${id} is also ${used.get(id)}`); used.set(id, what); };
+  for (let s = 0; s < R.L_LOOT; s++) mark(s, 'loot');
+  for (let c = 0; c < R.L_CELLS; c++) mark(R.L_LOOT + c, 'cell');
+  for (let d = 0; d < 3; d++) mark(R.ID_DROPS + d, 'drop');
+  for (let b = 0; b < R.L_CELLS + 3; b++) for (let k = 0; k < 3; k++) mark(R.ID_CONTENT + b * 3 + k, 'content');
+  for (let f = R.ID_FREE; f < R.IDS; f++) mark(f, 'free');
+  assert.equal(used.size, R.IDS, 'no gaps');
+});
+
 test('rolls: tier shares, rich sites, cells stable', () => {
   const tiers = [0, 0, 0, 0, 0], nL = LOOT.length / 3;
   let items = 0, empty = 0, richSum = 0, richN = 0, poorSum = 0, poorN = 0;
@@ -160,20 +199,20 @@ test('knock-outs, grit and the rinse', () => {
   assert.equal(R.RINSE_UP, 30);
 });
 
-test('state: pack, check and unpack, every loot bit in 12 chunks', () => {
-  assert.ok(R.STATE_LEN <= 240 && R.STATE_LEN === 192);
+test('state: pack, check and unpack, every loot bit in CHUNKS chunks', () => {
+  assert.ok(R.STATE_LEN <= 240 && R.STATE_LEN === 204);
   const W = { round: 3, t: 123.4, phase: 2, opt: 4, entrants: 32, alive: 17, winner: -1, mark: 5, roster: [{ code: 4321, j: 0, place: 0 }, { code: 222, j: 1, place: 9 }],
     jackets: Array.from({ length: 32 }, (_, i) => ({ team: i >> 1, life: i % 3, act: i % 8, x: -1999.75 + i * 100, z: 2599.5 - i * 50, yaw: (i * 0.4) % 6.28, clean: (i * 7) % 101, held: i % 5 })),
     taken: new Uint8Array(R.IDS), vehicles: Array.from({ length: 32 }, (_, i) => ({ x: i * 10 - 300, z: i * 5, yaw: (i * 0.2) % 6.2, driver: i % 3 ? 0 : i + 1 })) };
   for (let i = 0; i < R.IDS; i += 7) W.taken[i] = 1;
   const B = { roster: [], jackets: [], taken: new Uint8Array(R.IDS), vehicles: [] };
-  for (let k = 0; k < 12; k++) {
+  for (let k = 0; k < R.CHUNKS; k++) {
     const n = R.pack(W, k);
     assert.equal(n.length, R.STATE_LEN);
     assert.ok(R.check(n), `chunk ${k} checks`);
     R.unpack(n, B);
   }
-  assert.deepEqual([...B.taken], [...W.taken], 'all 2,048 loot bits');
+  assert.deepEqual([...B.taken], [...W.taken], `all ${R.IDS} loot bits`);
   assert.deepEqual(B.roster, W.roster);
   assert.equal(B.t, 123.4); assert.equal(B.alive, 17); assert.equal(B.winner, -1);
   for (let i = 0; i < 32; i++) {

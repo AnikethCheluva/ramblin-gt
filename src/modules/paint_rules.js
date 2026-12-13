@@ -196,7 +196,10 @@ export function botAirAt(P, L, t, o = {}) {
 }
 
 // ---------------------------------------------------------------- loot
-export const L_LOOT = LOOT.length / 3, L_CELLS = CELLS.length / 2, ID_DROPS = 1197, ID_CONTENT = 1200, ID_FREE = 1600, IDS = 2048;
+// Ids of things to take, one after the other: loot spots, Hive Cells, the three Hive Drops, what Cells and Drops hold (3 each), then a
+// ring of FREE ids for what leaves a hand. The state carries their taken bits, LOOT_CHUNK numbers of 15 a time (CHUNKS states for all).
+export const L_LOOT = LOOT.length / 3, L_CELLS = CELLS.length / 2, ID_DROPS = L_LOOT + L_CELLS, ID_CONTENT = ID_DROPS + 3, ID_FREE = ID_CONTENT + (L_CELLS + 3) * 3;
+export const FREE = 512, IDS = ID_FREE + FREE;
 const FLOOR = [45, 30, 16, 7, 2], CELL = [10, 35, 32, 18, 5];
 function tierFrom(r, odds) { let u = r() * 100; for (let t = 0; t < 4; t++) if ((u -= odds[t]) < 0) return t; return 4; }
 const fitTier = (k, t) => (isMarker(k) ? clamp(t, MARKERS[k].tiers[0], MARKERS[k].tiers[1]) : 0);
@@ -271,20 +274,20 @@ export function code(id, round) {
   for (const c of `${id}:${round}`) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193);
   return 100 + ((h >>> 0) % 32600);
 }
-export const MAGIC = 7311, HEAD = 12, ROSTER = 8, JACK = 32, LOOT_CHUNK = 12, VEH_CHUNK = 8, VEHICLES = 32;
-export const STATE_LEN = HEAD + ROSTER * 2 + JACK * 4 + LOOT_CHUNK + VEH_CHUNK * 3;   // 192, the server takes 240
+export const MAGIC = 7311, HEAD = 12, ROSTER = 8, JACK = 32, LOOT_CHUNK = 24, VEH_CHUNK = 8, VEHICLES = 32, CHUNKS = Math.ceil(IDS / (LOOT_CHUNK * 15));
+export const STATE_LEN = HEAD + ROSTER * 2 + JACK * 4 + LOOT_CHUNK + VEH_CHUNK * 3;   // 204, the server takes 240
 // act: what a jacket does, for drawing it
 export const ACT = { IDLE: 0, FIRE: 1, HEAL: 2, FALL: 3, WING: 4, HIVE: 5, DRIVE: 6, RIDE: 7 };
 /** The round as numbers: W = { round, t, phase, opt, entrants, winner (team, -1), roster [{ code, j }], jackets [{ keeper (roster index, -1 the host), team, life, act, x, z, yaw, clean, held }],
  *  taken (Uint8Array IDS: 1 taken), vehicles [{ x, z, yaw, driver (jacket + 1, 0 none) }] }. k: which chunk of loot and vehicles this time. */
 export function pack(W, k) {
-  const n = [MAGIC, W.round & 0x7fff, Math.round(W.t * 10), W.phase, W.opt, W.entrants, W.alive, W.winner + 1, W.roster.length, W.mark & 0x7fff, k % 12, (k * VEH_CHUNK) % VEHICLES];
+  const n = [MAGIC, W.round & 0x7fff, Math.round(W.t * 10), W.phase, W.opt, W.entrants, W.alive, W.winner + 1, W.roster.length, W.mark & 0x7fff, k % CHUNKS, (k * VEH_CHUNK) % VEHICLES];
   for (let i = 0; i < ROSTER; i++) { const r = W.roster[i]; n.push(r ? r.code : 0, r ? r.j * 64 + (r.place & 63) : 0); }
   for (const j of W.jackets) {
     const yaw8 = ((Math.round(j.yaw / (2 * Math.PI) * 256) % 256) + 256) % 256;
     n.push(((j.keeper ?? -1) + 1) * 2048 + j.team * 64 + j.life * 16 + j.act, Math.round(j.x * 4), Math.round(j.z * 4), yaw8 + 256 * clamp(Math.round(j.clean / 100 * 15), 0, 15) + 4096 * (j.held & 7));
   }
-  const c = k % 12;
+  const c = k % CHUNKS;
   for (let i = 0; i < LOOT_CHUNK; i++) {
     let v = 0;
     const b0 = (c * LOOT_CHUNK + i) * 15;
@@ -297,7 +300,7 @@ export function pack(W, k) {
 /** Numbers from another browser: a state of this game, whole and in range? */
 export function check(n) {
   if (!Array.isArray(n) || n.length !== STATE_LEN || n[0] !== MAGIC || !n.every(Number.isInteger)) return false;
-  if (n[2] < 0 || n[2] > (LENGTH + 600) * 10 || n[3] < 0 || n[3] > 3 || n[4] < 0 || n[4] >= 9 || n[5] < 1 || n[5] > 64 || n[6] < 0 || n[6] > JACK || n[7] < 0 || n[7] > JACK || n[8] < 0 || n[8] > ROSTER || n[10] < 0 || n[10] > 11 || n[11] < 0 || n[11] >= VEHICLES) return false;
+  if (n[2] < 0 || n[2] > (LENGTH + 600) * 10 || n[3] < 0 || n[3] > 3 || n[4] < 0 || n[4] >= 9 || n[5] < 1 || n[5] > 64 || n[6] < 0 || n[6] > JACK || n[7] < 0 || n[7] > JACK || n[8] < 0 || n[8] > ROSTER || n[10] < 0 || n[10] >= CHUNKS || n[11] < 0 || n[11] >= VEHICLES) return false;
   for (let i = 0; i < ROSTER; i++) { const c = n[HEAD + i * 2], f = n[HEAD + i * 2 + 1]; if (c < 0 || c > 32767 || f < 0 || f >= JACK * 64) return false; }
   for (let i = 0; i < JACK; i++) {
     const o = HEAD + ROSTER * 2 + i * 4, a = n[o];
