@@ -24,9 +24,12 @@ game frame (+x east, +z south, metres from Tech Green; y = NAVD88 - 284.1). This
   data/downtown.json) for the skyline to the north.
 - the field's lights by runway end from AirNav (FAA 5010): the approach-light system (ALSF-2, MALSR or MALS) and its length, the
   PAPI's side and place, touchdown-zone lights by runway; the ramp's light masts, 90 m off the concourses where the apron is.
+- ramp paint from the stands of assets/airport/paths.json.gz (tools/airport_paths.py): lead-in lines, a stop bar per class, the red
+  box round the nose; white service lanes 18-25 m off the concourses; signs with plain text: a runway holding sign on the pilot's left
+  at each runway's holds, taxiway location signs where lettered taxiways meet.
 Rings are flat [x0, z0, x1, z1, ...], not closed, positive signed area (AGENTS.md). Numbers are rounded to 0.1 m.
 """
-import gzip, json, math, os, random, sys
+import gzip, json, math, os, random, re, sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 SRC = os.path.join(ROOT, 'data/raw/airport/layout.json')
@@ -433,6 +436,103 @@ def field_lights(H, runways, blds, aprons):
     return als, papi, masts
 
 
+# ---------------------------------------------------------------- ramp paint and signs
+PATHS = os.path.join(ROOT, 'assets/airport/paths.json.gz')   # tools/airport_paths.py: the stands
+STAND_LEN = [38.0, 46.0, 62.0, 36.2]               # the classes' lengths (sim.js LEN), largest stops at the nose
+
+
+def ramp(runways, taxi, holds, blds, aprons):
+    """Paint: [colour (0 yellow, 1 white, 2 red), half width, [x, z, ...]] lines: each stand's yellow lead-in from its taxilane,
+    a white stop bar per class that parks there, a red box round the nose (the equipment restraint line); a white service lane
+    along the concourses 18-25 m off their walls. Signs: [x, z, yaw (compass, the way the face looks), kind (0 runway holding,
+    red; 1 taxiway location, black and yellow), text]."""
+    P = json.loads(gzip.decompress(open(PATHS, 'rb').read()))
+    paint = []
+    for nx, nz, yaw, room, node, fx, fz, fit in P['stands']:
+        ux, uz = math.sin(yaw), -math.cos(yaw)           # the way the aircraft faces (compass yaw: 0 north = -z)
+        l = math.hypot(nx - fx, nz - fz)
+        if l < 5:
+            continue
+        paint.append([0, 0.15, [r1(fx), r1(fz), r1(nx), r1(nz)]])
+        px, pz = -uz, ux
+        cls = sorted((c for c in range(4) if fit >> c & 1), key=lambda c: -STAND_LEN[c])
+        for k, c in enumerate(cls):                     # bars across the lead-in, 2 m apart back from the nose
+            bx, bz = nx - ux * 2 * k, nz - uz * 2 * k
+            paint.append([1, 0.2, [r1(bx - px * 2.5), r1(bz - pz * 2.5), r1(bx + px * 2.5), r1(bz + pz * 2.5)]])
+        box = [(-6, -5), (6, -5), (6, 5), (-6, 5), (-6, -5)]   # (across, along) from the nose
+        paint.append([2, 0.15, [r1(v) for a, b in box for v in (nx + px * a + ux * b, nz + pz * a + uz * b)]])
+    # the service lane: solid edges at 18 and 25 m off each long concourse wall, a dashed line between, only on the apron
+    def on_apron(x, z):
+        return any(pip(x, z, ap) for ap in aprons) and not any(pip(x, z, o['r']) for o in blds)
+    for bd in blds:
+        if bd['k'] not in (1, 2):
+            continue
+        r = bd['r']
+        for i in range(0, len(r), 2):
+            ax, az, bx, bz = r[i], r[i + 1], r[(i + 2) % len(r)], r[(i + 3) % len(r)]
+            l = math.hypot(bx - ax, bz - az)
+            if l < 150:
+                continue
+            ex, ez, ox, oz = (bx - ax) / l, (bz - az) / l, (bz - az) / l, -(bx - ax) / l
+            for off, dash in ((18, 0), (21.5, 1), (25, 0)):
+                run = []
+                for s in range(10, int(l) - 10, 6):
+                    x, z = ax + ex * s + ox * off, az + ez * s + oz * off
+                    if dash:
+                        if (s // 6) % 2 == 0 and on_apron(x, z):
+                            paint.append([1, 0.12, [r1(x), r1(z), r1(x + ex * 3), r1(z + ez * 3)]])
+                        continue
+                    if on_apron(x, z):
+                        run += [r1(x), r1(z)]
+                        continue
+                    if len(run) >= 4:
+                        paint.append([1, 0.15, run])
+                    run = []
+                if len(run) >= 4:
+                    paint.append([1, 0.15, run])
+    # signs: a red holding sign on the pilot's left before each runway holding position (the runway's ends, the left one first)
+    signs = []
+    for x, z, a in holds:
+        r = min(runways, key=lambda q: abs(q['z'] - z))
+        if abs(r['z'] - z) > 400:
+            continue
+        mx, mz = 0, (1 if r['z'] > z else -1)            # the way toward the runway (they all run east-west)
+        lx, lz = mz, -mx                                 # the pilot's left
+        w, e = r['ref'].split('/')
+        text = f'{w}-{e}' if mz < 0 else f'{e}-{w}'      # heading north the west end is on the left
+        sx, sz = x - mx * 3 + lx * 20, z - mz * 3 + lz * 20
+        if any(s[4] == text and math.hypot(s[0] - sx, s[1] - sz) < 40 for s in signs):   # holds mapped twice, or side by side
+            continue
+        signs.append([r1(sx), r1(sz), round(math.atan2(-mx, mz), 3), 0, text])
+    # location signs on the lettered taxiways, 40 m from where another one meets them, at most one per letter in 250 m
+    C = 60
+    grid = {}
+    for ref, w, p in taxi:
+        for i in range(0, len(p), 2):
+            grid.setdefault((int(p[i] // C), int(p[i + 1] // C)), []).append((p[i], p[i + 1], ref))
+    for ref, w, p in taxi:
+        if not re.fullmatch(r'[A-Z][0-9]{0,2}', ref or '') or len(p) < 4:   # a letter and up to two digits (not 'West' ramps)
+            continue
+        for end in (0, len(p) - 2):
+            x, z = p[end], p[end + 1]
+            meet = any(o[2] and o[2] != ref and math.hypot(o[0] - x, o[1] - z) < 3
+                       for i in (-1, 0, 1) for j in (-1, 0, 1) for o in grid.get((int(x // C) + i, int(z // C) + j), ()))
+            if not meet:
+                continue
+            nx2, nz2 = (p[2], p[3]) if end == 0 else (p[-4], p[-3])   # into the taxiway
+            l = math.hypot(nx2 - x, nz2 - z)
+            if l < 30:
+                continue
+            mx, mz = (nx2 - x) / l, (nz2 - z) / l
+            lx, lz = mz, -mx
+            sx, sz = x + mx * min(40, l - 5) + lx * (w / 2 + 8), z + mz * min(40, l - 5) + lz * (w / 2 + 8)
+            if not inside(sx, sz) or any((s[4] == ref and math.hypot(s[0] - sx, s[1] - sz) < 250) or math.hypot(s[0] - sx, s[1] - sz) < 20 for s in signs):
+                continue
+            signs.append([r1(sx), r1(sz), round(math.atan2(-mx, mz), 3), 1, ref])
+    print(f'ramp: {len(paint)} painted lines, {sum(1 for s in signs if s[3] == 0)} holding signs, {sum(1 for s in signs if s[3] == 1)} location signs')
+    return paint, signs
+
+
 def main():
     L = json.load(open(SRC))
     H = ground(L)
@@ -540,12 +640,13 @@ def main():
     aprons = [x for x in (ccw(a['ring']) for a in L['aprons']) if x]
     socks = [[r1(x), r1(z)] for x, z in L['windsocks'] if inside(x, z)]
     als, papi, masts = field_lights(H, runways, blds, aprons)
+    paint, signs = ramp(runways, taxi, holds, blds, aprons)
     out = {
         'v': 1, 'src': 'OpenStreetMap contributors (ODbL), FAA runway data, USGS 3DEP',
         'rect': RECT, 'door': list(DOOR), 'club': {'rect': list(CLUB), 'door': [-2979, 13454.4, CLUB_Y]},
         'ground': {'x0': G0X, 'z0': G0Z, 'dx': DX, 'nx': N, 'nz': N, 'far': FAR_Y, 'h': [round(v, 2) for row in H for v in row]},
         'runways': runways, 'taxi': taxi, 'holds': holds, 'aprons': aprons, 'gates': gates, 'buildings': blds,
-        'marta': marta, 'sky': sky, 'roads': roads, 'decks': decks, 'walks': walks, 'kerbs': kerbs, 'curbs': curbs, 'foot': foot, 'lots': lots, 'socks': socks, 'als': als, 'papi': papi, 'masts': masts, 'scenery': scenery(L, H, roads, decks, runways),
+        'marta': marta, 'sky': sky, 'roads': roads, 'decks': decks, 'walks': walks, 'kerbs': kerbs, 'curbs': curbs, 'foot': foot, 'lots': lots, 'socks': socks, 'als': als, 'papi': papi, 'masts': masts, 'paint': paint, 'signs': signs, 'scenery': scenery(L, H, roads, decks, runways),
     }
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     raw = json.dumps(out, separators=(',', ':')).encode()

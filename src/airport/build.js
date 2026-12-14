@@ -6,13 +6,15 @@
 //   edges, the displaced threshold of 27R with its arrows, stopway chevrons) and so are the lights at night (runway edge and centre
 //   lines, green thresholds, blue taxiway and apron edges, touchdown zones, the approach lights with their flashers beyond the
 //   thresholds, PAPIs that turn red and white with the eye's angle, the ramps' warm floodlight).
-// - lines: yellow taxiway centre lines and hold-short bars as thin ribbons a few centimetres over the ground.
+// - lines: yellow taxiway centre lines and hold-short bars, lane lines, the stands' lead-ins, stop bars and red nose boxes, the
+//   service lanes, as thin ribbons a few centimetres over the ground.
+// - signs: the faces of the holding and taxiway signs, their plain text from an atlas canvas (the panels are in the buildings).
 // - buildings: every outline extruded (its kind picks the facade in the shader: glazing bands, curtain walls, open deck floors,
 //   ribbed metal, the diagrid of the curb canopies' vaults), the hubs' clerestories, the tower, jet bridges, the MARTA viaduct and station front, the
 //   SkyTrain guideway, the flying club hangar. No names or signs anywhere.
 // - scenery.js: the woods and towns round the fence (a land canvas the ground shader reads), trees, the buildings outside as boxes,
 //   the downtown skyline; three instanced meshes.
-// The whole airport is one merged mesh per kind of surface, so the far picture is the near one: about 0.35 M triangles in 6 calls.
+// The whole airport is one merged mesh per kind of surface, so the far picture is the near one: about 0.37 M triangles in 7 calls.
 import * as THREE from 'three';
 import { makeTerrain } from '../core/terrain.js';
 import { CAR_TYPES, nearCar, pickCarType } from '../core/cars.js';
@@ -282,6 +284,11 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
         }
       });
     }
+    // ramp paint (the bake): each stand's yellow lead-in, a white stop bar per class, the red box round the nose; the concourses'
+    // white service lanes
+    const red = look.linV('#C8322A');
+    for (const [c, hw, p] of D.paint) { col = c === 0 ? yel : c === 1 ? wht : red; strip(p, hw); }
+    col = yel;
     // Lane lines, white: on the roads inside the fence with two lanes or more (solid edges, dashed 3 m in 12 between the lanes) and on
     // every deck (solid edges, and a dashed middle on one 8 m or wider). Pieces of at most 20 m, so they follow the ground.
     col = wht;
@@ -328,6 +335,52 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
     }));
     lines.name = 'airport:lines';
     root.add(lines);
+  }
+  if (due()) await rest();
+
+  // ---------------------------------------------------------------- signs: a panel on two legs (in the buildings), its two faces
+  // here with their text from an atlas: runway holding signs white on red, taxiway location signs yellow on black, lit at night
+  {
+    const texts = [...new Set(D.signs.map((s) => s[3] + s[4]))], CW = 256, CH = 64, cols = 4, rows = Math.ceil(texts.length / cols);
+    const sc = document.createElement('canvas');
+    sc.width = CW * cols; sc.height = CH * Math.max(1, rows);
+    const sg = sc.getContext('2d');
+    sg.textAlign = 'center'; sg.textBaseline = 'middle'; sg.font = 'bold 46px Arial, Helvetica, sans-serif';
+    texts.forEach((t, i) => {
+      const x = (i % cols) * CW, y = Math.floor(i / cols) * CH, hold = t[0] === '0', s = t.slice(1);
+      sg.fillStyle = hold ? '#B0201A' : '#141414'; sg.fillRect(x, y, CW, CH);
+      if (!hold) { const tw = Math.min(CW - 60, sg.measureText(s).width + 22); sg.strokeStyle = '#F2C230'; sg.lineWidth = 4; sg.strokeRect(x + (CW - tw) / 2, y + 6, tw, CH - 12); }
+      sg.fillStyle = hold ? '#FFFFFF' : '#F2C230';
+      sg.fillText(s, x + CW / 2, y + CH / 2 + 2, CW - 70);
+    });
+    const tex = new THREE.CanvasTexture(sc);
+    tex.anisotropy = 4;
+    textures.push(tex);
+    const SP = [], SU = [];
+    for (const [x, z, yaw, kind, text] of D.signs) {
+      const i = texts.indexOf(kind + text), u0 = (i % cols) / cols, v0 = Math.floor(i / cols) / rows, du = 1 / cols, dv = 1 / rows;
+      const w = 1.0 + 0.55 * text.length, fx = Math.sin(yaw), fz = -Math.cos(yaw), ax = -fz, az = fx, y0 = hAt(x, z) + 0.5, y1 = y0 + 1.0;
+      for (const side of [1, -1]) {   // front (facing yaw), and the back with the same text
+        const ox = x + fx * 0.16 * side, oz = z + fz * 0.16 * side, sx = ax * side * w / 2, sz = az * side * w / 2;
+        // seen from the front, left to right is -a to +a (a: the face's right turned)
+        const L = [ox + sx, oz + sz], R = [ox - sx, oz - sz];
+        SP.push(L[0], y0, L[1], R[0], y0, R[1], R[0], y1, R[1], L[0], y0, L[1], R[0], y1, R[1], L[0], y1, L[1]);
+        const hc = Math.min(0.38, w / 8), ua = u0 + du * (0.5 - hc), ub = u0 + du * (0.5 + hc), vt = 1 - v0, vb = 1 - v0 - dv;
+        SU.push(ua, vb, ub, vb, ub, vt, ua, vb, ub, vt, ua, vt);
+      }
+    }
+    const sgeo = new THREE.BufferGeometry();
+    sgeo.setAttribute('position', new THREE.Float32BufferAttribute(SP, 3));
+    sgeo.setAttribute('aUv', new THREE.Float32BufferAttribute(SU, 2));
+    sgeo.computeVertexNormals();
+    const signs = new THREE.Mesh(sgeo, look.litMaterial({
+      uniforms: { uSign: { value: tex } },
+      vertexPars: 'attribute vec2 aUv; varying vec2 vSu;', vertexMain: 'vSu = aUv;',
+      fragmentPars: 'uniform sampler2D uSign; varying vec2 vSu;',
+      fragmentMain: 'albedo = texture(uSign, vSu).rgb; emissive = albedo * 0.9 * uNight;',
+    }));
+    signs.name = 'airport:signs';
+    root.add(signs);
   }
   if (due()) await rest();
 
@@ -562,6 +615,11 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
   }
   if (due()) await rest();
 
+  for (const [x, z, yaw, , text] of D.signs) {   // the signs' panels and legs (their faces: airport:signs)
+    const w = 1.0 + 0.55 * text.length, fx = Math.sin(yaw), fz = -Math.cos(yaw), ax = -fz, az = fx, g0 = hAt(x, z);
+    beam(x - ax * (w / 2 + 0.05), g0 + 1.55, z - az * (w / 2 + 0.05), x + ax * (w / 2 + 0.05), g0 + 1.55, z + az * (w / 2 + 0.05), 0.3, 1.1, 13, lin[13]);
+    for (const s of [-1, 1]) post(x + ax * s * w * 0.3, z + az * s * w * 0.3, g0 - 0.1, g0 + 0.45, 0.12, 13, lin[13]);
+  }
   // MARTA: deck, parapets and rails on piers; the station front with its door; SkyTrain guideway on columns
   const seg = (p, f) => { for (let i = 0; i + 5 < p.length; i += 3) { const n = Math.max(1, Math.ceil(Math.hypot(p[i + 3] - p[i], p[i + 4] - p[i + 1]) / 30)); for (let j = 0; j < n; j++) { const t0 = j / n, t1 = (j + 1) / n, L = (a, t) => p[i + a] + (p[i + 3 + a] - p[i + a]) * t; f(L(0, t0), L(2, t0), L(1, t0), L(0, t1), L(2, t1), L(1, t1)); } } };
   for (const p of D.marta) {

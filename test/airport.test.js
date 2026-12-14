@@ -127,3 +127,13 @@ test('the field lights: one approach-light system per end of its AirNav length, 
   }
   assert.ok(D.masts.length >= 15, `${D.masts.length} masts`);
 });
+
+test('the ramp: a lead-in, stop bars and a nose box at every stand; holding signs at the runways\' holds, taxiway location signs', () => {
+  const lead = D.paint.filter((p) => p[0] === 0), red = D.paint.filter((p) => p[0] === 2);
+  assert.ok(lead.length >= 150 && red.length === lead.length, `${lead.length} lead-ins, ${red.length} nose boxes`);
+  assert.ok(D.paint.filter((p) => p[0] === 1).length > lead.length, 'stop bars and service lanes');
+  const hold = D.signs.filter((s) => s[3] === 0), loc = D.signs.filter((s) => s[3] === 1);
+  assert.ok(hold.length >= 60 && loc.length >= 25, `${hold.length} holding, ${loc.length} location signs`);
+  for (const s of hold) assert.match(s[4], /^\d+[LR]?-\d+[LR]?$/);
+  for (const s of D.signs) assert.ok(/^[A-Z0-9-]+$/.test(s[4]) && inside(s[0], s[1]), `plain text inside the airport: ${s[4]}`);
+});
