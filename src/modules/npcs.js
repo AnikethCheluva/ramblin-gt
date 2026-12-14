@@ -1019,7 +1019,8 @@ function createTraffic(ctx) {
         c.yaw = Math.atan2(c.fx - rx, rz - c.fz);
         const sx = Math.sin(c.yaw), cz = -Math.cos(c.yaw);
         c.x = c.fx + sx * ty.zf; c.z = c.fz + cz * ty.zf;
-        // stand on the four wheels
+        // stand on the four wheels; out of view (with 2 m to spare) on one road height, keeping its pitch and roll
+        if (!fresh && !npcsInView(c.x, c.y + 1, c.z, c.half + 2)) { const climb = 0.3 * c.v * dt; c.y += clamp(roadY(way[c.e], c.x, c.z, c.y) - c.y, -climb, climb); continue; }
         const hw2 = ty.W / 2 - 0.12;
         const fr = wheelY(c, sx, cz, -ty.zf, hw2), fl = wheelY(c, sx, cz, -ty.zf, -hw2), rr = wheelY(c, sx, cz, -ty.zr, hw2), rl = wheelY(c, sx, cz, -ty.zr, -hw2);
         const y = (fr + fl) / 2 + ((rr + rl - fr - fl) / 2) * (-ty.zf / base), climb = fresh ? 99 : 0.3 * c.v * dt;   // no street is steeper: it rolls over a notch in the ground
