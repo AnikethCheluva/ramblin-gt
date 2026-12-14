@@ -1,4 +1,4 @@
-// MARTA on the street: the houses over the eight stations you can ride from, and their pole signs. Where the line
+// MARTA on the street: the houses over the eight stations you can ride from on the main map, and their pole signs. Where the line
 // runs in the open, its tracks and trains are src/marta/open.js, loaded when the camera first comes within 1.5 km of it. The rooms below are src/interiors/marta.js; the street doors (what Q opens)
 // and the names are src/marta/doors.js, and every house here is built round its doors.
 // All of it is one mesh on the halls' material (_halls.js): one draw call, no new program, texture or canvas.
@@ -633,6 +633,13 @@ export async function build(ctx) {
     }
     bare([-686, 1985, -650, 1985, -650, 2016, -686, 2030]);   // the view from the Electric Avenue door
   }
+
+  // The Airport (stop 'airport', 13 km south) has no house here: only MARTA goes there. A pin where Red and Gold leave the map, gone
+  // while you are at the airport (src/airport).
+  const airport = () => ctx.markers.set('marta:airport', { x: 297, z: 2625, label: 'Airport · MARTA only', color: COLORS.Red, kind: 'pin', range: 0 });
+  airport();
+  ctx.on('airport:in', () => ctx.markers.delete('marta:airport'));
+  ctx.on('airport:out', airport);
 
   const group = h.finish();
   group.traverse((o) => { o.userData.keep = true; });   // its arrays: the downtown region lifts two stations (liftStations)

@@ -67,7 +67,8 @@ test('exits: wet stations are told, and every street door puts you outside its o
 
 test('a bot trip: platform, train, platform, street door, from every station both ways, within the limits', () => {
   let n = 0, rides = 0;
-  for (const s of STOPS) for (let k = 0; k < 12; k++) {
+  const ON = STOPS.filter((s) => s.key !== 'airport');   // a round is on the map: no jacket goes down at the Airport
+  for (const s of ON) for (let k = 0; k < 12; k++) {
     let seed = k * 7919 + 13;
     const r = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
     const goal = STOPS[(STOPS.indexOf(s) + 1 + k) % STOPS.length], t0 = T0 + k * 61.3;
@@ -80,6 +81,7 @@ test('a bot trip: platform, train, platform, street door, from every station bot
         M.place(u, t, o);
         assert.ok(Number.isFinite(o.x) && Math.abs(o.y - M.Y0) < 10, 'a place below');
         if (u.ph === 'car' && !u.path) assert.ok(Math.abs(u.lx) <= 1.21 && Math.abs(u.lz) < M.HALF, 'in the car');
+        if (u.ph === 'car') assert.notEqual(M.ahead(u.tr, t), 'airport', `${s.key} #${k}: never toward the Airport`);
       }
     }
     assert.ok(e, `${s.key} #${k}: came up (${[...seen]}) after ${t - t0} s`);
@@ -88,8 +90,8 @@ test('a bot trip: platform, train, platform, street door, from every station bot
     if (seen.has('car')) { rides++; assert.ok(seen.has('off'), 'got off on a platform'); }
     if (e.key !== s.key) n++;
   }
-  assert.ok(rides >= STOPS.length * 12 * 0.9, `most trips ride (${rides})`);
-  assert.ok(n >= STOPS.length * 12 * 0.8, `most come up somewhere else (${n})`);
+  assert.ok(rides >= ON.length * 12 * 0.9, `most trips ride (${rides})`);
+  assert.ok(n >= ON.length * 12 * 0.8, `most come up somewhere else (${n})`);
 });
 
 test('a trip handed over (a state, a new keeper) goes on from its pc and x/z', () => {

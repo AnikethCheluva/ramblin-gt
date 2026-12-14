@@ -1,8 +1,12 @@
 // What is new: the pages of the update card, in the shape of the welcome pages ([title, picture, extra, ...lines]). welcome.js
-// shows them once (save 'news' = its NEWS) and loads this file only then, with the pictures: none of it is in the boot.
+// shows them after Play (save 'news' = its NEWS; first: only the newest page) and loads this file only then, with the pictures: none of it is in the boot.
 // Pictures: assets/news, 640x360 WebP taken in the game. The last line of a page is its waypoint button (welcome.js, data-wl="pin").
 // use: how to start a thing where you stand ("press Q" or "tap the gold button").
 const PAGES = (use) => [
+  ['The Airport', 'airport', 'A train coming into Five Points, its sign reading Airport', [475.2, 2258.4, 'Five Points Station'],
+    'Ride the Red or Gold Line south from Five Points to Hartsfield-Jackson, the world\'s busiest airport. MARTA is the only way there.',
+    'Walk the terminal and the concourses and watch the planes land, taxi and take off: real flights from live data when it is available.',
+    'Travel to the airport to unlock a new item.'],
   ['Basketball', 'basketball', 'Georgia Tech players work the ball inside against Georgia defenders on the court of McCamish Pavilion', [383, -726, 'McCamish Pavilion'],
     'Georgia Tech against Georgia: a whole game on the court of McCamish Pavilion.',
     `Walk to its door and ${use}. Pick Freshman, Sophomore or Senior, and play alone or in a party.`],
@@ -22,10 +26,10 @@ const PAGES = (use) => [
     'Ponce City Market and its food hall, Ponce de Leon Avenue and the Plaza Theatre.',
     'Walk in at its doors: the food hall is open. It is east of Midtown, by the BeltLine.'],
   ['Ride the MARTA', 'marta', 'A train on the raised track over a street east of downtown', [973, 107.6, 'North Avenue Station'],
-    'Eight stations to ride between, and the trains run on the clock: one comes every two minutes.',
+    'Nine stations to ride between, and the trains run on the clock: one comes every two minutes.',
     `Go to a green station pin on the map and ${use} at the door. On the platform, walk in at an open train door or ${use}. Do the same to get off.`],
 ];
 
-export const pages = (use) => PAGES(use).map(([title, pic, alt, [x, z, l], ...lines]) => [title,
+export const pages = (use, first) => PAGES(use).slice(0, first ? 1 : undefined).map(([title, pic, alt, [x, z, l], ...lines]) => [title,
   `<img src="./assets/news/${pic}.webp" alt="${alt}" width="640" height="360" decoding="async">`, '', ...lines,
   `<button type="button" class="rb-btn" data-wl="pin" data-x="${x}" data-z="${z}" data-l="${l}">Waypoint to ${l}</button>`]);
