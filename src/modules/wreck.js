@@ -652,7 +652,7 @@ export async function init(ctx) {
     for (let i = 0; i < 4; i++) {
       const lx = i % 2 ? HX : -HX, lf = i < 2 ? HZ : -HZ;
       const wx = S.x - fz * lx + fx * lf, wz = S.z + fx * lx + fz * lf, g = collide.groundAt(wx, wz, y, 0.45);
-      gw[i] = g === ctx.heightAt(wx, wz) ? g + RIB : g;   // road ribbons sit RIB above the terrain (ground.js lift)
+      gw[i] = g === ctx.heightAt(wx, wz) && !ctx.area ? g + RIB : g;   // road ribbons sit RIB above the terrain (ground.js lift; the airport has none)
     }
     const p = Math.atan2(gw[0] + gw[1] - gw[2] - gw[3], 2 * WB), r = Math.atan2(gw[1] + gw[3] - gw[0] - gw[2], 2 * TRACK);
     if (!dt) { S.pitch = p; S.roll = r; } else if (!S.air) { const k = 1 - Math.exp(-18 * dt); S.pitch += (p - S.pitch) * k; S.roll += (r - S.roll) * k; }
@@ -780,8 +780,8 @@ export async function init(ctx) {
       } else { S.vy -= G * dt; S.y = yb; }
     }
 
-    // never lost: broken numbers or the edge of the world
-    const t = ctx.terrain;
+    // never lost: broken numbers or the edge of the world (or of the area you are in: the airport's fence)
+    const t = ctx.area || ctx.terrain;
     if (!Number.isFinite(S.x + S.y + S.z + S.yaw + S.vx + S.vz)) { park(home.p, home.yaw); return; }
     const cx = clamp(S.x, t.x0 + 20, t.xMax - 20), cz = clamp(S.z, t.z0 + 20, t.zMax - 20);
     if (cx !== S.x || cz !== S.z) { S.x = cx; S.z = cz; S.vx = S.vz = 0; }

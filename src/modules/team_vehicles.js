@@ -718,7 +718,7 @@ export async function init(ctx) {
     for (let i = 0; i < 4; i++) {
       const lx = i % 2 ? d.hx : -d.hx, lf = i < 2 ? hz : -hz;
       const wx = S.x - fz * lx + fx * lf, wz = S.z + fx * lx + fz * lf, g = collide.groundAt(wx, wz, y, 0.45);
-      gw[i] = g === ctx.heightAt(wx, wz) ? g + 0.05 : g;   // road ribbons sit 5 cm above the terrain (ground.js lift)
+      gw[i] = g === ctx.heightAt(wx, wz) && !ctx.area ? g + 0.05 : g;   // road ribbons sit 5 cm above the terrain (ground.js lift; the airport has none)
     }
     const p = Math.atan2(gw[0] + gw[1] - gw[2] - gw[3], 2 * d.wb), r = Math.atan2(gw[1] + gw[3] - gw[0] - gw[2], 4 * d.hx);
     if (!dt) { S.pitch = p; S.roll = r; } else if (!S.air) { const k = 1 - Math.exp(-18 * dt); S.pitch += (p - S.pitch) * k; S.roll += (r - S.roll) * k; }
@@ -858,7 +858,7 @@ export async function init(ctx) {
         S.y = h; S.vy = 0; S.air = false;
       } else { S.vy -= g * dt; S.y = yb; }
     }
-    const t = ctx.terrain;
+    const t = ctx.area || ctx.terrain;   // (the area you are in: the airport's fence)
     if (!Number.isFinite(S.x + S.y + S.z + S.yaw + S.vx + S.vz)) { park(S, S.bay[0], S.bay[1], S.bay[2]); return; }
     const cx = clamp(S.x, t.x0 + 20, t.xMax - 20), cz = clamp(S.z, t.z0 + 20, t.zMax - 20);
     if (cx !== S.x || cz !== S.z) { S.x = cx; S.z = cz; S.vx = S.vz = 0; }
@@ -1073,7 +1073,8 @@ export async function init(ctx) {
       const M = d.fleet ? POLICE : MAIN, i = M.cars.indexOf(d), g = new THREE.BufferGeometry(), m = M.mesh.material.clone(), all = (w) => ({ value: Array.from({ length: NV }, w) });
       const fill = () => {
         for (const [name, attr] of Object.entries(M.mesh.geometry.attributes)) g.setAttribute(name, attr);
-        g.setIndex(M.mesh.geometry.index); g.boundingSphere = null;
+        g.setIndex(M.mesh.geometry.index);
+        g.boundingBox = M.mesh.geometry.boundingBox; g.boundingSphere = M.mesh.geometry.boundingSphere;   // all the cars' (local) bounds; the arrays may be gone (freeArrays) and null bounds would be worked out from them
         g.setDrawRange(M.at[i] * 3, (M.at[i + 1] - M.at[i]) * 3);
       };
       if (M.built) fill(); else police().then(() => M.built && fill());   // a patrol car stays empty until its body is here

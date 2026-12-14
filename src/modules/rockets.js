@@ -224,8 +224,9 @@ export async function init(ctx) {
   }
   const boardPos = new THREE.Vector3();
   const walking = () => A.mode === 'walk';
+  const busy = (R) => ctx.activity && !ctx.activity.allow?.includes(R.mode);   // (the airport lets them out)
   function board(R) {
-    if (ctx.activity) { ctx.ui.toast(`Finish ${ctx.activity.name} first.`); return; }
+    if (busy(R)) { ctx.ui.toast(`Finish ${ctx.activity.name} first.`); return; }
     if (R.phase === 'lying') stand(R, R.C.x, collide.groundAt(R.C.x, R.C.z, R.gy + 0.5), R.C.z, R.yaw);   // set it back up
     A.setMode(R.mode);
   }
@@ -273,7 +274,7 @@ export async function init(ctx) {
     if (!R) return;
     if (!got.has(id)) { ctx.ui.toast('Collect it at the YJSP display outside Montgomery Knight first.'); return; }
     if (A.mode === R.mode) return;
-    if (ctx.activity) { ctx.ui.toast(`Finish ${ctx.activity.name} first`); return; }
+    if (busy(R)) { ctx.ui.toast(`Finish ${ctx.activity.name} first`); return; }
     if (A.mode.startsWith('rocket:') && !getOut()) return;
     if (A.mode.startsWith('veh:') || A.mode === 'rocket-bike') A.setMode('walk');
     if (A.mode !== 'walk') { ctx.ui.toast(A.mode !== 'buzz' ? 'Leave your current vehicle first.' : 'Pick Walk in the hotbar to land first.'); return; }
@@ -374,8 +375,8 @@ export async function init(ctx) {
       dust(_q.x, _q.y, _q.z, 8, 3); thud(Math.min(1, sp / 60));
       if (sp > 25 && toastT <= 0) { ctx.ui.toast('Bonk! Walls win.', 1200); toastT = 1.5; }
     }
-    // stay over the terrain grid
-    const TR = ctx.terrain;
+    // stay over the terrain grid (or in the area you are in: the airport)
+    const TR = ctx.area || ctx.terrain;
     const cx = clamp(C.x, TR.x0 + 30, TR.xMax - 30), cz = clamp(C.z, TR.z0 + 30, TR.zMax - 30);
     if (cx !== C.x) { C.x = cx; V.x = 0; }
     if (cz !== C.z) { C.z = cz; V.z = 0; }

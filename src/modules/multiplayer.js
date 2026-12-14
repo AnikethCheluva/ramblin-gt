@@ -570,7 +570,7 @@ export async function init(ctx) {
     peer.tag.anchor = 0.5;
     peer.form = mode === BUS || seated ? null : back >= 0 ? unpark(back).form : makeForm(mode);
     if (seated && seated[1] === room?.sessionId) ctx.ui.toast(`${nameOf(peer.root.userData.playerId)} got in`, 2600);
-    if (peer.form) peer.tilt.add(peer.form);
+    if (peer.form) { peer.tilt.add(peer.form); const mask = peer.root.layers.mask; peer.form.traverse((m) => { m.layers.mask = mask; }); }   // the player's layer (interiors.js: a room's, the airport's)
     const seat = peer.form?.userData.seat;
     peer.character.object.visible = mode !== BUS && (!peer.form || !!seat);
     if (!seat) peer.character.object.position.set(0, 0, 0);

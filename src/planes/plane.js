@@ -3,8 +3,8 @@
 // the air, 150 m up at 70 kt. W / S pitch, A / D roll (the rudder follows), Shift more power, X less, Space brakes, G flaps.
 // The walk slot gets out once stopped on the ground; in the air below CHUTE_MAX you bail out and float down under a parachute
 // at the rockets' rate while the aircraft goes home. A wall, or a touchdown sinking faster than 3 m/s or banked, stops it
-// there and you step out. Below HIGH it meets walls; near the edge of the map, unless the player banks, it turns back by
-// itself in a held-up turn. The flight model is flight.js (per type, from club.md).
+// there and you step out. Below HIGH it meets walls; near the edge of the map (at the airport: of its rectangle, ctx.area), unless the
+// player banks, it turns back by itself in a held-up turn. The flight model is flight.js (per type, from club.md).
 //   ctx.planes = { list, got (Set of ids), pick(id), getOut() -> true once on foot, makeVisual(id), state() }
 //   mode 'plane:<id>'; save key 'planes' = { got: [ids] } (written by the hangar, interiors/flying_club.js)
 import * as THREE from 'three';
@@ -84,7 +84,7 @@ function init(ctx) {
     if (!got.has(id)) { ctx.ui.toast('Unlock it at the airport first.'); return; }
     const mode = `plane:${id}`;
     if (A.mode === mode) return;
-    if (ctx.activity) { ctx.ui.toast(`Finish ${ctx.activity.name} first`); return; }
+    if (ctx.activity && !ctx.activity.allow?.includes(mode)) { ctx.ui.toast(`Finish ${ctx.activity.name} first`); return; }   // (the airport lets it out)
     if (A.mode !== 'walk') { ctx.ui.toast('Leave your current vehicle first.'); return; }
     if (!(here && D?.p.id === id && D.parked)) {
       const R = show(id), s = R.s, yaw = A.camYaw, g = collide.groundAt(A.pos.x, A.pos.z, A.pos.y + 0.3);
@@ -114,7 +114,7 @@ function init(ctx) {
       canopy = new THREE.Mesh(new THREE.SphereGeometry(3, 12, 4, 0, Math.PI * 2, 0, Math.PI / 2.6).translate(0, 4.2, 0),
         look.litMaterial({ side: THREE.DoubleSide, uniforms: { uC: { value: look.linV('#EAAA00') } }, fragmentPars: 'uniform vec3 uC;', fragmentMain: 'albedo = uC;' }));
       canopy.name = 'planes:chute';
-      ctx.scene.add(canopy);
+      ctx.addLayer('planes:chute', canopy);
     }
     canopy.visible = true; canopy.position.copy(A.pos);
     ctx.emit('ui:buttons', { owner: 'plane', buttons: [] }); ctx.ui.panel('plane', null); soundStop();
@@ -126,7 +126,7 @@ function init(ctx) {
     const s = D.s, k = Math.exp(-0.8 * dt);
     s.vx *= k; s.vz *= k; s.vy = CHUTE_VY;
     s.x += s.vx * dt; s.z += s.vz * dt; s.y += s.vy * dt;
-    const T = ctx.terrain;
+    const T = ctx.area || ctx.terrain;
     if (T) { s.x = clamp(s.x, T.x0 + 30, T.xMax - 30); s.z = clamp(s.z, T.z0 + 30, T.zMax - 30); }
     const g = groundBelow(s.x, s.z, s.y);
     if (s.y <= g) s.y = g;
@@ -199,7 +199,7 @@ function init(ctx) {
     inp.flaps = D.flapSet / 3;
     // the edge of the map, the player not banking: a turn back toward the middle, at most 26 degrees of bank, the nose
     // held up so it does not sink
-    const T = ctx.terrain, edge = 500;
+    const T = ctx.area || ctx.terrain, edge = 500;
     if (T && !s.ground && !m.x && (s.x < T.x0 + edge || s.x > T.xMax - edge || s.z < T.z0 + edge || s.z > T.zMax - edge)) {
       const want = Math.atan2((T.x0 + T.xMax) / 2 - s.x, -((T.z0 + T.zMax) / 2 - s.z)), d = wrap(want - s.yaw);
       if (Math.abs(d) > 0.2) {

@@ -849,8 +849,8 @@ export async function init(ctx) {
     if (auto) { F.cpBack = true; xfStart(-1); }
     else if (!F.perchHint) { F.perchHint = true; ctx.ui.toast(touch() ? 'Perched. Tap UP to fly' : 'Perched. SPACE to fly', 2200); }
   }
-  function bound() {                                          // stay over the terrain
-    const cx = clamp(P.x, TR.x0 + 30, TR.xMax - 30), cz = clamp(P.z, TR.z0 + 30, TR.zMax - 30);
+  function bound() {                                          // stay over the terrain (or in the area you are in: the airport)
+    const T = ctx.area || TR, cx = clamp(P.x, T.x0 + 30, T.xMax - 30), cz = clamp(P.z, T.z0 + 30, T.zMax - 30);
     if (cx !== P.x) { P.x = cx; V.x = 0; }
     if (cz !== P.z) { P.z = cz; V.z = 0; }
   }
