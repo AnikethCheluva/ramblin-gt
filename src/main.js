@@ -200,7 +200,7 @@ async function main() {
   const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 15000);
   camera.layers.enable(0);
   U.uGrain.value = lean > 1 ? 1 : 0;
-  const shadow = createShadow(renderer, scene, world.terrain.heightAt, lean > 0);
+  const shadow = createShadow(renderer, scene, world.terrain.heightAt, true);   // 16-bit depth: 5 cm steps along the light, half the memory
   const input = createInput(canvas);
   const audio = createAudio();
   const ui = createUI($('ui'));
@@ -264,8 +264,8 @@ async function main() {
     console.error(msg);
   }
   ctx.report = report;
-  // Phones: what is far off leaves the graphics card (core/shelf.js, loaded with the boot only there).
-  if (lean) { const { createShelf, createPut } = await import('./core/shelf.js'); ctx.shelf = shadow.shelf = createShelf(renderer, createPut(renderer, camera, THREE), report); }
+  // What is far off leaves the graphics card (core/shelf.js).
+  { const { createShelf, createPut } = await import('./core/shelf.js'); ctx.shelf = shadow.shelf = createShelf(renderer, createPut(renderer, camera, THREE), report); }
 
   // --------------------------------------------------------------- avatar (player.js owns walking and the rig)
   const was = tab.get('back'), back = was && Date.now() - was.t < 600000 ? was : null;   // after a lost graphics card
@@ -376,6 +376,8 @@ async function main() {
       landmarksWarm = warm(groups.flatMap(worn), camera).catch((e) => report('warm', e));   // while the next modules build
       continue;
     }
+    const shelf = ctx.shelf;
+    if (!lean && name === 'signals') ctx.shelf = undefined;   // computers: the signals in a few big blocks, always on the card (fewer calls)
     try {
       const mod = await pre.get(name);
       const n0 = scene.children.length;
@@ -383,6 +385,7 @@ async function main() {
       if (inst && inst.update) updaters.push({ name, fn: inst.update });
       for (const o of scene.children.slice(n0)) renderer.compile(o, camera, scene);   // the browser compiles while the next modules build
     } catch (e) { report(`module ${name}`, e); }
+    ctx.shelf = shelf;
     await breathe();
   }
 
