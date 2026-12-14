@@ -67,14 +67,15 @@ async function run(ctx, s) {
   s.state = 'ready';
 }
 
-// The campus' still meshes (main.js ctx.host.still) as one shelf pack, phones only. Meshes that another pack moves (street blocks,
-// the regions' far pictures) and casters the shadow pass may still draw stay out.
+// The campus' still meshes (main.js ctx.host.still) as one shelf pack. Meshes that another pack moves (street blocks, landmarks'
+// far pictures) stay out, and so do the shadow pass' own (casters and those whose buffers a shadow part shares): it draws whatever
+// reaches its map, the camera's layers or not.
 function pack(ctx) {
   if (campusPack || !ctx.shelf || !ctx.host?.still) return campusPack;
-  const skip = new Set((ctx.ground?.blocks || []).map((b) => b.m)), far = new Set();
+  const skip = new Set((ctx.ground?.blocks || []).map((b) => b.m)), far = new Set(), cast = ctx.host.shadow.casts;
   for (const L of ctx.landmarks.values()) if (L.meta?.far && L.group) L.group.traverse((o) => far.add(o));
   const meshes = [];
-  for (const r of ctx.host.still) r.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && !skip.has(o) && !far.has(o) && !o.layers.isEnabled(1)) meshes.push(o); });
+  for (const r of ctx.host.still) r.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && !skip.has(o) && !far.has(o) && !cast(o) && !o.children.some(cast)) meshes.push(o); });
   campusPack = ctx.shelf.pack(meshes);
   return campusPack;
 }
@@ -165,6 +166,9 @@ function wire(ctx) {
   ctx.on('teleport', (d) => { if (S?.state === 'in' && !ctx.inside && d && !inRect(d.x, d.z)) leave(ctx); });   // (into a room: the airport waits)
   ctx.on('interiors:exit', () => { if (S && S.state !== 'in') leave(ctx); });   // got off before the train reached the airport
   ctx.on('planes:collect', () => club(ctx));
+  // Back from the airport the picture holds until the campus is all on the graphics card again: a mesh still away has no arrays.
+  const hold = ctx.holding;
+  ctx.holding = () => hold() || !!(campusPack?.on && !campusPack.up);
   Object.assign(window.rb || {}, { air: () => S && { state: S.state, ms: S.ms, tris: S.tris, colliders: S.ids.length } });
 }
 
