@@ -156,7 +156,7 @@ export function build(cls, lin, far = false) {
 
 // Schemes, all in the tail colour on the white body, none a carrier's (flights.md): 0 tail only, 1 a coloured belly, 2 a
 // cheatline under the windows, 3 coloured nacelles. By a hash of the id, as the tail colour is.
-export const schemeOf = (id) => { let h = 2166136261; for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619); return ((h >>> 0) >> 5) % 4; };
+export const schemeOf = (id) => { let h = 2166136261; for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619); return (h >>> 5) % 4; };
 
 // The shader: tail colour, the fade and a code from the instance (aInst: rgb, then +-(code * 2 + fade), < 0 = gear up; code:
 // the scheme + 4 for a freighter, no cabin windows), windows from aBody.

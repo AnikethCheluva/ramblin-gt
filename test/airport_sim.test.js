@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import zlib from 'node:zlib';
+import { schemeOf } from '../src/airport/airliners.js';
 import { MIX, atlHour, createSim, dayOf } from '../src/airport/sim.js';
 
 const P = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('../assets/airport/paths.json.gz', import.meta.url))));
@@ -66,3 +67,9 @@ for (const d of DAYS) {
     assert.ok(turns <= 1, `${turns} changes of flow`);
   });
 }
+
+test('every id gets a scheme of 0 to 3 (a negative one would flip the gear sign and the fade in the instance code)', () => {
+  const seen = new Set();
+  for (let i = 0; i < 6000; i++) seen.add(schemeOf(`${i % 2 ? 'a' : 'd'}20638_${i}`)).add(schemeOf(`p20638_${i}`));
+  assert.deepEqual([...seen].sort(), [0, 1, 2, 3]);
+});
