@@ -9,8 +9,9 @@
 // ctx.marta = { train: id of the train you stand in | null, clock: pinned seconds | null (?martat=), place, onMap, off, note }: place
 // and onMap are for multiplayer.js and the maps, off how far the station on show has slid (Last Jacket Standing draws riders of other
 // trains with it), note(key) words a game adds to "Get off at". Event 'marta:shift' { from, to } (the docks' frames): you were moved
-// between docks. Event 'marta:toward' { stop, from } (stop keys): the train you ride sets off from `from` for `stop`, sent once on
-// boarding a standing train and once more when a run to a new stop begins (the airport loads on the way there, src/airport).
+// between docks. Event 'marta:toward' { stop, from } (stop keys): the train you ride has shut its doors and set off from `from` for
+// `stop`, once per run (the airport loads on the way there and is let go when you ride away from it, src/airport). Not on
+// boarding: you may still step off a standing train.
 import * as THREE from 'three';
 import { createKit } from './kit.js';
 import { DOORS, STOPS, COLORS } from '../marta/doors.js';
@@ -70,7 +71,7 @@ export function build(ctx, _, hooks) {
   if (window.rb) window.rb.marta = M;
   const W = TRAINS.map((id) => where(id, 0));        // every train now, refilled each frame
   const L = {}, P = {}, C = {}, O = {}, POS = {};   // scratch
-  let live = false, cur = null, dock = null, shown = null, leaving = false, t = 0, told = null;   // cur: the entry of W I stand in; told: the last 'marta:toward'
+  let live = false, cur = null, dock = null, shown = null, leaving = false, t = 0, told = null, nag = null;   // cur: the entry of W I stand in; told: the last 'marta:toward'
 
   // ------------------------------------------------ stations: at most two in memory
   const stations = new Map(), solid = new Set();     // key -> { key, group, ceilingAt, boards, mouths }; stations whose colliders exist
@@ -156,9 +157,10 @@ export function build(ctx, _, hooks) {
   const local = (D, o = L) => into(D.f, A.pos.x, A.pos.y - Y0, A.pos.z, o);
   const put = (D, x, y, z) => { out(D.f, x, y, z, P); A.pos.set(P.x, P.y + Y0, P.z); };
   function setName(key) { if (ctx.inside) ctx.inside.name = `${NAME[key]} Station`; }
-  function board(D) { cur = D.w; dock = D; M.train = cur.id; A.cam.dist = 2.4; R.lightRot = -D.f.yaw; toward(); }
+  function board(D) { cur = D.w; dock = D; M.train = cur.id; A.cam.dist = 2.4; R.lightRot = -D.f.yaw; }
+  const round = () => !!ctx.activity && ctx.activity !== ctx.interiors?.visit && !ctx.area;   // a game let me in, not at the airport
   function alight() { cur = dock = null; M.train = ctx.mapPos = told = null; }
-  function toward() {                                // once per boarding and run: where my train goes next
+  function toward() {                                // once per run: where my train goes next
     const k = cur.id + cur.stop + cur.next;
     if (cur.next === cur.stop || k === told) return;
     told = k;
@@ -230,7 +232,9 @@ export function build(ctx, _, hooks) {
       local(D);
       const x = Math.abs(L.x), near = Math.abs(L.z) < HALF && L.y > -1.5 && L.y < 2;
       if (D.open) {
-        if (D === dock) { if (!near || x >= 1.5) { alight(); A.cam.dist = meta.camDist; } } else if (!cur && near && x < 1.5) board(D);
+        const stay = D.w.next === 'airport' && round();   // a game's round (Last Jacket Standing) stays on the map: off at Five Points
+        if (stay && (D === dock || near && x < 1.5) && nag !== D.w.id) { nag = D.w.id; ctx.ui.toast('This train goes on to the Airport. The round stays on the map', 3000); }
+        if (D === dock) { if (!near || x >= 1.5 || stay) { alight(); A.cam.dist = meta.camDist; } } else if (!cur && near && x < 1.5 && !stay) board(D);
       } else if (D === dock) { if (x > 1.1) put(D, Math.sign(L.x) * 1.1, L.y, L.z); }         // in the doorway as they shut
       else if (!cur && x < 1.95 && Math.abs(L.z) < PLATFORM && L.y > -1.5 && L.y < 1.2)       // the same, or on the track somehow: to the platform
         put(D, (D.sides.length === 1 ? D.sides[0] : Math.sign(L.x) || 1) * 2.1, Math.max(L.y, 0), L.z);
