@@ -1,5 +1,5 @@
 // Last Jacket Standing underground: MARTA in a round, as plain numbers (no three.js, no page: test/paint_marta.test.js).
-// Where a jacket is, as one number `pc`: 0 on the street, STATION in a station (which one: the stop nearest its x/z), 1..12
+// Where a jacket is, as one number `pc`: 0 on the street, STATION in a station (which one: the stop nearest its x/z), 1..14
 // aboard train TRAINS[pc - 1]. A rider's x/z is in the frame of the platform its car stands at (src/interiors/marta.js: the car
 // stays, the station slides by), so its true place on the map comes from the train: the Overspray counts that (trueXZ).
 // Who can paint whom: meets(). A bot's trip (tripStep): a platform, the next train its way for a few stops, the platform there,
@@ -8,7 +8,7 @@ import { where, next, out, into, mapPos, FRAMES, TRAINS, DOORS_Z, PLATFORM, CLOS
 import { STOPS, DOORS } from '../marta/doors.js';
 import { sprayAt } from './paint_rules.js';
 
-export const Y0 = 3050, UNDER = 2500, STATION = 13, HALF = 47.1;   // the room's floor (interiors.js slot 7); below it the street
+export const Y0 = 3050, UNDER = 2500, STATION = TRAINS.length + 1, HALF = 47.1;   // the room's floor (interiors.js slot 7); below it the street
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const W0 = {}, W1 = {}, L0 = {}, N0 = {};
 const NETS = ['ns', 'ew'];
@@ -96,10 +96,11 @@ export function enter(key, gx, gz, now, r) {
   let best = null;
   for (const net of NETS) {
     if (!FRAMES[net][key]) continue;
-    const stops = Object.keys(FRAMES[net]), i = stops.indexOf(key);
+    const stops = Object.keys(FRAMES[net]).filter((s) => s !== 'airport'), i = stops.indexOf(key), south = net === 'ns' ? stops.length - 1 - i : 9;   // a round stays on the map: never south of Five Points
     let j = i, d = Infinity;
     stops.forEach((s, k) => { const S = stop(s), e = (S.x - gx) ** 2 + (S.z - gz) ** 2; if (e < d) { d = e; j = k; } });
-    if (!best || d < best.d) best = { net, d, dir: j === i ? (r() < 0.5 ? 1 : -1) : Math.sign(j - i), n: j === i ? 1 + Math.floor(r() * 2) : Math.abs(j - i) };
+    const dir = j === i ? (r() < 0.5 && south ? 1 : -1) : Math.sign(j - i), n = j === i ? 1 + Math.floor(r() * 2) : Math.abs(j - i);
+    if (!best || d < best.d) best = { net, d, dir, n: dir === 1 ? Math.min(n, south) : n };
   }
   const D = dock(best.net, key, best.dir), s = D.sides[Math.floor(r() * D.sides.length)], [a, b] = strip(s);
   return { ph: 'plat', key, net: best.net, dir: best.dir, s, lx: a + r() * (b - a), lz: (r() * 2 - 1) * 60, tr: null, at: key, n: best.n, T: now, path: null, then: null, gx, gz };
