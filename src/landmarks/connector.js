@@ -10,6 +10,7 @@ import { trenchWays, FOOT, B17_LINE, B17_HALF, b17Y } from '../core/trench.js';
 import { trafficRows } from '../modules/highway.js';
 import { hasLane, laneAt, halfAt } from '../core/roadbeds.js';
 import { RECT } from '../regions/downtown.data.js';
+import { breathe } from '../core/breathe.js';
 
 export const meta = {
   key: 'connector',
@@ -335,6 +336,7 @@ export async function build(ctx) {
       const flush = () => all.push(null);
       const n = Math.max(2, Math.ceil(r.len / STEP) + 1);
       for (let i = 0; i < n; i++) {
+        if (!(i & 15)) await breathe();   // (the loading screen stays alive)
         const s = (r.len * i) / (n - 1), c = at(r, s), nx = -c.tz * side, nz = c.tx * side;
         if (sbW && c.z > OPEN_Z0 && c.z < OPEN_Z1) cand[i] = { r, s, cx: c.x, cz: c.z, nx, nz };
         let o = r.e, Tmax = 8, between = false;
@@ -753,6 +755,7 @@ export async function build(ctx) {
   const sbs = ways.filter((r) => r.main && !r.nb), nbs = ways.filter((r) => r.main && r.nb);
   const lamps = [], medians = [];
   for (const r of sbs) {
+    await breathe();
     const n = Math.max(2, Math.ceil(r.len / STEP) + 1);
     let prev = null;
     for (let i = 0; i < n; i++) {
@@ -820,6 +823,7 @@ export async function build(ctx) {
   // ---------------------------------------------------------------- side barriers: along every main line and, on ramps,
   // where the ground falls away. Not where a wall stands, another road's pavement runs on, or the median barrier is near.
   for (const { r, side, n, walled, open, rail } of bare) {
+    await breathe();
     let run = [];
     for (let i = 0; i <= n; i++) {
       let q = null;
@@ -850,6 +854,7 @@ export async function build(ctx) {
   // ---------------------------------------------------------------- shoulders: asphalt from the lane edge to the barrier
   // (a surveyed ramp gets a strip under its whole width: its ribbon tapers, and its ground belongs to the lower road beside it)
   for (const r of [...sbs, ...nbs, ...ways.filter((w) => !w.main && laid.get(w).length)]) {
+    await breathe();
     const n = Math.max(2, Math.ceil(r.len / STEP) + 1), far = laid.get(r).length;   // (surveyed: asphalt right up to the walls and the median)
     const face = [1, -1].map((side) => bare.find((q) => q.r === r && q.side === side));
     let prev = null;
@@ -921,10 +926,12 @@ export async function build(ctx) {
     if (cur) out.push(cur);
     return out;
   };
+  await breathe();
   const crossings = [];
   for (const r of [...sbs, ...nbs]) for (const u of under(r)) if (u.s1 - u.s0 > 6) crossings.push({ r, ...u });
   for (const a of crossings) {
     if (a.r.nb) continue;
+    await breathe();
     const b = crossings.find((q) => q.r.nb && q.d === a.d);
     if (!b) continue;
     const ca = at(a.r, (a.s0 + a.s1) / 2), cb = at(b.r, (b.s0 + b.s1) / 2);
@@ -956,6 +963,7 @@ export async function build(ctx) {
   const seenDeck = new Set();
   for (const a of crossings) {
     if (seenDeck.has(a.d)) continue;
+    await breathe();
     seenDeck.add(a.d);
     const [hex, gd] = GIRDER[a.d.id] || ['#BDB8AC', 0.7], gc = C(hex);
     const n = Math.max(2, Math.round((a.s1 - a.s0) / 2.6));
@@ -1021,6 +1029,7 @@ export async function build(ctx) {
   const below = ctx.world.roads.filter((r) => !FOOT.has(r.kind) && !r.bridge);
   const cols = [];
   for (const r of planks) {
+    await breathe();
     const d = r.deck;
     if (!d || d.plank.solid) continue;
     const bb = dbb.get(d), hw = d.plank.hw, SL = 1.2, GD = 0.8;
@@ -1075,6 +1084,7 @@ export async function build(ctx) {
   }
 
   // ---------------------------------------------------------------- signs
+  await breathe();
   const atlas = makeAtlas(THREE);
   const signAt = (cx, cy, cz, fx, fz, rx, rz, idx, hw = SIGN_W / 2, hh = SIGN_H / 2) => {
     // panel facing (fx, fz), centre (cx, cy, cz), right vector (rx, rz) as seen by the driver
@@ -1166,6 +1176,7 @@ export async function build(ctx) {
     }
   }
 
+  await breathe();
   const b17 = bridge17(ctx, { inRing, G, F, quad, member, box, col, coll, fl, treeless, C });
 
   // ---------------------------------------------------------------- meshes
