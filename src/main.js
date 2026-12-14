@@ -116,7 +116,8 @@ const tab = {
   set(k, v) { try { if (v == null) sessionStorage.removeItem('ramblin:' + k); else sessionStorage.setItem('ramblin:' + k, JSON.stringify(v)); } catch {} },
 };
 // A phone that runs out of memory throws the page away without a word and loads it again. `run` is only there while the page
-// is being looked at, so a run that begins with it follows one that died: this one takes the smallest preset.
+// is being looked at, so a run that begins with it follows one that died: this one and every later one take the smallest
+// preset, until the player picks one by hand (save key `died`, core/quality.js saved()).
 const died = IS_TOUCH && !!tab.get('run');
 const running = () => tab.set('run', document.hidden ? null : 1);
 addEventListener('visibilitychange', running);
@@ -132,7 +133,7 @@ async function main() {
     get(k, d) { try { const v = localStorage.getItem('ramblin:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
     set(k, v) { try { localStorage.setItem('ramblin:' + k, JSON.stringify(v)); } catch {} },
   };
-  if (died) save.set('quality', 'low');
+  if (died) save.set('died', 1);
   const { hand, begin } = saved(save), forced = params.get('q');   // ?q= is for this page only
   // How much this page must save, for as long as it lives: 0 a computer, 1 a phone, 2 a phone that begins on Low (it died before,
   // Low was chosen, or there is little memory).
@@ -158,6 +159,7 @@ async function main() {
     lost = true;
     const before = tab.get('lost') || 0, soon = Date.now() - before < 300000, ctx = window.rb.ctx;
     if (soon || IS_TOUCH) try { localStorage.setItem('ramblin:quality', '"low"'); } catch {}   // main() reads it on the way back
+    if (IS_TOUCH) save.set('died', 1);   // and every visit after, as when the page died
     tab.set('lost', Date.now());
     if (window.rb.ready && ctx.state !== 'title') { const { x, y, z } = (ctx.inside && ctx.interiors.door(ctx.inside.key)) || ctx.avatar.pos; tab.set('back', { t: Date.now(), x, y, z, yaw: ctx.avatar.yaw }); }
     const box = document.createElement('div');
@@ -248,7 +250,7 @@ async function main() {
     // A row of Settings > Graphics, see ROWS in core/quality.js: setQuality('trees', 'simple'), 'auto' follows the preset.
     setQuality(row, value) {
       hand[row] = value;
-      if (row === 'quality') less = null;
+      if (row === 'quality') { less = null; if (value !== 'auto') save.set('died', null); }   // a preset picked by hand ends `died`
       if (!forced) save.set('graphics', hand);
       auto.rungs = ladder(P, rows(), first); auto.rest();
       applyQuality();

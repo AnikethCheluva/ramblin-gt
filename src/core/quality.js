@@ -96,7 +96,8 @@ export function createAuto(rungs, { fails = 0, begin = null, tell = () => {} } =
 
 // What was saved: { hand, begin }. `quality` is the key of the releases before 11 December, where a preset chosen by hand
 // has autoQuality false; since then main.js writes it when the graphics were lost: the preset for the next run only
-// (begin), also where the player has chosen one (hand.quality), which stays as it is.
+// (begin), also where the player has chosen one (hand.quality), which stays as it is. `died`: a phone ran out of memory
+// or lost its graphics; every visit then begins on Low, until the player picks a preset by hand (main.js clears it).
 export function saved(save) {
   const old = save.get('quality', null), now = save.get('graphics', null), hand = { ...now };
   let begin = null;
@@ -104,5 +105,6 @@ export function saved(save) {
   else if (old) begin = old;
   if (old) save.set('quality', null);
   if (old || !now) save.set('graphics', hand);
+  if (save.get('died', null)) begin = 'low';
   return { hand, begin };
 }

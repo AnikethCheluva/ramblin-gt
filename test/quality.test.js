@@ -129,3 +129,10 @@ test('what earlier releases saved', () => {
   assert.deepEqual(open(o), { hand: { trees: 'simple' }, begin: null }, 'for one run only');
   assert.deepEqual(open({ graphics: { quality: 'high' }, quality: 'medium' }), { hand: { quality: 'high' }, begin: 'medium' }, 'what the player chose stays');
 });
+
+test('a phone that died starts every visit on Low until a preset is picked by hand', () => {
+  const o = { graphics: { quality: 'high' }, died: 1 }, save = { get: (k, d) => o[k] ?? d, set: (k, v) => { o[k] = v; } };
+  for (let i = 0; i < 3; i++) assert.deepEqual(saved(save), { hand: { quality: 'high' }, begin: 'low' });
+  save.set('died', null);   // main.js setQuality('quality', ...)
+  assert.deepEqual(saved(save), { hand: { quality: 'high' }, begin: null });
+});
