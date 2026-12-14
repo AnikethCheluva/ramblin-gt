@@ -1,5 +1,5 @@
 // Airport: the end of Red and Gold, raised inside the west end of the Domestic Terminal. One island 174 m long between two
-// tracks 13 m apart, a light steel roof, glass on the airfield side (east), a band of windows to the curb road (west).
+// tracks 13 m apart, a light steel roof, the terminal's plain walls on both sides (it stands inside the building, layout.md).
 // Escalators in the island go down to the hall at street level, which runs under the west track to the terminal's west door.
 // -z = south (the way the trains come in), +x = west. Heights and the plan of the hall are estimates; the names are plain text.
 import { END, BED } from '../parts.js';
@@ -24,11 +24,8 @@ export default async function build({ p, kit, pause, ...S }) {
     kit.railing(-E, s * Z, E, s * Z, { h: 1.1, color: '#5C6166' });
     p.endWall(s, -W, W, [-6.5, 6.5], ROOF, WALL, 'boards');
   }
-  // west: concrete with a band of windows to the curb road; east: glass from a low wall to the roof
-  p.wall(W, -END, W, END, BED, ROOF, WALL, 'boards', { solid: false, open: [[3, 2 * END - 3, 4, 6.4]] });
-  kit.window(W, -END + 3, W, END - 3, { y: 4, h: 2.4, pane: 3, face: [-1, 0] });
-  p.wall(-W, END, -W, -END, BED, 0.9, CONC, undefined, { solid: false });
-  kit.window(-W, END, -W, -END, { y: 0.9, h: ROOF - 0.9, pane: 3.05, rows: 2, face: [1, 0] });
+  // the terminal round it: walls up to the roof on both sides (no window: the room floats, there is nothing to see)
+  for (const s of [-1, 1]) p.wall(s * W, -s * END, s * W, s * END, BED, ROOF, WALL, 'boards', { solid: false });
   p.soffit(-W, -END, W, END, ROOF, ROOFC);
   for (let z = -END + 3; z < END; z += 9) p.bar([-W, ROOF, z], [W, ROOF, z], 0.32, 0.55, STEEL);
   for (const x of [-2.6, 2.6]) p.flat(x - 0.12, -Z, x + 0.12, Z, ROOF - 0.02, false, LAMP, 'light');
