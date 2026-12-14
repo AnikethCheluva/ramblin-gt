@@ -286,15 +286,17 @@ export function code(id, round) {
 export const MAGIC = 7311, HEAD = 12, ROSTER = 8, JACK = 32, LOOT_CHUNK = 24, VEH_CHUNK = 8, VEHICLES = 32, CHUNKS = Math.ceil(IDS / (LOOT_CHUNK * 15));
 export const STATE_LEN = HEAD + ROSTER * 2 + JACK * 4 + LOOT_CHUNK + VEH_CHUNK * 3;   // 204, the server takes 240
 // act: what a jacket does, for drawing it
+// pc: where a jacket is (paint_marta.js: 0 the street, 13 a station, 1..12 a train), over the fourth number's 15 bits
+export const PC = 32768;
 export const ACT = { IDLE: 0, FIRE: 1, HEAL: 2, FALL: 3, WING: 4, HIVE: 5, DRIVE: 6, RIDE: 7 };
-/** The round as numbers: W = { round, t, phase, opt, entrants, winner (team, -1), roster [{ code, j }], jackets [{ keeper (roster index, -1 the host), team, life, act, x, z, yaw, clean, held }],
+/** The round as numbers: W = { round, t, phase, opt, entrants, winner (team, -1), roster [{ code, j }], jackets [{ keeper (roster index, -1 the host), team, life, act, x, z, yaw, clean, held, pc }],
  *  taken (Uint8Array IDS: 1 taken), vehicles [{ x, z, yaw, driver (jacket + 1, 0 none) }] }. k: which chunk of loot and vehicles this time. */
 export function pack(W, k) {
   const n = [MAGIC, W.round & 0x7fff, Math.round(W.t * 10), W.phase, W.opt, W.entrants, W.alive, W.winner + 1, W.roster.length, W.mark & 0x7fff, k % CHUNKS, (k * VEH_CHUNK) % VEHICLES];
   for (let i = 0; i < ROSTER; i++) { const r = W.roster[i]; n.push(r ? r.code : 0, r ? r.j * 64 + (r.place & 63) : 0); }
   for (const j of W.jackets) {
     const yaw8 = ((Math.round(j.yaw / (2 * Math.PI) * 256) % 256) + 256) % 256;
-    n.push(((j.keeper ?? -1) + 1) * 2048 + j.team * 64 + j.life * 16 + j.act, Math.round(j.x * 4), Math.round(j.z * 4), yaw8 + 256 * clamp(Math.round(j.clean / 100 * 15), 0, 15) + 4096 * (j.held & 7));
+    n.push(((j.keeper ?? -1) + 1) * 2048 + j.team * 64 + j.life * 16 + j.act, Math.round(j.x * 4), Math.round(j.z * 4), yaw8 + 256 * clamp(Math.round(j.clean / 100 * 15), 0, 15) + 4096 * (j.held & 7) + PC * (j.pc || 0));
   }
   const c = k % CHUNKS;
   for (let i = 0; i < LOOT_CHUNK; i++) {
@@ -313,7 +315,7 @@ export function check(n) {
   for (let i = 0; i < ROSTER; i++) { const c = n[HEAD + i * 2], f = n[HEAD + i * 2 + 1]; if (c < 0 || c > 32767 || f < 0 || f >= JACK * 64) return false; }
   for (let i = 0; i < JACK; i++) {
     const o = HEAD + ROSTER * 2 + i * 4, a = n[o];
-    if (a < 0 || a >= (ROSTER + 1) * 2048 || ((a >> 4) & 3) > 2 || Math.abs(n[o + 1]) > 20000 || Math.abs(n[o + 2]) > 20000 || n[o + 3] < 0 || n[o + 3] > 32767) return false;
+    if (a < 0 || a >= (ROSTER + 1) * 2048 || ((a >> 4) & 3) > 2 || Math.abs(n[o + 1]) > 20000 || Math.abs(n[o + 2]) > 20000 || n[o + 3] < 0 || n[o + 3] >= PC * 14) return false;
   }
   const lo = HEAD + ROSTER * 2 + JACK * 4;
   for (let i = 0; i < LOOT_CHUNK; i++) if (n[lo + i] < 0 || n[lo + i] > 32767) return false;
@@ -328,7 +330,7 @@ export function unpack(n, W) {
   for (let i = 0; i < JACK; i++) {
     const o = HEAD + ROSTER * 2 + i * 4, a = n[o], j = W.jackets[i] || (W.jackets[i] = {});
     j.keeper = (a >> 11) - 1; j.team = (a >> 6) & 31; j.life = (a >> 4) & 3; j.act = a & 15; j.x = n[o + 1] / 4; j.z = n[o + 2] / 4;
-    j.yaw = (n[o + 3] & 255) / 256 * 2 * Math.PI; j.clean = ((n[o + 3] >> 8) & 15) / 15 * 100; j.held = n[o + 3] >> 12;
+    j.yaw = (n[o + 3] & 255) / 256 * 2 * Math.PI; j.clean = ((n[o + 3] >> 8) & 15) / 15 * 100; j.held = (n[o + 3] >> 12) & 7; j.pc = Math.floor(n[o + 3] / PC);
   }
   const lo = HEAD + ROSTER * 2 + JACK * 4, c = n[10];
   for (let i = 0; i < LOOT_CHUNK; i++) { const v = n[lo + i], b0 = (c * LOOT_CHUNK + i) * 15; for (let b = 0; b < 15; b++) if (b0 + b < IDS) W.taken[b0 + b] = (v >> b) & 1; }

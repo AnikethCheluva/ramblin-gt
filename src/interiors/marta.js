@@ -6,8 +6,10 @@
 // colliders stand still and you walk on, about and off as usual. Trains are a pure function of the clock (time.js):
 // nothing here stores progress, so a tab that slept for five minutes is put right by the next frame.
 //
-// ctx.marta = { train: id of the train you stand in | null, clock: pinned seconds | null (?martat=), place, onMap }: the
-// last two are for multiplayer.js and the maps. Event 'marta:shift': you were moved between docks.
+// ctx.marta = { train: id of the train you stand in | null, clock: pinned seconds | null (?martat=), place, onMap, off, note }: place
+// and onMap are for multiplayer.js and the maps, off how far the station on show has slid (Last Jacket Standing draws riders of other
+// trains with it), note(key) words a game adds to "Get off at". Event 'marta:shift' { from, to } (the docks' frames): you were moved
+// between docks.
 import * as THREE from 'three';
 import { createKit } from './kit.js';
 import { DOORS, STOPS, COLORS } from '../marta/doors.js';
@@ -154,14 +156,14 @@ export function build(ctx, _, hooks) {
   function alight() { cur = dock = null; M.train = ctx.mapPos = null; }
   // Half way to the next station, or at the turn behind an end station: from my dock to the train's new one, unseen.
   function shift() {
-    const D = docksOf(cur.stop).find((d) => d.net === cur.net && d.dir === cur.dir), a = D.f.yaw - dock.f.yaw, c = Math.cos(a), s = Math.sin(a), { x, z } = A.vel;
+    const D = docksOf(cur.stop).find((d) => d.net === cur.net && d.dir === cur.dir), from = dock.f, a = D.f.yaw - dock.f.yaw, c = Math.cos(a), s = Math.sin(a), { x, z } = A.vel;
     local(dock); put(D, L.x, L.y, L.z);
     A.yaw += a; A.camYaw += a;
     A.vel.x = x * c - z * s; A.vel.z = x * s + z * c;
     if (D.key !== dock.key) hooks.setDoor(DOORS.findIndex((d) => d.stop === D.key));   // every way out ends at this station now
     dock = D; R.lightRot = -D.f.yaw;
     setName(D.key);
-    ctx.emit('marta:shift');
+    ctx.emit('marta:shift', { from, to: D.f });
   }
   // Keep the station my train is at and the one it goes to.
   function stock() {
@@ -196,12 +198,12 @@ export function build(ctx, _, hooks) {
     }
     if (!item.D) return;
     out(item.D.f, item.s * 1.57, 0, item.z, P); item.pos.set(P.x, P.y + Y0, P.z);
-    const w = item.D.w, label = cur ? `Get off at ${NAME[w.stop]}` : `Board the ${w.line} Line to ${dest(w)}`;
+    const w = item.D.w, label = cur ? `Get off at ${NAME[w.stop]}${M.note?.(w.stop) || ''}` : `Board the ${w.line} Line to ${dest(w)}`;
     if (label !== item.label) { item.label = label; ctx.interact.remove(item.id); ctx.interact.add(item); }   // words are read when a prompt appears
   }
 
   // ------------------------------------------------ per frame
-  const off = { x: 0, z: 0 };                        // how far the station on show has slid (0 on a platform)
+  const off = M.off = { x: 0, z: 0 };               // how far the station on show has slid (0 on a platform)
   const mtx = new THREE.Matrix4(), eul = new THREE.Matrix4();
   function update(dt) {
     t = M.clock ?? Date.now() / 1000;
@@ -287,7 +289,7 @@ export function build(ctx, _, hooks) {
   }
 
   // ------------------------------------------------ other players
-  const riderOf = (mode) => (mode?.startsWith('veh:marta_') ? W[TRAINS.indexOf(mode.slice(10))] : null);
+  const riderOf = (mode) => { const m = /^veh:(marta_|pb_m)(\w+)/.exec(mode || ''); return m ? W[TRAINS.indexOf(m[2])] || null : null; };   // (pb_m: a rider in a round of Last Jacket Standing)
   function stationAt(x, z, net) {
     let best = Infinity, key = null;
     for (const s of STOPS) if (!net || FRAMES[net][s.key]) { const f = frameOf(s.key), d = (f.x - x) ** 2 + (f.z - z) ** 2; if (d < best) { best = d; key = s.key; } }

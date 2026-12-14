@@ -308,6 +308,7 @@ function make(ctx) {
   }), SPL, 'splats');
   splats.setColorAt(0, new THREE.Color(1, 1, 1));
   splats.count = 0;
+  for (const m of [props, balls, splats]) m.layers.enable(5);   // and in a room's view (interiors.js LAYER): MARTA in a round
 
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), col = new THREE.Color(), up = new THREE.Vector3(0, 0, 1), nrm = new THREE.Vector3();
   // ---- a marker in the hands, in the chest's frame (player.js joint 1). At the ready it is carried barrel up (the paintball way) in the
@@ -404,6 +405,16 @@ function make(ctx) {
       sp = (sp + 1) % SPL; spN = Math.min(SPL, spN + 1);
       splats.count = spN;
       splats.instanceMatrix.needsUpdate = true; splats.instanceColor.needsUpdate = true;
+    },
+    /** the paint in a car (frame a: x, y over y0, z, yaw, src/marta/time.js) moved with it to frame b */
+    carry(a, b, y0) {
+      const inv = new THREE.Matrix4().makeRotationY(-a.yaw).setPosition(a.x, y0 + a.y, a.z).invert(), X = new THREE.Matrix4().makeRotationY(-b.yaw).setPosition(b.x, y0 + b.y, b.z).multiply(inv);
+      for (let i = 0; i < spN; i++) {
+        splats.getMatrixAt(i, m4);
+        v.setFromMatrixPosition(m4).applyMatrix4(inv);
+        if (Math.abs(v.x) < 1.8 && Math.abs(v.z) < 48.5 && v.y > -0.5 && v.y < 3) splats.setMatrixAt(i, m4.premultiply(X));
+      }
+      splats.instanceMatrix.needsUpdate = true;
     },
     clearSplats() { sp = 0; spN = 0; splats.count = 0; trails.clear(); folds.length = 0; },
     setWall(x, z, r, on) {

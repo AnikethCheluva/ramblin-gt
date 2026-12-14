@@ -13,7 +13,8 @@
 // - The camera stays under the room's ceiling (pulled in along its view ray in the same hook); walls pull it in
 //   through the rig's usual segmentHit against the room colliders.
 // - Being inside is a ctx.activity ("exploring <name>"): missions, the bike and vehicle summons wait, and a mission
-//   that asks to quit it brings you out. Becoming Buzz (or any other mode), R (respawn), the map or rb.tp also bring
+//   that asks to quit it brings you out (a game may let you in while it is on: ctx.activity.enters(key), Last Jacket Standing's
+//   MARTA). Becoming Buzz (or any other mode), R (respawn), the map or rb.tp also bring
 //   you out cleanly. ctx.inside = { key, name } | null; events 'interiors:enter' / 'interiors:exit' { key, name }.
 // - Debug: ?inside=<key> boots inside (with ?play), rb.enter(key) / rb.exit(), ?idebug shows debug-only doors.
 import * as THREE from 'three';
@@ -71,7 +72,7 @@ export async function build(ctx) {
       const out = new THREE.Vector3(), ahead = new THREE.Vector3(Math.sin(d.yaw), 0, -Math.cos(d.yaw)).multiplyScalar(E.key === 'marta' ? 2 : 0.9);   // clear of the wall, which at Civic Center stands 1.5 m before the door; pos can move
       ctx.interact.add({
         id: `interiors:${E.key}:${i}`, pos: d.pos, r: 2.4, beam: E.key === 'marta' ? BEAM.station : BEAM.door, get beamAt() { return out.copy(d.pos).add(ahead); }, label: d.label || `Enter ${E.name}`,
-        when: () => !S.cur && !S.busy && ctx.state === 'play' && A.mode === 'walk' && !ctx.activity,
+        when: () => !S.cur && !S.busy && ctx.state === 'play' && A.mode === 'walk' && (!ctx.activity || ctx.activity.enters?.(E.key)),
         use: () => enter(E.key, { door: i }),
       });
     });
@@ -111,7 +112,7 @@ export async function build(ctx) {
     room.exits.forEach((x, i) => {
       ctx.interact.add({
         id: `interiors:${E.key}:exit${i}`, pos: kit.toWorld(x.x, x.y ?? 0, x.z), r: x.r, label: x.label || `Leave ${E.name}`,
-        when: () => S.cur === room && ctx.activity === act && !S.busy && ctx.state === 'play' && A.mode === 'walk',
+        when: () => S.cur === room && (ctx.activity === act || ctx.activity?.enters?.(E.key)) && !S.busy && ctx.state === 'play' && A.mode === 'walk',
         use: () => leave({ door: x.door }),
       });
     });
@@ -145,6 +146,7 @@ export async function build(ctx) {
     if (!E) { console.warn(`interiors: no interior "${key}"`); return false; }
     if (S.busy) return false;
     if (S.cur) leave({ instant: true });
+    const was = ctx.activity;
     S.busy = true;
     S.door = Math.min(door, Math.max(0, E.doors.length - 1));
     if (!instant) await fade(true);
@@ -154,7 +156,7 @@ export async function build(ctx) {
       ctx.ui.toast(`${E.name} is closed for now`, 2500);
       S.busy = false; fade(false); return false;
     }
-    if (ctx.state === 'title' || (ctx.party?.playing && !instant)) { S.busy = false; fade(false); return false; }   // quit, or a party's round began, while the room was being built
+    if (ctx.state === 'title' || ctx.activity !== was || (ctx.activity?.enters ? !ctx.activity.enters(key) : ctx.party?.playing && !instant)) { S.busy = false; fade(false); return false; }   // quit, a game began or ended (a round over at the door) or its let-in ended (tagged out) while the room was being built
     if (A.mode !== 'walk') A.setMode('walk');
     saved = { mask: cam.layers.mask, dist: A.cam.dist, before: ctx.scene.onBeforeRender, after: ctx.scene.onAfterRender };
     cam.layers.set(LAYER);

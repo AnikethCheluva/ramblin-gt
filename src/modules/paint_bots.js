@@ -5,6 +5,7 @@
 // (abstractStep). Near a player they are kept: that player's browser (the keeper, chosen by keepers()) gives them bodies,
 // eyes (decide) and aim (aimError). Everything abstract is seeded by the round and the step, so a new host goes on with it.
 import * as R from './paint_rules.js';
+import * as M from './paint_marta.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const WALK = 4.2;   // m/s, a bot on its way
@@ -72,7 +73,8 @@ export function settle(W) {
 }
 
 // ---------------------------------------------------------------- abstract bots (the host)
-/** Half a second of the bots nobody keeps, at round time W.t (the caller moves W.t on first). Seeded by the round and the step. */
+/** Half a second of the bots nobody keeps, at round time W.t (the caller moves W.t on first). Seeded by the round and the step.
+ *  W.now: the trains' clock (s, the game sets it): with it bots take MARTA now and then (paint_marta.js). */
 export function abstractStep(W, dt = 0.5) {
   const r = R.rng(W.seed ^ Math.imul(++W.step, 0x2545F491)), Z = R.zoneAt(W.R, W.t), P = {};
   for (const [i, J] of W.jackets.entries()) {
@@ -91,6 +93,11 @@ export function abstractStep(W, dt = 0.5) {
       J.landed = true; J.goal = -1; J.busy = W.t + LOOT_WAIT[0] + r() * LOOT_WAIT[1];
     }
     J.act = R.ACT.IDLE;
+    if (W.now != null) {   // a trip below goes on (no loot, no dice there), or one starts at a door on the way
+      if (M.sync(J, W.now)) { const T = M.trueXZ(J.pc, J.x, J.z, W.now, P), e = M.tripStep(J.u, W.now, dt, r, R.sprayAt(Z, T.x, T.z) > 0); if (e) surface(J, e, W.now); else M.place(J.u, W.now, J); continue; }
+      const d = M.doorFor(W.seed, i, J.x, J.z, J.tx, J.tz, W.now, J.mtT, 90);
+      if (d && !M.wet(Z, d.key)) { J.u = M.enter(d.key, J.tx, J.tz, W.now, r); M.place(J.u, W.now, J); J.goal = -1; continue; }
+    }
     // where to: dry ground first, then loot inside it, then the middle of what will be dry
     const nx = Z.shown ? Z.nx : Z.x, nz = Z.shown ? Z.nz : Z.z, nr = Z.shown ? Z.nr : Z.r;
     const outside = (J.x - nx) ** 2 + (J.z - nz) ** 2 > (nr * 0.9) ** 2;
@@ -111,7 +118,7 @@ export function abstractStep(W, dt = 0.5) {
     } else if (J.goal < 0 && (J.x - J.tx) ** 2 + (J.z - J.tz) ** 2 < 25) { const a = r() * 2 - 1, b = r() * 2 - 1; J.tx = nx + a * nr * 0.6; J.tz = nz + b * nr * 0.6; }
     if (!outside && J.gear >= 1 && r() < HUNT) {   // armed: now and then it goes after the nearest enemy it could hear
       let bd = 250 * 250;
-      for (const E of W.jackets) if (E.team !== J.team && E.life === 0 && E.landed !== false && (E.x - J.x) ** 2 + (E.z - J.z) ** 2 < bd) { bd = (E.x - J.x) ** 2 + (E.z - J.z) ** 2; J.tx = E.x; J.tz = E.z; J.goal = -1; }
+      for (const E of W.jackets) if (E.team !== J.team && E.life === 0 && E.landed !== false && !E.pc && (E.x - J.x) ** 2 + (E.z - J.z) ** 2 < bd) { bd = (E.x - J.x) ** 2 + (E.z - J.z) ** 2; J.tx = E.x; J.tz = E.z; J.goal = -1; }
     }
     const dx = J.tx - J.x, dz = J.tz - J.z, d = Math.sqrt(dx * dx + dz * dz), step = WALK * dt;
     if (d > 0.01) { const k = Math.min(1, step / d); J.x += dx * k; J.z += dz * k; J.yaw = Math.atan2(dx, -dz); }
@@ -128,16 +135,16 @@ export function abstractStep(W, dt = 0.5) {
   for (const [i, J] of W.jackets.entries()) {
     if (J.bot && J.life === 1 && J.keeper < 0 && (J.grit = R.gritStep(J.grit, dt, false)) <= 0) { knock(W, i, J.by, J.item); continue; }   // nobody came to rinse
     if (!J.bot || J.life !== 0 || J.keeper >= 0 || !J.landed) continue;
-    const h = R.sprayAt(Z, J.x, J.z) * dt;
+    const T = M.trueXZ(J.pc, J.x, J.z, W.now ?? 0, P), h = R.sprayAt(Z, T.x, T.z) * dt;   // below too: where its train is
     if (h > 0) { R.hurt(J, h, true); if (J.clean <= 0) knock(W, i, -1, 0); }
     else if (W.t - (J.fought || 0) > 10 && J.clean < 100) J.clean = Math.min(100, J.clean + HEAL * dt);
   }
   if (W.step % 6 === 0) {
     for (const [i, A] of W.jackets.entries()) {
-      if (!A.bot || A.life !== 0 || A.keeper >= 0 || !A.landed) continue;
+      if (!A.bot || A.life !== 0 || A.keeper >= 0 || !A.landed || A.pc) continue;
       for (let k = i + 1; k < W.jackets.length; k++) {
         const B = W.jackets[k];
-        if (!B.bot || B.life !== 0 || B.keeper >= 0 || !B.landed || B.team === A.team || (A.x - B.x) ** 2 + (A.z - B.z) ** 2 > MEET * MEET || r() > ENGAGE) continue;
+        if (!B.bot || B.life !== 0 || B.keeper >= 0 || !B.landed || B.pc || B.team === A.team || (A.x - B.x) ** 2 + (A.z - B.z) ** 2 > MEET * MEET || r() > ENGAGE) continue;
         const wa = (1 + A.gear) * (0.5 + (A.clean + A.coat) / 100) * (1 + 0.3 * A.skill), wb = (1 + B.gear) * (0.5 + (B.clean + B.coat) / 100) * (1 + 0.3 * B.skill);
         const [win, lose, li] = r() * (wa + wb) < wa ? [A, B, k] : [B, A, i];
         R.hurt(lose, HIT[0] + r() * (HIT[1] - HIT[0]));
@@ -148,6 +155,8 @@ export function abstractStep(W, dt = 0.5) {
     }
   }
 }
+/** A bot comes up out of a station door e */
+export function surface(J, e, now) { J.u = null; J.pc = 0; J.x = e.x; J.z = e.z; J.mtT = now; }
 // ---------------------------------------------------------------- keepers
 /** Who keeps which bot. focus: [{ r (roster index), x, z }] of the people in the round (an out one: where they watch). lean: phone.
  *  Sets J.keeper (roster index, -1 abstract) with a 60 m hysteresis. -> the bots whose keeper changed. */
