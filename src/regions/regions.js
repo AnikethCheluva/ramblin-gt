@@ -176,7 +176,7 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
     // A mesh that made a new program waits for the next frame: the graphics card links it in the frame that asks, and the
     // east side's programs asked for together were a 67 ms frame (ICE).
     const compiling = [], none = new THREE.Scene(), made = () => renderer.info.programs.length;
-    for (const g of groups) for (const o of g.children) { const n = made(); compiling.push(renderer.compileAsync(o, camera, none)); if (made() > n || due()) await rest(); }
+    for (const g of groups) for (const o of g.children) { const had = made(); compiling.push(renderer.compileAsync(o, camera, none)); if (made() > had || due()) await rest(); }
     await Promise.all(compiling);
     await steps(packSteps(group, ctx.lean), due, rest);
     freeCanvases(renderer, [group], ctx.lean);
