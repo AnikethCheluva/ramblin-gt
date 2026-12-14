@@ -10,6 +10,7 @@ import { trenchWays, FOOT, B17_LINE, B17_HALF, b17Y } from '../core/trench.js';
 import { trafficRows } from '../modules/highway.js';
 import { hasLane, laneAt, halfAt } from '../core/roadbeds.js';
 import { RECT } from '../regions/downtown.data.js';
+import { breathe } from '../core/breathe.js';
 
 export const meta = {
   key: 'connector',
@@ -97,6 +98,7 @@ export async function build(ctx) {
   const about = new Map();   // the ways within 48 m of each 32 m cell
   const key32 = (x, z) => Math.floor(x / 32) * 4096 + Math.floor(z / 32);
   for (const r of every) {
+    await breathe();
     const p = r.p, n = p.length / 2;
     r.cum = new Float32Array(n);
     for (let i = 1; i < n; i++) r.cum[i] = r.cum[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
@@ -182,6 +184,7 @@ export async function build(ctx) {
     let any = false;
     for (let i = Math.floor(x0 / 64); i <= x1 / 64 && !any; i++) for (let j = Math.floor(z0 / 64); j <= z1 / 64; j++) if (tiles.has(i * 4096 + j)) { any = true; break; }
     if (!any) continue;
+    await breathe();
     // Scanline fill, the same test as inRing per cell centre: a cell is in when an odd number of edge crossings lie
     // to its right (crossings computed with inRing's own expression).
     for (let z = Math.floor(z0 - 1); z <= Math.ceil(z1 + 1); z++) {
@@ -205,6 +208,7 @@ export async function build(ctx) {
   const trenchIds = new Set(ways.flatMap((r) => r.ids)), streets = [];
   for (const r of ctx.world.roads) {
     if (r.bridge || r.tunnel || FOOT.has(r.kind) || trenchIds.has(r.id) || r.kind === 'motorway' || r.kind === 'motorway_link') continue;
+    await breathe();
     const p = r.pts, hw = r.width / 2 + 0.4, si = streets.push({ p, hw: r.width / 2, id: r.id }) - 1;
     for (let i = 0; i < p.length - 2; i += 2) {
       const ax = p[i], az = p[i + 1], bx = p[i + 2] - ax, bz = p[i + 3] - az, L2 = bx * bx + bz * bz || 1;
@@ -233,7 +237,7 @@ export async function build(ctx) {
   const blocked = (x, z) => tileAt(x, z, 'o') === 1;
 
   const decks = (ctx.ground && ctx.ground.decks) || [];
-  const levelIds = new Set(ctx.ground?.stats?.level || []);
+  const levelIds = new Set(ctx.ground?.stats?.level || []), levelStreets = streets.filter((q) => levelIds.has(q.id));
   // bounding box first (padded 1 cm): outside it inRing is false
   const dbb = new Map(decks.map((d) => {
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
@@ -241,7 +245,9 @@ export async function build(ctx) {
     return [d, [x0 - 0.01, z0 - 0.01, x1 + 0.01, z1 + 0.01]];
   }));
   const inDeckRing = (x, z, d) => { const b = dbb.get(d); return x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && inRing(x, z, d.ring); };
-  const deckAt = (x, z) => decks.find((d) => !d.plank && inDeckRing(x, z, d));
+  const deckCells = new Map();   // 32 m cells -> the decks (not planks) whose box reaches into them, in the order of decks
+  for (const d of decks) if (!d.plank) { const b = dbb.get(d); for (let i = Math.floor(b[0] / 32); i <= Math.floor(b[2] / 32); i++) for (let j = Math.floor(b[1] / 32); j <= Math.floor(b[3] / 32); j++) { const k = i * 4096 + j; (deckCells.get(k) || deckCells.set(k, []).get(k)).push(d); } }
+  const deckAt = (x, z) => deckCells.get(Math.floor(x / 32) * 4096 + Math.floor(z / 32))?.find((d) => inDeckRing(x, z, d));
   for (const r of planks) r.deck = decks.find((d) => d.plank && d.id === r.id);
   // The road's surface on way r: its own bridge, else the ground.
   const laid = new Map(every.map((r) => [r, r.ids.filter(hasLane)]));   // (surveyed: core/roadbeds.js; a chain is several ways)
@@ -305,6 +311,7 @@ export async function build(ctx) {
   };
   const coll = ctx.collide;
   // Nothing solid in a lane the traffic drives in: a piece that would stand in one (another road's, as a rule) is left out or moved.
+  await breathe();
   const { hits } = trafficRows(ctx);
   const fl = (a) => new Float32Array(a);
   // A walkable top that slopes as it is drawn, for a piece whose two ends (the middles of its end edges, pa and pb: [x, z])
@@ -333,6 +340,7 @@ export async function build(ctx) {
       const flush = () => all.push(null);
       const n = Math.max(2, Math.ceil(r.len / STEP) + 1);
       for (let i = 0; i < n; i++) {
+        if (!(i & 15)) await breathe();   // (the loading screen stays alive)
         const s = (r.len * i) / (n - 1), c = at(r, s), nx = -c.tz * side, nz = c.tx * side;
         if (sbW && c.z > OPEN_Z0 && c.z < OPEN_Z1) cand[i] = { r, s, cx: c.x, cz: c.z, nx, nz };
         let o = r.e, Tmax = 8, between = false;
@@ -388,7 +396,7 @@ export async function build(ctx) {
           // ground.js lays some streets level across (Williams St beside the trench): take the kerb from that street's
           // own surface and build no slab, which would sit over its painted lanes.
           // Nor on a street that runs on into one within 12 m: its last metres lie on the ground, and a slab would hang over them.
-          const joins = !levelIds.has(st.id) && streets.some((q) => levelIds.has(q.id) && streetNear(q, sx, sz)[0] < 12), lvl = joins || levelIds.has(st.id) || hasLane(st.id) || laid.get(r).length > 0;   // (round Civic Center the ground carries every street: a slab would lie across the lot's drive)
+          const joins = !levelIds.has(st.id) && levelStreets.some((q) => streetNear(q, sx, sz)[0] < 12), lvl = joins || levelIds.has(st.id) || hasLane(st.id) || laid.get(r).length > 0;   // (round Civic Center the ground carries every street: a slab would lie across the lot's drive)
           if (joins) T = Math.min(T, hitStreet);   // (a ramp comes in there too: stop at its edge)
           const ys = lvl ? ctx.ground.surfaceAt(sx, sz) : Math.max(H(sx, sz), H(ex, ez), H(sx + nx * (st.hw + 3), sz + nz * (st.hw + 3)) - 0.13);
           kmin = ys + 0.1;
@@ -751,6 +759,7 @@ export async function build(ctx) {
   const sbs = ways.filter((r) => r.main && !r.nb), nbs = ways.filter((r) => r.main && r.nb);
   const lamps = [], medians = [];
   for (const r of sbs) {
+    await breathe();
     const n = Math.max(2, Math.ceil(r.len / STEP) + 1);
     let prev = null;
     for (let i = 0; i < n; i++) {
@@ -818,6 +827,7 @@ export async function build(ctx) {
   // ---------------------------------------------------------------- side barriers: along every main line and, on ramps,
   // where the ground falls away. Not where a wall stands, another road's pavement runs on, or the median barrier is near.
   for (const { r, side, n, walled, open, rail } of bare) {
+    await breathe();
     let run = [];
     for (let i = 0; i <= n; i++) {
       let q = null;
@@ -848,6 +858,7 @@ export async function build(ctx) {
   // ---------------------------------------------------------------- shoulders: asphalt from the lane edge to the barrier
   // (a surveyed ramp gets a strip under its whole width: its ribbon tapers, and its ground belongs to the lower road beside it)
   for (const r of [...sbs, ...nbs, ...ways.filter((w) => !w.main && laid.get(w).length)]) {
+    await breathe();
     const n = Math.max(2, Math.ceil(r.len / STEP) + 1), far = laid.get(r).length;   // (surveyed: asphalt right up to the walls and the median)
     const face = [1, -1].map((side) => bare.find((q) => q.r === r && q.side === side));
     let prev = null;
@@ -919,10 +930,12 @@ export async function build(ctx) {
     if (cur) out.push(cur);
     return out;
   };
+  await breathe();
   const crossings = [];
   for (const r of [...sbs, ...nbs]) for (const u of under(r)) if (u.s1 - u.s0 > 6) crossings.push({ r, ...u });
   for (const a of crossings) {
     if (a.r.nb) continue;
+    await breathe();
     const b = crossings.find((q) => q.r.nb && q.d === a.d);
     if (!b) continue;
     const ca = at(a.r, (a.s0 + a.s1) / 2), cb = at(b.r, (b.s0 + b.s1) / 2);
@@ -954,6 +967,7 @@ export async function build(ctx) {
   const seenDeck = new Set();
   for (const a of crossings) {
     if (seenDeck.has(a.d)) continue;
+    await breathe();
     seenDeck.add(a.d);
     const [hex, gd] = GIRDER[a.d.id] || ['#BDB8AC', 0.7], gc = C(hex);
     const n = Math.max(2, Math.round((a.s1 - a.s0) / 2.6));
@@ -1019,6 +1033,7 @@ export async function build(ctx) {
   const below = ctx.world.roads.filter((r) => !FOOT.has(r.kind) && !r.bridge);
   const cols = [];
   for (const r of planks) {
+    await breathe();
     const d = r.deck;
     if (!d || d.plank.solid) continue;
     const bb = dbb.get(d), hw = d.plank.hw, SL = 1.2, GD = 0.8;
@@ -1073,6 +1088,7 @@ export async function build(ctx) {
   }
 
   // ---------------------------------------------------------------- signs
+  await breathe();
   const atlas = makeAtlas(THREE);
   const signAt = (cx, cy, cz, fx, fz, rx, rz, idx, hw = SIGN_W / 2, hh = SIGN_H / 2) => {
     // panel facing (fx, fz), centre (cx, cy, cz), right vector (rx, rz) as seen by the driver
@@ -1164,6 +1180,7 @@ export async function build(ctx) {
     }
   }
 
+  await breathe();
   const b17 = bridge17(ctx, { inRing, G, F, quad, member, box, col, coll, fl, treeless, C });
 
   // ---------------------------------------------------------------- meshes
