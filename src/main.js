@@ -533,12 +533,14 @@ async function main() {
     input.endFrame();
   }
 
-  let last = performance.now();
+  let last = performance.now(), due = 0;
   function loop(now) {
     if (lost) return;
     requestAnimationFrame(loop);
     const ms = now - last;
-    if (IS_TOUCH && ms < 15) return;   // a 90 or 120 Hz phone draws at most 60 frames a second, half the work and heat
+    // A 90 or 120 Hz phone draws at most 60 frames a second (two rAFs in three, one in two), less work and heat. due: when the
+    // next frame is; it moves on by a 60th of a second from the last, or from now after a long frame.
+    if (IS_TOUCH) { if (now < due - 2) return; due = Math.max(due, now - 17) + 1000 / 60; }
     last = now;
     // Auto (core/quality.js). Before the frame: a canvas that changes its size is blank until something is drawn into it.
     if (ctx.quality.auto && ctx.state === 'play' && !params.has('snap')) {
