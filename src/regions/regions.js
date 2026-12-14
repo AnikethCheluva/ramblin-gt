@@ -142,14 +142,17 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
       if (ctx.suppress.has(b.id) || (b.part && b.of)) continue;
       rctx.collide.addPolygon(b.ring, { holes: b.holes, top: b.top, bottom: b.type === 'roof' ? b.top - 0.8 : b.mh > 0.5 ? b.bottom : b.y0 - 3, id: b.id });
     }
+    // Every module starts in a frame of its own (a bare rest()): its first step, often its longest (buildings 26 ms, the BeltLine
+    // 40 ms on ICE), does not come on top of the end of the one before.
     await ground.init(rctx); mark('ground');
+    await rest();
     const bctx = Object.assign(Object.create(rctx), { world: { ...world, buildings: own } });
     await buildings.init(bctx);
     rctx.buildings = bctx.buildings;
     mark('buildings');
     await first?.build(rctx);
     for (const { key, mod } of landmarks) {
-      if (due()) await rest();
+      await rest();
       try {
         const g = await mod.build(rctx);
         if (g) { g.name ||= `landmark:${key}`; group.add(g); freeCanvases(renderer, [g], ctx.lean, false); }
@@ -161,8 +164,9 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
     const groups = landmarks.map((L) => ctx.landmarks.get(L.key)?.group).filter(Boolean), mats = [];
     for (const g of groups) g.traverse((o) => { if (o.isMesh) mats.push(o.material); });
     shareMaterials(mats);
-    if (due()) await rest();
+    await rest();
     await steps(rctx.ground.paving(groups), due, rest);
+    await rest();
     const plant = await trees.extend(rctx); mark('trees');
     if (due()) await rest();
 
@@ -194,8 +198,10 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
     const decks = new Set(ctx.ground.farIds(n)), ids = new Set();
     collide.forEach((p) => { const m = /^ground:\w+:([^:]+)/.exec(p.id); if (gone.has(p.id) || (m && decks.has(m[1]))) ids.add(p.id); });
     for (const key of replaced) for (const id of ctx.landmarks.get(key)?.colliders || []) ids.add(id);
-    for (const id of ids) collide.remove(id);
-    const there = inRect(ctx.avatar.pos.x, ctx.avatar.pos.z);   // then in one go: nobody falls through a bridge
+    await rest();
+    // For whoever stands in RECT, out and in in one go: nobody falls through a bridge. (A phone there: 0.36 s at CPU x4.)
+    const there = inRect(ctx.avatar.pos.x, ctx.avatar.pos.z);
+    for (const id of ids) { collide.remove(id); if (!there && due()) await rest(); }
     for (const [f, a] of queue) { collide[f](...a); if (!there && due()) await rest(); }
     queue.length = 0;
     D.ground = rctx.ground;
@@ -205,8 +211,10 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
       const p = ctx.avatar.pos, y = world.decks?.on(p.x, p.z) ? world.decks.over(p.x, p.z) : rctx.ground.surfaceAt(p.x, p.z);
       if (y > p.y + 0.3 && y < p.y + 25) { p.y = y + 0.05; ctx.emit('teleport', { x: p.x, z: p.z }); }
     }
+    await rest();   // (the colliders are all in: their lists' trim and the trees may come a frame later, each in a frame of its own)
     collide.trim();
     R.joined?.(ctx, rctx.ground);
+    await rest();
     await plant();
     if (due()) await rest();
     group.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && o.frustumCulled && o.layers.mask & 1) small.push(o); });
