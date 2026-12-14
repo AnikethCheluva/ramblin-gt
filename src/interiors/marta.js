@@ -359,9 +359,9 @@ export function build(ctx, _, hooks) {
 }
 
 // Where the tunnel is open to the sky: metres from the middle of each station along its frame's z (the same two cuts, seen
-// from both ends of a leg). West of Five Points the railway gulch, west of Vine City the open cut; the whole way between Five Points
-// and the Airport (the real line is in the open south of Garnett) and round the Airport's tail tracks.
-const DAY = { ew: { five_points: [-232, -89], sec_district: [400, 543], vine_city: [-194, -92] }, ns: { five_points: [-1e4, -96], airport: [-1e4, 1e4] } };
+// from both ends of a leg). West of Five Points the railway gulch, west of Vine City the open cut; from the portal 650 m south of
+// Five Points (src/marta/open.js) to the Airport, and round the Airport's tail tracks.
+const DAY = { ew: { five_points: [-232, -89], sec_district: [400, 543], vine_city: [-194, -92] }, ns: { five_points: [-1e4, -650], airport: [-1e4, 1e4] } };
 
 // The tube round my track, 400 m long. It stands still with the car: lamps and ribs scroll in the shader.
 function makeTunnel(ctx) {
