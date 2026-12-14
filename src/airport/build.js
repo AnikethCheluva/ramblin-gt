@@ -1,0 +1,403 @@
+// Hartsfield-Jackson from assets/airport/airport.bin.gz (tools/airport.py): everything the airport area draws, in three meshes on
+// camera layer 6, all in world metres under one root.
+// - ground: the 50 m grid of the bake (makeTerrain, so the mesh is exactly the heightAt that feet and wheels read) and a flat ring of
+//   far ground round it. Pavement is a mask painted once on a canvas (concrete red, asphalt green); runway paint is worked out in the
+//   shader from the five runways (threshold bars, designators from a small glyph atlas, touchdown zone and aiming point, centre line,
+//   edges, the displaced threshold of 27R, stopway chevrons).
+// - lines: yellow taxiway centre lines and hold-short bars as thin ribbons a few centimetres over the ground.
+// - buildings: every outline extruded (its kind picks the facade in the shader: glazing bands, curtain walls, open deck floors,
+//   ribbed metal, the canopies' diagrid), the hubs' clerestories, the tower, jet bridges, the MARTA viaduct and station front, the
+//   SkyTrain guideway, the flying club hangar. No names or signs anywhere.
+// The whole airport is one merged mesh per kind of surface, so the far picture is the near one: about 0.2 M triangles in 3 calls.
+import * as THREE from 'three';
+import { makeTerrain } from '../core/terrain.js';
+
+export const LAYER = 6, RECT = [-5000, 12950, -500, 17450];
+const GLYPHS = '0123456789LR';
+// facade colours by kind (tools/airport.py): plain, concourse, Concourse E, glass hall, hangar, deck, cargo, house, tower, canopy,
+// club hangar, concrete, jet bridge, rail
+const WALL = ['#BDB6A8', '#CFC8BC', '#D6D2C8', '#AEB4B8', '#C9CDD0', '#B8B2A6', '#C4C0B6', '#B9A48C', '#D9D6CF', '#EEEEE9', '#D8DADC', '#BDB7AC', '#CDD0D3', '#4A4744'];
+
+export async function buildAirport(ctx, D, due, rest) {
+  const { look } = ctx, v3 = (hex) => { const c = look.linV(hex); return `vec3(${c.x.toFixed(4)}, ${c.y.toFixed(4)}, ${c.z.toFixed(4)})`; };
+  const G = D.ground, T = makeTerrain({ x0: G.x0, z0: G.z0, dx: G.dx, nx: G.nx, nz: G.nz }, Float32Array.from(G.h)), hAt = T.heightAt;
+  const root = new THREE.Group(), textures = [], colliders = [], tris = {};
+  root.name = 'airport';
+
+  // ---------------------------------------------------------------- pavement mask (red concrete, green asphalt)
+  const S = ctx.lean ? 1024 : 2048, W = RECT[2] - RECT[0], k = S / W;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, S, S);
+  g.setTransform(k, 0, 0, k, -RECT[0] * k, -RECT[1] * k);
+  g.lineCap = g.lineJoin = 'round';
+  const line = (p) => { g.beginPath(); g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); };
+  const ring = (r) => { line(r); g.closePath(); g.fill(); };
+  const ASPH = '#00ff00', CONC = '#ff0000';
+  g.strokeStyle = g.fillStyle = ASPH;
+  for (const [w, p] of D.roads) { g.lineWidth = w; line(p); g.stroke(); }
+  for (const r of D.lots) ring(r);
+  for (const [, w, p] of D.taxi) { g.lineWidth = w + 15; line(p); g.stroke(); }   // shoulders
+  for (const r of D.runways) g.fillRect(r.s0, r.z - r.w / 2 - 7.5, r.s1 - r.s0, r.w + 15);
+  if (due()) await rest();
+  g.strokeStyle = g.fillStyle = CONC;
+  for (const r of D.aprons) ring(r);
+  for (const [, w, p] of D.taxi) { g.lineWidth = w; line(p); g.stroke(); }
+  for (const r of D.runways) g.fillRect(r.s0, r.z - r.w / 2, r.s1 - r.s0, r.w);
+  { const [x0, z0, x1, z1] = D.club.rect; g.fillRect(x0 - 8, z0 - 4, x1 - x0 + 16, z1 - z0 + 40); }   // the club's hangar and its apron
+  g.fillRect(D.door[0] - 30, D.door[1] - 40, 31, 80);   // the plaza before the station door
+  const mask = new THREE.CanvasTexture(cv);
+  mask.flipY = false; mask.anisotropy = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
+  textures.push(mask);
+  if (due()) await rest();
+
+  // runway designators: 12 glyphs side by side, 1:3, white on black
+  const gc = document.createElement('canvas'), GW = 48, GH = 144;
+  gc.width = GW * 12; gc.height = GH;
+  const gg = gc.getContext('2d');
+  gg.fillStyle = '#000'; gg.fillRect(0, 0, gc.width, GH); gg.fillStyle = '#fff'; gg.textBaseline = 'alphabetic'; gg.textAlign = 'center';
+  gg.font = 'bold 190px Arial, Helvetica, sans-serif';
+  [...GLYPHS].forEach((ch, i) => { const w = gg.measureText(ch).width; gg.save(); gg.translate(GW * (i + 0.5), GH * 0.985); gg.scale((GW * 0.9) / w, 1); gg.fillText(ch, 0, 0); gg.restore(); });
+  const glyph = new THREE.CanvasTexture(gc);
+  textures.push(glyph);
+
+  // ---------------------------------------------------------------- ground
+  const grid = T.gridGeometry(0, 0, G.nx - 1, G.nz - 1, 1);
+  const bx0 = G.x0, bz0 = G.z0, bx1 = T.xMax, bz1 = T.zMax, cx = (bx0 + bx1) / 2, cz = (bz0 + bz1) / 2, R = 11000, fy = G.far - 0.05;
+  const far = new THREE.BufferGeometry();
+  far.setAttribute('position', new THREE.Float32BufferAttribute([bx0, fy, bz0, bx1, fy, bz0, bx1, fy, bz1, bx0, fy, bz1, cx - R, fy, cz - R, cx + R, fy, cz - R, cx + R, fy, cz + R, cx - R, fy, cz + R], 3));
+  far.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(24).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  far.setIndex([4, 0, 5, 5, 0, 1, 5, 1, 6, 6, 1, 2, 6, 2, 7, 7, 2, 3, 7, 3, 4, 4, 3, 0]);
+  const ground = new THREE.Mesh(ctx.utils.mergeGeometries([grid, far]), groundMaterial());
+  ground.name = 'airport:ground'; ground.userData.late = true;
+  grid.dispose(); far.dispose();
+  root.add(ground);
+  if (due()) await rest();
+
+  function groundMaterial() {
+    const rw = D.runways, V4 = (f) => rw.map(f), dg = (ref) => {   // designator: [tens, ones, letter] glyph numbers, -1 none
+      const m = /^(\d+)([LR]?)$/.exec(ref), n = +m[1];
+      return new THREE.Vector3(n >= 10 ? Math.floor(n / 10) : -1, n % 10, m[2] ? GLYPHS.indexOf(m[2]) : -1);
+    };
+    return look.litMaterial({
+      uniforms: {
+        uMask: { value: mask }, uGlyph: { value: glyph }, uMR: { value: new THREE.Vector4(RECT[0], RECT[1], 1 / W, 1 / (RECT[3] - RECT[1])) },
+        uRa: { value: V4((r) => new THREE.Vector4(r.x0, r.x1, r.z, r.w / 2)) }, uRb: { value: V4((r) => new THREE.Vector4(r.t0, r.t1, r.s0, r.s1)) },
+        uDw: { value: rw.map((r) => dg(r.ref.split('/')[0])) }, uDe: { value: rw.map((r) => dg(r.ref.split('/')[1])) },
+      },
+      fragmentPars: `uniform sampler2D uMask; uniform sampler2D uGlyph; uniform vec4 uMR; uniform vec4 uRa[${rw.length}]; uniform vec4 uRb[${rw.length}]; uniform vec3 uDw[${rw.length}]; uniform vec3 uDe[${rw.length}];
+float bx(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) - smoothstep(b - w, b + w, x); }
+float gly(float i, vec2 p) { return i < 0.0 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 ? 0.0 : texture(uGlyph, vec2((i + p.x) / 12.0, p.y)).r; }
+float bars(float a, float n, float fs) { float k = (a - 11.0) / 3.35; return step(0.0, k) * step(k, n - 0.45) * bx(fract(k), 0.0, 0.546, fs / 3.35); }
+// one runway end: u metres from its landing threshold along the landing, s metres to the pilot's right, hw half width, d designator
+float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
+  float a = abs(s), q = (hw - 3.25) / 15.0, kb = (a - 1.75) / q;
+  float p = bx(u, 6.1, 51.8, fu) * step(0.0, kb) * step(kb, 15.0) * bx(fract(kb * 0.5), 0.0, 0.5, fs * 0.5 / q);   // threshold bars, 8 a side
+  float un = d.z >= 0.0 ? 88.4 : 64.0;
+  float t = gly(d.z, vec2((s + 3.05) / 6.1, (u - 64.0) / 18.3));
+  t = max(t, d.x >= 0.0 ? max(gly(d.x, vec2((s + 6.7) / 6.1, (u - un) / 18.3)), gly(d.y, vec2((s - 0.6) / 6.1, (u - un) / 18.3))) : gly(d.y, vec2((s + 3.05) / 6.1, (u - un) / 18.3)));
+  p = max(p, smoothstep(0.35, 0.65, t));
+  p = max(p, bx(u, 152.4, 175.3, fu) * bars(a, 3.0, fs) + (bx(u, 457.2, 480.1, fu) + bx(u, 609.6, 632.5, fu)) * bars(a, 2.0, fs)
+    + (bx(u, 762.0, 784.9, fu) + bx(u, 914.4, 937.3, fu)) * bars(a, 1.0, fs));   // touchdown zone
+  p = max(p, bx(u, 310.9, 356.6, fu) * bx(a, 11.0, 20.1, fs));   // aiming point
+  return p;
+}`,
+      fragmentMain: `{   // (a block: its names stay out of the template's)
+  vec2 m = texture(uMask, (vWorld.xz - uMR.xy) * uMR.zw).rg;
+  vec2 rmax = uMR.xy + 1.0 / uMR.zw;
+  float out_ = max(max(uMR.x - vWorld.x, vWorld.x - rmax.x), max(uMR.y - vWorld.z, vWorld.z - rmax.y));
+  m *= 1.0 - step(0.0, out_);
+  float conc = smoothstep(0.3, 0.7, m.r), asph = smoothstep(0.3, 0.7, m.g) * (1.0 - conc);
+  vec2 xz = vWorld.xz;
+  float f = fbm3(xz * 0.013), f2 = vnoise(xz * 0.21);
+  vec3 col = mix(${v3('#5E7438')}, ${v3('#83904F')}, f) * (0.9 + 0.2 * f2);
+  col = mix(col, ${v3('#43483A')}, smoothstep(0.0, 900.0, out_));   // past the fence: woods and town, far off
+  vec3 asphalt = ${v3('#3C3E40')} * (0.9 + 0.2 * f);
+  vec2 slab = floor(xz / 7.6), sf = abs(fract(xz / 7.6) - 0.5), fw = fwidth(xz) / 7.6;
+  float joint = max(1.0 - smoothstep(0.0, 0.012 + fw.x, 0.5 - sf.x), 1.0 - smoothstep(0.0, 0.012 + fw.y, 0.5 - sf.y));
+  vec3 concrete = ${v3('#B3AFA5')} * (0.93 + 0.1 * hash2(slab) + 0.05 * f) * (1.0 - 0.14 * joint);
+  col = mix(col, asphalt, asph);
+  col = mix(col, concrete, conc);
+  // runway paint
+  float white = 0.0, yellow = 0.0, fu = max(fwidth(xz.x), 0.02) * 0.7, fs = max(fwidth(xz.y), 0.02) * 0.7;
+  for (int i = 0; i < ${rw.length}; i++) {
+    vec4 a = uRa[i], b = uRb[i];
+    float v = xz.y - a.z, hw = a.w;
+    if (abs(v) > hw + 1.0 || xz.x < b.z - 1.0 || xz.x > b.w + 1.0) continue;
+    float x = xz.x, av = abs(v);
+    if (x < a.x || x > a.y) {   // a stopway: yellow chevrons pointing at the runway
+      float dd = x < a.x ? a.x - x : x - a.y;
+      yellow = max(yellow, bx(fract((dd - av) / 30.5), 0.0, 0.03, (fu + fs) / 30.5) * step(av, hw - 0.5));
+      continue;
+    }
+    float uw = x - b.x, ue = b.y - x;
+    float p = endPaint(uw, v, hw, uDw[i], fu, fs);
+    p = max(p, endPaint(ue, -v, hw, uDe[i], fu, fs));
+    p = max(p, bx(av, hw - 1.2, hw - 0.3, fs));   // edges
+    p = max(p, bx(av, -1.0, 0.45, fs) * bx(fract(uw / 61.0), 0.0, 0.6, fu / 61.0) * step(112.0, uw) * step(112.0, ue));   // centre line
+    p = max(p, (bx(ue, -3.0, 0.0, fu) + bx(uw, -3.0, 0.0, fu)) * step(av, hw - 0.3));   // displaced threshold bar
+    p = max(p, bx(av, -1.0, 0.45, fs) * bx(fract(min(ue, uw) / 30.0), 0.0, 0.5, fu / 30.0) * step(min(ue, uw), 0.0));   // and its arrows' shafts
+    white = max(white, p);
+  }
+  col = mix(col, ${v3('#EDEDE6')}, white * conc);
+  col = mix(col, ${v3('#E2B33A')}, yellow * conc);
+  albedo = col;
+  }`,
+    });
+  }
+
+  // ---------------------------------------------------------------- lines (taxiway centre lines, hold-short bars)
+  {
+    const P = [], C = [], yel = look.linV('#E9B528');
+    const quad = (ax, az, bx, bz, hw) => {
+      const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1, nx = (-dz / l) * hw, nz = (dx / l) * hw;
+      const ya = hAt(ax, az) + 0.06, yb = hAt(bx, bz) + 0.06;
+      P.push(ax - nx, ya, az - nz, bx + nx, yb, bz + nz, bx - nx, yb, bz - nz, ax - nx, ya, az - nz, ax + nx, ya, az + nz, bx + nx, yb, bz + nz);
+    };
+    const strip = (p, hw) => {
+      for (let i = 0; i + 3 < p.length; i += 2) {
+        const ax = p[i], az = p[i + 1], dx = p[i + 2] - ax, dz = p[i + 3] - az, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 10));
+        for (let j = 0; j < n; j++) quad(ax + (dx * j) / n, az + (dz * j) / n, ax + (dx * (j + 1)) / n, az + (dz * (j + 1)) / n, hw);
+      }
+    };
+    for (const [, , p] of D.taxi) strip(p, 0.23);
+    for (const [x, z, a] of D.holds) {   // two solid bars on the taxiway side, two dashed toward the runway
+      const ux = Math.cos(a), uz = Math.sin(a), rz = D.runways.reduce((b, r) => (Math.abs(r.z - z) < Math.abs(b - z) ? r.z : b), 1e9);
+      const toward = Math.sign(uz * (rz - z)) || 1, px = -uz, pz = ux;
+      [-1.05, -0.35, 0.35, 1.05].forEach((o, i) => {
+        const ox = x + ux * o * toward, oz = z + uz * o * toward, dashed = i >= 2;
+        for (let s = -11.5; s < 11.5; s += dashed ? 1.83 : 23) {
+          const e = Math.min(11.5, s + (dashed ? 0.92 : 23));
+          quad(ox + px * s, oz + pz * s, ox + px * e, oz + pz * e, 0.15);
+        }
+      });
+    }
+    for (let i = 0; i < P.length; i += 3) C.push(yel.x, yel.y, yel.z);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(P.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+    const lines = new THREE.Mesh(geo, look.litMaterial({
+      vertexColors: true, polygonOffset: [-2, -6],
+      fragmentMain: `albedo = mix(vColor, ${v3('#B3AFA5')}, smoothstep(250.0, 900.0, distance(vWorld, uCamPos)));`,   // far off they would only flicker
+    }));
+    lines.name = 'airport:lines';
+    root.add(lines);
+  }
+  if (due()) await rest();
+
+  // ---------------------------------------------------------------- buildings and structures
+  const P = [], N = [], C = [], B = [], lin = WALL.map((h) => look.linV(h));
+  const tri = (ax, ay, az, bx, by, bz, cx2, cy, cz2, kind, col, base) => {
+    const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx2 - ax, vy = cy - ay, vz = cz2 - az;
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+    P.push(ax, ay, az, bx, by, bz, cx2, cy, cz2);
+    for (let i = 0; i < 3; i++) { N.push(nx, ny, nz); C.push(col.x, col.y, col.z); B.push(kind, base); }
+  };
+  // a vertical quad from (a) to (b) between y0 and y1, facing to the right of a -> b seen from above (outward on a positive ring)
+  const wall = (ax, az, bx, bz, ya0, ya1, yb0, yb1, kind, col, base) => {
+    tri(ax, ya0, az, bx, yb1, bz, bx, yb0, bz, kind, col, base);
+    tri(ax, ya0, az, ax, ya1, az, bx, yb1, bz, kind, col, base);
+  };
+  const flat = (r, y, up, kind, col, base) => {   // a ring's polygon at y, facing up or down
+    const pts = []; for (let i = 0; i < r.length; i += 2) pts.push(new THREE.Vector2(r[i], r[i + 1]));
+    for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(pts, [])) {
+      const A = pts[a], Bp = pts[b], Cp = pts[c], ny = (Bp.y - A.y) * (Cp.x - A.x) - (Bp.x - A.x) * (Cp.y - A.y);
+      const [p, q] = (ny > 0) === up ? [Bp, Cp] : [Cp, Bp];
+      tri(A.x, y, A.y, p.x, y, p.y, q.x, y, q.y, kind, col, base);
+    }
+  };
+  const prism = (r, y0, y1, kind, col, base = y0, under = false) => {
+    const n = r.length / 2;
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n; wall(r[2 * i], r[2 * i + 1], r[2 * j], r[2 * j + 1], y0, y1, y0, y1, kind, col, base); }
+    flat(r, y1, true, kind, col, base);
+    if (under) flat(r, y0, false, kind, col, base);
+  };
+  // a beam along a -> b (heights ya, yb at its top), w wide, d deep, closed at both ends
+  const beam = (ax, ay, az, bx, by, bz, w, d, kind, col, base = -1e4) => {
+    const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1, px = (dz / l) * w / 2, pz = (-dx / l) * w / 2;
+    const r = [ax + px, az + pz, bx + px, bz + pz, bx - px, bz - pz, ax - px, az - pz];   // a, b on the right, then back on the left
+    const ys = [ay, by, by, ay];
+    for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; wall(r[2 * i], r[2 * i + 1], r[2 * j], r[2 * j + 1], ys[i] - d, ys[i], ys[j] - d, ys[j], kind, col, base); }
+    tri(r[0], ys[0], r[1], r[6], ys[3], r[7], r[2], ys[1], r[3], kind, col, base); tri(r[2], ys[1], r[3], r[6], ys[3], r[7], r[4], ys[2], r[5], kind, col, base);
+    tri(r[0], ys[0] - d, r[1], r[2], ys[1] - d, r[3], r[6], ys[3] - d, r[7], kind, col, base); tri(r[2], ys[1] - d, r[3], r[4], ys[2] - d, r[5], r[6], ys[3] - d, r[7], kind, col, base);
+  };
+  const post = (x, z, y0, y1, w, kind, col) => beam(x - w / 2, y1, z, x + w / 2, y1, z, w, y1 - y0, kind, col, y0);
+  const cyl = (x, z, y0, y1, r0, r1, n, kind, col, base = y0) => {
+    const g2 = new THREE.CylinderGeometry(r1, r0, y1 - y0, n, 1, false).toNonIndexed(), p = g2.attributes.position.array, q = g2.attributes.normal.array;
+    for (let i = 0; i < p.length; i += 3) { P.push(p[i] + x, p[i + 1] + (y0 + y1) / 2, p[i + 2] + z); N.push(q[i], q[i + 1], q[i + 2]); C.push(col.x, col.y, col.z); B.push(kind, base); }
+    g2.dispose();
+  };
+  const signed = (r) => { let a = 0; for (let i = 0, n = r.length / 2; i < n; i++) { const j = (i + 1) % n; a += r[2 * i] * r[2 * j + 1] - r[2 * j] * r[2 * i + 1]; } return a / 2; };
+
+  D.buildings.forEach((b, i) => {
+    const r = b.r, kind = b.k, base = Math.round(i * 2654435761 % 1000) / 1000, col = lin[kind].clone().multiplyScalar(kind === 7 || kind === 0 || kind === 6 ? 0.88 + 0.2 * base : 1);
+    if (kind === 8) {   // the tower: round shaft, the glazed cab, its roof and mast
+      let x = 0, z = 0; for (let j = 0; j < r.length; j += 2) { x += r[j]; z += r[j + 1]; } x /= r.length / 2; z /= r.length / 2;
+      const top = b.y1, y0 = b.y0;
+      cyl(x, z, y0, top - 16, 6.75, 6.2, 20, 8, col, y0);
+      cyl(x, z, top - 16, top - 13, 6.2, 10.5, 20, 8, col, y0);
+      cyl(x, z, top - 13, top - 6.5, 10.5, 11.2, 20, 3, lin[3], top - 16);
+      cyl(x, z, top - 6.5, top - 4.5, 12.2, 12.2, 20, 8, col, y0);
+      cyl(x, z, top - 4.5, top, 0.25, 0.15, 6, 13, lin[13], y0);
+      colliders.push(['circle', x, z, 6.9, { top: top - 4.5, bottom: y0 }]);
+      return;
+    }
+    if (kind === 9) {   // a canopy: a slab on posts along its long sides
+      prism(r, b.y0, b.y1 - 0.4, 9, col, b.y0, true);
+      const n = r.length / 2;
+      for (let j = 0; j < n; j++) {
+        const k2 = (j + 1) % n, ax = r[2 * j], az = r[2 * j + 1], ex = r[2 * k2] - ax, ez = r[2 * k2 + 1] - az, l = Math.hypot(ex, ez);
+        if (l < 60) continue;
+        for (let s = 12; s < l - 6; s += 26) { const x = ax + (ex * s) / l, z = az + (ez * s) / l; post(x, z, hAt(x, z) - 0.3, b.y0, 0.9, 11, lin[11]); }
+      }
+      return;
+    }
+    if (kind === 10) {   // the flying club hangar: steel box, a low gable along x, the sliding doors and a door at the club's door
+      prism(r, b.y0, b.y1, 10, col, b.y0 + 0.4);
+      const [x0, z0, x1, z1] = D.club.rect, zm = (z0 + z1) / 2, ridge = b.y1 + 3;
+      tri(x0, b.y1, z0, x1, ridge, zm, x1, b.y1, z0, 10, lin[4], b.y1); tri(x0, b.y1, z0, x0, ridge, zm, x1, ridge, zm, 10, lin[4], b.y1);
+      tri(x0, b.y1, z1, x1, b.y1, z1, x1, ridge, zm, 10, lin[4], b.y1); tri(x0, b.y1, z1, x1, ridge, zm, x0, ridge, zm, 10, lin[4], b.y1);
+      tri(x0, b.y1, z0, x0, b.y1, z1, x0, ridge, zm, 10, col, b.y0 + 0.4); tri(x1, b.y1, z0, x1, ridge, zm, x1, b.y1, z1, 10, col, b.y0 + 0.4);
+      const [dx, dz, dy] = D.club.door;
+      beam(dx - 0.7, dy + 2.3, z1 + 0.06, dx + 0.7, dy + 2.3, z1 + 0.06, 0.12, 2.3, 13, lin[13]);   // the person door, dark
+      colliders.push(['poly', r, { top: ridge, bottom: b.y0 }]);
+      return;
+    }
+    if (signed(r) <= 0) return;
+    prism(r, b.y0, b.y1, kind, col, kind === 1 || kind === 2 || kind === 3 || kind === 5 ? b.y0 + 0.4 : b.y0);
+    if (b.hub) {   // the hub: 3 m more with a clerestory
+      const [x0, z0, x1, z1, top] = b.hub;
+      prism([x0, z0, x1, z0, x1, z1, x0, z1], b.y1 - 0.2, top, 1, col, b.y0 + 0.4);
+    }
+    colliders.push(['poly', r, { top: b.y1, bottom: b.y0 }]);
+  });
+  if (due()) await rest();
+
+  // jet bridges: a 3 m tube at the gate level from the concourse wall, a cab at the end, a drive column under the last leg
+  for (const [, , , p] of D.gates) {
+    if (p.length < 4) continue;
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const ax = p[i], az = p[i + 1], bx2 = p[i + 2], bz2 = p[i + 3], ya = hAt(ax, az) + 6.4, yb = hAt(bx2, bz2) + 6.2;
+      beam(ax, ya, az, bx2, yb, bz2, 3, 2.8, 12, lin[12]);
+      if (i + 4 >= p.length) {
+        const l = Math.hypot(bx2 - ax, bz2 - az) || 1, ex = (bx2 - ax) / l, ez = (bz2 - az) / l;
+        beam(bx2 - ex * 2, yb + 0.2, bz2 - ez * 2, bx2 + ex * 0.6, yb + 0.2, bz2 + ez * 0.6, 4.2, 3.2, 12, lin[12]);
+        const cx3 = ax + (bx2 - ax) * 0.68, cz3 = az + (bz2 - az) * 0.68;
+        post(cx3, cz3, hAt(cx3, cz3), ya + (yb - ya) * 0.68 - 2.8, 1.0, 13, lin[13]);
+      }
+    }
+    post(p[0], p[1], hAt(p[0], p[1]), hAt(p[0], p[1]) + 6.6, 2.4, 11, lin[11]);   // the rotunda by the wall
+  }
+  if (due()) await rest();
+
+  // MARTA: deck, parapets and rails on piers; the station front with its door; SkyTrain guideway on columns
+  const seg = (p, f) => { for (let i = 0; i + 5 < p.length; i += 3) { const n = Math.max(1, Math.ceil(Math.hypot(p[i + 3] - p[i], p[i + 4] - p[i + 1]) / 30)); for (let j = 0; j < n; j++) { const t0 = j / n, t1 = (j + 1) / n, L = (a, t) => p[i + a] + (p[i + 3 + a] - p[i + a]) * t; f(L(0, t0), L(2, t0), L(1, t0), L(0, t1), L(2, t1), L(1, t1)); } } };
+  for (const p of D.marta) {
+    seg(p, (ax, ay, az, bx2, by, bz2) => {
+      beam(ax, ay - 0.35, az, bx2, by - 0.35, bz2, 5.4, 1.5, 11, lin[11]);
+      const dx = bx2 - ax, dz = bz2 - az, l = Math.hypot(dx, dz) || 1, nx = dz / l, nz = -dx / l;
+      for (const s of [-2.55, 2.55]) beam(ax + nx * s, ay + 0.75, az + nz * s, bx2 + nx * s, by + 0.75, bz2 + nz * s, 0.3, 1.1, 11, lin[11]);
+      for (const s of [-0.72, 0.72]) beam(ax + nx * s, ay, az + nz * s, bx2 + nx * s, by, bz2 + nz * s, 0.12, 0.3, 13, lin[13]);
+      const g0 = hAt(ax, az);
+      if (ay - 1.85 > g0 + 2) { post(ax, az, g0 - 0.3, ay - 1.85, 2.2, 11, lin[11]); colliders.push(['box', ax, az, 1.1, 1.1, { top: ay - 1.85, bottom: g0 - 1 }]); }
+    });
+  }
+  // The station is in the west end of the Domestic Terminal (its face at x -4533.6): the street door is a portal on that face.
+  const [, doorZ, doorY] = D.door, fx = -4533.6;
+  for (const s of [-3.6, 3.6]) beam(fx - 0.6, doorY + 4.2, doorZ + s - 0.35, fx - 0.6, doorY + 4.2, doorZ + s + 0.35, 1.4, 4.4, 11, lin[11]);   // jambs
+  beam(fx - 0.6, doorY + 5.0, doorZ - 3.95, fx - 0.6, doorY + 5.0, doorZ + 3.95, 1.4, 0.8, 11, lin[11]);   // lintel
+  beam(fx - 0.05, doorY + 3.3, doorZ - 3.25, fx - 0.05, doorY + 3.3, doorZ + 3.25, 0.3, 3.4, 13, lin[13]);   // the glass doors, dark
+  for (const s of [-1.6, 0, 1.6]) beam(fx - 0.25, doorY + 3.3, doorZ + s - 0.05, fx - 0.25, doorY + 3.3, doorZ + s + 0.05, 0.12, 3.3, 12, lin[12]);   // their frames
+  beam(fx - 5.0, doorY + 5.6, doorZ - 7, fx - 5.0, doorY + 5.6, doorZ + 7, 9.8, 0.5, 11, lin[11]);   // the canopy
+  for (const s of [-6.2, 6.2]) post(fx - 9.2, doorZ + s, doorY - 0.2, doorY + 5.1, 0.4, 13, lin[13]);
+  colliders.push(...[-3.6, 3.6].map((s) => ['box', fx - 0.6, doorZ + s, 0.7, 0.35, { top: doorY + 4.2, bottom: doorY - 1 }]));
+  for (const p of D.sky) {
+    seg(p, (ax, ay, az, bx2, by, bz2) => {
+      beam(ax, ay, az, bx2, by, bz2, 3.2, 1.6, 11, lin[11]);
+      const g0 = hAt(ax, az);
+      if (ay - 1.6 > g0 + 2) post(ax, az, g0 - 0.3, ay - 1.6, 1.4, 11, lin[11]);
+    });
+  }
+  for (const [x, z] of D.socks) {   // windsocks: a mast and an orange sock
+    const y = hAt(x, z);
+    post(x, z, y, y + 6, 0.12, 13, lin[13]);
+    beam(x + 0.1, y + 5.7, z, x + 3.2, y + 5.5, z, 0.8, 0.8, 0, look.linV('#E8742A'));
+  }
+  if (due()) await rest();
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  geo.setAttribute('aB', new THREE.Float32BufferAttribute(B, 2));
+  const bmat = look.litMaterial({
+    vertexColors: true,
+    vertexPars: 'attribute vec2 aB; varying vec2 vB;',
+    vertexMain: 'vB = aB;',
+    fragmentPars: `varying vec2 vB;
+float bx(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) - smoothstep(b - w, b + w, x); }`,
+    fragmentMain: `{
+  float k = vB.x, h = vWorld.y - vB.y, fh = max(fwidth(h), 0.01);
+  vec3 c = vColor, glass = ${v3('#3A3F44')};
+  float g = 0.0;
+  vec2 xz = vWorld.xz;
+  bool roof = n.y > 0.6, under = n.y < -0.6;
+  float along = abs(n.x) > abs(n.z) ? xz.y : xz.x;   // across the facade
+  if (roof) {
+    c = abs(k - 9.0) < 0.5 ? c : abs(k - 5.0) < 0.5 ? ${v3('#55585A')} : abs(k - 7.0) < 0.5 ? ${v3('#6B5F55')} : ${v3('#D4D4CE')} * (0.9 + 0.12 * vnoise(xz * 0.3));
+  } else if (!under) {
+    if (abs(k - 1.0) < 0.5) g = bx(h, 5.0, 9.5, fh) + bx(h, 14.3, 16.6, fh);
+    else if (abs(k - 2.0) < 0.5) { g = bx(h, 5.0, 15.5, fh); glass = ${v3('#3E5A5E')}; }
+    else if (abs(k - 3.0) < 0.5) { g = step(2.6, h) * (1.0 - bx(fract(along / 1.6), 0.0, 0.06, fwidth(along) / 1.6)) * (1.0 - bx(fract(h / 3.6), 0.0, 0.05, fh / 3.6)); glass = ${v3('#4F5D68')}; }
+    else if (abs(k - 5.0) < 0.5) c *= 1.0 - 0.8 * bx(fract(h / 3.2), 0.38, 0.86, fh / 3.2);
+    else if (abs(k - 4.0) < 0.5 || abs(k - 10.0) < 0.5) {
+      c *= 0.9 + 0.1 * smoothstep(0.2, 0.5, abs(fract(along / 0.9) - 0.5));   // ribbed metal
+      if (abs(k - 10.0) < 0.5 && n.z > 0.6) c *= 1.0 - 0.45 * bx(fract((xz.x + 3011.0) / 8.0), 0.0, 0.03, fwidth(xz.x) / 8.0) * step(h, 8.0);   // the sliding doors' seams
+    }
+    else if (abs(k - 6.0) < 0.5) c *= 1.0 - 0.12 * step(h, 3.0);
+  }
+  if (abs(k - 9.0) < 0.5) {   // the canopies' diagrid: white cushions between dark steel
+    float d1 = abs(fract((xz.x + xz.y) / 9.0) - 0.5), d2 = abs(fract((xz.x - xz.y) / 9.0) - 0.5), w = fwidth(xz.x) / 9.0 + 0.02;
+    c = mix(c, ${v3('#5E6266')}, 1.0 - smoothstep(0.0, w, min(d1, d2)) * 0.85 - 0.15);
+  }
+  g = clamp(g, 0.0, 1.0);
+  albedo = mix(c, glass, g);
+  emissive = albedo * g * ${v3('#FFD9A0')} * 0.8 * uNight * (0.5 + 0.8 * hash2(floor(xz / 4.0) + floor(h / 3.6)));
+  }`,
+  });
+  const blds = new THREE.Mesh(geo, bmat);
+  blds.name = 'airport:buildings';
+  root.add(blds);
+
+  for (const t of textures) { ctx.renderer.initTexture(t); t.image.width = t.image.height = 1; }   // on the card: the canvases go
+  root.traverse((o) => {
+    o.layers.set(LAYER);
+    if (o.isMesh) { o.matrixAutoUpdate = false; tris[o.name] = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; }
+  });
+  root.updateMatrixWorld(true);
+
+  // ---------------------------------------------------------------- the minimap while there (ui.js calls ctx.mapOverlay)
+  const paths = { pave: new Path2D(), taxi: new Path2D(), rw: new Path2D(), bld: new Path2D() };
+  const addLine = (P2, p) => { P2.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) P2.lineTo(p[i], p[i + 1]); };
+  for (const r of D.aprons) { addLine(paths.pave, r); paths.pave.closePath(); }
+  for (const [, , p] of D.taxi) addLine(paths.taxi, p);
+  for (const r of D.runways) paths.rw.rect(r.s0, r.z - r.w / 2, r.s1 - r.s0, r.w);
+  for (const b of D.buildings) if (b.k !== 7) { addLine(paths.bld, b.r); paths.bld.closePath(); }
+  const overlay = (gm, kk, x0, z0, hdg) => {
+    if (hdg == null) return;   // the full map cannot pan this far south
+    const c = gm.canvas.width / 2, co = Math.cos(-hdg), si = Math.sin(-hdg);
+    gm.save();
+    gm.setTransform(kk * co, kk * si, -kk * si, kk * co, c - kk * (co * x0 - si * z0), c - kk * (si * x0 + co * z0));
+    gm.globalCompositeOperation = 'lighter';   // adds light to the navy: markers and the arrow stay readable over it
+    gm.fillStyle = 'rgba(70,78,88,0.9)'; gm.fill(paths.pave);
+    gm.strokeStyle = 'rgba(70,78,88,0.9)'; gm.lineWidth = 23; gm.lineCap = gm.lineJoin = 'round'; gm.stroke(paths.taxi);
+    gm.fillStyle = 'rgba(120,128,138,1)'; gm.fill(paths.rw);
+    gm.fillStyle = 'rgba(110,98,70,1)'; gm.fill(paths.bld);
+    gm.restore();
+  };
+
+  return { root, heightAt: hAt, colliders, textures, overlay, tris };
+}
