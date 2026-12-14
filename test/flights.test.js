@@ -133,3 +133,21 @@ test('a hung upstream ends at the 8 s timeout', async () => {
   const took = Date.now() - t0;
   assert.ok(took >= 7900 && took < 9500, String(took));
 });
+
+test('the day count and a 429 wait outlast a restart (the state file)', async () => {
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flights-')), state = path.join(dir, 'state.json');
+  let t = Date.parse('2026-12-14T15:00:00Z'), asked = 0;
+  const make = (status) => createFlights({ fetch: async () => { asked++; return status === 429 ? reply('', 429, { 'Retry-After': '600' }) : reply({ ac: [plane()] }); }, now: () => t, log: () => {}, upstream: 'http://upstream.test/x', state });
+  const a = make(200);
+  for (let i = 0; i < 3; i++) { await a.answer(); t += 20000; }
+  await new Promise((r) => setTimeout(r, 50));
+  const b = make(429);
+  await b.answer(); t += 20000;
+  assert.equal(b.polls, 4, 'counted on from 3');
+  await new Promise((r) => setTimeout(r, 50));
+  const c = make(200);
+  assert.equal(open(await c.answer()).src, 'sim', 'still waiting out the 429 after the restart');
+  assert.equal(asked, 4);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

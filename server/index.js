@@ -1,4 +1,6 @@
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Server, matchMaker } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
 import { Door, guard, LIMITS, TEXT } from './door.js';
@@ -45,7 +47,7 @@ const JOIN = '/matchmake/joinById/', BODY = 4096;   // bytes in a request; a joi
 await server.listen(Number(process.env.PORT || 2567), '0.0.0.0');
 const asks = new Turns(ASKS, ASKS * 20);
 const COST = { '/stats': 200, '/stats.json': 200, '/flights': 10 };   // turns: these pages are big, and 60,000 of them would use up the data
-const flights = createFlights();   // the aircraft at the airport (server/flights.js)
+const flights = createFlights({ state: process.env.FLIGHTS_STATE || join(tmpdir(), 'ramblin-flights.json') });   // the aircraft at the airport (server/flights.js)
 const JOINS = /^\/matchmake\/(?:joinById|reconnect)\/[\w-]{1,32}$/, OTHERS = new Set(['/healthz', '/stats', '/stats.json', '/']);
 const others = http.listeners('request');
 http.removeAllListeners('request');

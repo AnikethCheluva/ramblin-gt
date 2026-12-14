@@ -6,6 +6,10 @@
 //   {"t":ms,"src":"live","ac":[[hex, x_dm, z_dm, yAgl_or_-1, gs_kt, hdg_or_null, cls, tail], ...]}
 // x, z: decimetres east and south of the airport reference point in the game's projection. No callsign, no type, no owner
 // leaves this file, and the list is kept nowhere but in the last answer.
+// The day's count and a 429's wait are kept in the file `state` (server/index.js: the system's temp folder), so a restart does
+// not start a new budget. (On a free Render instance that folder goes with the instance; then the first poll after waking may
+// meet a 429 once, and waits out its Retry-After.)
+import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { proj } from '../src/core/geo.js';
 
@@ -46,21 +50,27 @@ export function row(a) {
   return [hex, Math.round((x - ARP[0]) * 10), Math.round((z - ARP[1]) * 10), y, r1(num(a.gs, 0, 800) ?? 0), hdg === null ? null : r1(hdg), cls, tail];
 }
 
-// fetch: injectable for the tests; upstream: FLIGHTS_UPSTREAM replaces the real one in tests on a machine.
-export function createFlights({ fetch = globalThis.fetch, now = Date.now, log = console.log, upstream = process.env.FLIGHTS_UPSTREAM || UPSTREAM } = {}) {
+// fetch: injectable for the tests; upstream: FLIGHTS_UPSTREAM replaces the real one in tests on a machine; state: a file path or null.
+export function createFlights({ fetch = globalThis.fetch, now = Date.now, log = console.log, upstream = process.env.FLIGHTS_UPSTREAM || UPSTREAM, state = null } = {}) {
   const SIM = zlib.gzipSync('{"src":"sim"}');
-  let body = SIM, at = -Infinity, day = -1, polls = 0, until = 0, pending = null;
+  let saved = {};
+  try { if (state) saved = JSON.parse(fs.readFileSync(state, 'utf8')) || {}; } catch { /* none yet */ }
+  let body = SIM, at = -Infinity, pending = null;
+  let day = Number.isInteger(saved.day) ? saved.day : -1, polls = Number.isInteger(saved.polls) ? saved.polls : 0, until = Number.isFinite(saved.until) ? saved.until : 0;
+  const save = () => state && fs.promises.writeFile(state, JSON.stringify({ day, polls, until })).catch(() => {});
 
   async function poll(t) {
     const d = Math.floor(t / 86400000);
     if (d !== day) { day = d; polls = 0; }
     if (t < until || polls >= CAP) return SIM;
     if (++polls === 1 || polls % 50 === 0 || polls === CAP) log(`[flights] polls today ${polls}`);
+    save();
     try {
       const response = await fetch(upstream, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible)', Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
       if (response.status === 429) {
         const wait = Number(response.headers.get('retry-after')), date = Date.parse(response.headers.get('retry-after') || '');
         until = t + Math.min(86400000, Number.isFinite(wait) && wait > 0 ? wait * 1000 : Number.isFinite(date) ? Math.max(0, date - t) : 60000);
+        save();
         return SIM;
       }
       if (!response.ok || Number(response.headers.get('content-length')) > MAX_BYTES) return SIM;
