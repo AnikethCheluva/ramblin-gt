@@ -169,8 +169,10 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
     // ---------------------------------------------------------------- shadows and the graphics card, piece by piece
     // The programs start a few meshes at a time and are ready together. (The game has no three.js lights or fog, so an empty
     // scene gives the same programs, and three does not look through the whole scene for lights each time.)
-    const compiling = [], none = new THREE.Scene();
-    for (const g of groups) for (const o of g.children) { compiling.push(renderer.compileAsync(o, camera, none)); if (due()) await rest(); }
+    // A mesh that made a new program waits for the next frame: the graphics card links it in the frame that asks, and the
+    // east side's programs asked for together were a 67 ms frame (ICE).
+    const compiling = [], none = new THREE.Scene(), made = () => renderer.info.programs.length;
+    for (const g of groups) for (const o of g.children) { const n = made(); compiling.push(renderer.compileAsync(o, camera, none)); if (made() > n || due()) await rest(); }
     await Promise.all(compiling);
     await steps(packSteps(group, ctx.lean), due, rest);
     freeCanvases(renderer, [group], ctx.lean);
