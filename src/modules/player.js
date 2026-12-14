@@ -603,8 +603,9 @@ bool chOn(float code, vec4 s0, float s4) {
 
     // never lost: out of the world, under the terrain or broken numbers go back to solid ground
     if (!Number.isFinite(p.x + p.y + p.z)) { toSpawn(); return; }
-    // (outdoors in an area of its own, as the airport: its rectangle and its ground, src/airport/area.js; rooms stand elsewhere)
-    const R = !ctx.inside && ctx.area?.rect, hAt = (R && ctx.area.heightAt) || ctx.heightAt;
+    if (ctx.inside) return;   // a room catches its own falls (interiors.js), and some stand over far places (the airport's hangar and station)
+    // (in an area of its own, as the airport: its rectangle and its ground, src/airport/area.js)
+    const R = ctx.area?.rect, hAt = (R && ctx.area.heightAt) || ctx.heightAt;
     const cx = R ? clamp(p.x, R[0], R[2]) : clamp(p.x, t.x0 + 20, t.xMax - 20), cz = R ? clamp(p.z, R[1], R[3]) : clamp(p.z, t.z0 + 20, t.zMax - 20);
     if (cx !== p.x || cz !== p.z || p.y < (R ? hAt(cx, cz) : Math.min(hAt(cx, cz), ctx.ground?.visibleAt?.(cx, cz) ?? Infinity)) - 1) {
       p.set(cx, hAt(cx, cz), cz); col.resolve(p, RADIUS, HEIGHT); p.y = col.groundAt(p.x, p.z, p.y + 0.5);
