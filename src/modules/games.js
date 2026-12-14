@@ -97,7 +97,7 @@ export async function init(ctx) {
     if (opts?.party && !again && ctx.party && !ctx.party.starting && !(await ctx.party.ask(opts.party))) return false;
     const cur = ctx.activity;
     if (cur && cur.name !== name && !(opts?.room && cur === ctx.interiors?.visit && ctx.inside.key === opts.room)) {
-      if (!ctx.party?.starting && !(await ui.choose(`Quit ${cur.name}?`, [{ label: `Quit and start ${name}`, value: true }]))) return false;   // a party's round waits for nobody: all that can be left is a visit to another room
+      if (!ctx.party?.starting && !(await ui.choose(`${cur.quit || `Quit ${cur.name}`}?`, [{ label: `Quit and start ${name}`, value: true }]))) return false;   // a party's round waits for nobody: all that can be left is a visit to another room
       try { cur.stop(); } catch (e) { ctx.report('games', e); }
     }
     if (opts?.timed && [...A.buffs.values()].some((b) => b.perk && b.until > ctx.time)) ui.toast('Speed boosts are off during this game.', 2600);
@@ -193,7 +193,7 @@ export async function init(ctx) {
   quit.type = 'button'; quit.className = 'rb-gquit'; quit.textContent = '✕'; quit.hidden = true;
   quit.onclick = () => {
     const cur = act;
-    if (cur) ui.choose(`Quit ${cur.name}?`, [{ label: 'Quit the game', value: true }]).then((ok) => { if (ok && act === cur) cur.stop(); });
+    if (cur) ui.choose(`${cur.quit || `Quit ${cur.name}`}?`, [{ label: cur.quit || 'Quit the game', value: true }]).then((ok) => { if (ok && act === cur) cur.stop(); });
   };
   document.head.appendChild(css);
   document.body.appendChild(quit);
@@ -217,7 +217,7 @@ export async function init(ctx) {
   let t2 = 0;
   function update(dt) {
     const play = live(), hide = !(ctx.state === 'play' && act && (ctx.isTouch || input.state.touch));
-    if (quit.hidden !== hide) { quit.hidden = hide; if (act) quit.setAttribute('aria-label', `Quit ${act.name}`); }
+    if (quit.hidden !== hide) { quit.hidden = hide; if (act) quit.setAttribute('aria-label', act.quit || `Quit ${act.name}`); }
     if (play && cd) countTick(dt);
     if (play && act?.maxSpeed && A.mode !== 'walk') capSpeed(act.maxSpeed, dt);
     prev.x = A.pos.x; prev.z = A.pos.z;

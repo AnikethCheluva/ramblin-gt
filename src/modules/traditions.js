@@ -1273,8 +1273,10 @@ export async function init(ctx) {
     A.yaw = wrap(A.yaw + yawRate * dt);
     p.x += fx * K.v * dt; p.z += fz * K.v * dt;
     if (col.resolve(p, 0.5, 1.2)) { if (Math.abs(K.v) > 2.5) sfx.bump(); K.v *= Math.abs(K.v) > 2.5 ? 0.45 : 0.9; }
+    const R = ctx.area?.rect;   // (the airport's fence)
+    if (R && (p.x < R[0] || p.x > R[2] || p.z < R[1] || p.z > R[3])) { p.x = clamp(p.x, R[0], R[2]); p.z = clamp(p.z, R[1], R[3]); K.v = 0; }
     p.y = col.groundAt(p.x, p.z, p.y, 0.5);
-    if (!Number.isFinite(p.x + p.y + p.z)) { teleport(GRID.x, GRID.z, GRID.yaw); K.v = 0; }
+    if (!Number.isFinite(p.x + p.y + p.z)) { const h = ctx.area?.home || GRID; teleport(h.x, h.z, h.yaw); K.v = 0; }
     A.vel.set(fx * K.v, 0, fz * K.v); A.grounded = true;
     K.crank = (K.crank + (K.v / R_F) * dt) % (TAU * 64); K.spinR = (K.spinR + (K.v / R_R) * dt) % (TAU * 64);
     // the look: lean out in turns, pedal wobble, a spill that rolls over and back
@@ -1501,7 +1503,7 @@ export async function init(ctx) {
   G.party({ id: 'stealT', title: 'Steal the T', unit: 's', lowerIsBetter: true, live: true, start: ({ seed, late }) => teamStart(seed, late) });   // together: one T, one world
   I.add({ id: 'trad:cake', pos: CAKE_E, r: 6, beam: BEAM.game, get label() { return `Cake Race · ${G.targets('cake')}`; }, when: () => walking() && !cake.on && !mini.on, use: () => startCakeRace() });
   I.add({ id: 'trad:mini', pos: CHECKIN, r: 3.4, beam: BEAM.game, get label() { return `Mini 500 · ${G.targets('mini')}`; }, when: () => (walking() || A.mode === 'trike') && !mini.on && !cake.on, use: () => startMini500() });
-  I.add({ id: 'trad:trike', pos: trike.group.position, r: 2.4, label: 'Ride the trike', when: () => walking() && !ctx.activity && trike.group.position.distanceTo(CHECKIN) > 4, use: mount });
+  I.add({ id: 'trad:trike', pos: trike.group.position, r: 2.4, label: 'Ride the trike', when: () => walking() && (!ctx.activity || ctx.activity.allow?.includes('trike')) && trike.group.position.distanceTo(CHECKIN) > 4, use: mount });
   I.add({ id: 'trad:pit', pos: PIT, r: 6, label: 'Hold to reverse the front wheel', when: () => mini.on && !mini.pitted && A.mode === 'trike' && G.counting <= 0, use: () => {} });
   const OFF = { x: 0, y: undefined, z: 0 };
   const offPos = () => { OFF.x = A.pos.x + 30; OFF.z = A.pos.z; return OFF; };

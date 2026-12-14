@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { CARDS, HANDS, KEYMAP } from '../src/core/input.js';
-import { capOf, CONTROLS, controlsNow, GAMES, keysOf } from '../src/ui/controls.js';
+import { capOf, CONTROLS, controlsNow, GAMES, keysOf, noHome } from '../src/ui/controls.js';
 
 const now = (mode, more) => controlsNow({ avatar: { mode }, ...more });
 const caps = (mode) => CONTROLS[mode][1].map((r) => capOf(r, '1'));
@@ -58,6 +58,10 @@ test('the rows follow what you do', () => {
   assert.equal(now('wreck', { activity: { name: 'Wreck Parade' } }), 'parade');
   assert.equal(now('veh:baja', { activity: { name: 'Baja course' } }), 'course');
   assert.equal(now('veh:solar'), 'drive');
+  assert.equal(now('wreck', { activity: { controls: noHome } }), 'away');   // at the airport R takes no car home
+  assert.equal(now('veh:gtpd', { activity: { controls: noHome } }), 'away');
+  assert.equal(now('rocket-bike', { activity: { controls: noHome } }), 'bike');
+  assert.ok(!caps('away').includes('R') && caps('drive').includes('R'));
   assert.equal(now('veh:skyview'), 'transit');
   assert.equal(now('rocket:vespula', { rockets: { state: () => ({ phase: 'fly' }) } }), 'flight');
   assert.equal(now('rocket:vespula', { rockets: { state: () => ({ phase: 'fly', agl: 900 }) } }), 'high');

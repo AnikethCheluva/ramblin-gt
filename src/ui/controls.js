@@ -11,6 +11,7 @@ const LOOK = ['Mouse', 'look', 'Look'], MOVE = [WASD, 'move', 'Move'], RUN = [['
 const DRIVE = [WASD, 'drive', 'Drive'], FAST = [['sprint'], 'fast', 'Fast'], DRIFT = [['jump'], 'drift', 'Drift'], PEDAL = [WASD, 'pedal', 'Pedal and steer'], OFF = [['interact'], 'get off', 'Get off'];
 const CHAT = [['chat'], 'chat', 'Chat'], MAP = [['map'], 'map', 'Campus map'], GARAGE = [['inventory'], 'garage', 'Garage: all your vehicles'], PAUSE = [['menu'], 'pause', 'Pause. Also to quit a minigame'];
 const BACK = [['reset'], 'back on course', 'Autocross, Baja, Parade: back on course'];
+const CAR = [DRIVE, FAST, [['interact'], 'get out', 'Get out'], CHAT, DRIFT, [['horn'], 'horn', 'Horn']];
 // The team sports: the right hand's keys on the line (HANDS, CARDS), the old ones beside them on the sheet
 const hand = (...a) => a.flatMap((x) => Object.keys(HANDS).filter((c) => HANDS[c] === x)), THROW = ['slot1', 'slot2', 'slot3'];
 
@@ -24,7 +25,8 @@ export const CONTROLS = {
   buzz: ['Buzz', [[WASD, 'fly', 'Fly'], [['jump'], 'up', 'Up'], [['down'], 'down', 'Down'], FAST, CHAT, [SLOT, 'walk', 'Land and walk'], [['fire'], 'sting', 'Sting'], [['ability'], 'swarm', 'Swarm']]],
   bike: ['Rocket bike', [[WASD, 'ride', 'Ride'], [['sprint'], 'boost', 'Rocket boost'], [SLOT, 'get off', 'Get off'], CHAT, MAP]],
   trike: ['Trike', [PEDAL, [['sprint'], 'stand up', 'Stand up, for speed'], OFF, CHAT, [['horn'], 'bell', 'Bell'], MAP]],
-  drive: ['Cars', [DRIVE, FAST, [['interact'], 'get out', 'Get out'], CHAT, DRIFT, [['horn'], 'horn', 'Horn'], [['reset'], 'home', 'Back to its garage'], MAP]],
+  drive: ['Cars', [...CAR, [['reset'], 'home', 'Back to its garage'], MAP]],
+  away: ['', [...CAR, MAP]],   // at the airport (src/airport/area.js): R takes no car home from there
   ride: ['Passenger', [LOOK, [['interact'], 'get out', 'Get in at another player\'s Wreck, LYRIQ, solar car or Conquest, and out again'], CHAT, MAP]],
   transit: ['', [LOOK, OFF, CHAT, MAP]],
   pad: ['YJSP rockets', [[['jump'], 'launch', 'Launch: burns the engine'], [['left', 'right'], 'turn', 'Turn'], [['interact'], 'get out', 'Get out, on the ground'], CHAT, MAP]],
@@ -60,6 +62,8 @@ export const GAMES = {
 };
 const MODES = { walk: 'walk', buzz: 'buzz', 'rocket-bike': 'bike', trike: 'trike', wreck: 'drive', ride: 'ride', stinger: 'transit', streetcar: 'transit', 'veh:skyview': 'transit' };
 const PHASES = { pad: 'pad', fly: 'flight', chute: 'chute' };   // rockets.js
+// An activity's controls(mode) where R takes no car home (src/airport/area.js): the car rows without it, else those of the mode.
+export const noHome = (mode) => ((MODES[mode] || (mode.startsWith('veh:') ? 'drive' : '')) === 'drive' ? 'away' : '');
 
 export function controlsNow({ avatar: { mode }, activity, inside, marta, rockets, planes }) {   // -> a key of CONTROLS, '' for none
   const own = activity?.controls?.(mode);   // a game with rows of its own (paint.js adds them to CONTROLS)

@@ -6,17 +6,26 @@
 //   fade when you walk out at the Airport door. Builds in 5 ms slices (build.js), then A2's traffic (./traffic.js) inside the load.
 // - arrive(ctx, campusMask): ctx.area = { key: 'airport', rect, heightAt, mask, campus }, the ground hook (terrain.away), the camera
 //   on layer 6 (rooms keep theirs; interiors.js gives the area's mask back at their exit), the campus' still meshes on the shelf,
-//   the activity 'exploring the airport' (walk and the rocket bike; MARTA and the flying club hangar let in), the marker to the hangar,
-//   the minimap's airport. Emits 'airport:in'.
+//   the activity 'exploring the airport' (its refusals say WHY, its Quit row says quit; every vehicle of the hotbar and the garage; MARTA and the flying club hangar let in), the
+//   marker to the hangar, the minimap's airport. Emits 'airport:in'. ctx.area's x0, z0, xMax, zMax are the box the vehicles keep
+//   inside, as they keep inside the campus map (20 m in for cars: the fence itself, 30 m for aircraft, Buzz and rockets: 10 m in).
+// - While here the vehicles' meshes in the rectangle are drawn on its layer, each frame (movers below): a car summoned, an aircraft
+//   picked, the effects they add later. One parked on the campus stays off it.
 // - leave(ctx): on 'marta:toward' to another stop, a 'marta:shift' or a 'teleport' that ends outside the rectangle: everything back,
 //   'airport:out', then geometry, materials, textures, colliders and the traffic are freed. The picture holds (ctx.holding) until
 //   the campus is on the graphics card again.
 // Debug: rb.airport() (interiors.js) loads and puts you outside the station door; rb.air() says where it stands.
 import { DOORS } from '../marta/doors.js';
 import { buildAirport, LAYER, RECT } from './build.js';
+import { FLEET } from '../planes/fleet.js';
+import { noHome } from '../ui/controls.js';
 
 const inRect = (x, z) => x >= RECT[0] && x <= RECT[2] && z >= RECT[1] && z <= RECT[3];
 let S = null, wired = false, campusPack = null;
+// The vehicles' own groups (ctx.layers; the trike by name): their meshes in the rectangle go on its layer, the others off it. A mesh
+// that three does not cull (placed in its shader, as the garage's cars) is always on: it hides itself away from the camera.
+const MOVERS = ['wreck', 'buzz', 'rockets', 'planes', 'planes:chute', 'team_vehicles', 'patrol_cars'];
+const follow = (o) => { if (o.isMesh) { const m = o.matrixWorld.elements; if (!o.frustumCulled || inRect(m[12], m[14])) o.layers.enable(LAYER); else o.layers.disable(LAYER); } };
 
 export function load(ctx, { away = false } = {}) {
   wire(ctx);
@@ -86,22 +95,34 @@ export function arrive(ctx, campus = ctx.camera.layers.mask) {
   if (s?.state !== 'ready') throw new Error('airport: not ready');
   s.state = 'in';
   s.campus = campus;
-  ctx.area = { key: 'airport', rect: RECT, heightAt: s.heightAt, mask: 1 << LAYER, campus };
+  ctx.area = { key: 'airport', rect: RECT, heightAt: s.heightAt, mask: 1 << LAYER, campus, x0: RECT[0] - 20, z0: RECT[1] - 20, xMax: RECT[2] + 20, zMax: RECT[3] + 20,
+    home: { x: -4547, z: 14811, yaw: 3 * Math.PI / 2 } };   // home: before the station door (visit()), where a vehicle with broken numbers goes
   ctx.terrain.away = s.heightAt;
   if (!ctx.inside) ctx.camera.layers.mask = 1 << LAYER;
   for (const o of [...['sky', 'beams', 'rocket-bike'].map((n) => ctx.scene.getObjectByName(n)), ctx.layers.get('characters')]) o?.traverse((c) => c.layers.enable(LAYER));
   ctx.avatar.object?.traverse((o) => o.layers.enable(LAYER));
   s.root.visible = true;
   if (pack(ctx) && !s.packed) { ctx.shelf.want(campusPack, false); s.packed = true; }
-  s.act = { name: 'exploring the airport', allow: ['walk', 'rocket-bike'], enters: (k) => k === 'marta' || k === 'flying_club', stop: () => toFivePoints(ctx) };
+  const name = 'exploring the airport', trike = ctx.scene.getObjectByName('traditions:trike')?.parent;
+  const all = [...ctx.avatar.modes.keys(), ...FLEET.map((p) => `plane:${p.id}`)];
+  s.act = { name, why: WHY, quit: "Leave the airport (MARTA to Five Points)", get allow() { return ctx.inside ? ['walk'] : all; } /* in its rooms on foot, as in a campus room */, enters: (k) => k === 'marta' || k === 'flying_club', stop: () => toFivePoints(ctx),
+    reset: () => ctx.ui.toast(WHY), controls: noHome };   // (R in a car: not back to its garage on the campus)
   ctx.activity = s.act;
   club(ctx);
   s.overlay0 = ctx.mapOverlay;
   ctx.mapOverlay = s.overlay;
-  s.upd = { name: 'airport', fn: (dt) => { if (!ctx.inside) s.traffic?.update(dt); } };
+  s.upd = { name: 'airport', fn: (dt) => {
+    if (ctx.inside) return;
+    s.traffic?.update(dt);
+    for (const n of MOVERS) ctx.layers.get(n)?.traverse(follow);   // (the aircraft's: a later chunk, there once one is picked)
+    trike?.traverse(follow);
+  } };
   ctx.host?.updaters.push(s.upd);
   ctx.emit('airport:in');
 }
+
+// What a refused key or pick says here (the activity's name is not shown at the airport): MARTA is the only way out.
+const WHY = "You're at the airport. Take MARTA from Airport station to go anywhere else.";
 
 // The marker to the hangar while some of the club's five aircraft are still to be had there (save `planes`, src/interiors/flying_club.js).
 function club(ctx) {
@@ -148,6 +169,7 @@ function free(ctx, s) {
 
 // Quitting the visit: out at Five Points (the way you came), which leaves the airport by the teleport.
 function toFivePoints(ctx) {
+  if (ctx.avatar.mode !== 'walk') ctx.avatar.setMode('walk');   // out of the vehicle first, as at a room's door
   const d = (ctx.anchors.martaDoors || DOORS).find((e) => e.stop === 'five_points'), A = ctx.avatar;
   const x = d.x + Math.sin(d.yaw) * 2.7, z = d.z - Math.cos(d.yaw) * 2.7;
   A.pos.set(x, ctx.collide.groundAt(x, z, (d.pos?.y ?? ctx.heightAt(x, z)) + 0.6), z); A.vel.set(0, 0, 0);

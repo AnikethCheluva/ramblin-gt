@@ -285,12 +285,13 @@ export async function build(ctx) {
   }
 
   // ------------------------------------------------ per frame
-  // Remote players: drawn with you when they are in your room, hidden while they are in a room you are not in.
+  // Remote players: drawn with you when they are in your room, hidden while they are in a room you are not in. The cars they
+  // left standing (multiplayer.js) too: on the airport's layer there.
   function peers() {
     const ch = ctx.scene.children, cur = S.cur;
     for (let i = 0; i < ch.length; i++) {
       const o = ch[i];
-      if (o.name !== 'remote-player') continue;
+      if (o.name !== 'remote-player' && o.name !== 'left-behind') continue;
       const y = o.position.y, mine = cur && y > cur.origin.y + cur.y0 - 5 && y < cur.origin.y + cur.y1 + 5 && (!cur.extra.sees || cur.extra.sees(o));
       const mask = mine ? 1 << LAYER : y > ALT - 500 ? 0 : inAir(o.position.x, o.position.z) ? 1 << AIR_LAYER : 1;
       if (o.layers.mask !== mask) o.traverse((c) => { c.layers.mask = mask; });

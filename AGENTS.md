@@ -364,9 +364,13 @@ Shared named things. The owner sets them; readers must cope with them missing.
   13 km south, reached only by MARTA (Red and Gold end at the stop `airport`, the last of `STOPS`). The MARTA room emits
   `marta:toward { stop, from }` when the train you ride sets off on a run; toward `airport` the area starts to load
   (`area.js`: `assets/airport/airport.bin.gz` by `tools/airport.py`, built in 5 ms slices), and the Airport exit waits behind the
-  fade until it stands. There `ctx.area` = `{ key: 'airport', rect, heightAt, mask, campus }` (else `null`), the camera draws
+  fade until it stands. There `ctx.area` = `{ key: 'airport', rect, heightAt, mask, campus, x0, z0, xMax, zMax, home }` (else `null`; the box fields
+  are the fence, read by every vehicle's clamp as `ctx.area || ctx.terrain`; `home` {x, z, yaw}, before the station door, is where a
+  car or the trike with broken numbers goes instead of its campus home), the camera draws
   layer 6 (rooms stay on 5), `ctx.terrain.away` answers the ground off the campus grid, the campus' still meshes go on the shelf,
-  and the activity is "exploring the airport" (walk and rocket bike; MARTA and the hangar let in). Events `airport:in` and
+  and the activity is "exploring the airport": every hotbar and garage vehicle and the owned planes work outdoors (its rooms: on foot, as on campus; moving meshes get
+  layer 6 inside the rect, `area.js` MOVERS), R and map travel refuse, MARTA and the hangar let in, and quitting from a vehicle
+  gets out first. Events `airport:in` and
   `airport:out`. Riding away from the Airport, or a teleport out of the rectangle, gives the campus back and frees it all.
   Airliners (`traffic.js`, `sim.js`, `airliners.js`, taxi graph `assets/airport/paths.json.gz` by `tools/airport_paths.py`): live
   from our server's `GET /flights` while it has them, else a simulated day. Airport yaws are compass yaws as everywhere.
@@ -378,7 +382,8 @@ Shared named things. The owner sets them; readers must cope with them missing.
 - The flying club (`src/planes/`): `fleet.js` (boot, data) lists the five aircraft; the hangar room `flying_club`
   (`src/interiors/flying_club.js`, door on Ramp 20 at the airport) unlocks one with Q: save `planes` = `{ got: [ids] }`, event
   `planes:collect { id }`. `plane.js` (later chunk) sets `ctx.planes = { list, got, pick, getOut, makeVisual, state }`; modes
-  `plane:<id>`, sent as `veh:gtfc_<id>`. Owned planes join the hotbar (group "Flying club"); they stay over the terrain box.
+  `plane:<id>`, sent as `veh:gtfc_<id>`. Owned planes join the hotbar (group "Flying club"); they stay over the terrain box, or
+  the airport rect when there.
 - Chat and names pass `server/moderation.js`. Keep it mild: strong swearing becomes stars, slurs are refused.
 - Save keys in use: look, hour, graphics, graphicsFails, quality (the preset for the next run only, after the graphics were lost), settings, hotbar, pin, log, pos, guide, hints, games, dining, traditions, rockets,
   teamVehicles, welcome, news, planes.

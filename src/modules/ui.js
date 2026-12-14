@@ -492,12 +492,13 @@ export async function init(ctx) {
   function resetHold(dt) {   // per frame in play; vehicles and the trike keep their own tap reset
     if (!input.held('reset') || !canTravel()) { if (holdR > 0) showPrompt(); holdR = 0; return; }
     if (holdR < 0) return;
-    if (!holdR && (!ctx.activity || ctx.inside)) showPrompt('Hold · return to Tech Green', 'R', true);
+    const stay = ctx.activity && (!ctx.inside || ctx.area);   // a game, or the airport (its rooms too): quit it first
+    if (!holdR && !stay) showPrompt('Hold · return to Tech Green', 'R', true);
     holdR += dt;
     if (holdR < 0.8) return;
     holdR = -1;
     showPrompt();
-    if (ctx.activity && !ctx.inside) ctx.ui.toast(`Quit ${ctx.activity.name} from the pause menu first`); else toGreen();
+    if (stay) ctx.ui.toast(ctx.activity.why || `Quit ${ctx.activity.name} from the pause menu first`); else toGreen();
   }
   let spot = null;   // the last place to stand outdoors: indoors this is the door you came through
   function noteSpot() {
@@ -722,7 +723,7 @@ export async function init(ctx) {
     if (ctx.state !== 'play') return;
     const current = ctx.avatar.mode;
     if (target === current) return;
-    if (ctx.activity && !ctx.activity.allow?.includes(target)) { ctx.ui.toast(ctx.inside ? 'Step outside first' : `Finish ${ctx.activity.name} first`); return; }
+    if (ctx.activity && !ctx.activity.allow?.includes(target)) { ctx.ui.toast(ctx.inside ? 'Step outside first' : ctx.activity.why || `Finish ${ctx.activity.name} first`); return; }
     const A = ctx.avatar, wreck = ctx.wreck, trad = ctx.traditions;
     if (target === 'walk') {   // a car pulls over first, Buzz lands first, a rocket wants the ground
       if (current === 'buzz') input.press('transform');
@@ -1692,7 +1693,7 @@ export async function init(ctx) {
     places.query(P.x, P.z);
     const [best, l1, l2] = placeLines();
     setText(pw.a, `${best && best.letters ? `${best.letters} ` : ''}${l1}${l2 ? ` · ${l2}` : ''}`);
-    if (ctx.activity) setText(row('stop').querySelector('.rb-mi-t'), ctx.inside && ctx.activity === ctx.interiors?.visit ? `Leave ${ctx.inside.name}` : `Quit ${ctx.activity.name}`);   // a train takes you to the next station while you pause
+    if (ctx.activity) setText(row('stop').querySelector('.rb-mi-t'), ctx.inside && ctx.activity === ctx.interiors?.visit ? `Leave ${ctx.inside.name}` : ctx.activity.quit || `Quit ${ctx.activity.name}`);   // a train takes you to the next station while you pause
     setText(pw.b, `${clockStr()} EDT · ${DATE} · ${coordStr(P.x, P.z)}`);
   }
 
@@ -1816,7 +1817,7 @@ export async function init(ctx) {
     setText(card.querySelector('.rb-map-d'), `${fmtDist(Math.hypot(g.x - P.x, g.z - P.z))} from you`);
     setText(cardPin, pinIsAt(q) ? 'Clear waypoint' : 'Set waypoint');
     cardGo.hidden = !ARRIVE[q.lm];
-    const no = cardGo.hidden ? '' : ctx.activity && !ctx.inside ? `Finish ${ctx.activity.name} first` : ctx.inside ? 'Step outside first' : A.mode !== 'walk' && A.mode !== 'rocket-bike' ? 'Land or get out first'
+    const no = cardGo.hidden ? '' : ctx.activity && !ctx.inside ? ctx.activity.why || `Finish ${ctx.activity.name} first` : ctx.inside ? 'Step outside first' : A.mode !== 'walk' && A.mode !== 'rocket-bike' ? 'Land or get out first'
       : !OPEN.includes(q.lm) && !log.seen.includes(q.lm) ? 'Visit once to travel here' : '';
     cardGo.disabled = !!no;
     setText(cardGo, no || 'Travel');
