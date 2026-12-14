@@ -4097,12 +4097,13 @@ export async function init(ctx) {
   // landmarks are built, so a pier or deck reaching over the water (Dockside) leaves its stretch of shore open.
   let waterWalls = 0;
   const waterWall = () => {
+    const streets = drawn.filter((q) => styles.get(q)?.vehicle);
     for (const a of W.areas) {
       if (REG && (!inRect(a.ring[0], a.ring[1]) || a.id === 'w182470309')) continue;   // (the Fourth Ward Park's pond has its own shore)
       if (a.kind !== 'water' || /swim/.test(a.tag) || /fountain/i.test(a.name) || Math.abs(ringArea(a.ring)) < 150) continue;
       const r = a.ring, n = r.length / 2, sg = ringArea(r) > 0 ? 1 : -1, g = REG ? -1 : regionOf(r[0], r[1]), id = g < 0 ? 'ground:water' : `ground:water:far${g}`;   // (a region takes over the walls inside it)
       const bb = a.ring.reduce((b, v, i) => { const k = i & 1; b[k] = Math.min(b[k], v); b[k + 2] = Math.max(b[k + 2], v); return b; }, [Infinity, Infinity, -Infinity, -Infinity]);
-      const cars = drawn.filter((q) => styles.get(q)?.vehicle && q.pts.some((v, i) => !(i & 1) && v > bb[0] - 60 && v < bb[2] + 60 && q.pts[i + 1] > bb[1] - 60 && q.pts[i + 1] < bb[3] + 60));   // the streets near it
+      const cars = streets.filter((q) => q.pts.some((v, i) => !(i & 1) && v > bb[0] - 60 && v < bb[2] + 60 && q.pts[i + 1] > bb[1] - 60 && q.pts[i + 1] < bb[3] + 60));   // the streets near it
       const ps = [];   // the shore pieces: [x0, z0, x1, z1, nx, nz, o (how far out into the water), top]
       for (let i = 0; i < n; i++) {
         const ax = r[i * 2], az = r[i * 2 + 1], bx = r[((i + 1) % n) * 2], bz = r[((i + 1) % n) * 2 + 1], L = Math.hypot(bx - ax, bz - az);
