@@ -36,7 +36,7 @@ function kit(lin) {
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const unit = (a) => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
   const K = {
-    paint(hex, f = 0) { col = lin(hex); flag = f; return K; },   // f: 1 tail colour, 2 gear (folds away in the air)
+    paint(hex, f = 0) { col = lin(hex); flag = f; return K; },   // f: 1 tail colour, 2 gear (folds away in the air), 3 nacelle
     around(m) { mid = m; return K; },
     tri(a, b, c) {
       let n = unit(cross(sub(b, a), sub(c, a)));
@@ -125,7 +125,7 @@ export function build(cls, lin, far = false) {
   for (const sz of [-1, 1]) {
     const z = sz * ez;
     const ey = rear ? d.c + R * 0.35 : wy(ez) - er * 0.75, ex = rear ? tail + 0.3 * L + el : leX(ez) + el * 0.55;
-    K.paint(WHITE).tube([[ex, ey, er * 0.88, er * 0.88], [ex - el * 0.25, ey, er, er], [ex - el * 0.75, ey, er * 0.88, er * 0.88], [ex - el, ey, er * 0.62, er * 0.62], [ex - el - er * 0.9, ey, er * 0.12, er * 0.12]], 10, null, z);
+    K.paint(WHITE, 3).tube([[ex, ey, er * 0.88, er * 0.88], [ex - el * 0.25, ey, er, er], [ex - el * 0.75, ey, er * 0.88, er * 0.88], [ex - el, ey, er * 0.62, er * 0.62], [ex - el - er * 0.9, ey, er * 0.12, er * 0.12]], 10, null, z);
     K.paint(DARK).tube([[ex - 0.15, ey, er * 0.86, er * 0.86], [ex - 0.35, ey, 0, 0]], 10, null, z);
     K.paint(METAL).around([ex - el * 0.5, rear ? d.c + R * 0.35 : wy(ez) - 0.2, z]);
     if (rear) { const zi = sz * R * 0.7, ym = ey; K.quad([ex - el * 0.2, ym + 0.15, zi], [ex - el * 0.8, ym + 0.15, zi], [ex - el * 0.8, ym + 0.15, z], [ex - el * 0.2, ym + 0.15, z]); K.quad([ex - el * 0.2, ym - 0.15, zi], [ex - el * 0.8, ym - 0.15, zi], [ex - el * 0.8, ym - 0.15, z], [ex - el * 0.2, ym - 0.15, z]); }
@@ -154,20 +154,30 @@ export function build(cls, lin, far = false) {
   return K.geometry();
 }
 
-// The shader: tail colour and the fade from the instance (aInst: rgb, fade; fade < 0 = gear up), windows from aBody.
+// Schemes, all in the tail colour on the white body, none a carrier's (flights.md): 0 tail only, 1 a coloured belly, 2 a
+// cheatline under the windows, 3 coloured nacelles. By a hash of the id, as the tail colour is.
+export const schemeOf = (id) => { let h = 2166136261; for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619); return ((h >>> 0) >> 5) % 4; };
+
+// The shader: tail colour, the fade and a code from the instance (aInst: rgb, then +-(code * 2 + fade), < 0 = gear up; code:
+// the scheme + 4 for a freighter, no cabin windows), windows from aBody.
 const VERT = {
-  vertexPars: 'attribute vec4 aBody; attribute float aFlag; attribute vec4 aInst; varying vec4 vBody; varying vec4 vInst; varying float vFlag;',
-  vertexMain: 'vBody = aBody; vInst = aInst; vFlag = aFlag; if (aFlag > 1.5 && aInst.w < 0.0) transformed = vec3(0.0);',
+  vertexPars: 'attribute vec4 aBody; attribute float aFlag; attribute vec4 aInst; varying vec4 vBody; varying vec4 vInst; varying float vFlag; varying float vFade; varying float vCode;',
+  vertexMain: `vBody = aBody; vInst = aInst; vFlag = aFlag; vCode = floor(abs(aInst.w) * 0.5); vFade = abs(aInst.w) - 2.0 * vCode;
+  if (aFlag > 1.5 && aFlag < 2.5 && aInst.w < 0.0) transformed = vec3(0.0);`,
 };
-const DITHER = 'if (abs(vInst.w) <= fract(52.983 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584))))) discard;';
+const DITHER = 'if (vFade <= fract(52.983 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584))))) discard;';
 const FRAG = {
-  fragmentPars: 'varying vec4 vBody; varying vec4 vInst; varying float vFlag;',
+  fragmentPars: 'varying vec4 vBody; varying vec4 vInst; varying float vFlag; varying float vFade; varying float vCode;',
   fragmentMain: `${DITHER}
+  float scheme = mod(vCode, 4.0);
   if (vFlag > 0.5 && vFlag < 1.5) albedo = vInst.rgb;
+  if (vFlag > 2.5 && scheme > 2.5) albedo = vInst.rgb;
   if (vBody.z > 0.0) {
     float s = vBody.x, v = vBody.y, D = vBody.z;
+    if (scheme > 0.5 && scheme < 1.5 && v < -0.42) albedo = vInst.rgb * 0.85;
+    if (scheme > 1.5 && scheme < 2.5 && v > -0.16 && v < 0.0 && s > 0.5 * D) albedo = vInst.rgb;
     float cockpit = step(0.62 * D, s) * step(s, 0.98 * D) * step(0.28, v) * step(v, 0.6);
-    float w = fwidth(s), row = step(0.06, v) * step(v, 0.24) * step(0.999, vBody.w);
+    float w = fwidth(s), row = step(0.06, v) * step(v, 0.24) * step(0.999, vBody.w) * step(vCode, 3.5);
     float holes = w > 0.25 ? 0.45 : step(fract(s / 0.508), 0.45);
     albedo = mix(albedo, vec3(0.025, 0.03, 0.035), max(cockpit, row * holes));
   }`,
@@ -194,14 +204,14 @@ export function createFleet(ctx, add, { near = 64, far = 360 } = {}) {
   return {
     near: nearM, far: farM, material, depth,
     begin() { counts.fill(0); },
-    // -> false when that level is full. m: the instance's world matrix; fade 0..1; gear down or not
-    put(c, isNear, m, tail, fade, gear) {
+    // -> false when that level is full. m: the instance's world matrix; fade 0..1; gear down or not; code: scheme + 4 freighter
+    put(c, isNear, m, tail, fade, gear, code = 0) {
       const k = c + (isNear ? 0 : 4), mesh = isNear ? nearM[c] : farM[c], i = counts[k];
       if (i >= mesh.instanceMatrix.count) return false;
       m.toArray(mesh.instanceMatrix.array, i * 16);
       col.set(tail);
-      const a = mesh.geometry.attributes.aInst.array;
-      a[i * 4] = col.r; a[i * 4 + 1] = col.g; a[i * 4 + 2] = col.b; a[i * 4 + 3] = gear ? Math.max(fade, 0.002) : -Math.max(fade, 0.002);
+      const a = mesh.geometry.attributes.aInst.array, w = code * 2 + Math.min(Math.max(fade, 0.002), 0.999);
+      a[i * 4] = col.r; a[i * 4 + 1] = col.g; a[i * 4 + 2] = col.b; a[i * 4 + 3] = gear ? w : -w;
       counts[k] = i + 1;
       return true;
     },
@@ -217,5 +227,59 @@ export function createFleet(ctx, add, { near = 64, far = 360 } = {}) {
       for (const m of [...nearM, ...farM]) { ctx.uncastShadow?.(m); m.removeFromParent(); m.geometry.dispose(); m.dispose?.(); }
       material.dispose(); depth.dispose();
     },
+  };
+}
+
+// Aircraft lights at night, one additive Points draw: red and green nav lights at the wing tips and a red beacon on top while
+// it moves (none on a parked one), white strobes every 1.2 s on the runway and in the air, landing lights in the air or above
+// 20 m/s. Sized in pixels; drawn only while uNight > 0. put(m, cls, o, phase) per plane, between begin() and end().
+const LIGHT = [[1, 0.08, 0.06], [0.1, 1, 0.3], [1, 0.12, 0.08], [1, 1, 1], [1, 0.97, 0.9]];   // nav red, nav green, beacon, strobe, landing
+const PX = [4, 4, 5, 7, 11];
+export function createLights(ctx, add, cap = 1600) {
+  const pos = new Float32Array(cap * 3), col = new Float32Array(cap * 3), size = new Float32Array(cap);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('aSize', new THREE.BufferAttribute(size, 1).setUsage(THREE.DynamicDrawUsage));
+  const material = new THREE.ShaderMaterial({
+    uniforms: { uNight: ctx.U.uNight, uPx: { value: 1 } },
+    vertexShader: `attribute float aSize; attribute vec3 color; varying vec3 vC; uniform float uPx;
+      void main() { vC = color; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
+        gl_PointSize = aSize * uPx * clamp(900.0 / -mv.z, 0.6, 1.8); }`,
+    fragmentShader: `varying vec3 vC; uniform float uNight;
+      void main() { float a = 1.0 - smoothstep(0.15, 0.5, length(gl_PointCoord - 0.5)); gl_FragColor = vec4(vC * a * min(1.0, uNight * 2.0), 1.0); }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const pts = new THREE.Points(g, material);
+  pts.frustumCulled = false; pts.visible = false; pts.name = 'airliners-lights';
+  add(pts);
+  // per class, plane-local points: wing tips (left, right), the beacon, the landing lights (left, right)
+  const at = DIMS.map((d) => {
+    const R = d.D / 2, half = d.S / 2, rootX = d.L / 2 - d.wing[4] * d.L, tipX = rootX - 0.25 * d.wing[0] - Math.tan(d.wing[2] * deg) * (half - R) - 0.5;
+    const wy = d.c - 0.3 * d.D + Math.tan(d.wing[3] * deg) * (half - R);
+    return [[tipX, wy, -half], [tipX, wy, half], [0, d.c + R + 0.2, 0], [rootX + 0.3, d.c - 0.3 * d.D, -R - 1.2], [rootX + 0.3, d.c - 0.3 * d.D, R + 1.2]];
+  });
+  const v = new THREE.Vector3();
+  let n = 0;
+  const one = (m, p, k) => { if (n >= cap) return; v.set(p[0], p[1], p[2]).applyMatrix4(m); v.toArray(pos, n * 3); col.set(LIGHT[k], n * 3); size[n] = PX[k]; n++; };
+  return {
+    points: pts,
+    get on() { return ctx.U.uNight.value > 0; },
+    begin() { n = 0; },
+    put(m, cls, o, phase) {
+      if (o.stand >= 0) return;
+      const P = at[cls], t = Date.now() / 1000 + phase;
+      one(m, P[0], 0); one(m, P[1], 1);
+      if (t % 1.0 < 0.15) one(m, P[2], 2);
+      if ((o.air || o.v > 15) && t % 1.2 < 0.08) { one(m, P[0], 3); one(m, P[1], 3); }
+      if (o.air || o.v > 20) { one(m, P[3], 4); one(m, P[4], 4); }
+    },
+    end() {
+      pts.visible = n > 0 && ctx.U.uNight.value > 0;
+      material.uniforms.uPx.value = ctx.renderer?.getPixelRatio?.() || 1;
+      g.setDrawRange(0, n);
+      for (const k of ['position', 'color', 'aSize']) { const a = g.attributes[k]; a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
+    },
+    dispose() { pts.removeFromParent(); g.dispose(); material.dispose(); },
   };
 }
