@@ -603,14 +603,17 @@ bool chOn(float code, vec4 s0, float s4) {
 
     // never lost: out of the world, under the terrain or broken numbers go back to solid ground
     if (!Number.isFinite(p.x + p.y + p.z)) { toSpawn(); return; }
-    const cx = clamp(p.x, t.x0 + 20, t.xMax - 20), cz = clamp(p.z, t.z0 + 20, t.zMax - 20);
-    if (cx !== p.x || cz !== p.z || p.y < Math.min(ctx.heightAt(cx, cz), ctx.ground?.visibleAt?.(cx, cz) ?? Infinity) - 1) {
-      p.set(cx, ctx.heightAt(cx, cz), cz); col.resolve(p, RADIUS, HEIGHT); p.y = col.groundAt(p.x, p.z, p.y + 0.5);
+    // (outdoors in an area of its own, as the airport: its rectangle and its ground, src/airport/area.js; rooms stand elsewhere)
+    const R = !ctx.inside && ctx.area?.rect, hAt = (R && ctx.area.heightAt) || ctx.heightAt;
+    const cx = R ? clamp(p.x, R[0], R[2]) : clamp(p.x, t.x0 + 20, t.xMax - 20), cz = R ? clamp(p.z, R[1], R[3]) : clamp(p.z, t.z0 + 20, t.zMax - 20);
+    if (cx !== p.x || cz !== p.z || p.y < (R ? hAt(cx, cz) : Math.min(hAt(cx, cz), ctx.ground?.visibleAt?.(cx, cz) ?? Infinity)) - 1) {
+      p.set(cx, hAt(cx, cz), cz); col.resolve(p, RADIUS, HEIGHT); p.y = col.groundAt(p.x, p.z, p.y + 0.5);
       v.set(0, 0, 0); A.grounded = true;
     }
   }
   // Rocket bike, based on the student-built bike's rear equipment rack and engine.
   const bike = new THREE.Group();
+  bike.name = 'rocket-bike';
   const bikeMat = ctx.look.litMaterial({ vertexColors: true });
   const parts = [];
   function bikePart(geometry, color) {
@@ -686,6 +689,8 @@ bool chOn(float code, vec4 s0, float s4) {
       A.yaw = wrap(A.yaw + m.x * bikeSpeed * dt * 0.15 / (1 + Math.abs(bikeSpeed) * 0.08));
       const fx = Math.sin(A.yaw), fz = -Math.cos(A.yaw);
       A.pos.x += fx * bikeSpeed * dt; A.pos.z += fz * bikeSpeed * dt;
+      const R = ctx.area?.rect;   // (the airport's fence)
+      if (R) { A.pos.x = clamp(A.pos.x, R[0], R[2]); A.pos.z = clamp(A.pos.z, R[1], R[3]); }
       // step 0.5: deck and plaza lips are ridden up (groundAt below), not walls; trunks and street furniture block
       if (col.resolve(A.pos, 0.45, 1.5, 0.5)) bikeSpeed *= 0.4;
       const obs = ctx.wreck?.pushOut ? ctx.wreck : ctx.trees;

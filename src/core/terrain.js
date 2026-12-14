@@ -8,7 +8,9 @@ export function makeTerrain(meta, H) {
   const xMax = x0 + (nx - 1) * dx;
   const zMax = z0 + (nz - 1) * dx;
 
+  // away: null, or the height of a place off the grid that is being visited (src/airport/area.js); the grid itself never changes.
   function heightAt(x, z) {
+    if (T.away && (x < x0 || x > xMax || z < z0 || z > zMax)) return T.away(x, z);
     let fx = (x - x0) / dx, fz = (z - z0) / dx;
     fx = fx < 0 ? 0 : fx > nx - 1.0001 ? nx - 1.0001 : fx;
     fz = fz < 0 ? 0 : fz > nz - 1.0001 ? nz - 1.0001 : fz;
@@ -91,5 +93,6 @@ export function makeTerrain(meta, H) {
     return g;
   }
 
-  return { x0, z0, dx, nx, nz, xMax, zMax, H, heightAt, normalAt, ringStats, gridGeometry };
+  const T = { x0, z0, dx, nx, nz, xMax, zMax, H, heightAt, normalAt, ringStats, gridGeometry, away: null };
+  return T;
 }
