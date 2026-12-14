@@ -503,13 +503,15 @@ async function main() {
     if (camera.near !== near && camera.near <= 1.2) { camera.near = near; camera.updateProjectionMatrix(); }
     camera.updateMatrixWorld();
     sky.position.copy(camera.position);
-    scene.updateMatrixWorld();
     // The look (sky colours, sun) only changes with the hour: recompute it when the hour has moved enough, else keep
     // the uniforms unchanged so three skips re-uploading them. Jumps (rb.hour, multiplayer sync, the 24 h wrap) recompute at once.
     if (Math.abs(c.hour - lookHour) > 0.002) { updateLook(c.hour, camera, ctx.time); lookHour = c.hour; }
     else { U.uCamPos.value.copy(camera.position); U.uTime.value = ctx.time; }
     if (ctx.state === 'play' || ctx.state === 'pause') focus.copy(ctx.avatar.pos);
     else { camera.getWorldDirection(fwd); focus.copy(camera.position).addScaledVector(fwd, 120); focus.y = t.heightAt(focus.x, focus.z); }
+    // Nothing shows behind the full map; under the pause menu one frame in four will do, unless others play along.
+    if (ctx.ui.covered || (ctx.state === 'pause' && ctx.frame % 4 && !ctx.games?.live && !ctx.multiplayer?.players.length)) { input.endFrame(); return; }
+    scene.updateMatrixWorld();
     if (!dead.has('shadow')) { try { shadow.update(focus, camera); } catch (e) { fault('shadow', e); } }
     skipSmall();
     cells?.look(camera, ctx.quality.trees === 'simple' ? 350 : Infinity, ctx.lowEye);
