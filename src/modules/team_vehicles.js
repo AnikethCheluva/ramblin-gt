@@ -725,6 +725,9 @@ export async function init(ctx) {
     S.uni.uS.value[S.i].y = S.air ? -0.05 * (d.h.off ? 2 : 1) : 0;
     return (gw[0] + gw[1] + gw[2] + gw[3]) / 4;
   }
+  // A car left in another place than the one you are in (the airport, or the campus from there) stops where it is: the ground
+  // and the fence here are not its own.
+  const away = (S) => { const t = ctx.area || ctx.terrain; return S.x < t.x0 || S.x > t.xMax || S.z < t.z0 || S.z > t.zMax; };
   function collider(S) {
     const id = `tv:${S.d.key}`, d = S.d, o = (d.len[0] - d.len[1]) / 2;
     collide.remove(id);
@@ -1110,7 +1113,7 @@ export async function init(ctx) {
         // the kart's gag: left alone near you, it drives itself a little loop
         if (S.H.auto && got.has(S.d.key)) {
           const dp = Math.hypot(A.pos.x - S.x, A.pos.z - S.z);
-          if (S.autoOn > 0) {
+          if (S.autoOn > 0 && !away(S)) {
             S.autoOn -= dt;
             sim(S, dt, false, S.autoOn > 0.6 ? 0.3 : 0, 1);
             if (S.autoOn <= 0) { S.settle = 1; S.autoT = 15; }
@@ -1119,8 +1122,7 @@ export async function init(ctx) {
           if (dp > 4 && dp < 25 && A.mode === 'walk' && !S.settle && (S.autoT -= dt) <= 0) { S.autoOn = 6.5; collide.remove(`tv:${S.d.key}`); continue; }
         }
         if (S.settle > 0 || Math.abs(S.vf) > 0.05) {
-          sim(S, dt, false);
-          S.settle -= dt;
+          if (away(S)) S.settle = S.autoOn = S.vx = S.vz = S.vf = 0; else { sim(S, dt, false); S.settle -= dt; }
           if (S.settle <= 0 && Math.abs(S.vf) <= 0.05) { S.settle = 0; collider(S); }
         }
       }

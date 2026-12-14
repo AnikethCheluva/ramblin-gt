@@ -1070,8 +1070,8 @@ export async function init(ctx) {
       if (ctx.state !== 'play') { if ((S.audioT -= dt) <= 0) { S.audioT = 1 / 15; engineTick(); } return; }
       if (!S.occupied) {
         if (S.settle > 0 || Math.abs(S.vf) > 0.05) {
-          sim(dt, false);
-          S.settle -= dt;
+          const t = ctx.area || ctx.terrain;   // left in another place than the one you are in (the airport, or the campus from there): it stops there
+          if (S.x < t.x0 || S.x > t.xMax || S.z < t.z0 || S.z > t.zMax) S.settle = S.vx = S.vz = S.vf = 0; else { sim(dt, false); S.settle -= dt; }
           if (S.settle <= 0 && Math.abs(S.vf) <= 0.05) { S.settle = 0; collider(); }
         }
         // a waypoint once it stands, but not while it is right there on screen (10 / 12 m, so it does not flicker)
