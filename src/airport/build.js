@@ -9,10 +9,13 @@
 // - buildings: every outline extruded (its kind picks the facade in the shader: glazing bands, curtain walls, open deck floors,
 //   ribbed metal, the diagrid of the curb canopies' vaults), the hubs' clerestories, the tower, jet bridges, the MARTA viaduct and station front, the
 //   SkyTrain guideway, the flying club hangar. No names or signs anywhere.
-// The whole airport is one merged mesh per kind of surface, so the far picture is the near one: about 0.2 M triangles in 3 calls.
+// - scenery.js: the woods and towns round the fence (a land canvas the ground shader reads), trees, the buildings outside as boxes,
+//   the downtown skyline; three instanced meshes.
+// The whole airport is one merged mesh per kind of surface, so the far picture is the near one: about 0.35 M triangles in 6 calls.
 import * as THREE from 'three';
 import { makeTerrain } from '../core/terrain.js';
 import { CAR_TYPES, nearCar, pickCarType } from '../core/cars.js';
+import { land as sceneryLand, build as buildScenery } from './scenery.js';
 
 export const LAYER = 6, RECT = [-5000, 12950, -500, 17450];
 const GLYPHS = '0123456789LR';
@@ -83,10 +86,12 @@ export async function buildAirport(ctx, D, due, rest) {
   [...GLYPHS].forEach((ch, i) => { const w = gg.measureText(ch).width; gg.save(); gg.translate(GW * (i + 0.5), GH * 0.985); gg.scale((GW * 0.9) / w, 1); gg.fillText(ch, 0, 0); gg.restore(); });
   const glyph = new THREE.CanvasTexture(gc);
   textures.push(glyph);
+  const LD = sceneryLand(ctx, D.scenery);   // woods, towns and main roads round the fence
+  textures.push(LD.tex);
 
   // ---------------------------------------------------------------- ground
   const grid = T.gridGeometry(0, 0, G.nx - 1, G.nz - 1, 1);
-  const bx0 = G.x0, bz0 = G.z0, bx1 = T.xMax, bz1 = T.zMax, cx = (bx0 + bx1) / 2, cz = (bz0 + bz1) / 2, R = 11000, fy = G.far - 0.05;
+  const bx0 = G.x0, bz0 = G.z0, bx1 = T.xMax, bz1 = T.zMax, cx = (bx0 + bx1) / 2, cz = (bz0 + bz1) / 2, R = 16000, fy = G.far - 0.05;
   const far = new THREE.BufferGeometry();
   far.setAttribute('position', new THREE.Float32BufferAttribute([bx0, fy, bz0, bx1, fy, bz0, bx1, fy, bz1, bx0, fy, bz1, cx - R, fy, cz - R, cx + R, fy, cz - R, cx + R, fy, cz + R, cx - R, fy, cz + R], 3));
   far.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(24).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
@@ -104,11 +109,11 @@ export async function buildAirport(ctx, D, due, rest) {
     };
     return look.litMaterial({
       uniforms: {
-        uMask: { value: mask }, uGlyph: { value: glyph }, uMR: { value: new THREE.Vector4(RECT[0], RECT[1], 1 / W, 1 / (RECT[3] - RECT[1])) },
+        uMask: { value: mask }, uGlyph: { value: glyph }, uLand: { value: LD.tex }, uLB: { value: LD.box }, uMR: { value: new THREE.Vector4(RECT[0], RECT[1], 1 / W, 1 / (RECT[3] - RECT[1])) },
         uRa: { value: V4((r) => new THREE.Vector4(r.x0, r.x1, r.z, r.w / 2)) }, uRb: { value: V4((r) => new THREE.Vector4(r.t0, r.t1, r.s0, r.s1)) },
         uDw: { value: rw.map((r) => dg(r.ref.split('/')[0])) }, uDe: { value: rw.map((r) => dg(r.ref.split('/')[1])) },
       },
-      fragmentPars: `uniform sampler2D uMask; uniform sampler2D uGlyph; uniform vec4 uMR; uniform vec4 uRa[${rw.length}]; uniform vec4 uRb[${rw.length}]; uniform vec3 uDw[${rw.length}]; uniform vec3 uDe[${rw.length}];
+      fragmentPars: `uniform sampler2D uMask; uniform sampler2D uGlyph; uniform sampler2D uLand; uniform vec4 uLB; uniform vec4 uMR; uniform vec4 uRa[${rw.length}]; uniform vec4 uRb[${rw.length}]; uniform vec3 uDw[${rw.length}]; uniform vec3 uDe[${rw.length}];
 float bx(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) - smoothstep(b - w, b + w, x); }
 float gly(float i, vec2 p) { return i < 0.0 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 ? 0.0 : texture(uGlyph, vec2((i + p.x) / 12.0, p.y)).r; }
 float lampAt(vec2 d, vec2 r) { return 1.0 - smoothstep(0.4, 1.0, length(d / r)); }   // a light d metres off (x, z), r its size each way
@@ -137,7 +142,15 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
   vec2 xz = vWorld.xz;
   float f = fbm3(xz * 0.013), f2 = vnoise(xz * 0.21);
   vec3 col = mix(${v3('#5E7438')}, ${v3('#83904F')}, f) * (0.9 + 0.2 * f2);
-  col = mix(col, ${v3('#43483A')}, smoothstep(0.0, 900.0, out_));   // past the fence: woods and town, far off
+  // past the fence: woods and towns from the land canvas (scenery.js), the main roads, and beyond its edge an even far-off olive
+  vec2 luv = (xz - uLB.xy) * uLB.zw;
+  float outL = max(max(-luv.x, luv.x - 1.0) / uLB.z, max(-luv.y, luv.y - 1.0) / uLB.w);
+  vec3 ld = texture(uLand, clamp(luv, 0.0, 1.0)).rgb * (1.0 - step(0.0, outL));
+  float blk = hash2(floor(xz / 45.0));
+  col = mix(col, mix(${v3('#8C8A7E')}, ${v3('#6E6A62')}, blk) * (0.9 + 0.2 * f2), ld.g * (0.45 + 0.25 * blk));
+  col = mix(col, mix(${v3('#2F4526')}, ${v3('#4A6439')}, f) * (0.85 + 0.3 * f2), ld.r);
+  col = mix(col, ${v3('#58595B')}, ld.b);
+  col = mix(col, ${v3('#43483A')}, smoothstep(0.0, 1500.0, outL));
   vec3 asphalt = ${v3('#3C3E40')} * (0.9 + 0.2 * f);
   vec2 slab = floor(xz / 7.6), sf = abs(fract(xz / 7.6) - 0.5), fw = fwidth(xz) / 7.6;
   float joint = max(1.0 - smoothstep(0.0, 0.012 + fw.x, 0.5 - sf.x), 1.0 - smoothstep(0.0, 0.012 + fw.y, 0.5 - sf.y));
@@ -560,6 +573,8 @@ ${CARS_GLSL(v3)}`,
   const blds = new THREE.Mesh(geo, bmat);
   blds.name = 'airport:buildings';
   root.add(blds);
+  if (due()) await rest();
+  for (const m of await buildScenery(ctx, D.scenery, hAt, due, rest)) root.add(m);   // trees, the buildings outside, the skyline
 
   for (const t of textures) { ctx.renderer.initTexture(t); t.image.width = t.image.height = 1; }   // on the card: the canvases go
   root.traverse((o) => {

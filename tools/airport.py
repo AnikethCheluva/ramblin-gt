@@ -17,9 +17,14 @@ game frame (+x east, +z south, metres from Tech Green; y = NAVD88 - 284.1). This
   height per point, 6.5 m over the ground for layer 1 and 13 m for layer 3, ramping at 6.5 % to an end that meets a road on the
   ground; the Domestic Terminal's two curbs, which OpenStreetMap maps only as stubs, laid under their canopies (HOK: 8 lanes);
   the glazed footbridges from the terminals to their decks.
+- the scenery round the fence (src/airport/scenery.js), 3 km out: woods, towns and main roads (layout.json's land, from an Overpass
+  pull of natural=wood, landuse=forest|residential and motorway..primary roads); up to 10,000 trees on a jittered grid in the woods
+  and yards, never on a road, a building, the aerodrome or under an approach; the buildings outside the rectangle as rectangles
+  (oriented boxes with a height from tags, else by kind and size); the 40 tallest towers of the game's own downtown (data/world.json,
+  data/downtown.json) for the skyline to the north.
 Rings are flat [x0, z0, x1, z1, ...], not closed, positive signed area (AGENTS.md). Numbers are rounded to 0.1 m.
 """
-import gzip, json, math, os, sys
+import gzip, json, math, os, random, sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 SRC = os.path.join(ROOT, 'data/raw/airport/layout.json')
@@ -33,6 +38,7 @@ CLUB = (-3011, 13416, -2947, 13455)                # the flying club hangar foot
 CLUB_Y = 18.9
 DECK_H = {1: 6.5, 2: 9.75, 3: 13.0}               # a raised road's top over the ground by its layer
 RAMP = 0.065                                       # ... and the grade of its ramp down to the road on the ground
+SKY_Y = 25.0                                       # downtown and Midtown stand about this high (1,000-1,050 ft)
 CURBS = [   # the Domestic Terminal's curbs: [x0, x1, inner roadway z, outer roadway z, roadway width, walk from z, to z] (canopies
     # w737702225/6 over them; the South deck's face is at z 14912.5, so its lanes are a little narrower)
     (-4545, -4215, 14709.8, 14692.4, 14.4, 14724, 14681),
@@ -210,6 +216,173 @@ def building(b, H):
     return out
 
 
+# ---------------------------------------------------------------- the scenery round the fence (src/airport/scenery.js)
+SCEN = [RECT[0] - 3000, RECT[1] - 3000, RECT[2] + 3000, RECT[3] + 3000]   # trees and boxes stay in here: 3 km round the rectangle
+TREES = 10000                                      # at most this many trees, the nearest to the fence first
+SKY_N = 40                                         # towers in the skyline
+SKY_AT = (-2750, 14000, 14800)                     # within the camera's 15 km of the north airfield: downtown, not Midtown
+
+
+def dp(p, eps):
+    """Douglas-Peucker on [(x, z), ...]."""
+    if len(p) < 3:
+        return p
+    a, b = p[0], p[-1]
+    dx, dz = b[0] - a[0], b[1] - a[1]
+    n = math.hypot(dx, dz) or 1e-9
+    d = [abs(dz * (q[0] - a[0]) - dx * (q[1] - a[1])) / n for q in p[1:-1]]
+    i = max(range(len(d)), key=d.__getitem__)
+    if d[i] <= eps:
+        return [a, b]
+    return dp(p[:i + 2], eps)[:-1] + dp(p[i + 1:], eps)
+
+
+def pip(x, z, r):
+    """Point in a flat ring."""
+    c, n = False, len(r) // 2
+    for i in range(n):
+        ax, az, bx, bz = r[2 * i], r[2 * i + 1], r[2 * ((i + 1) % n)], r[2 * ((i + 1) % n) + 1]
+        if (az > z) != (bz > z) and x < ax + (z - az) * (bx - ax) / (bz - az):
+            c = not c
+    return c
+
+
+def obox(r):
+    """The smallest rectangle round a flat ring: [cx, cz, along, across, yaw] (yaw: compass heading of its long side)."""
+    pts = sorted({(r[i], r[i + 1]) for i in range(0, len(r), 2)})
+    if len(pts) < 3:
+        return None
+    def half(ps):
+        h = []
+        for p in ps:
+            while len(h) >= 2 and (h[-1][0] - h[-2][0]) * (p[1] - h[-2][1]) - (h[-1][1] - h[-2][1]) * (p[0] - h[-2][0]) <= 0:
+                h.pop()
+            h.append(p)
+        return h
+    hull = half(pts)[:-1] + half(pts[::-1])[:-1]
+    best = None
+    for i in range(len(hull)):
+        (ax, az), (bx, bz) = hull[i], hull[(i + 1) % len(hull)]
+        l = math.hypot(bx - ax, bz - az)
+        if l < 1e-6:
+            continue
+        ux, uz = (bx - ax) / l, (bz - az) / l
+        us = [p[0] * ux + p[1] * uz for p in hull]; vs = [-p[0] * uz + p[1] * ux for p in hull]
+        a = (max(us) - min(us)) * (max(vs) - min(vs))
+        if best is None or a < best[0]:
+            mu, mv = (max(us) + min(us)) / 2, (max(vs) + min(vs)) / 2
+            best = (a, mu * ux - mv * uz, mu * uz + mv * ux, max(us) - min(us), max(vs) - min(vs), math.atan2(ux, -uz))
+    _, cx, cz, w, d, yaw = best
+    if d > w:
+        w, d, yaw = d, w, yaw + math.pi / 2
+    return [r1(cx), r1(cz), r1(w), r1(d), round(yaw, 3)]
+
+
+def scenery(L, H, roads, decks, runways):
+    """Woods and towns, main roads, trees, the buildings outside the rectangle as boxes, and the skyline."""
+    land, hwy = [], []
+    for e in L.get('land', []):
+        if 'line' in e:
+            if e.get('layer') and int(e['layer']) < 0:
+                continue
+            k = e['k']
+            w = {'motorway': 16, 'trunk': 14, 'primary': 12}.get(k, 7)
+            p = dp([(e['line'][i], e['line'][i + 1]) for i in range(0, len(e['line']), 2)], 4)
+            hwy.append([w, [round(v) for q in p for v in q]])
+            continue
+        r = ccw([round(v) for v in e['ring']])   # (lay.py simplified it to 4 m)
+        if r:
+            land.append([1 if e['k'] == 'wood' else 0, r])
+    # Where nothing grows: the aerodrome, roads (main ones and the airport's), and the buildings
+    aero = L['aerodrome']['ring']
+    C = 60
+    block = {}
+    def mark(x0, z0, x1, z1, item):
+        for i in range(int(x0 // C), int(x1 // C) + 1):
+            for j in range(int(z0 // C), int(z1 // C) + 1):
+                block.setdefault((i, j), []).append(item)
+    for w, p in hwy + [[r[0], r[1]] for r in roads] + [[d[0], [v for i in range(0, len(d[2]), 3) for v in d[2][i:i + 2]]] for d in decks]:
+        for i in range(0, len(p) - 2, 2):
+            ax, az, bx, bz = p[i], p[i + 1], p[i + 2], p[i + 3]
+            m = w / 2 + 6
+            mark(min(ax, bx) - m, min(az, bz) - m, max(ax, bx) + m, max(az, bz) + m, ('s', ax, az, bx, bz, m))
+    boxes = []
+    for b in L.get('out_buildings', []):
+        r = ccw(b['ring'])
+        if not r:
+            continue
+        o = obox(r)
+        if not o or not (SCEN[0] < o[0] < SCEN[2] and SCEN[1] < o[1] < SCEN[3]):
+            continue
+        t = b['tags']; a = abs(area(r)); bt = t.get('building')
+        try:
+            h = float(str(t.get('height', '')).split()[0])
+        except (ValueError, IndexError):
+            h = None
+        try:
+            lv = float(t.get('building:levels') or 0)
+        except ValueError:
+            lv = 0
+        house = bt in ('house', 'detached', 'residential', 'semidetached_house', 'terrace', 'bungalow') or (bt == 'yes' and a < 260)
+        k = 0 if house else 3 if bt == 'parking' or t.get('amenity') == 'parking' else 2 if bt in ('warehouse', 'industrial', 'hangar') else 1
+        h = h or (lv * 3.3 + 1.5 if lv else 7 if house else 14 if a > 8000 else 10 if a > 1500 else 7)
+        boxes += o + [r1(height_at(H, o[0], o[1]) - 0.3), r1(h), k]
+        xs, zs = r[0::2], r[1::2]
+        mark(min(xs) - 3, min(zs) - 3, max(xs) + 3, max(zs) + 3, ('b', min(xs) - 3, min(zs) - 3, max(xs) + 3, max(zs) + 3))
+    def free(x, z):
+        if inside(x, z) and pip(x, z, aero):
+            return False
+        for r in runways:   # the runway protection zones: no trees under the approaches
+            if abs(z - r['z']) < 200 and r['s0'] - 800 < x < r['s1'] + 800:
+                return False
+        for it in block.get((int(x // C), int(z // C)), ()):
+            if it[0] == 'b':
+                if it[1] <= x <= it[3] and it[2] <= z <= it[4]:
+                    return False
+            else:
+                _, ax, az, bx, bz, m = it
+                dx, dz = bx - ax, bz - az
+                l2 = dx * dx + dz * dz or 1
+                u = min(1, max(0, ((x - ax) * dx + (z - az) * dz) / l2))
+                if (ax + u * dx - x) ** 2 + (az + u * dz - z) ** 2 < m * m:
+                    return False
+        return True
+    # Trees: on a jittered grid, 16 m in the woods and 32 m (half of them) in the towns' yards; the nearest TREES to the fence
+    rnd = random.Random(1014)
+    cand = []
+    for wood, r in land:
+        s = 16 if wood else 32
+        xs, zs = r[0::2], r[1::2]
+        x0, z0, x1, z1 = max(min(xs), SCEN[0]), max(min(zs), SCEN[1]), min(max(xs), SCEN[2]), min(max(zs), SCEN[3])
+        x = x0
+        while x < x1:
+            z = z0
+            while z < z1:
+                px, pz = x + rnd.uniform(0, s), z + rnd.uniform(0, s)
+                if (wood or rnd.random() < 0.5) and pip(px, pz, r) and free(px, pz):
+                    d = max(RECT[0] - px, px - RECT[2], RECT[1] - pz, pz - RECT[3], 0)
+                    cand.append((d, round(px), round(pz), rnd.randrange(8)))
+                z += s
+            x += s
+    cand.sort()
+    trees = [v for c in cand[:TREES] for v in c[1:]]
+    # the skyline: the tallest towers of the game's own downtown and Midtown, at their true places (rings and heights in dm)
+    seen, tall = set(), []
+    for f in ('data/world.json', 'data/downtown.json'):
+        for b in json.load(open(os.path.join(ROOT, f)))['buildings']:
+            if b['id'] in seen or b.get('h', 0) < 900:
+                continue
+            seen.add(b['id'])
+            o = obox([v / 10 for v in b['r']])
+            if o and math.hypot(o[0] - SKY_AT[0], o[1] - SKY_AT[1]) < SKY_AT[2]:
+                tall.append((b['h'] / 10, o))
+    tall.sort(key=lambda t: -t[0])
+    sky = [v for h, o in tall[:SKY_N] for v in o + [SKY_Y, r1(h)]]
+    print(f'scenery: {len(land)} land rings, {len(hwy)} roads, {len(trees) // 3} trees of {len(cand)}, {len(boxes) // 8} boxes, '
+          f'{len(sky) // 7} towers (tallest {tall[0][0]:.0f} m)')
+    return {'box': SCEN, 'land': land, 'hwy': hwy, 'trees': trees, 'boxes': boxes, 'sky': sky}
+
+
 def main():
     L = json.load(open(SRC))
     H = ground(L)
@@ -321,7 +494,7 @@ def main():
         'rect': RECT, 'door': list(DOOR), 'club': {'rect': list(CLUB), 'door': [-2979, 13454.4, CLUB_Y]},
         'ground': {'x0': G0X, 'z0': G0Z, 'dx': DX, 'nx': N, 'nz': N, 'far': FAR_Y, 'h': [round(v, 2) for row in H for v in row]},
         'runways': runways, 'taxi': taxi, 'holds': holds, 'aprons': aprons, 'gates': gates, 'buildings': blds,
-        'marta': marta, 'sky': sky, 'roads': roads, 'decks': decks, 'walks': walks, 'kerbs': kerbs, 'curbs': curbs, 'foot': foot, 'lots': lots, 'socks': socks,
+        'marta': marta, 'sky': sky, 'roads': roads, 'decks': decks, 'walks': walks, 'kerbs': kerbs, 'curbs': curbs, 'foot': foot, 'lots': lots, 'socks': socks, 'scenery': scenery(L, H, roads, decks, runways),
     }
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     raw = json.dumps(out, separators=(',', ':')).encode()
