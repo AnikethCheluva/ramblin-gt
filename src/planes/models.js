@@ -227,7 +227,7 @@ export function makeFar(type) {
 
 // ---------------------------------------------------------------- the one material
 // The tail numbers: one row each in a 512 x 512 mask (red channel), in the order of FLEET. Upright sans-serif capitals,
-// 30 cm tall on a 1.3 x 0.375 m box on the rear fuselage, read from both sides.
+// 27 cm tall on a 1.08 x 0.34 m box on the rear fuselage, ahead of the tailplane, read from both sides.
 let shared = null;
 export function planeMaterial(look) {
   if (shared) return shared;
@@ -258,21 +258,22 @@ float box(vec2 p, vec4 r, vec2 w) { return inside(p.x, r.x, r.z, w.x) * inside(p
 float frame(vec2 p, vec4 r, vec2 w) { return clamp(box(p, r + vec4(-0.012, -0.02, 0.012, 0.02), w) - box(p, r, w), 0.0, 1.0); }`,
     fragmentMain: /* glsl */ `
 float code = vP.w + 0.01, kind = mod(code, 8.0), row = floor(code / 8.0);
-float u = vSide > 0.0 ? (7.05 - vP.x) / 1.3 : (vP.x - 5.75) / 1.3, v = (vP.z + 0.1875) / 0.375;   // the tail number's box
+float u = vSide > 0.0 ? (6.8 - vP.x) / 1.08 : (vP.x - 5.72) / 1.08, v = (vP.z + 0.17) / 0.34;   // the tail number's box
 float tm = texture2D(uTails, vec2(clamp(u, 0.0, 1.0), 1.0 - (row + 1.0 - clamp(v, 0.0, 1.0)) * 100.0 / 512.0)).r;
 if (kind > 0.5 && kind < 4.5) {
   vec3 c = albedo;
   vec2 p = vP.xy, w = fwidth(p) * 0.8 + 1e-4;
   if (kind < 1.5) {   // fuselage: stations (m), height fraction
-    // the navy band rises aft and leaves the top of the tail cone into the fin, so the number aft of it stands on white
-    float nb = 0.30 + 0.02 * ramp(p.x, 2.05, 3.6) + 0.10 * ramp(p.x, 3.6, 4.3) + 0.22 * ramp(p.x, 4.3, 5.0) + 0.42 * ramp(p.x, 5.0, 5.75);
-    float nt = 0.33 + 0.04 * ramp(p.x, 0.4, 1.45) + 0.02 * ramp(p.x, 1.45, 2.05) + 0.09 * ramp(p.x, 2.05, 3.6) + 0.32 * ramp(p.x, 3.6, 4.3) + 0.24 * ramp(p.x, 4.3, 5.0);
+    // behind the rear window a broad navy band over the lower half of the tail cone, which then sweeps up into the fin, so
+    // the number aft of it stands on white
+    float nb = 0.30 + 0.02 * ramp(p.x, 2.05, 3.6) + 0.05 * ramp(p.x, 3.6, 4.3) + 0.04 * ramp(p.x, 4.3, 5.0) + 0.65 * ramp(p.x, 5.0, 5.75);
+    float nt = 0.33 + 0.04 * ramp(p.x, 0.4, 1.45) + 0.02 * ramp(p.x, 1.45, 2.05) + 0.09 * ramp(p.x, 2.05, 3.6) + 0.22 * ramp(p.x, 3.6, 4.3) + 0.10 * ramp(p.x, 4.3, 5.0) + 0.30 * ramp(p.x, 5.0, 5.75);
     float on = step(0.4, p.x) * step(p.x, 5.8);
     c = mix(c, uGold, on * inside(p.y, nt + 0.025, nt + 0.05, w.y) * step(p.x, 5.0));
     c = mix(c, uNavy, on * inside(p.y, nb, nt, w.y));
     float st = nb - 0.05, sb = max(st - 0.6 * ramp(p.x, 3.95, 5.65), 0.06);   // the spear: a point forward, about 28 cm tall aft
     c = mix(c, uGold, inside(p.x, 3.95, 5.65, w.x) * inside(p.y, sb, st, w.y) * step(sb, st));
-    // tail number: 1.3 m x 0.375 m, level with the tailplane root, reading forward to aft on both sides
+    // tail number: 1.08 m x 0.34 m, level with the tailplane root and ending 5 cm ahead of it, reading forward to aft on both sides
     if (u > 0.0 && u < 1.0 && v > 0.0 && v < 1.0 && p.y > 0.05 && p.y < 0.92) c = mix(c, uNavy, tm);
     // windows: windshield, door, rear side, the wrap-round rear window; their frames; door and cowl seams
     float glass = max(max(box(p, vec4(1.62, 0.74, 2.04, 1.1), w), box(p, vec4(2.1, 0.56, 2.62, 0.93), w)), max(box(p, vec4(2.72, 0.58, 3.52, 0.93), w), box(p, vec4(3.64, 0.62, 4.22, 1.1), w)));
