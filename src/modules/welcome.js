@@ -151,7 +151,7 @@ export async function init(ctx) {
         `${touch ? 'Tap the gold button' : key('interact')} at someone's Wreck or team car to ride along.`],
       ['Games and parties', `<ol><li>${step(1)}<div>${touch ? '' : listed('Party')}${btn('Party')}</div></li><li>${step(2)}<div>Pick a game ${btn('Start a party', ' rb-btn-p')}</div></li><li>${step(3)}<div>${btn('Invite all')}${btn('Start', ' rb-btn-p')}</div></li></ol>`, '',
         `Alone: go to a Minigame pin on the map and ${touch ? 'tap the gold button' : `press ${key('interact')}`}.`,
-        'Parties work online, not in Single player. Join one under Party, or from its invitation by the chat.',
+        'Parties work in the global lobby, not in your personal lobby. Join one under Party, or from its invitation by the chat.',
         `To stop a game, ${touch ? 'tap ✕ by the small map' : `press ${key('menu')}, then Quit`}. Leave a party under Party.`],
     ];
   }
