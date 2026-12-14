@@ -646,7 +646,7 @@ async function main() {
   cells = squares;
   ctx.shelf?.start();
   collide.trim();
-  freeArrays([...still, ctx.layers.get('trees')].filter(Boolean));
+  freeArrays([...(ctx.shelf ? [] : still), ctx.layers.get('trees')].filter(Boolean));   // (with a shelf the still ones went above: keep frees what was not drawn yet when it is)
   applyQuality();   // now without what the player has switched off
   shadow.redraw();
   frame(1 / 60);
