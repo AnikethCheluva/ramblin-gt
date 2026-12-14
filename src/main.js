@@ -203,7 +203,8 @@ async function main() {
   const audio = createAudio();
   const ui = createUI($('ui'));
   const t = world.terrain;
-  const collide = createCollide({ x0: t.x0, z0: t.z0, x1: t.xMax, z1: t.zMax }, t.heightAt);
+  const collide = createCollide({ x0: Math.min(t.x0, -5200), z0: t.z0, x1: t.xMax, z1: Math.max(t.zMax, 17600) }, t.heightAt);
+  collide.bare = collide.groundAt;   // the airport (src/airport/area.js) stands on its own ground, under none of the campus' wrappers
 
   // --------------------------------------------------------------- the shared context (AGENTS.md)
   const handlers = new Map();
@@ -627,6 +628,7 @@ async function main() {
   window.rb.ready = true;
   ctx.emit('ready', {});
   requestAnimationFrame(loop);
+  ctx.host = { shadow, updaters, small, cells: squares, still: [...still, ...['buildings', 'props', 'team_vehicles', 'patrol_cars'].map((k) => ctx.layers.get(k))].filter(Boolean) };   // for the airport (src/airport/area.js)
   // Downtown and the east side in detail, loaded while you play. ?nodt: without them.
   if (!only && !params.has('nodt')) import('./regions/regions.js').then((m) => m.start(ctx, { shadow, farSets, updaters, small })).catch((e) => report('regions', e));
   // Last Jacket Standing, the paintball battle royale: its pin and party entry come a moment after the first frame (the game at its first start).

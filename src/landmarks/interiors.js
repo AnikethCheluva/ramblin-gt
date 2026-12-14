@@ -44,6 +44,7 @@ const INTERIORS = [
     doors: [{ x: 381.06, z: -721.05, y: -7.68, yaw: -0.891, label: 'Enter McCamish Pavilion' }] },   // y: the terrace of landmarks/mccamish.js
   { key: 'arena', name: 'State Farm Arena', frame: { x: 78.2, z: 1928, rot: -0.8433 }, load: () => import('../interiors/arena.js'),
     doors: [[131.7, 1984, 41], [155.7, 1972.6, 40.6]].map(([x, z, y]) => ({ x, z, y, yaw: 2.752, label: 'Enter State Farm Arena' })) },
+  { key: 'flying_club', name: 'Yellow Jacket Flying Club hangar', load: () => import('../interiors/flying_club.js'), doors: [{ x: -2979, z: 13454.4, y: 18.9, yaw: Math.PI, label: 'Enter the Yellow Jacket Flying Club hangar' }] },
 ];
 
 export const meta = { key: 'interiors', name: 'Interiors', osmIds: [], minor: true };
@@ -51,6 +52,8 @@ export const meta = { key: 'interiors', name: 'Interiors', osmIds: [], minor: tr
 export const LAYER = 5;                       // the camera layer rooms (and who is in them) draw on
 const ALT = 2000, ALT_STEP = 150;             // room floor = ALT + slot * ALT_STEP (multiplayer accepts |y| <= 5000)
 const FADE_MS = 220;
+const AIR = [-5000, 12950, -500, 17450];       // the airport's rectangle (src/airport/area.js), drawn on its own layer
+const AIR_LAYER = 6, inAir = (x, z) => x >= AIR[0] && x <= AIR[2] && z >= AIR[1] && z <= AIR[3];
 const INDOOR = { dir: [0.28, 1, 0.42], tint: [1.04, 0.98, 0.9], shade: [0.6, 0.6, 0.63], bounce: [0.07, 0.055, 0.04] };
 
 let S = null;   // the one state object (module-level so update() can reach it)
@@ -158,7 +161,7 @@ export async function build(ctx) {
     }
     if (ctx.state === 'title' || ctx.activity !== was || (ctx.activity?.enters ? !ctx.activity.enters(key) : ctx.party?.playing && !instant)) { S.busy = false; fade(false); return false; }   // quit, a game began or ended (a round over at the door) or its let-in ended (tagged out) while the room was being built
     if (A.mode !== 'walk') A.setMode('walk');
-    saved = { mask: cam.layers.mask, dist: A.cam.dist, before: ctx.scene.onBeforeRender, after: ctx.scene.onAfterRender };
+    saved = { mask: ctx.area?.campus ?? cam.layers.mask, dist: A.cam.dist, before: ctx.scene.onBeforeRender, after: ctx.scene.onAfterRender };
     cam.layers.set(LAYER);
     A.cam.dist = Math.min(A.cam.dist, room.meta.camDist ?? 4.2);
     ctx.layers.get('characters')?.layers.enable(LAYER);
@@ -182,7 +185,7 @@ export async function build(ctx) {
     const room = S.cur;
     if (!room) return;
     S.cur = null;
-    cam.layers.mask = saved.mask;
+    cam.layers.mask = ctx.area?.mask ?? saved.mask;   // back to the airport, or to the campus
     ctx.scene.onBeforeRender = saved.before; ctx.scene.onAfterRender = saved.after;
     A.cam.dist = saved.dist;
     room.group.visible = false;
@@ -206,9 +209,17 @@ export async function build(ctx) {
 
   async function leave({ instant = false, door } = {}) {
     if (!S.cur || (S.busy && !instant)) return false;
-    if (instant) { finish(true, door); return true; }
+    const air = S.cur.E.key === 'marta' && MARTA_DOORS[door ?? S.door]?.stop === 'airport' && !ctx.area;
+    if (instant && !air) { finish(true, door); return true; }
     S.busy = true;
     await fade(true);
+    if (air) {   // out at Airport: the airport is held behind the black until it stands (loading began when the train set off)
+      try { const m = await import('../airport/area.js'); await m.load(ctx); m.arrive(ctx, saved.mask); } catch (e) {
+        if (!e.abort) ctx.report('airport', e);
+        ctx.ui.toast('The airport is closed for now', 2500);
+        S.busy = false; fade(false); return false;
+      }
+    }
     finish(true, door);
     S.busy = false;
     fade(false);
@@ -218,6 +229,8 @@ export async function build(ctx) {
   // Anything else that moves you away (R, the map, rb.tp, a mission teleport) or changes your mode ends the visit.
   ctx.on('teleport', () => { if (S.cur && !selfTp && Math.abs(A.pos.y - S.cur.origin.y) > 300) finish(false); });
   ctx.on('modeChange', ({ to }) => { if (S.cur && to !== 'walk') finish(true); });
+  // The train sets off for Airport: the airport starts loading (src/airport/area.js), so that it is there, or nearly, on arrival.
+  ctx.on('marta:toward', (d) => { if (d?.stop === 'airport') import('../airport/area.js').then((m) => m.load(ctx)).catch((e) => e.abort || ctx.report('airport', e)); });
 
   // ------------------------------------------------ indoor light and the ceiling, around the main render only
   const keep = { dir: new THREE.Vector3(), tint: new THREE.Vector3(), shade: new THREE.Vector3(), bounce: new THREE.Vector3(), fog: new THREE.Vector4(), exp: 1, sh: 0, on: false };
@@ -276,7 +289,7 @@ export async function build(ctx) {
       const o = ch[i];
       if (o.name !== 'remote-player') continue;
       const y = o.position.y, mine = cur && y > cur.origin.y + cur.y0 - 5 && y < cur.origin.y + cur.y1 + 5 && (!cur.extra.sees || cur.extra.sees(o));
-      const mask = mine ? 1 << LAYER : y > ALT - 500 ? 0 : 1;
+      const mask = mine ? 1 << LAYER : y > ALT - 500 ? 0 : inAir(o.position.x, o.position.z) ? 1 << AIR_LAYER : 1;
       if (o.layers.mask !== mask) o.traverse((c) => { c.layers.mask = mask; });
     }
   }
@@ -297,6 +310,7 @@ export async function build(ctx) {
     enter: (key, door = 0) => enter(key, { door, instant: true }),
     exit: () => leave({ instant: true }),
     room: () => S.cur,
+    airport: () => import('../airport/area.js').then((m) => m.visit(ctx)),   // load the airport and stand outside its station
     interiors: () => INTERIORS.map((E) => ({ key: E.key, name: E.name, built: rooms.has(E.key), ms: rooms.get(E.key)?.ms, loadMs: rooms.get(E.key)?.loadMs, tris: rooms.get(E.key)?.tris })),
   });
   const want = params.get('inside');
