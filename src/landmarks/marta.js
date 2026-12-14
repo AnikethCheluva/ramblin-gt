@@ -636,7 +636,8 @@ export async function build(ctx) {
 
   // The Airport (stop 'airport', 13 km south) has no house here: only MARTA goes there. A pin where Red and Gold leave the map, gone
   // while you are at the airport (src/airport).
-  const airport = () => ctx.markers.set('marta:airport', { x: 297, z: 2625, label: 'Airport · MARTA only', color: COLORS.Red, kind: 'pin', range: 0 });
+  const airport = () => ctx.markers.set('marta:airport', { x: 297, z: 2625, label: 'Airport · MARTA only', color: COLORS.Red, kind: 'pin', range: 0, to: [475.2, 2258.4],   // to: its waypoint, Five Points
+    text: 'Only MARTA goes there: ride the Red or Gold Line south from Five Points.' });
   airport();
   ctx.on('airport:in', () => ctx.markers.delete('marta:airport'));
   ctx.on('airport:out', airport);

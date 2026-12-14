@@ -509,6 +509,7 @@ export async function init(ctx) {
   function resumePlace() {   // the name of where 'Continue' would put you, '' at Tech Green
     const p = ctx.avatar.pos;
     if (Math.hypot(p.x - GREEN.x, p.z - GREEN.z) < 40) return '';
+    if (ctx.area) return 'Hartsfield-Jackson Airport';
     places.query(p.x, p.z);
     return places.best >= 0 ? places.list[places.best].name : 'Atlanta';
   }
@@ -1642,6 +1643,7 @@ export async function init(ctx) {
   const shownAt = new Map();
   function placeLines() {
     if (ctx.inside?.key === 'marta' && !ctx.mapPos) return [null, ctx.inside.name, 'MARTA'];   // its name, not that of what stands above
+    if (ctx.area) return [null, ctx.inside?.name || 'Hartsfield-Jackson Airport', 'Atlanta, Georgia'];   // the airport (src/airport), off the campus' places
     const imp = places.imp >= 0 ? places.list[places.imp] : null, best = ctx.inside && imp?.lm === ctx.inside.key ? imp : places.best >= 0 ? places.list[places.best] : null;   // in a landmark's room: the landmark, not a part of it
     const P = here(), st = (!best || best.kind === 'district') ? streetAt(P) : best.open && streetAt(P, true);
     if (st) return [null, st, best ? best.name : 'Atlanta, Georgia'];
@@ -1782,7 +1784,7 @@ export async function init(ctx) {
     const L = [];
     for (const l of fm.labels) if (l.f === 'l') L.push({ x: l.x, z: l.z, name: ctx.landmarks.get(l.k)?.meta.name || l.t, lm: l.k, kind: 'Landmark', text: ctx.landmarks.get(l.k)?.meta.facts?.[0] || '' });
     for (const p of fm.pins) L.push({ x: p.x, z: p.z, name: p.title || p.t, kind: PIN_KIND[p.cat], text: p.text || '', pin: p });
-    for (const [k, m] of ctx.markers) if (k !== 'ui:pin' && !pinned(k)) L.push({ x: m.x, z: m.z, name: String(m.label || 'Marker'), kind: 'Place', text: '' });
+    for (const [k, m] of ctx.markers) if (k !== 'ui:pin' && !pinned(k)) L.push({ x: m.x, z: m.z, name: String(m.label || 'Marker'), kind: 'Place', text: m.text || '', to: m.to });
     return L;
   }
   function pickAt(cx, cy) {
@@ -1801,7 +1803,7 @@ export async function init(ctx) {
   }
   // The place card: what is selected, how far, and what you can do about it.
   const card = $('.rb-map-card'), cardPin = card.querySelector('[data-card="pin"]'), cardGo = card.querySelector('[data-card="travel"]');
-  const goal = (q) => { const a = ARRIVE[q.lm]; return { x: a ? a[0] : q.x, z: a ? a[1] : q.z }; };   // where its waypoint goes
+  const goal = (q) => { const a = ARRIVE[q.lm] || q.to; return { x: a ? a[0] : q.x, z: a ? a[1] : q.z }; };   // where its waypoint goes
   const pinIsAt = (q) => { const m = ctx.markers.get('ui:pin'), g = goal(q); return !!m && Math.hypot(m.x - g.x, m.z - g.z) < 2; };
   function pick(q) {
     fm.sel = q; fm.dirty = true;
@@ -2017,10 +2019,12 @@ export async function init(ctx) {
     }
     g.setTransform(1, 0, 0, 1, 0, 0);
   }
+  const fmBox = () => ctx.area?.rect || [ctx.terrain.x0, ctx.terrain.z0, ctx.terrain.xMax, ctx.terrain.zMax];   // where the map pans: the campus, or the area you are in (the airport)
   const zoomAt = (cx, cy, f) => {
     const wx = fm.vx + (cx - fm.W / 2) / fm.s, wz = fm.vz + (cy - fm.H / 2) / fm.s;
     fm.s = clamp(fm.s * f, 0.12, 9);
-    fm.vx = clamp(wx - (cx - fm.W / 2) / fm.s, ctx.terrain.x0, ctx.terrain.xMax); fm.vz = clamp(wz - (cy - fm.H / 2) / fm.s, ctx.terrain.z0, ctx.terrain.zMax);
+    const [x0, z0, x1, z1] = fmBox();
+    fm.vx = clamp(wx - (cx - fm.W / 2) / fm.s, x0, x1); fm.vz = clamp(wz - (cy - fm.H / 2) / fm.s, z0, z1);
     fm.dirty = true;
   };
   fm.c.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0016)); }, { passive: false });
@@ -2043,7 +2047,8 @@ export async function init(ctx) {
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     p.x = e.clientX; p.y = e.clientY;
     if (fm.down && Math.hypot(e.clientX - fm.down.x, e.clientY - fm.down.y) > 6) fm.down.moved = true;
-    fm.vx = clamp(fm.vx - dx / fm.s, ctx.terrain.x0, ctx.terrain.xMax); fm.vz = clamp(fm.vz - dy / fm.s, ctx.terrain.z0, ctx.terrain.zMax); fm.dirty = true;
+    const [x0, z0, x1, z1] = fmBox();
+    fm.vx = clamp(fm.vx - dx / fm.s, x0, x1); fm.vz = clamp(fm.vz - dy / fm.s, z0, z1); fm.dirty = true;
   });
   const fmUp = (e) => {
     fm.ptrs.delete(e.pointerId);
@@ -2057,7 +2062,8 @@ export async function init(ctx) {
     const pan = { ArrowLeft: [-80, 0], KeyA: [-80, 0], ArrowRight: [80, 0], KeyD: [80, 0], ArrowUp: [0, -80], KeyW: [0, -80], ArrowDown: [0, 80], KeyS: [0, 80] }[e.code];
     if (e.key === '+' || e.key === '=' || e.key === '-') zoomAt(fm.W / 2, fm.H / 2, e.key === '-' ? 1 / 1.3 : 1.3);
     else if (pan) {
-      fm.vx = clamp(fm.vx + pan[0] / fm.s, ctx.terrain.x0, ctx.terrain.xMax); fm.vz = clamp(fm.vz + pan[1] / fm.s, ctx.terrain.z0, ctx.terrain.zMax);
+      const [x0, z0, x1, z1] = fmBox();
+      fm.vx = clamp(fm.vx + pan[0] / fm.s, x0, x1); fm.vz = clamp(fm.vz + pan[1] / fm.s, z0, z1);
       fm.kb = fm.dirty = true;
       fm.c.focus({ preventScroll: true });
       setText(fm.cur, coordStr(fm.vx, fm.vz));
