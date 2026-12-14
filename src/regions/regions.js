@@ -209,13 +209,13 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
     D.ground = rctx.ground;
     ctx.ground.join(n, rctx.ground);
     ctx.buildings.join(n, rctx.buildings);
+    R.joined?.(ctx, rctx.ground);   // in the same frame as the joins: downtown's MARTA houses never stand at the old ground's height
     if (there && !ctx.inside) {   // whoever stands on the old ground stands on the new one now, not under it
       const p = ctx.avatar.pos, y = world.decks?.on(p.x, p.z) ? world.decks.over(p.x, p.z) : rctx.ground.surfaceAt(p.x, p.z);
       if (y > p.y + 0.3 && y < p.y + 25) { p.y = y + 0.05; ctx.emit('teleport', { x: p.x, z: p.z }); }
     }
     await rest();   // (the colliders are all in: their lists' trim and the trees may come a frame later, each in a frame of its own)
     collide.trim();
-    R.joined?.(ctx, rctx.ground);
     await rest();
     await plant();
     if (due()) await rest();
