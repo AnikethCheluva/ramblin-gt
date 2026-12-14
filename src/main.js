@@ -391,17 +391,28 @@ async function main() {
   // Landmarks and props that would cover only a few pixels (radius under 0.25% of their distance) leave the main pass
   // and come back at 0.3%, so nothing flickers at the limit. Only layer 0 changes: `visible` belongs to the modules and
   // shadows are cast on layer 1. userData.size (m): for small things spread wide in one mesh, the size of one of them.
+  // Without it a mesh of under 1,000 triangles counts as a disc of its surface where that is smaller than its sphere
+  // (userData.fill, a share of the radius): a few thin or flat things far apart.
   let small = [], cells = null;   // cells: the wide meshes, cut into squares (after the first frame)
-  const ball = new THREE.Sphere(), LAND = new THREE.Box3();
+  const ball = new THREE.Sphere(), LAND = new THREE.Box3(), va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3();
   scene.traverse((o) => {
     if (!o.isMesh || o.isInstancedMesh || !o.frustumCulled || !(o.layers.mask & 1)) return;
-    if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+    const g = o.geometry, p = g.attributes.position, ix = g.index, n = ix ? ix.count : p?.count;
+    if (!g.boundingSphere) g.computeBoundingSphere();
     small.push(o);
+    if (o.userData.size || n > 3000 || !p?.array?.length || !g.boundingSphere.radius) return;
+    let area = 0;
+    for (let i = 0; i + 2 < n; i += 3) {
+      va.fromBufferAttribute(p, ix ? ix.getX(i) : i); vb.fromBufferAttribute(p, ix ? ix.getX(i + 1) : i + 1); vc.fromBufferAttribute(p, ix ? ix.getX(i + 2) : i + 2);
+      area += vb.sub(va).cross(vc.sub(va)).length() / 2;
+    }
+    const fill = Math.sqrt(area / Math.PI) / g.boundingSphere.radius;
+    if (fill > 0 && fill < 1) o.userData.fill = fill;
   });
   ctx.least = 0.0025;   // (regions.js raises it on the east side)
   function skipSmall() {
     let todo = 8;   // boxes a frame
-    for (let i = 0; i < small.length; i++) {
+    for (let i = ctx.frame % 3; i < small.length; i += 3) {   // a third of them each frame
       const o = small[i];
       if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();   // a module put another geometry in (trees, when downtown is there)
       if (ctx.lowEye) {   // in a street of the east side (regions.js): what stays low behind the houses and trees
@@ -412,7 +423,7 @@ async function main() {
         if (b && b !== LAND && b.max.y - camera.position.y < lowLimit(b.distanceToPoint(camera.position))) { o.layers.disable(0); continue; }
       }
       ball.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
-      const k = (o.userData.size || ball.radius) / ball.center.distanceTo(camera.position);
+      const k = (o.userData.size || ball.radius * (o.userData.fill || 1)) / ball.center.distanceTo(camera.position);
       if (k < ctx.least) o.layers.disable(0); else if (k > ctx.least * 1.2) o.layers.enable(0);
     }
   }
