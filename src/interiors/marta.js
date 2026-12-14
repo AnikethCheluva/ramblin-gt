@@ -84,13 +84,13 @@ export function build(ctx, _, hooks) {
   async function make(s, pause) {
     const { key } = s, f = frameOf(key);
     // Colliders stay for the session (collide.remove leaves its arrays behind): a station built again brings none.
-    const kit = createKit(solid.has(key) ? { look: ctx.look, collide: { addPolygon() {} } } : ctx, { key: `marta:${key}`, origin: { x: f.x, y: Y0, z: f.z }, rot: -f.yaw });
+    const kit = createKit(solid.has(key) ? { look: ctx.look, collide: { addPolygon() {} } } : ctx, { key: `marta:${key}`, origin: { x: f.x, y: Y0 + f.y, z: f.z }, rot: -f.yaw });   // a station is built from its own platform's height
     const { boards: list = [] } = await buildStation(ctx, kit, key, pause);
     await pause();
     const k = kit.finish(), D = docksOf(key);
     solid.add(key);
     s.ceilingAt = k.ceilingAt;
-    k.group.position.y = 0;                          // a child of the room, which is at its height already
+    k.group.position.y = f.y;                        // a child of the room, which is at its height already
     // the tunnel mouths beside the platforms, two per track
     s.mouths = new THREE.InstancedMesh(mouthGeo, mouthMat, D.length);
     s.mouths.frustumCulled = false;
@@ -251,7 +251,7 @@ export function build(ctx, _, hooks) {
       s.group.visible = s.key === shown && (!cur || Math.abs(cur.z) < 270);
       if (!s.group.visible) continue;
       const f = frameOf(s.key), mine = cur ? list.indexOf(dock) : -1;
-      s.group.position.set(f.x + off.x, 0, f.z + off.z);
+      s.group.position.set(f.x + off.x, f.y, f.z + off.z);
       if (s.open !== mine) {                         // my own track's mouths are open while I am aboard
         s.open = mine;
         list.forEach((D, i) => {
@@ -337,8 +337,9 @@ export function build(ctx, _, hooks) {
       if (cur) { into(dock.f, x, 0, z, C); return Math.abs(C.x) < 1.5 && Math.abs(C.z) < HALF ? dock.f.y + 2.15 : Infinity; }
       const s = stations.get(shown);
       if (!s?.group) return Infinity;
-      into(frameOf(shown), x, 0, z, C);
-      return s.ceilingAt(C.x, C.z, feet);
+      const f = frameOf(shown);
+      into(f, x, 0, z, C);
+      return f.y + s.ceilingAt(C.x, C.z, feet - f.y);
     },
     // Only builds: the visit can still be refused after it. The rest starts in the first update().
     async onEnter(door) {
