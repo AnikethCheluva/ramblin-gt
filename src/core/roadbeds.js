@@ -179,23 +179,27 @@ export function levelBeds({ x0, z0, dx, nx }, H) {
 
 // The land beside a cut at (x, z): where the triangle there has a corner that belongs to the lanes below, the level of the
 // bank's rim instead (a wall stands under the edge); else g, the ground. far: also where all its corners do (a walk on the wall).
-let cut = null;
+export let cut = null;   // (exported for test/roadbeds.test.js)
+// (no arrays or closures per call: millions of calls while a region builds)
+const down = (at, H, top, n) => at.has(n) || H[n] < top - 3;
 export function rimAt(x, z, g, far = false) {
   if (!cut) return g;
   const { at, H, x0, z0, dx, nx } = cut, fx = (x - x0) / dx, fz = (z - z0) / dx, i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * nx + i;
-  const c = u + v <= 1 ? [[k, 1 - u - v], [k + 1, u], [k + nx, v]] : [[k + nx + 1, u + v - 1], [k + 1, 1 - v], [k + nx, 1 - u]];
+  let c0, w0, c1, w1, c2, w2;   // the corners of the triangle there and their weights
+  if (u + v <= 1) { c0 = k; w0 = 1 - u - v; c1 = k + 1; w1 = u; c2 = k + nx; w2 = v; } else { c0 = k + nx + 1; w0 = u + v - 1; c1 = k + 1; w1 = 1 - v; c2 = k + nx; w2 = 1 - u; }
+  if (!at.has(c0) && !at.has(c1) && !at.has(c2)) return g;
   let s = 0, t = 0, low = Infinity;   // t: how much of the point belongs to corners on the rim
   // (on a wall also the corners the old cut left half way down the bank are no rim)
   let top = -Infinity;
   if (far) for (let q = -1; q <= 2; q++) for (let p = -1; p <= 2; p++) if (!at.has(k + q * nx + p)) top = Math.max(top, H[k + q * nx + p]);
-  const down = (n) => at.has(n) || H[n] < top - 3;
-  if (!c.some(([n]) => at.has(n))) return g;
-  for (const [n, w] of c) if (down(n)) low = Math.min(low, H[n]); else { s += (w + 1e-6) * H[n]; t += w + 1e-6; }
+  if (down(at, H, top, c0)) low = Math.min(low, H[c0]); else { s += (w0 + 1e-6) * H[c0]; t += w0 + 1e-6; }
+  if (down(at, H, top, c1)) low = Math.min(low, H[c1]); else { s += (w1 + 1e-6) * H[c1]; t += w1 + 1e-6; }
+  if (down(at, H, top, c2)) low = Math.min(low, H[c2]); else { s += (w2 + 1e-6) * H[c2]; t += w2 + 1e-6; }
   if (!t && !far) return g;
   // the rim corners within two cells, the near and the high ones first
   let a = 0, b = 0;
   if (far) for (let q = -1; q <= 2; q++) for (let p = -1; p <= 2; p++) {
-    const n = k + q * nx + p, d2 = (p - u) ** 2 + (q - v) ** 2, w = down(n) ? 0 : (Math.max(0, 1 - d2 / 4) * Math.max(0, H[n] - low) ** 2) ** 2 / (d2 + 1e-4);
+    const n = k + q * nx + p, d2 = (p - u) ** 2 + (q - v) ** 2, w = down(at, H, top, n) ? 0 : (Math.max(0, 1 - d2 / 4) * Math.max(0, H[n] - low) ** 2) ** 2 / (d2 + 1e-4);
     a += w; b += w * H[n];
   }
   const y = far ? s + (1 - t) * (a ? b / a : g) : s / t;

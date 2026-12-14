@@ -116,26 +116,33 @@ export function gap(list, r, x, z) {
 export const under = (...a) => done(underSteps(...a));
 export function* underSteps(T, list, tiles = [], LEVELS, free, own = () => true) {
   const { H, nx, x0, z0, dx } = T, was = new Map();   // corner -> its height before
-  let b = null;
+  let b = null, bx0 = 0, bz0 = 0, bx1 = 0, bz1 = 0;   // (scalars, the box made at the end: no arrays per sample)
   for (const [rows, lift] of list) for (let k = 0; k + 1 < rows.length; k++) {
     const A = rows[k], B = rows[k + 1];
-    if (A && B) for (let q = 0; q + 1 < A.length; q++) for (const [a, e, f] of [[A[q], A[q + 1], B[q]], [A[q + 1], B[q + 1], B[q]]]) {
+    if (A && B) for (let q = 0; q + 1 < A.length; q++) for (let tri = 0; tri < 2; tri++) {   // triangles A[q] A[q+1] B[q] and A[q+1] B[q+1] B[q]
+      const a = tri ? A[q + 1] : A[q], e = tri ? B[q + 1] : A[q + 1], f = B[q];
       if (!(a[3] || e[3] || f[3])) continue;
       const m = Math.max(1, Math.ceil(Math.max(Math.hypot(e[0] - a[0], e[2] - a[2]), Math.hypot(f[0] - a[0], f[2] - a[2]), Math.hypot(f[0] - e[0], f[2] - e[2])) / 2));
       for (let i = 0; i <= m; i++) for (let j = 0; i + j <= m; j++) {
-        const s = i / m, t = j / m, at = (c) => a[c] + (e[c] - a[c]) * s + (f[c] - a[c]) * t, x = at(0), z = at(2);
+        const s = i / m, t = j / m, x = a[0] + (e[0] - a[0]) * s + (f[0] - a[0]) * t, z = a[2] + (e[2] - a[2]) * s + (f[2] - a[2]) * t;
+        const y = a[1] + (e[1] - a[1]) * s + (f[1] - a[1]) * t, dn = a[3] + (e[3] - a[3]) * s + (f[3] - a[3]) * t;
         const fx = (x - x0) / dx, fz = (z - z0) / dx, I = Math.floor(fx), J = Math.floor(fz), U = fx - I, V = fz - J, o = J * nx + I;
-        const C = U + V <= 1 ? [[o, 1 - U - V], [o + 1, U], [o + nx, V]] : [[o + nx + 1, U + V - 1], [o + nx, 1 - U], [o + 1, 1 - V]];
-        const h = C.reduce((h, [c, w]) => h + w * H[c], 0), d = h - Math.max(at(1) - lift + 0.01, C.reduce((h, [c, w]) => h + w * (was.get(c) ?? H[c]), 0) - at(3));
+        let c0, w0, c1, w1, c2, w2;   // the triangle's three corners and their weights
+        if (U + V <= 1) { c0 = o; w0 = 1 - U - V; c1 = o + 1; w1 = U; c2 = o + nx; w2 = V; } else { c0 = o + nx + 1; w0 = U + V - 1; c1 = o + nx; w1 = 1 - U; c2 = o + 1; w2 = 1 - V; }
+        const h = w0 * H[c0] + w1 * H[c1] + w2 * H[c2], d = h - Math.max(y - lift + 0.01, w0 * (was.get(c0) ?? H[c0]) + w1 * (was.get(c1) ?? H[c1]) + w2 * (was.get(c2) ?? H[c2]) - dn);
         if (!(d > 0)) continue;   // (NaN: off the grid)
-        const M = C.filter(([c]) => own(x0 + (c % nx) * dx, z0 + Math.floor(c / nx) * dx)), w2 = M.reduce((h, [, w]) => h + w * w, 0);
-        if (w2 < 0.1) continue;
-        for (const [c, w] of M) { if (!was.has(c)) was.set(c, H[c]); H[c] = Math.max(H[c] - (d * w) / w2, was.get(c) - at(3)); }
-        b = b ? [Math.min(b[0], x), Math.min(b[1], z), Math.max(b[2], x), Math.max(b[3], z)] : [x, z, x, z];
+        const k0 = own(x0 + (c0 % nx) * dx, z0 + Math.floor(c0 / nx) * dx), k1 = own(x0 + (c1 % nx) * dx, z0 + Math.floor(c1 / nx) * dx), k2 = own(x0 + (c2 % nx) * dx, z0 + Math.floor(c2 / nx) * dx);
+        const sq = (k0 ? w0 * w0 : 0) + (k1 ? w1 * w1 : 0) + (k2 ? w2 * w2 : 0);
+        if (sq < 0.1) continue;
+        if (k0) { if (!was.has(c0)) was.set(c0, H[c0]); H[c0] = Math.max(H[c0] - (d * w0) / sq, was.get(c0) - dn); }
+        if (k1) { if (!was.has(c1)) was.set(c1, H[c1]); H[c1] = Math.max(H[c1] - (d * w1) / sq, was.get(c1) - dn); }
+        if (k2) { if (!was.has(c2)) was.set(c2, H[c2]); H[c2] = Math.max(H[c2] - (d * w2) / sq, was.get(c2) - dn); }
+        if (b) { bx0 = Math.min(bx0, x); bz0 = Math.min(bz0, z); bx1 = Math.max(bx1, x); bz1 = Math.max(bz1, z); } else { b = true; bx0 = bx1 = x; bz0 = bz1 = z; }
       }
     }
     yield;
   }
+  if (b) b = [bx0, bz0, bx1, bz1];
   if (b) for (const t of tiles) {
     const [p, q, r, s] = t.box;
     if (t.level < 0 || p > b[2] + 5 || r < b[0] - 5 || q > b[3] + 5 || s < b[1] - 5) continue;

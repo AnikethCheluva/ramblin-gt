@@ -317,9 +317,10 @@ async function raiseOver(batches, quads, lo, hi, [FX0, FZ0, FX1, FZ1], { due = (
   // tris: the triangles under the quads, [ax, ay, az, bx, by, bz, cx, cy, cz, det] end to end; lists: where each cell's start
   const CS = 3, tris = [], lists = [null], cellOf = (v) => Math.floor(v / CS);
   const MX = cellOf(FX0) - 9, MZ = cellOf(FZ0) - 9, MW = cellOf(FX1) - MX + 9, cells = new Uint32Array(MW * (cellOf(FZ1) - MZ + 9));   // a cell's place in lists, 0: none
-  for (const [b, ...q] of quads) {
+  for (const Q of quads) {   // (no arrays, closures or iterators per quad or sample: these loops run millions of times)
+    const P = Q[0].pos;
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    for (const i of q) { const x = b.pos[i * 3], z = b.pos[i * 3 + 2]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    for (let n = 1; n < Q.length; n++) { const i = Q[n], x = P[i * 3], z = P[i * 3 + 2]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
     for (let cx = cellOf(x0); cx <= cellOf(x1); cx++) for (let cz = cellOf(z0); cz <= cellOf(z1); cz++) { const k = (cz - MZ) * MW + cx - MX; if (!cells[k]) cells[k] = lists.push([]) - 1; }
   }
   for (const { pos: P, road, misc, idx } of batches) {
@@ -348,15 +349,15 @@ async function raiseOver(batches, quads, lo, hi, [FX0, FZ0, FX1, FZ1], { due = (
     }
     return up;
   };
-  for (const [{ pos: P }, a, b, c, d] of quads) {   // triangles a b c and b d c, sampled on a 3 x 3 grid
+  for (const Q of quads) {   // triangles a b c and b d c, sampled on a 3 x 3 grid
+    const P = Q[0].pos, a = Q[1], b = Q[2], c = Q[3], d = Q[4];
     let up = 0;
     if (due()) await rest();
     for (let i = 0; i < 9; i++) {
-      const s = (i % 3) / 2, t = Math.floor(i / 3) / 2, far = s + t > 1, o = far ? d : a, p = far ? c : b, q = far ? b : c, f = far ? 1 - s : s, g = far ? 1 - t : t;
-      const at = (k) => P[o * 3 + k] * (1 - f - g) + P[p * 3 + k] * f + P[q * 3 + k] * g;
-      up = Math.max(up, over(at(0), at(1), at(2)));
+      const s = (i % 3) / 2, t = Math.floor(i / 3) / 2, far = s + t > 1, o = (far ? d : a) * 3, p = (far ? c : b) * 3, q = (far ? b : c) * 3, f = far ? 1 - s : s, g = far ? 1 - t : t;
+      up = Math.max(up, over(P[o] * (1 - f - g) + P[p] * f + P[q] * g, P[o + 1] * (1 - f - g) + P[p + 1] * f + P[q + 1] * g, P[o + 2] * (1 - f - g) + P[p + 2] * f + P[q + 2] * g));
     }
-    if (up) for (const i of [a, b, c, d]) P[i * 3 + 1] += up;
+    if (up) { P[a * 3 + 1] += up; P[b * 3 + 1] += up; P[c * 3 + 1] += up; P[d * 3 + 1] += up; }
   }
 }
 
