@@ -155,7 +155,7 @@ export async function build(ctx) {
     if (!instant) await fade(true);
     let room;
     try {
-      room = await getRoom(E); if (room.pack && !ctx.shelf.want(room.pack, true)) await ctx.shelf.settle(); await room.extra.onEnter?.(S.door);
+      room = await getRoom(E); if (room.pack && !ctx.shelf.want(room.pack, true)) await ctx.shelf.settle(room.pack); await room.extra.onEnter?.(S.door);
       await ctx.renderer?.compileAsync(room.group, cam, ctx.scene);   // its programs link behind the fade, not in the first frame
     } catch (e) {
       ctx.report(`interior ${key}`, e);
