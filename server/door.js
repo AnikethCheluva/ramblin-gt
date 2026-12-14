@@ -87,7 +87,7 @@ export class Door {
   }
 }
 
-export const TEXT = { version: 'Game version changed. Refresh the page.', gone: 'The server has just started again.', full: 'Multiplayer is full.', busy: 'The server is full.', data: 'The server is full.', rush: 'Too many players are joining right now.' };
+export const TEXT = { version: 'Game version changed. Refresh the page.', gone: 'The server has just started again.', full: 'The global lobby is full.', busy: 'The server is full.', data: 'The server is full.', rush: 'Too many players are joining right now.' };
 /** Guards the only two ways into the room, joinById and reconnect, before a seat is taken. refused(why) counts. */
 export function guard(door, refused) {
   const { controller } = matchMaker, invoke = controller.invokeMethod;

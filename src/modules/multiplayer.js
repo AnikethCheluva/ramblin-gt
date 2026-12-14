@@ -76,7 +76,7 @@ export async function init(ctx) {
     .rb-mp .rb-mp-bar [hidden] { display: none; }
     .rb-mp [data-mode] { color: var(--rb-t2); font-weight: 400; }
     .rb-mp [data-toggle]:not([hidden]) + [data-mode] { padding-left: 0; }
-    /* "Multiplayer has room": a small piece of the bar, in place of the words "Single player" */
+    /* "Global lobby has room": a small piece of the bar, in place of the words "Personal lobby" */
     .rb-mp-room { display: inline-flex; height: 100%; }
     .rb-mp .rb-mp-room .rb-btn { font-weight: 400; color: #fff; }
     .rb-mp-room .rb-mp-dot { background: var(--rb-buzz); }
@@ -194,7 +194,7 @@ export async function init(ctx) {
   panel.setAttribute('aria-label', 'Campus chat');
   panel.hidden = true;
   panel.className = 'rb-mp';
-  panel.innerHTML = `<div class="rb-mp-bar"><button class="rb-btn" type="button" data-toggle aria-expanded="false">Chat</button><button class="rb-btn" type="button" data-mode title="Multiplayer or single player"><i class="rb-mp-dot"></i><span data-status></span><span data-online></span></button><span class="rb-mp-room" role="status" hidden></span><button class="rb-x" type="button" data-close aria-label="Close">✕</button></div>
+  panel.innerHTML = `<div class="rb-mp-bar"><button class="rb-btn" type="button" data-toggle aria-expanded="false">Chat</button><button class="rb-btn" type="button" data-mode title="Global lobby or personal lobby"><i class="rb-mp-dot"></i><span data-status></span><span data-online></span></button><span class="rb-mp-room" role="status" hidden></span><button class="rb-x" type="button" data-close aria-label="Close">✕</button></div>
     <div data-peek aria-hidden="true"></div>
     <div class="rb-panel" data-chat hidden><div data-messages role="log" aria-live="polite"></div>
     <form><input maxlength="240" aria-label="Message" autocomplete="off" enterkeyhint="send"><button class="rb-btn" type="submit">Send</button></form></div>`;
@@ -208,7 +208,7 @@ export async function init(ctx) {
   const toggle = panel.querySelector('[data-toggle]');
   toggle.title = 'Chat (C)';
   const modeButton = panel.querySelector('[data-mode]'), notice = panel.querySelector('.rb-mp-room');
-  const LINE = { title: '', solo: 'Single player', joining: 'Connecting…', online: 'Online', lost: 'Reconnecting…', alone: 'Single player', old: 'Game updated · Refresh' };
+  const LINE = { title: '', solo: 'Personal lobby', joining: 'Connecting…', online: 'Online', lost: 'Reconnecting…', alone: 'Personal lobby', old: 'Game updated · Refresh' };
   const session = createSession();
   function show() {   // after every change of state
     const { state } = session, text = LINE[state];
@@ -396,7 +396,7 @@ export async function init(ctx) {
     if (ctx.input.KEYMAP[e.code] !== 'chat' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || ctx.state !== 'play') return;
     if ((/Enter$/.test(e.code) ? /^(INPUT|BUTTON|A)$/ : /^(INPUT|TEXTAREA|SELECT)$/).test(e.target.tagName)) return;
     e.preventDefault(); opener = e.code;   // the key is not typed into the field that gets the focus
-    if (!endpoint || toggle.hidden) ctx.ui.toast(session.state === 'old' ? 'The game was updated. Refresh the page to play with others.' : 'You are in Single player. Chat works in Multiplayer.');
+    if (!endpoint || toggle.hidden) ctx.ui.toast(session.state === 'old' ? 'The game was updated. Refresh the page to play with others.' : 'You are in your personal lobby. Chat works in the global lobby.');
     else if (chat.hidden) setChat(true);
     else if (room) input.focus();
   });
@@ -757,11 +757,11 @@ export async function init(ctx) {
         }
         if (n || !old) break;
       }
-      alone('full', 'Multiplayer is full right now. You play on your own.');
+      alone('full', 'The global lobby is full right now. You play in your personal lobby.');
     } catch (error) {
       if (generation !== attempt) return;
       console.warn('Multiplayer connection failed:', error);
-      alone('away', 'Multiplayer is not ready yet. You play on your own.');
+      alone('away', 'The global lobby is not ready yet. You play in your personal lobby.');
     }
   }
 
@@ -837,7 +837,7 @@ export async function init(ctx) {
   // is used or put away, takes no focus and stops nothing.
   const go = button('', () => choose(false)), no = button('', () => { session.dismiss(); showNotice(); });
   go.className = no.className = 'rb-btn';
-  go.innerHTML = `<i class="rb-mp-dot"></i>Multiplayer has room<b>${ctx.isTouch ? '' : 'Y '}Switch</b>`;
+  go.innerHTML = `<i class="rb-mp-dot"></i>Global lobby has room<b>${ctx.isTouch ? '' : 'Y '}Switch</b>`;
   no.textContent = ctx.isTouch ? '\u00d7' : 'N \u00d7';
   no.setAttribute('aria-label', 'Dismiss');
   function showNotice() {
@@ -863,7 +863,7 @@ export async function init(ctx) {
       ask();
       return;
     }
-    if (session.slow) alone('away', 'Multiplayer is not ready yet. You play on your own.');
+    if (session.slow) alone('away', 'The global lobby is not ready yet. You play in your personal lobby.');
     else if (session.over) room?.leave().catch(() => {});
     else if (session.due) ask(0);
     if (ctx.state !== 'play') return;
