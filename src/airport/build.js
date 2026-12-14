@@ -379,18 +379,20 @@ float bx(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x
   });
   root.updateMatrixWorld(true);
 
-  // ---------------------------------------------------------------- the minimap while there (ui.js calls ctx.mapOverlay)
+  // ---------------------------------------------------------------- both maps while there (ui.js calls ctx.mapOverlay)
   const paths = { pave: new Path2D(), taxi: new Path2D(), rw: new Path2D(), bld: new Path2D() };
   const addLine = (P2, p) => { P2.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) P2.lineTo(p[i], p[i + 1]); };
   for (const r of D.aprons) { addLine(paths.pave, r); paths.pave.closePath(); }
   for (const [, , p] of D.taxi) addLine(paths.taxi, p);
   for (const r of D.runways) paths.rw.rect(r.s0, r.z - r.w / 2, r.s1 - r.s0, r.w);
   for (const b of D.buildings) if (b.k !== 7) { addLine(paths.bld, b.r); paths.bld.closePath(); }
-  const overlay = (gm, kk, x0, z0, hdg) => {
-    if (hdg == null) return;   // the full map cannot pan this far south
-    const c = gm.canvas.width / 2, co = Math.cos(-hdg), si = Math.sin(-hdg);
+  const overlay = (gm, kk, x0, z0, hdg) => {   // kk metres to pixels; (x0, z0) the minimap's middle (hdg its heading) or the full map's corner
     gm.save();
-    gm.setTransform(kk * co, kk * si, -kk * si, kk * co, c - kk * (co * x0 - si * z0), c - kk * (si * x0 + co * z0));
+    if (hdg == null) gm.transform(kk, 0, 0, kk, -kk * x0, -kk * z0);
+    else {
+      const c = gm.canvas.width / 2, co = Math.cos(-hdg), si = Math.sin(-hdg);
+      gm.setTransform(kk * co, kk * si, -kk * si, kk * co, c - kk * (co * x0 - si * z0), c - kk * (si * x0 + co * z0));
+    }
     gm.globalCompositeOperation = 'lighter';   // adds light to the navy: markers and the arrow stay readable over it
     gm.fillStyle = 'rgba(70,78,88,0.9)'; gm.fill(paths.pave);
     gm.strokeStyle = 'rgba(70,78,88,0.9)'; gm.lineWidth = 23; gm.lineCap = gm.lineJoin = 'round'; gm.stroke(paths.taxi);
