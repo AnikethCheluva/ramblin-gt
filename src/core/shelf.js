@@ -138,6 +138,7 @@ export function createShelf(renderer, put, report) {
     }
     for (const t of p.tex) if (t.userData.shelf) {   // as it was: the numbers as read, the mips made again
       const { z, w, h } = t.userData.shelf, raw = await inflate(z, 1, 4, rest), was = t.image;
+      await frame(); t0 = performance.now();   // the upload and its mips start a task of their own (about 20 ms on a phone)
       t.image = new ImageData(new Uint8ClampedArray(raw.buffer), w, h);
       t.flipY = t.premultiplyAlpha = false;
       t.needsUpdate = true;
