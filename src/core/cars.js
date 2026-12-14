@@ -1,8 +1,8 @@
-// Car bodies for street traffic and the Connector. One near mesh and one far mesh, each with four body types: the
+// Car bodies for street traffic and the Connector. A near, a far and a box mesh, each with four body types: the
 // triangles are the same for every type, only the vertices move. The shapes live in a small float texture (a row per
 // type; per vertex a position texel and a normal texel), so one instanced draw call shows all four.
 //
-// Use: const { near, far, uniforms } = carGeometries(); a material with CAR_PARS in vertexPars and `carBody(type)` in
+// Use: const { near, far, box, uniforms } = carGeometries(); a material with CAR_PARS in vertexPars and `carBody(type)` in
 // vertexMain sets `transformed` and `objectNormal`, and `vColor = carColor(tint, distance to the camera)`. Attribute aK
 // per vertex: x 1 takes the instance colour, y lamps (1 head, 2 tail), z texture column, w 1 and up contact shadow and
 // wheels (the far mesh can drop them), 2 and 3 the two halves of an alloy wheel's spokes.
@@ -150,6 +150,26 @@ function farCar(T) {
   return m;
 }
 
+// 14 triangles, for motorway cars 900 m and more away (a few pixels): one box of the car's side area, paint below fading to glass at
+// the top of the sides and ends, a paint lid, and one lamp band at each end (as wide as the far car's two lamps).
+function boxCar(T) {
+  const m = mesh(), W = T.W / 2, f = T.L / 2 - 0.05, y0 = 0.26, yb = (yAt(T.top, -2) + yAt(T.top, 2)) / 2, y1 = yb + 0.4 * (T.H - yb);
+  const yl = yAt(T.top, -f) - 0.11, yt = yAt(T.top, f) - 0.14;
+  const quad = (pts, side = 1) => {   // bottom two corners paint, top two glass
+    const base = m.P.length / 3;
+    m.face(pts, PAINT, 1, 0, 0, side);
+    const L = linV(GLASS);
+    for (let v = base; v < base + 4; v++) if (m.P[v * 3 + 1] > y0 + 0.01) { m.C.splice(v * 3, 3, L.x, L.y, L.z); m.K[v * 4] = 0; }
+  };
+  for (const s of [1, -1]) quad([[W, y0, -f], [W, y1, -f], [W, y1, f], [W, y0, f]].map((p) => mx(s, p)), s);
+  quad([[W, y0, -f], [-W, y0, -f], [-W, y1, -f], [W, y1, -f]]);
+  quad([[-W, y0, f], [W, y0, f], [W, y1, f], [-W, y1, f]]);
+  m.face([[W, y1, -f], [-W, y1, -f], [-W, y1, f], [W, y1, f]], PAINT, 1);
+  m.panel(-W * 0.42, W * 0.42, yl - 0.08, yl + 0.08, -f - 0.04, -1, LAMP, 1);
+  m.panel(-W * 0.42, W * 0.42, yt - 0.09, yt + 0.09, f + 0.04, 1, TAIL, 2);
+  return m;
+}
+
 export const CAR_PARS = /* glsl */ `
 attribute vec4 aK;
 uniform sampler2D uCar;
@@ -172,10 +192,10 @@ export const pickCarType = (u) => { const i = CAR_TYPES.findIndex((t) => (u -= t
 let made = null;
 export function carGeometries() {
   if (made) return made;
-  const tiers = [nearCar, farCar].map((f) => CAR_TYPES.map(f)), nv = tiers.map((t) => t[0].P.length / 3), cols = nv[0] + nv[1];
+  const tiers = [nearCar, farCar, boxCar].map((f) => CAR_TYPES.map(f)), nv = tiers.map((t) => t[0].P.length / 3), cols = nv[0] + nv[1] + nv[2];
   const tex = new Float32Array(cols * 2 * 4 * CAR_TYPES.length);
   const geos = tiers.map((types, k) => {
-    const first = k ? nv[0] : 0, m = types[0];
+    const first = nv.slice(0, k).reduce((a, b) => a + b, 0), m = types[0];
     types.forEach((t, row) => {
       for (let v = 0; v < nv[k]; v++) {
         tex.set([t.P[v * 3], t.P[v * 3 + 1], t.P[v * 3 + 2], 0, t.N[v * 3], t.N[v * 3 + 1], t.N[v * 3 + 2], 0], (row * cols + first + v) * 8);
@@ -200,5 +220,5 @@ export function carGeometries() {
   const map = new THREE.DataTexture(tex, cols * 2, CAR_TYPES.length, THREE.RGBAFormat, THREE.FloatType);
   map.magFilter = map.minFilter = THREE.NearestFilter;
   map.needsUpdate = true;
-  return (made = { near: geos[0], far: geos[1], uniforms: { uCar: { value: map } } });
+  return (made = { near: geos[0], far: geos[1], box: geos[2], uniforms: { uCar: { value: map } } });
 }
