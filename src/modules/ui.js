@@ -1086,6 +1086,7 @@ export async function init(ctx) {
   const panels = new Map();
   Object.defineProperty(ctx.ui, 'reducedMotion', { get: reduced });   // player.js: the pause camera holds still
   Object.defineProperty(ctx.ui, 'trafficStops', { get: () => !!S.stops });   // gtpd_patrol.js
+  Object.defineProperty(ctx.ui, 'covered', { get: () => overlay === 'map' });   // main.js: the full map hides the world, nothing to draw
   Object.assign(ctx.ui, {
     hasMenus: true,
     banner(title, sub = '', ms = 3500) { showBanner(title, sub, ms, '', false); },
