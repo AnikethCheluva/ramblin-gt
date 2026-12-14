@@ -200,9 +200,11 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
     for (const key of replaced) for (const id of ctx.landmarks.get(key)?.colliders || []) ids.add(id);
     await rest();
     // For whoever stands in RECT, out and in in one go: nobody falls through a bridge. (A phone there: 0.36 s at CPU x4.)
-    const there = inRect(ctx.avatar.pos.x, ctx.avatar.pos.z);
-    for (const id of ids) { collide.remove(id); if (!there && due()) await rest(); }
-    for (const [f, a] of queue) { collide[f](...a); if (!there && due()) await rest(); }
+    // Whoever comes into RECT between two slices gets the rest in one go.
+    const here = () => inRect(ctx.avatar.pos.x, ctx.avatar.pos.z);
+    let there = here();
+    for (const id of ids) { collide.remove(id); if (!there && due()) { await rest(); there = here(); } }
+    for (const [f, a] of queue) { collide[f](...a); if (!there && due()) { await rest(); there = here(); } }
     queue.length = 0;
     D.ground = rctx.ground;
     ctx.ground.join(n, rctx.ground);
