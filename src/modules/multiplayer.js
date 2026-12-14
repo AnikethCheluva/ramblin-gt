@@ -523,7 +523,7 @@ export async function init(ctx) {
     peer.tag.y = mine ? 2.2 : d.tag.y;
     peer.tag.anchor = 0.5 - 1.15 * (peer.ride.seat - (mine ? 1 : 0));   // names stack over the driver's
   }
-  ctx.interact.add({ id: 'mp:ride', pos: car.pos, r: 4.2, get label() { return `Ride with ${nameOf(car.id)}`; }, when: () => A.mode === 'walk' && !!car.id && !ctx.activity, use: getIn });
+  ctx.interact.add({ id: 'mp:ride', pos: car.pos, r: 4.2, get label() { return `Ride with ${nameOf(car.id)}`; }, when: () => A.mode === 'walk' && !!car.id && (!ctx.activity || !!ctx.activity.allow?.includes('ride')), use: getIn });   // (the airport lets you ride)
   ctx.interact.add({ id: 'mp:leave', pos: A.pos, r: 4, out: true, get label() { return Math.abs(peers.get(ride.driver)?.motion.v || 0) < 1 ? 'Get out' : ''; }, when: () => A.mode === 'ride', use: () => getOut() });
   ctx.on('teleport', () => { if (A.mode === 'ride') { ride.place = false; A.setMode('walk'); } });
 
