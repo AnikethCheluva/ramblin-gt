@@ -1276,7 +1276,7 @@ export async function init(ctx) {
     const R = ctx.area?.rect;   // (the airport's fence)
     if (R && (p.x < R[0] || p.x > R[2] || p.z < R[1] || p.z > R[3])) { p.x = clamp(p.x, R[0], R[2]); p.z = clamp(p.z, R[1], R[3]); K.v = 0; }
     p.y = col.groundAt(p.x, p.z, p.y, 0.5);
-    if (!Number.isFinite(p.x + p.y + p.z)) { teleport(GRID.x, GRID.z, GRID.yaw); K.v = 0; }
+    if (!Number.isFinite(p.x + p.y + p.z)) { const h = ctx.area?.home || GRID; teleport(h.x, h.z, h.yaw); K.v = 0; }
     A.vel.set(fx * K.v, 0, fz * K.v); A.grounded = true;
     K.crank = (K.crank + (K.v / R_F) * dt) % (TAU * 64); K.spinR = (K.spinR + (K.v / R_R) * dt) % (TAU * 64);
     // the look: lean out in turns, pedal wobble, a spill that rolls over and back

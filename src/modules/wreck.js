@@ -782,7 +782,7 @@ export async function init(ctx) {
 
     // never lost: broken numbers or the edge of the world (or of the area you are in: the airport's fence)
     const t = ctx.area || ctx.terrain;
-    if (!Number.isFinite(S.x + S.y + S.z + S.yaw + S.vx + S.vz)) { park(home.p, home.yaw); return; }
+    if (!Number.isFinite(S.x + S.y + S.z + S.yaw + S.vx + S.vz)) { const h = ctx.area?.home; park(h || home.p, h ? h.yaw : home.yaw); return; }
     const cx = clamp(S.x, t.x0 + 20, t.xMax - 20), cz = clamp(S.z, t.z0 + 20, t.zMax - 20);
     if (cx !== S.x || cz !== S.z) { S.x = cx; S.z = cz; S.vx = S.vz = 0; }
 

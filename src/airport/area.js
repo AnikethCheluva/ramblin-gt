@@ -95,7 +95,8 @@ export function arrive(ctx, campus = ctx.camera.layers.mask) {
   if (s?.state !== 'ready') throw new Error('airport: not ready');
   s.state = 'in';
   s.campus = campus;
-  ctx.area = { key: 'airport', rect: RECT, heightAt: s.heightAt, mask: 1 << LAYER, campus, x0: RECT[0] - 20, z0: RECT[1] - 20, xMax: RECT[2] + 20, zMax: RECT[3] + 20 };
+  ctx.area = { key: 'airport', rect: RECT, heightAt: s.heightAt, mask: 1 << LAYER, campus, x0: RECT[0] - 20, z0: RECT[1] - 20, xMax: RECT[2] + 20, zMax: RECT[3] + 20,
+    home: { x: -4547, z: 14811, yaw: 3 * Math.PI / 2 } };   // home: before the station door (visit()), where a vehicle with broken numbers goes
   ctx.terrain.away = s.heightAt;
   if (!ctx.inside) ctx.camera.layers.mask = 1 << LAYER;
   for (const o of [...['sky', 'beams', 'rocket-bike'].map((n) => ctx.scene.getObjectByName(n)), ctx.layers.get('characters')]) o?.traverse((c) => c.layers.enable(LAYER));

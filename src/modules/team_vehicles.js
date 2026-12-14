@@ -862,7 +862,7 @@ export async function init(ctx) {
       } else { S.vy -= g * dt; S.y = yb; }
     }
     const t = ctx.area || ctx.terrain;   // (the area you are in: the airport's fence)
-    if (!Number.isFinite(S.x + S.y + S.z + S.yaw + S.vx + S.vz)) { park(S, S.bay[0], S.bay[1], S.bay[2]); return; }
+    if (!Number.isFinite(S.x + S.y + S.z + S.yaw + S.vx + S.vz)) { const h = ctx.area?.home; park(S, ...(h ? [h.x, h.z, h.yaw] : S.bay)); return; }
     const cx = clamp(S.x, t.x0 + 20, t.xMax - 20), cz = clamp(S.z, t.z0 + 20, t.zMax - 20);
     if (cx !== S.x || cz !== S.z) { S.x = cx; S.z = cz; S.vx = S.vz = 0; }
     // body on its springs

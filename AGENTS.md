@@ -364,8 +364,9 @@ Shared named things. The owner sets them; readers must cope with them missing.
   13 km south, reached only by MARTA (Red and Gold end at the stop `airport`, the last of `STOPS`). The MARTA room emits
   `marta:toward { stop, from }` when the train you ride sets off on a run; toward `airport` the area starts to load
   (`area.js`: `assets/airport/airport.bin.gz` by `tools/airport.py`, built in 5 ms slices), and the Airport exit waits behind the
-  fade until it stands. There `ctx.area` = `{ key: 'airport', rect, heightAt, mask, campus, x0, z0, xMax, zMax }` (else `null`; the box fields
-  are the fence, read by every vehicle's clamp as `ctx.area || ctx.terrain`), the camera draws
+  fade until it stands. There `ctx.area` = `{ key: 'airport', rect, heightAt, mask, campus, x0, z0, xMax, zMax, home }` (else `null`; the box fields
+  are the fence, read by every vehicle's clamp as `ctx.area || ctx.terrain`; `home` {x, z, yaw}, before the station door, is where a
+  car or the trike with broken numbers goes instead of its campus home), the camera draws
   layer 6 (rooms stay on 5), `ctx.terrain.away` answers the ground off the campus grid, the campus' still meshes go on the shelf,
   and the activity is "exploring the airport": every hotbar and garage vehicle and the owned planes work outdoors (its rooms: on foot, as on campus; moving meshes get
   layer 6 inside the rect, `area.js` MOVERS), R and map travel refuse, MARTA and the hangar let in, and quitting from a vehicle
