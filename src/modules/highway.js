@@ -810,6 +810,7 @@ varying float vGlow; varying float vPool;`,
     age = 0; eye.copy(c); aim.copy(cam.quaternion);
     const pool = ctx.U.uNight.value > 0.03 && ctx.quality.detail >= 0.6;
     const far = ctx.lowEye ? 900 : Infinity;   // in a street of the east side: as far as the campus' ground is drawn (regions.js)
+    const boxD = BOX_D * Math.max(1, 0.52 / Math.tan((cam.fov * Math.PI) / 360));   // a narrower view than 55 degrees (a scope) puts the boxes as much farther
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     nearL.n = farL.n = boxL.n = heavyL.n = poolL.n = 0;
     for (let j = 0; j < NR; j++) {
@@ -820,7 +821,7 @@ varying float vGlow; varying float vPool;`,
         sph.center.set(CK[k * 4], CK[k * 4 + 1], CK[k * 4 + 2]);
         const d = sph.center.distanceTo(c) - R;
         if (d > far || !frustum.intersectsSphere(sph)) { seen[k] = 0; continue; }
-        seen[k] = 1 + (d < nearR ? 2 : 0) + (pool && d < POOL_R ? 4 : 0) + (d > BOX_D ? 8 : 0);
+        seen[k] = 1 + (d < nearR ? 2 : 0) + (pool && d < POOL_R ? 4 : 0) + (d > boxD ? 8 : 0);
         if (k0 < 0) k0 = k;
         k1 = k;
       }
