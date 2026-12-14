@@ -616,6 +616,10 @@ async function main() {
   const eyes = [camera, shadow.camera], masks = eyes.map((c) => c.layers.mask);
   for (const c of eyes) c.layers.mask = 0;
   frame(1 / 60);
+  // World matrices: the layers and landmarks that stood still until the first picture keep their matrix from then on, so
+  // scene.updateMatrixWorld() no longer recomputes everything under them each frame. (Nothing moves one of these roots;
+  // what moves is a child of it, or a root of its own.)
+  const roots = [...ctx.layers.values(), ...[...ctx.landmarks.values()].map((L) => L.group)].filter((o) => o?.parent === scene), stood = roots.map((o) => o.matrix.clone());
   eyes.forEach((c, i) => { c.layers.mask = masks[i]; });
   await warm(worn(scene), camera, null, (k) => boot.set(0.97 + 0.02 * k)).catch((e) => report('warm', e));
   if (shadow.target) await warm(shadow.worn(), shadow.camera, shadow.target).catch((e) => report('warm shadows', e));
@@ -626,6 +630,8 @@ async function main() {
   applyQuality();   // now without what the player has switched off
   shadow.redraw();
   frame(1 / 60);
+  scene.updateMatrix(); scene.matrixAutoUpdate = false;
+  roots.forEach((o, i) => { if (o.matrix.equals(stood[i])) o.matrixAutoUpdate = false; });
   boot.set(1, 'Hive ready');
   clearTimeout(slow);
   boot.done();
