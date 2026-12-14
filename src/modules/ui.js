@@ -492,12 +492,13 @@ export async function init(ctx) {
   function resetHold(dt) {   // per frame in play; vehicles and the trike keep their own tap reset
     if (!input.held('reset') || !canTravel()) { if (holdR > 0) showPrompt(); holdR = 0; return; }
     if (holdR < 0) return;
-    if (!holdR && (!ctx.activity || ctx.inside)) showPrompt('Hold · return to Tech Green', 'R', true);
+    const stay = ctx.activity && (!ctx.inside || ctx.area);   // a game, or the airport (its rooms too): quit it first
+    if (!holdR && !stay) showPrompt('Hold · return to Tech Green', 'R', true);
     holdR += dt;
     if (holdR < 0.8) return;
     holdR = -1;
     showPrompt();
-    if (ctx.activity && !ctx.inside) ctx.ui.toast(`Quit ${ctx.activity.name} from the pause menu first`); else toGreen();
+    if (stay) ctx.ui.toast(`Quit ${ctx.activity.name} from the pause menu first`); else toGreen();
   }
   let spot = null;   // the last place to stand outdoors: indoors this is the door you came through
   function noteSpot() {
