@@ -32,6 +32,8 @@ const NOTE = {
   airport: 'Last stop. Exit for the Domestic Terminal.',
 };
 const dest = (w) => DEST[w.line][w.dir === 1 ? 0 : 1];
+const ends = (stop, dir) => stop === 'airport' && dir === 1;   // the Airport's arrival track: trains from the north end there
+const to = (line, dir, stop) => (ends(stop, dir) ? `from ${DEST[line][1]}` : `to ${DEST[line][dir === 1 ? 0 : 1]}`);
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 const halls = DOORS.map((d) => ({ d, f: frameOf(d.stop), h: HALL[d.stop][d.k] }));
@@ -431,7 +433,7 @@ function makeBoards(ctx) {
       if (now === last) return;
       last = now;
       for (const net of ['ns', 'ew']) if (FRAMES[net][key]) for (const dir of [1, -1]) {
-        const rows = [0, 1].map((skip) => { next(net, key, dir, t, skip, o); return [o.line, o.dest, o.in === 0 ? 'Boarding' : o.in < 30 ? 'Arriving' : `${Math.round(o.in / 60)} min`]; });
+        const rows = [0, 1].map((skip) => { next(net, key, dir, t, skip, o); return [o.line, ends(key, dir) ? to(o.line, dir, key) : o.dest, o.in === 0 ? (ends(key, dir) ? 'Arrived' : 'Boarding') : o.in < 30 ? 'Arriving' : `${Math.round(o.in / 60)} min`]; });
         const c = cell(net, dir), text = rows.join();
         if (drawn[c] === text) continue;
         drawn[c] = text;
@@ -481,9 +483,9 @@ function makeHud(ctx) {
     let rows = '', say = '';
     for (const D of list) {
       next(D.net, here, D.dir, t, 0, o);
-      rows += `<div style="display:flex;justify-content:space-between;gap:12px"><span>${dot(o.line)}${o.line} to ${o.dest}</span><b>${o.in === 0 ? 'here' : mmss(o.in)}</b></div>`;
+      rows += `<div style="display:flex;justify-content:space-between;gap:12px"><span>${dot(o.line)}${o.line} ${to(o.line, D.dir, here)}</span><b>${o.in === 0 ? 'here' : mmss(o.in)}</b></div>`;
     }
-    for (const w of W) if (w.stop === here && w.next === here && (w.kind === 'run' || w.kind === 'back') && w.left < 7) say = `${w.line} Line train to ${dest(w)}, arriving now.`;
+    for (const w of W) if (w.stop === here && w.next === here && (w.kind === 'run' || w.kind === 'back') && w.left < 7) say = `${w.line} Line train ${to(w.line, w.dir, here)}, arriving now.`;
     return `<div class="rb-k">${NAME[here]} Station</div>${rows}${say ? `<div style="opacity:.85;margin-top:4px">${say}</div>` : ''}`;
   }
   return {
