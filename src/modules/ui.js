@@ -8,6 +8,7 @@ import { capOf, CONTROLS, controlsNow, keysOf } from '../ui/controls.js';
 import { RECTS, inside } from '../regions/rects.js';
 import CSS from '../ui/style.js';
 import { STOPS, MAP_LINES, COLORS as LINE_COLORS } from '../marta/doors.js';
+import { FLEET } from '../planes/fleet.js';
 
 const ELEV0 = 284;   // metres above sea level at the origin (Tech Green), from the terrain bake (world.json h0)
 const DATE = '10 OCT';
@@ -70,6 +71,8 @@ const VEH = { wreckracing: ['coupe', '#14284B', '#B3A369'], solar: ['flat', '#F4
 const RKT = { goldilox: ['#1A2238', '#3B3E44', '#8E9399', '#EDEDEA'], darcy2: ['#F2F2EE', '#A9ADB2', '#151515', '#151515'],
   vespula: ['#1E1F22', '#17181A', '#1C1D20', '#2FAE4A'], felicette: ['#F4F4F1', '#1C1C1E', '#1C1C1E', '#E2B33C'] };
 const RKT_ICON = ([b, n, f, k]) => SV(`<g transform="rotate(38 16 16)"><path d="M14.5 25.5L16 31L17.5 25.5Z" fill="#EAAA00"/><path d="M13.5 19L9.5 26H13.5ZM18.5 19L22.5 26H18.5Z" fill="${f}" stroke="#F9F6E5" stroke-opacity=".55" stroke-width=".8"/><path d="M13.5 9.5H18.5V26H13.5Z" fill="${b}" stroke="#F9F6E5" stroke-opacity=".7" stroke-width=".9"/><path d="M13.5 13H18.5V15H13.5Z" fill="${k}"/><path d="M13.5 9.5Q16 1 18.5 9.5Z" fill="${n}" stroke="#F9F6E5" stroke-opacity=".7" stroke-width=".9"/></g>`);
+// The flying club's aircraft (planes/plane.js), from above: white, a navy edge
+const AC_ICON = SV('<path d="M16 3.5c1 0 1.4 1.3 1.4 3V12l11.6 1.6v2.6L17.4 16l-.6 8 4 1.6v2l-4.8-.9-4.8.9v-2l4-1.6-.6-8-11.6.2v-2.6L14.6 12V6.5c0-1.7.4-3 1.4-3z" fill="#F9F6E5" stroke="#003057" stroke-width=".9"/>');
 const BASE_SLOTS = [['walk', 'Walk'], ['rocket-bike', 'Rocket bike'], ['buzz', 'Buzz'], ['wreck', 'Ramblin\' Wreck'], ['trike', 'Trike']];
 
 const MARKUP = `
@@ -624,7 +627,7 @@ export async function init(ctx) {
   // owns comes from the base list and the two garages' got sets, so only the layout is saved.
   const BASE_INFO = { walk: 'On foot · Shift sprints', 'rocket-bike': 'Hop on anywhere', buzz: 'Fly as Buzz · Walk lands',
     wreck: '1930 Ford Model A · comes to where you are', trike: 'Mini 500 trike · comes to where you are' };
-  function items() {   // id -> { name, icon, group (0 transport, 1 cars, 2 rockets), owned, info, hint }
+  function items() {   // id -> { name, icon, group (0 transport, 1 cars, 2 rockets, 3 flying club), owned, info, hint }
     const m = new Map(), tv = ctx.teamVehicles, rk = ctx.rockets;
     for (const [id, name] of BASE_SLOTS) m.set(id, { name, icon: ICON[id], group: 0, owned: true, info: BASE_INFO[id] });
     if (tv) for (const d of [...tv.list, ...tv.fleet]) {
@@ -636,6 +639,8 @@ export async function init(ctx) {
       m.set(`rocket:${r.id}`, { name: `YJSP ${r.name}`, icon: RKT_ICON(RKT[r.id] || RKT.darcy2), group: 2, owned: rk.got.has(r.id),
         info: `Lift-off at ${r.g.toFixed(1)} g · Burns ${Math.round(r.burn)} s`, hint: 'Collect it at its plaque outside Montgomery Knight' });
     }
+    const pl = ctx.save.get('planes', null)?.got;   // listed only once owned (the save: this runs before plane.js hears of it)
+    if (Array.isArray(pl)) for (const p of FLEET) if (pl.includes(p.id)) m.set(`plane:${p.id}`, { name: p.tail, icon: AC_ICON, group: 3, owned: true, info: `Cessna ${p.type} · ${p.tail}` });
     return m;
   }
   let bar = Array(10).fill(null), itemsNow = items();
@@ -685,6 +690,7 @@ export async function init(ctx) {
   }
   ctx.on('teamVehicles:collect', (d) => collected(`veh:${d?.key}`));
   ctx.on('rockets:collect', (d) => collected(`rocket:${d?.id}`));
+  ctx.on('planes:collect', (d) => collected(`plane:${d?.id}`));
   ctx.on('modeChange', ({ to }) => updateHotbar(to));
   hbRow.addEventListener('click', (e) => { const b = e.target.closest('[data-transport]'); if (!b) return; if (e.detail) b.blur(); selectTransport(b.dataset.transport); });   // blur: Space must jump, not re-press
   hbRow.addEventListener('pointerover', (e) => { const b = e.target.closest('[data-transport]'); if (b) showName(b); });
@@ -720,16 +726,19 @@ export async function init(ctx) {
     if (target === 'walk') {   // a car pulls over first, Buzz lands first, a rocket wants the ground
       if (current === 'buzz') input.press('transform');
       else if (current.startsWith('veh:') && current !== 'veh:skyview' && ctx.teamVehicles) ctx.teamVehicles.getOut();
+      else if (current.startsWith('plane:')) ctx.planes?.getOut();
       else if (!current.startsWith('rocket:') || ctx.rockets?.getOut()) A.setMode('walk');
       return;
     }
+    if (current.startsWith('plane:') && !ctx.planes?.getOut()) return;
     if (current !== 'walk') {   // straight from one thing into the next: step out here, down on the ground
       const x = A.pos.x, y = A.pos.y, z = A.pos.z;
       A.setMode('walk');
       A.pos.y = ctx.collide.groundAt(A.pos.x, A.pos.z, Math.min(A.pos.y, 450) + 0.3);
       if (Math.hypot(A.pos.x - x, A.pos.y - y, A.pos.z - z) > 8) ctx.emit('teleport', { x: A.pos.x, z: A.pos.z });
     }
-    if (target.startsWith('rocket:')) ctx.rockets?.pick(target.slice(7));   // YJSP rockets: stand it up here and board
+    if (target.startsWith('plane:')) import('../planes/plane.js').then((m) => m.load(ctx)).then((P) => P.pick(target.slice(6)), (e) => ctx.report('planes', e));   // a later chunk
+    else if (target.startsWith('rocket:')) ctx.rockets?.pick(target.slice(7));   // YJSP rockets: stand it up here and board
     else if (target.startsWith('veh:')) ctx.teamVehicles?.pick(target.slice(4));   // SCC garage: summon and drive
     else if (target === 'wreck' && wreck) {   // the Wreck and the trike come to you too
       if (Math.hypot(wreck.pos.x - A.pos.x, wreck.pos.z - A.pos.z) > 6) wreck.park(A.pos, A.yaw);
@@ -745,7 +754,7 @@ export async function init(ctx) {
   // behave the same; Tab and Enter cover keyboard-only play. The world pauses underneath, as under the map.
   const inv = { el: $('.rb-gar'), grid: $('.rb-inv-grid'), bar: $('.rb-inv-bar'), info: $('.rb-inv-info'), n: $('.rb-gar .rb-inv-n'),
     held: null, hover: null, drag: null, lp: 0, done: false, ghost: null };
-  const GROUPS = ['Transport', 'SCC team cars', 'YJSP rockets'];
+  const GROUPS = ['Transport', 'SCC team cars', 'YJSP rockets', 'Flying club'];
   const cellAt = (t) => t?.closest?.('[data-inv-item], [data-inv-slot]') || null;
   const slotOf = (c) => (c.dataset.invSlot != null ? +c.dataset.invSlot : -1);
   const idOf = (c) => (c.dataset.invSlot != null ? bar[+c.dataset.invSlot] : c.dataset.invItem);
@@ -1594,7 +1603,8 @@ export async function init(ctx) {
     const also = { fire: ['Click'], ability: ['Right click'], forward: S.arrows === 'move' ? ['Arrows'] : [], Mouse: S.arrows === 'move' ? [] : ['Arrows'] }, seen = new Set();
     const keys = (r) => [...keysOf(r, walkSlot()), ...(also[Array.isArray(r[0]) ? (r[3] || r[0])[0] : r[0]] || [])].map((n) => `<span class="rb-cap">${n}</span>`).join('');
     let kb = '';
-    for (const [title, rows] of Object.values(CONTROLS)) {
+    for (const [k, [title, rows]] of Object.entries(CONTROLS)) {
+      if (k === 'plane' && !ctx.save.get('planes', null)?.got?.length) continue;   // only once one is owned
       if (title) kb += `${kb && '</table></section>'}<section><div class="rb-k">${title}</div><table class="rb-keys">`;
       for (const r of rows) if (!seen.has(r)) { seen.add(r); kb += `<tr><td>${r[2]}</td><td>${keys(r)}</td></tr>`; }
     }
@@ -1668,8 +1678,9 @@ export async function init(ctx) {
     root.classList.toggle('rb-nobar', !!on && !(may?.length > 1));
     root.classList.toggle('rb-noexit', !!on && !may?.includes('walk'));
     if (touch()) {   // riding: the speed, and the height where it matters
-      const up = A.mode === 'buzz' || A.mode.startsWith('rocket:'), h = up ? Math.max(0, A.pos.y - ctx.heightAt(A.pos.x, A.pos.z)) : 0, R = A.mode.startsWith('rocket:') && ctx.rockets?.state(A.mode.slice(7)), fuel = R && (100 * R.fuel) / R.st.burn;
-      ctx.ui.panel('speed', up || /^(rocket-bike|wreck|trike|veh:(?!skyview))/.test(A.mode) ? `<b>${Math.round(A.vel.length() * 2.237)}</b> mph${up ? ` · ${h < 2000 ? `${Math.round(h)} m` : `${(h / 1000).toFixed(1)} km`}` : ''}${R ? `<div class="rb-fuel" role="img" aria-label="Fuel ${Math.round(fuel)}%"><i style="width:${fuel.toFixed(1)}%${fuel < 25 ? ';background:#E0573A' : ''}"></i></div>` : ''}` : null, 'rb-spd');
+      const up = A.mode === 'buzz' || /^(rocket|plane):/.test(A.mode), h = up ? Math.max(0, A.pos.y - ctx.heightAt(A.pos.x, A.pos.z)) : 0, R = A.mode.startsWith('rocket:') && ctx.rockets?.state(A.mode.slice(7)), fuel = R && (100 * R.fuel) / R.st.burn;
+      const Q = A.mode.startsWith('plane:') && ctx.planes?.state(), pw = Q && !Q.chute ? Math.round(100 * Q.thr) : -1;   // a plane: its power bar, flaps and stall warning (its own panel is desktop only)
+      ctx.ui.panel('speed', up || /^(rocket-bike|wreck|trike|veh:(?!skyview))/.test(A.mode) ? `<b>${Math.round(A.vel.length() * 2.237)}</b> mph${up ? ` · ${h < 2000 ? `${Math.round(h)} m` : `${(h / 1000).toFixed(1)} km`}` : ''}${R ? `<div class="rb-fuel" role="img" aria-label="Fuel ${Math.round(fuel)}%"><i style="width:${fuel.toFixed(1)}%${fuel < 25 ? ';background:#E0573A' : ''}"></i></div>` : ''}${pw >= 0 ? `<div class="rb-fuel" role="img" aria-label="Power ${pw}%"><i style="width:${pw}%"></i></div>Power ${pw}% · flaps ${Q.flapsName}${Q.warn ? ' · <span style="color:#E0573A;font-weight:700">STALL</span>' : ''}` : ''}` : null, 'rb-spd');
     }
     setText(ro.tele,`ELEV ${Math.round(ELEV0 + (ctx.inside ? ctx.heightAt(P.x, P.z) : A.pos.y))} m · ${A.vel.length().toFixed(1)} m/s · ${CARD[Math.round(deg / 45) % 8]}`);
   }
@@ -1719,7 +1730,7 @@ export async function init(ctx) {
       miniC.width = miniC.height = mini.size;
       miniSized = true; mini.x = NaN;
     }
-    const A = ctx.avatar, P = here(), target = ctx.mapFit?.mini || (A.mode === 'buzz' || A.mode.startsWith('rocket:') ? 420 : A.mode === 'wreck' ? 240 : 140);
+    const A = ctx.avatar, P = here(), target = ctx.mapFit?.mini || (A.mode === 'buzz' || /^(rocket|plane):/.test(A.mode) ? 420 : A.mode === 'wreck' ? 240 : 140);
     mini.r += (target - mini.r) * 0.06;
     const others = ctx.multiplayer?.shown || [], has = ctx.markers.size > 0 || others.length > 0 || ctx.mapOverlay;   // shown: players a game lets the maps show
     if (Math.abs(P.x - mini.x) < 0.25 && Math.abs(P.z - mini.z) < 0.25 && Math.abs(hdg - mini.h) < 0.003 && Math.abs(A.yaw - mini.yaw) < 0.01

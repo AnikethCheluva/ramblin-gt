@@ -31,6 +31,8 @@ export const CONTROLS = {
   flight: ['', [[['jump'], 'burn', 'Burn'], [WASD, 'steer', 'W noses over, S pulls up'], [['down'], 'parachute', 'Parachute. It also opens by itself near the ground'], CHAT]],
   high: ['', [[['jump'], 'burn', 'Burn'], [WASD, 'steer', 'W noses over, S pulls up'], CHAT, PAUSE]],   // too high for the parachute
   chute: ['', [LOOK, CHAT, MAP]],
+  plane: ['Flying club', [[['forward', 'back'], 'pitch', 'W nose down, S nose up'], [['left', 'right'], 'roll', 'Bank: the rudder follows'], [['sprint'], 'power', 'More power'], CHAT,
+    [['down'], 'less power', 'Less power'], [['jump'], 'brakes', 'Wheel brakes'], [['ability'], 'flaps', 'Flaps: up, 10, 20, full'], [SLOT, 'get out', 'Get out, stopped on the ground']]],   // ui.js shows it on the sheet once one is owned
   // minigames where a key means something else
   race: ['Minigames', [MOVE, [['sprint'], 'sprint', 'Races on foot: sprint'], JUMP, CHAT, PAUSE]],
   food: ['', [MOVE, RUN, [['fire'], 'throw', 'Dining Wars: throw food'], USE, CHAT, PAUSE, JUMP]],
@@ -59,12 +61,13 @@ export const GAMES = {
 const MODES = { walk: 'walk', buzz: 'buzz', 'rocket-bike': 'bike', trike: 'trike', wreck: 'drive', ride: 'ride', stinger: 'transit', streetcar: 'transit', 'veh:skyview': 'transit' };
 const PHASES = { pad: 'pad', fly: 'flight', chute: 'chute' };   // rockets.js
 
-export function controlsNow({ avatar: { mode }, activity, inside, marta, rockets }) {   // -> a key of CONTROLS, '' for none
+export function controlsNow({ avatar: { mode }, activity, inside, marta, rockets, planes }) {   // -> a key of CONTROLS, '' for none
   const own = activity?.controls?.(mode);   // a game with rows of its own (paint.js adds them to CONTROLS)
   if (own) return own;
   const m = MODES[mode] || (mode.startsWith('veh:') ? 'drive' : ''), game = GAMES[m]?.[activity?.name];
   if (game) return game;
   if (mode === 'walk' && inside) return inside.key === 'marta' && marta?.train != null ? 'train' : 'room';
+  if (mode.startsWith('plane:')) return planes?.state()?.chute ? 'chute' : 'plane';
   if (mode.startsWith('rocket:')) { const r = rockets?.state(mode.slice(7)); return r?.phase === 'fly' && r.agl >= CHUTE_MAX ? 'high' : PHASES[r?.phase] || ''; }
   return m;
 }
