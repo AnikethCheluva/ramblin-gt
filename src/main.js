@@ -522,6 +522,7 @@ async function main() {
     if (lost) return;
     requestAnimationFrame(loop);
     const ms = now - last;
+    if (IS_TOUCH && ms < 15) return;   // a 90 or 120 Hz phone draws at most 60 frames a second, half the work and heat
     last = now;
     // Auto (core/quality.js). Before the frame: a canvas that changes its size is blank until something is drawn into it.
     if (ctx.quality.auto && ctx.state === 'play' && !params.has('snap')) {
