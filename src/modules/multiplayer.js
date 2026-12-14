@@ -176,7 +176,7 @@ export async function init(ctx) {
       else if (mode === 'trike') o = ctx.traditions?.makeTrike?.();
       else if (mode === 'rocket-bike' && ctx.characters.makeBikeMesh) { o = ctx.characters.makeBikeMesh(); }
       else if (mode.startsWith('veh:yjsp_')) o = ctx.rockets?.makeVisual?.(mode.slice(9));   // YJSP rockets (see pose below)
-      else if (mode.startsWith('veh:gtfc_')) o = ctx.planes ? ctx.planes.makeVisual(mode.slice(9)) : (import('../planes/plane.js').then((m) => m.load(ctx)), null);   // flying club: a later chunk, there next pose
+      else if (mode.startsWith('veh:gtfc_')) o = ctx.planes ? ctx.planes.makeVisual(mode.slice(9)) : (import('../planes/plane.js').then((m) => m.load(ctx)).catch((e) => ctx.report('planes', e)), null);   // flying club: a later chunk, there next pose
       else if (mode.startsWith('veh:pb_')) o = ctx.paint?.makeVisual?.(mode.slice(7)) || null;   // Last Jacket Standing (paint.js): null while falling
       else if (mode.startsWith('veh:')) o = ctx.teamVehicles?.makeVisual?.(mode.slice(4));
       if (o) {
@@ -527,9 +527,9 @@ export async function init(ctx) {
   ctx.interact.add({ id: 'mp:leave', pos: A.pos, r: 4, out: true, get label() { return Math.abs(peers.get(ride.driver)?.motion.v || 0) < 1 ? 'Get out' : ''; }, when: () => A.mode === 'ride', use: () => getOut() });
   ctx.on('teleport', () => { if (A.mode === 'ride') { ride.place = false; A.setMode('walk'); } });
 
-  // The car or trike a player gets out of stands there for the others too: until they go away, take something else, or leave.
-  // Then it shrinks away, as a rocket or the rocket bike does at once. Back in the same one: the same form drives on.
-  const STANDS = /^(wreck|trike|veh:(?!marta_|stinger|yjsp_|pb_|gtfc_))/, standing = [];   // { peer, mode, form, at (its place), t (s), k (size) }
+  // The car, trike or aircraft a player gets out of on the ground stands there for the others too: until they go away, take
+  // something else, or leave. Then it shrinks away, as a rocket, the rocket bike or a bailed-out aircraft does at once. Back in the same one: the same form drives on.
+  const STANDS = /^(wreck|trike|veh:(?!marta_|stinger|yjsp_|pb_))/, standing = [];   // { peer, mode, form, at (its place), t (s), k (size) }
   function park(peer, next) {
     const { form, mode, root } = peer, stands = STANDS.test(mode) && !peer.motion.air;
     if (!(stands || (next === 'walk' && /^(rocket-bike|veh:yjsp_|veh:gtfc_)/.test(mode))) || root.position.distanceToSquared(ctx.camera.position) > 200 * 200) { releaseForm(mode, form); return; }
@@ -905,7 +905,7 @@ export async function init(ctx) {
         // rocket modes go out as 'veh:yjsp_<id>', with '_c' while its parachute is out (the server accepts veh:<key>
         // modes); y is the rocket's middle
         const rk = a.mode.startsWith('rocket:') ? a.mode.slice(7) : null;
-        const pose = { x: a.pos.x, y: Math.min(a.pos.y, 4990) /* the server drops poses over 5000 */, z: a.pos.z, yaw: a.yaw, mode: ctx.marta?.train ? (ctx.activity?.pose ? 'veh:pb_m' : 'veh:marta_') + ctx.marta.train : rk ? 'veh:yjsp_' + rk + (ctx.rockets?.state(rk)?.phase === 'chute' ? '_c' : '') : a.mode.startsWith('plane:') ? 'veh:gtfc_' + a.mode.slice(6) : a.mode === 'stinger' || a.mode === 'streetcar' ? BUS : a.mode === 'ride' ? ride.mode : ctx.activity?.pose || a.mode };   // pose: a game's own (paint.js: on foot in a round)
+        const pose = { x: a.pos.x, y: Math.min(a.pos.y, 4990) /* the server drops poses over 5000 */, z: a.pos.z, yaw: a.yaw, mode: ctx.marta?.train ? (ctx.activity?.pose ? 'veh:pb_m' : 'veh:marta_') + ctx.marta.train : rk ? 'veh:yjsp_' + rk + (ctx.rockets?.state(rk)?.phase === 'chute' ? '_c' : '') : a.mode.startsWith('plane:') ? (ctx.planes?.state()?.chute ? 'walk' : 'veh:gtfc_' + a.mode.slice(6)) : a.mode === 'stinger' || a.mode === 'streetcar' ? BUS : a.mode === 'ride' ? ride.mode : ctx.activity?.pose || a.mode };   // pose: a game's own (paint.js: on foot in a round)
         if (!lastSent || teleport || heartbeat >= 2 || Math.hypot(pose.x - lastSent.x, pose.y - lastSent.y, pose.z - lastSent.z) > 0.01 ||
             Math.abs(pose.yaw - lastSent.yaw) > 0.01 || pose.mode !== lastSent.mode) {
           room.send('pose', { ...pose, seq: ++sequence, teleport, t: Math.round(performance.now()) });
