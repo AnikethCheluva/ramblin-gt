@@ -31,6 +31,8 @@ export const CONTROLS = {
   flight: ['', [[['jump'], 'burn', 'Burn'], [WASD, 'steer', 'W noses over, S pulls up'], [['down'], 'parachute', 'Parachute. It also opens by itself near the ground'], CHAT]],
   high: ['', [[['jump'], 'burn', 'Burn'], [WASD, 'steer', 'W noses over, S pulls up'], CHAT, PAUSE]],   // too high for the parachute
   chute: ['', [LOOK, CHAT, MAP]],
+  plane: ['Flying club', [[['forward', 'back'], 'pitch', 'W nose down, S nose up'], [['left', 'right'], 'roll', 'Bank: the rudder follows'], [['sprint'], 'power', 'More power'], CHAT,
+    [['down'], 'less power', 'Less power'], [['jump'], 'brakes', 'Wheel brakes'], [['ability'], 'flaps', 'Flaps: up, 10, 20, full'], [SLOT, 'get out', 'Get out, stopped on the ground']]],   // ui.js shows it on the sheet once one is owned
   // minigames where a key means something else
   race: ['Minigames', [MOVE, [['sprint'], 'sprint', 'Races on foot: sprint'], JUMP, CHAT, PAUSE]],
   food: ['', [MOVE, RUN, [['fire'], 'throw', 'Dining Wars: throw food'], USE, CHAT, PAUSE, JUMP]],
@@ -65,6 +67,7 @@ export function controlsNow({ avatar: { mode }, activity, inside, marta, rockets
   const m = MODES[mode] || (mode.startsWith('veh:') ? 'drive' : ''), game = GAMES[m]?.[activity?.name];
   if (game) return game;
   if (mode === 'walk' && inside) return inside.key === 'marta' && marta?.train != null ? 'train' : 'room';
+  if (mode.startsWith('plane:')) return 'plane';
   if (mode.startsWith('rocket:')) { const r = rockets?.state(mode.slice(7)); return r?.phase === 'fly' && r.agl >= CHUTE_MAX ? 'high' : PHASES[r?.phase] || ''; }
   return m;
 }

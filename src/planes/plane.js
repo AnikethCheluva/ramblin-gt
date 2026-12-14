@@ -1,0 +1,298 @@
+// Flying the club's aircraft (a later chunk: ui.js loads it on the first pick, multiplayer.js on the first one it sees).
+// Picked from the hotbar, the aircraft stands on the ground facing the view when the 300 m ahead is clear, else it starts in
+// the air, 150 m up at 70 kt. W / S pitch, A / D roll (the rudder follows), Shift more power, X less, Space brakes, G flaps.
+// The walk slot gets out once stopped on the ground; in the air below CHUTE_MAX you bail out to the ground below. A wall, or
+// a touchdown sinking faster than 3 m/s or banked, stops it there and you step out. Below HIGH it meets walls; over the edge
+// of the map it turns back by itself. The flight model is flight.js (per type, from club.md).
+//   ctx.planes = { list, got (Set of ids), pick(id), getOut() -> true once on foot, makeVisual(id), state() }
+//   mode 'plane:<id>'; save key 'planes' = { got: [ids] } (written by the hangar, interiors/flying_club.js)
+import * as THREE from 'three';
+import { FLEET } from './fleet.js';
+import { makePlane, makeFar, planeMaterial } from './models.js';
+import { fit, state, step, KT } from './flight.js';
+import { leave } from '../core/reap.js';
+import { CHUTE_MAX } from '../ui/controls.js';
+
+const HIGH = 450, HC = 1.25, PARK = 'planes:parked', DT = 1 / 60;
+const HANGAR = { x: -2979, z: 13454.4 };   // where an unused aircraft goes back to (reap.js)
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
+let loading = null;
+
+export function load(ctx) { return (loading ??= Promise.resolve().then(() => init(ctx))); }
+
+function init(ctx) {
+  const { collide, input, avatar: A, look } = ctx, au = ctx.audio, touch = () => input.state.touch;
+  const mat = planeMaterial(look), byId = new Map(FLEET.map((p, i) => [p.id, { ...p, row: i }])), models = new Map();
+  const model = (id) => { if (!models.has(id)) { const p = byId.get(id); models.set(id, { ...makePlane(p.type, p.row), far: makeFar(p.type) }); } return models.get(id); };
+  const got = new Set((ctx.save.get('planes', null)?.got || []).filter((id) => byId.has(id)));
+  ctx.on('planes:collect', ({ id }) => { if (byId.has(id)) got.add(id); });
+
+  // ---------------------------------------------------------------- the one aircraft out of the hangar
+  const root = new THREE.Group(), pivot = new THREE.Group();
+  root.name = 'planes'; root.visible = false;
+  pivot.position.y = HC; pivot.rotation.order = 'YXZ';
+  root.add(pivot);
+  ctx.addLayer('planes', root);
+  let D = null;   // { p, P (fit), s (flight state), body, prop, gy, parked }
+  function show(id) {
+    if (D?.p.id === id) return D;
+    if (D) { home(); pivot.remove(D.body); }   // one aircraft out at a time
+    const p = byId.get(id), m = model(id), body = new THREE.Mesh(m.body, mat), prop = new THREE.Mesh(m.prop, mat);
+    body.position.y = -HC; prop.position.set(...m.propAt);
+    body.add(prop); pivot.add(body);
+    ctx.castShadow(body); ctx.castShadow(prop);
+    D = { p, P: fit(p.type), s: state(), body, prop, m, gy: 0, parked: false, spin: 0 };
+    return D;
+  }
+  function pose() {
+    const s = D.s;
+    root.position.set(s.x, s.y, s.z);
+    pivot.rotation.set(s.pitch, -s.yaw, -s.roll, 'YXZ');
+  }
+  function home() {   // back in the hangar (unused, or bailed out of)
+    if (!D) return;
+    root.visible = false; D.parked = false;
+    collide.remove(PARK); ctx.interact.remove('pl:board');
+  }
+  const aboard = () => !!D && A.mode === `plane:${D.p.id}`;
+  const walking = () => A.mode === 'walk';
+  const boardPos = new THREE.Vector3();
+  function park() {
+    const s = D.s, fx = Math.sin(s.yaw), fz = -Math.cos(s.yaw);
+    D.parked = true;
+    collide.remove(PARK);
+    collide.addBox(s.x + fx * 0.6, s.z + fz * 0.6, 0.62, 4.2, -s.yaw, { top: s.y + 2.1, bottom: s.y - 1, id: PARK, walkable: false });
+    boardPos.set(s.x - Math.cos(s.yaw) * 1.6, s.y, s.z - Math.sin(s.yaw) * 1.6);
+    ctx.interact.add({ id: 'pl:board', pos: boardPos, r: 2.6, label: `Board ${D.p.tail}`, when: walking, use: () => pick(D.p.id, true) });
+  }
+  leave({ pos: root.position, home: HANGAR, out: () => !!D && D.parked && !aboard(), back: home });
+
+  // ---------------------------------------------------------------- picking, getting out
+  function clearAhead(x, y, z, yaw) {   // 300 m of runway: no walls for the fuselage and the wing tips, ground no higher than the wheels
+    const fx = Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = Math.sin(yaw);
+    for (const o of [0, -5.6, 5.6]) for (const h of o ? [2.0] : [0.6, 1.6]) {
+      if (collide.segmentHit(x + rx * o, y + h, z + rz * o, x + rx * o + fx * 300, y + h, z + rz * o + fz * 300) < 1) return false;
+    }
+    for (let d = 20; d <= 300; d += 20) if (ctx.heightAt(x + fx * d, z + fz * d) > y + 3) return false;
+    return !collide.shapesAt(x, z).some((q) => q.bottom > y + 0.05 && q.bottom < y + 3.2);
+  }
+  function pick(id, here = false) {
+    if (!byId.has(id)) return;
+    if (!got.has(id)) { ctx.ui.toast('Unlock it at the airport first.'); return; }
+    const mode = `plane:${id}`;
+    if (A.mode === mode) return;
+    if (ctx.activity) { ctx.ui.toast(`Finish ${ctx.activity.name} first`); return; }
+    if (A.mode !== 'walk') { ctx.ui.toast('Leave your current vehicle first.'); return; }
+    if (!(here && D?.p.id === id && D.parked)) {
+      const R = show(id), s = R.s, yaw = A.camYaw, g = collide.groundAt(A.pos.x, A.pos.z, A.pos.y + 0.3);
+      Object.assign(s, state({ x: A.pos.x, y: g, z: A.pos.z, yaw }));
+      if (clearAhead(A.pos.x, g, A.pos.z, yaw)) ctx.ui.toast(`${R.p.tail} lined up · Shift for power`, 2200);
+      else {   // no runway here: an air start
+        const v = 70 * KT;
+        Object.assign(s, { y: Math.max(g, ctx.heightAt(A.pos.x, A.pos.z)) + 150, ground: false, vx: Math.sin(yaw) * v, vz: -Math.cos(yaw) * v, thr: 0.75, pitch: 0.03 });
+        ctx.ui.toast(`${R.p.tail}: no clear runway here, so you start in the air`, 2600);
+      }
+      R.thr = s.thr; R.flapSet = 0; R.gy = g; root.visible = true;
+      pose();
+    }
+    A.setMode(mode);
+  }
+  function getOut() {
+    if (!aboard()) return true;
+    const s = D.s, v = Math.hypot(s.vx, s.vy, s.vz);
+    if (s.ground && v < 1) { A.setMode('walk'); return true; }
+    if (s.ground) { ctx.ui.toast(`Stop first: ${touch() ? 'BRAKE' : 'Space'} brakes`, 1800); return false; }
+    if (s.y - D.gy > CHUTE_MAX) { ctx.ui.toast(`Too high to bail out: get below ${CHUTE_MAX} m`, 2200); return false; }
+    D.bail = true;
+    A.setMode('walk');
+    return true;
+  }
+
+  // ---------------------------------------------------------------- sound: the engine, the stall horn
+  let snd = null, noiseBuf = null, hornT = 0;
+  function soundStart() {
+    const ac = au.ac;
+    if (!ac || snd) return;
+    if (!noiseBuf) { noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    const src = ac.createBufferSource(), lp = ac.createBiquadFilter(), g = ac.createGain(), osc = ac.createOscillator(), olp = ac.createBiquadFilter();
+    src.buffer = noiseBuf; src.loop = true;
+    lp.type = 'lowpass'; lp.frequency.value = 300;
+    osc.type = 'sawtooth'; osc.frequency.value = 25; olp.type = 'lowpass'; olp.frequency.value = 240;
+    g.gain.value = 0;
+    src.connect(lp).connect(g); osc.connect(olp).connect(g); g.connect(au.out);
+    src.start(); osc.start();
+    snd = { src, osc, lp, g };
+  }
+  function soundStop() {
+    if (!snd) return;
+    const t = au.ac.currentTime;
+    snd.g.gain.setTargetAtTime(0, t, 0.1); snd.src.stop(t + 0.6); snd.osc.stop(t + 0.6);
+    snd = null;
+  }
+  function soundTick(dt) {
+    if (!au.ac || !snd) return;
+    const s = D.s, t = au.ac.currentTime, rpm = 750 + 1950 * s.thr + 8 * Math.hypot(s.vx, s.vz), on = ctx.state === 'play';
+    snd.osc.frequency.setTargetAtTime(rpm / 30, t, 0.15);   // four cylinders: two firings a turn
+    snd.lp.frequency.setTargetAtTime(350 + 700 * s.thr, t, 0.15);
+    snd.g.gain.setTargetAtTime(on ? 0.07 + 0.1 * s.thr : 0, t, 0.1);
+    if (on && !s.ground && s.alpha > D.P.alS - 0.05 && (hornT -= dt) <= 0) { hornT = 0.3; au.tone({ type: 'square', f: 1250, dur: 0.22, gain: 0.025, attack: 0.01 }); }
+  }
+
+  // ---------------------------------------------------------------- flight
+  const BTN = [{ action: 'sprint', label: 'POWER +' }, { action: 'down', label: 'POWER −' }, { action: 'jump', label: 'BRAKE' }, { action: 'ability', label: 'FLAPS' }];
+  const inp = { pitch: 0, roll: 0, thr: 0, flaps: 0, brake: 0 }, _o = new THREE.Vector3();
+  let idle = 0, panelT = 0, toastT = 0;
+  const sky = ctx.scene.getObjectByName('sky'), far0 = ctx.camera.far, near0 = ctx.camera.near;
+  function seeFar(y) {   // high up the far plane and the sky move out, so the city stays in sight below
+    const k = clamp((y - 300) / 1200, 0, 1), far = far0 + 1.5 * y * k;
+    if (ctx.camera.far === far) return;
+    ctx.camera.far = far; ctx.camera.near = near0 + 1.5 * k;
+    ctx.camera.updateProjectionMatrix();
+    if (sky) sky.scale.setScalar(far / far0);
+  }
+  const groundBelow = (x, z, y) => (y > HIGH ? ctx.heightAt(x, z) : collide.groundAt(x, z, y + 0.6, 0.3));
+  function stop(why) {   // a wall or a hard touchdown: it stops here, on the ground, and you step out
+    const s = D.s;
+    s.vx = s.vy = s.vz = 0; s.thr = 0; s.roll = 0; s.pitch = 0;
+    s.y = groundBelow(s.x, s.z, Math.min(s.y, HIGH)); s.ground = true;
+    _o.set(s.x, s.y, s.z); collide.resolve(_o, 5.5, 2.5); s.x = _o.x; s.z = _o.z; s.y = groundBelow(s.x, s.z, s.y + 1);
+    au.noise({ dur: 0.4, gain: 0.2, filter: 'lowpass', f: 500, q: 0.7, attack: 0.004 });
+    ctx.ui.toast(why, 2600);
+    pose();
+    A.setMode('walk');
+  }
+  function flight(dt) {
+    const s = D.s, P = D.P, m = input.move;
+    toastT -= dt;
+    inp.pitch = -m.y; inp.roll = m.x; inp.brake = input.held('jump') ? 1 : 0;
+    D.thr = clamp(D.thr + ((input.held('sprint') ? 0.6 : 0) - (input.held('down') ? 0.6 : 0)) * dt, 0, 1);
+    inp.thr = D.thr;
+    if (input.pressed('ability')) { D.flapSet = (D.flapSet + 1) % 4; ctx.ui.toast(`Flaps ${['up', '10°', '20°', 'full'][D.flapSet]}`, 900); }
+    inp.flaps = D.flapSet / 3;
+    // the edge of the map: a gentle turn back toward the middle
+    const T = ctx.terrain, edge = 260;
+    if (T && !s.ground && (s.x < T.x0 + edge || s.x > T.xMax - edge || s.z < T.z0 + edge || s.z > T.zMax - edge)) {
+      const want = Math.atan2((T.x0 + T.xMax) / 2 - s.x, -((T.z0 + T.zMax) / 2 - s.z)), d = wrap(want - s.yaw);
+      if (Math.abs(d) > 0.2) inp.roll = clamp(d * 2, -0.9, 0.9) * (Math.abs(s.roll) < 0.6 || Math.sign(d) !== Math.sign(s.roll) ? 1 : 0);
+    }
+    const n = Math.ceil(dt / DT), h = dt / n;
+    for (let i = 0; i < n; i++) {
+      const x0 = s.x, y0 = s.y, z0 = s.z;
+      D.gy = groundBelow(s.x, s.z, s.ground ? s.y + 0.6 : Math.max(s.y, y0));
+      const ev = step(s, P, inp, h, D.gy);
+      if (T) { s.x = clamp(s.x, T.x0 + 30, T.xMax - 30); s.z = clamp(s.z, T.z0 + 30, T.zMax - 30); }
+      if (Math.min(y0, s.y) < HIGH) {   // walls: the fuselage and both wing tips, along this step
+        const rx = Math.cos(s.yaw) * 5.4, rz = Math.sin(s.yaw) * 5.4, yl = s.ground ? 1.3 : HC;
+        let t = collide.segmentHit(x0, y0 + yl, z0, s.x, s.y + yl, s.z);
+        if (!s.ground) for (const k of [1, -1]) t = Math.min(t, collide.segmentHit(x0 + rx * k, y0 + 1.95, z0 + rz * k, s.x + rx * k, s.y + 1.95, s.z + rz * k));
+        if (t < 1 && Math.hypot(s.x - x0, s.z - z0) > 1e-4) { s.x = x0 + (s.x - x0) * Math.max(0, t - 0.05); s.z = z0 + (s.z - z0) * Math.max(0, t - 0.05); s.y = y0; return stop('Bang: into a wall. It stops here.'); }
+      }
+      if (ev) {
+        if (ev.touch < -3 || Math.abs(s.roll) > 0.35) return stop(ev.touch < -3 ? `Hard landing (${Math.round(-ev.touch * 196.85)} ft/min down). It stops here.` : 'A wing tip hit the ground. It stops here.');
+        if (toastT <= 0) { ctx.ui.toast(`Touchdown · ${Math.round(-ev.touch * 196.85)} ft/min`, 1600); toastT = 2; }
+        au.noise({ dur: 0.12, gain: 0.05, filter: 'lowpass', f: 600, q: 0.7, attack: 0.003 });
+      }
+    }
+    pose();
+    A.pos.set(s.x, s.y, s.z); A.yaw = s.yaw; A.vel.set(s.vx, s.vy, s.vz); A.grounded = s.ground;
+    // chase camera: behind and a little above, unless the player looks around
+    const L = input.look;
+    idle = L.dx || L.dy ? 0 : idle + dt;
+    if (idle > 0.8) {
+      const k = 1 - Math.exp(-2.2 * dt), climb = Math.atan2(s.vy, Math.max(5, Math.hypot(s.vx, s.vz)));
+      A.camYaw = wrap(A.camYaw + wrap(s.yaw - A.camYaw) * k);
+      A.camPitch += (clamp(-0.12 + 0.5 * climb, -0.6, 0.25) - A.camPitch) * k;
+    }
+    seeFar(s.y - D.gy);
+  }
+  function hud(dt) {
+    if ((panelT -= dt) > 0) return;
+    panelT = 0.1;
+    const s = D.s, v = Math.hypot(s.vx, s.vy, s.vz), agl = Math.max(0, s.y - D.gy), fpm = Math.round((s.vy * 196.85) / 10) * 10;
+    const warn = !s.ground && s.alpha > D.P.alS - 0.05 ? '<b style="color:#E0573A"> STALL</b>' : '';
+    ctx.ui.panel('plane', `<div class="rb-k">${D.p.tail} · ${D.p.name}</div><b style="font-size:20px">${Math.round(v / KT)}</b> kt · ${Math.round(v * 2.237)} mph${warn}`
+      + `<div class="rb-k" style="margin-top:4px">${s.ground ? 'On the ground' : `${Math.round(agl * 3.281)} ft up · ${fpm > 0 ? '+' : ''}${fpm} ft/min`} · flaps ${['up', '10°', '20°', 'full'][D.flapSet]}</div>`
+      + `<div style="margin-top:6px;height:7px;width:180px;max-width:100%;background:rgba(255,255,255,.14)"><div style="height:100%;width:${(s.thr * 100).toFixed(0)}%;background:#EAAA00"></div></div>`
+      + `<div class="rb-k" style="margin-top:4px">Power ${Math.round(s.thr * 100)}%</div>`, 'rb-veh');
+  }
+
+  for (const p of FLEET) {
+    A.modes.set(`plane:${p.id}`, {
+      label: p.tail,
+      enter() {
+        show(p.id);
+        collide.remove(PARK); ctx.interact.remove('pl:board');
+        D.parked = false; D.bail = false; root.visible = true;
+        const s = D.s;
+        A.pos.set(s.x, s.y, s.z); A.yaw = s.yaw; A.camYaw = s.yaw; A.camPitch = -0.12; A.vel.set(s.vx, s.vy, s.vz); A.grounded = s.ground;
+        Object.assign(A.cam, { dist: 13.5, height: 1.6, fov: 60, shoulder: 0, follow: false, lockY: true });
+        idle = 1;
+        ctx.emit('ui:buttons', { owner: 'plane', buttons: BTN });
+        soundStart();
+      },
+      exit() {
+        const s = D.s, gone = D.bail || !s.ground;   // bailed out, or taken out of it in the air (teleport, a room): it goes home
+        ctx.emit('ui:buttons', { owner: 'plane', buttons: [] });
+        ctx.ui.panel('plane', null);
+        A.cam.lockY = false; seeFar(0); soundStop();
+        const out = new THREE.Vector3();
+        if (gone) {
+          home();
+          out.set(s.x, groundBelow(s.x, s.z, Math.min(s.y, HIGH)), s.z);
+          if (D.bail) ctx.ui.toast('You bail out and float down under a parachute', 2400);
+        } else {
+          s.vx = s.vy = s.vz = 0; s.thr = 0; D.thr = 0; pose(); park();
+          out.set(s.x - Math.cos(s.yaw) * 1.7, s.y, s.z - Math.sin(s.yaw) * 1.7);   // out of the left door, clear of the strut
+          out.y = collide.groundAt(out.x, out.z, s.y + 0.6);
+        }
+        collide.resolve(out, 0.36, 1.7);
+        const far = Math.hypot(out.x - A.pos.x, out.z - A.pos.z) > 8 || Math.abs(out.y - A.pos.y) > 8;
+        A.pos.copy(out); A.yaw = A.camYaw; A.vel.set(0, 0, 0);
+        if (far) ctx.emit('teleport', { x: out.x, z: out.z });
+      },
+      update(dt) {
+        flight(dt);
+        if (!aboard()) return;
+        hud(dt); soundTick(dt);
+        D.spin += (25 + 220 * D.s.thr - D.spin) * Math.min(1, 1.5 * dt);   // rad/s: idle about 750 rpm, full power about 2,500
+        D.prop.rotation.z += D.spin * dt;
+      },
+    });
+  }
+  ctx.interact.add({ id: 'pl:out', pos: A.pos, r: 50, out: true, label: 'Get out', when: () => aboard() && D.s.ground && Math.hypot(D.s.vx, D.s.vz) < 1, use: getOut });
+  ctx.on('teleport', () => {   // carried along (rb.tp, the map): on the ground there
+    if (!aboard()) return;
+    const s = D.s;
+    s.x = A.pos.x; s.z = A.pos.z;
+    if (s.ground) s.y = collide.groundAt(s.x, s.z, A.pos.y + 0.6);
+    else s.y = Math.max(A.pos.y, ctx.heightAt(s.x, s.z) + 30);
+    pose();
+  });
+
+  ctx.planes = {
+    list: FLEET.map((p) => ({ id: p.id, tail: p.tail, type: p.type, name: p.name })),
+    got, pick, getOut, state: () => D && { id: D.p.id, ...D.s, gy: D.gy, flaps: D.flapSet, parked: D.parked, shown: root.visible },
+    // Other players' aircraft (multiplayer): a far version past 250 m; the caller turns it; pitch and bank from how it moves.
+    makeVisual(id) {
+      if (!byId.has(id)) return null;
+      const m = model(id), o = new THREE.Group(), lod = new THREE.LOD(), near = new THREE.Group(), tilt = new THREE.Group();
+      const body = new THREE.Mesh(m.body, mat), prop = new THREE.Mesh(m.prop, mat), far = new THREE.Mesh(m.far, mat);
+      prop.position.set(...m.propAt); body.add(prop); near.add(body);
+      lod.addLevel(near, 0); lod.addLevel(far, 250);
+      tilt.position.y = HC; lod.position.y = -HC; tilt.rotation.order = 'YXZ';
+      tilt.add(lod); o.add(tilt);
+      o.userData.tagY = 3.4;
+      let pitch = 0, bank = 0;
+      o.userData.animate = (dt, r) => {
+        prop.rotation.z += (30 + 3 * Math.abs(r.speed)) * dt;
+        const k = Math.min(1, 3 * dt), air = r.air || Math.abs(r.vy) > 0.5;
+        pitch += ((air ? Math.atan2(r.vy, Math.max(8, Math.abs(r.speed))) : 0) - pitch) * k;
+        bank += ((air ? clamp(Math.atan2(r.turn * Math.abs(r.speed), 9.81), -1, 1) : 0) - bank) * k;
+        tilt.rotation.set(pitch, 0, -bank);
+      };
+      return o;
+    },
+  };
+  return ctx.planes;
+}
