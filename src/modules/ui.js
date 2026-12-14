@@ -106,7 +106,7 @@ const MARKUP = `
     <div class="rb-t-sub">made by @anikethcheluva</div>
     <div class="rb-menuwrap"><div class="rb-menu rb-panel" data-menu="title">
       <button class="rb-mi go" data-act="play"><span class="rb-mi-i"></span><span class="rb-mi-t">Play</span><span class="rb-mi-x"></span></button>
-      <button class="rb-mi" data-act="solo" hidden><span class="rb-mi-i"></span>Single player</button>
+      <button class="rb-mi" data-act="solo" hidden><span class="rb-mi-i"></span>Personal lobby</button>
       <button class="rb-mi" data-act="restart" hidden><span class="rb-mi-i"></span><span>Start at Tech Green<small></small></span></button>
       <button class="rb-mi" data-act="customize"><span class="rb-mi-i"></span>Customize</button>
       <button class="rb-mi" data-act="settings"><span class="rb-mi-i"></span>Settings</button>
@@ -133,8 +133,8 @@ const MARKUP = `
       <i class="rb-perch" style="left:87%"><i class="rb-bee" style="--s:25px;transform:rotate(-172deg);--tt:4.7s;--dt:-2.2s"></i></i>
       <button class="rb-mi" data-act="resume"><span class="rb-mi-i"></span>Resume</button>
       <button class="rb-mi" data-act="log"><span class="rb-mi-i"></span>Logbook<span class="rb-mi-x"></span></button>
-      <button class="rb-mi" data-act="multi" hidden><span class="rb-mi-i"></span>Multiplayer<span class="rb-mi-x"></span></button>
-      <button class="rb-mi" data-act="single" hidden><span class="rb-mi-i"></span>Single player<span class="rb-mi-x"></span></button>
+      <button class="rb-mi" data-act="multi" hidden><span class="rb-mi-i"></span>Global lobby<span class="rb-mi-x"></span></button>
+      <button class="rb-mi" data-act="single" hidden><span class="rb-mi-i"></span>Personal lobby<span class="rb-mi-x"></span></button>
       <button class="rb-mi" data-act="stop"><span class="rb-mi-i"></span><span class="rb-mi-t"></span></button>
       <button class="rb-mi" data-act="noguide"><span class="rb-mi-i"></span>Skip the field guide</button>
       <button class="rb-mi" data-act="customize"><span class="rb-mi-i"></span>Customize</button>
@@ -434,7 +434,7 @@ export async function init(ctx) {
   function titleMenu() {
     const at = resumePlace();
     const mp = !!ctx.multiplayer;
-    setText($('[data-act="play"] .rb-mi-t'), mp ? 'Multiplayer' : at ? 'Continue' : 'Play');
+    setText($('[data-act="play"] .rb-mi-t'), mp ? 'Global lobby' : at ? 'Continue' : 'Play');
     setText($('[data-act="play"] .rb-mi-x'), mp ? '' : at || '');
     row('restart').hidden = !at;
     setText($('[data-act="restart"] small'), mp && at ? `Instead of ${at}` : '');
@@ -1096,6 +1096,7 @@ export async function init(ctx) {
   const panels = new Map();
   Object.defineProperty(ctx.ui, 'reducedMotion', { get: reduced });   // player.js: the pause camera holds still
   Object.defineProperty(ctx.ui, 'trafficStops', { get: () => !!S.stops });   // gtpd_patrol.js
+  Object.defineProperty(ctx.ui, 'covered', { get: () => overlay === 'map' });   // main.js: the full map hides the world, nothing to draw
   Object.assign(ctx.ui, {
     hasMenus: true,
     banner(title, sub = '', ms = 3500) { showBanner(title, sub, ms, '', false); },

@@ -11,8 +11,8 @@
 //   road as ground.js draws it: bridge decks for ramps and bridges, the trench floor under street decks and lids.
 // - Rows live in a float texture (x, y, z per sample) and so do the vehicles, so the GPU places every one. Each frame
 //   the CPU only lists the numbers of the vehicles to draw: those on road sections in view, with the full car body
-//   (src/core/cars.js) close by and a 38-triangle one beyond. One draw call each for near cars, far cars, trucks and
-//   coaches, and at night the light on the road.
+//   (src/core/cars.js) close by, a 42-triangle one beyond and a 14-triangle box past BOX_D. One draw call each for near
+//   cars, far cars, boxes, trucks and coaches, and at night the light on the road.
 // - Vehicles sit in fixed "slots" SLOT metres apart that slide along the row at the row's speed. A stop-and-go wave
 //   bunches the slots up and slows them down where it passes, and travels upstream at 5 m/s, like real waves. With
 //   A*K <= 1 - 7.6/SLOT the spacing never drops below 7.6 m, so vehicles never overlap. Density hides some slots.
@@ -48,6 +48,7 @@ const CAB_COLS = ['#E8E8E4', '#E8E8E4', '#8E1E1E', '#2C4A6E', '#1E1F22', '#C8C9C
 const HEAVY = { 4: [2, 0.88, 9], 5: [3, 1.0, 17], 6: [3, 0.9, 13.7] };
 const CHUNK = 120;              // road section that is drawn or skipped as a whole (m)
 const POOL_R = 250;             // light on the road within this distance (m)
+const BOX_D = 900;              // cars on road sections wholly beyond this distance are boxes (m)
 const CAR_HALF = 1;             // a car needs this much on either side of its lane's middle (m)
 
 // Two rows that come into one lane (a ramp at its merge, the last lane of a carriageway) would put their cars into each
@@ -774,7 +775,7 @@ varying float vGlow; varying float vPool;`,
     } };
     return L;
   };
-  const nearL = lister(cars.near, 1024, mat), farL = lister(cars.far, NV, mat), heavyL = lister(heavyGeo, NV, mat), poolL = lister(poolGeo(), 1024, poolMat);
+  const nearL = lister(cars.near, 1024, mat), farL = lister(cars.far, NV, mat), boxL = lister(cars.box, NV, mat), heavyL = lister(heavyGeo, NV, mat), poolL = lister(poolGeo(), 1024, poolMat);
   ctx.addLayer('highway', group);
   ctx.on('quality', () => { group.visible = ctx.quality.traffic; });   // Settings: Traffic off
   let share = 1, nearR = 0, age = 99;   // age: frames since the lists were filled
@@ -799,7 +800,7 @@ varying float vGlow; varying float vPool;`,
       r.c1 = chunks.push(x, y, z, d + 18) / 4;   // a truck's half length, and what vehicles and camera move until the next fill
     }
   }
-  const CK = Float32Array.from(chunks), seen = new Uint8Array(CK.length / 4);   // 0 out of view, +1 in view, +2 near, +4 pool range
+  const CK = Float32Array.from(chunks), seen = new Uint8Array(CK.length / 4);   // 0 out of view, +1 in view, +2 near, +4 pool range, +8 box range
   const frustum = new THREE.Frustum(), vp = new THREE.Matrix4(), sph = new THREE.Sphere(), eye = new THREE.Vector3(), aim = new THREE.Quaternion();
   // With last frame's camera. The lists hold for 4 frames, less if the camera moves 6 m or turns 1 degree
   // (the 18 m spare on the spheres covers that).
@@ -809,8 +810,9 @@ varying float vGlow; varying float vPool;`,
     age = 0; eye.copy(c); aim.copy(cam.quaternion);
     const pool = ctx.U.uNight.value > 0.03 && ctx.quality.detail >= 0.6;
     const far = ctx.lowEye ? 900 : Infinity;   // in a street of the east side: as far as the campus' ground is drawn (regions.js)
+    const boxD = BOX_D * Math.max(1, 0.52 / Math.tan((cam.fov * Math.PI) / 360));   // a narrower view than 55 degrees (a scope) puts the boxes as much farther
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
-    nearL.n = farL.n = heavyL.n = poolL.n = 0;
+    nearL.n = farL.n = boxL.n = heavyL.n = poolL.n = 0;
     for (let j = 0; j < NR; j++) {
       const r = rows[j], P = r.P, Lr = r.Lr, D = r.D, K = r.K, U = uL.value[j], ph = U.y, A = U.z, lap0 = (r.lap * 0.618034) % 1, dl = r.dl, c0 = r.c0;
       let k0 = -1, k1 = 0;   // first and last section in view
@@ -819,7 +821,7 @@ varying float vGlow; varying float vPool;`,
         sph.center.set(CK[k * 4], CK[k * 4 + 1], CK[k * 4 + 2]);
         const d = sph.center.distanceTo(c) - R;
         if (d > far || !frustum.intersectsSphere(sph)) { seen[k] = 0; continue; }
-        seen[k] = 1 + (d < nearR ? 2 : 0) + (pool && d < POOL_R ? 4 : 0);
+        seen[k] = 1 + (d < nearR ? 2 : 0) + (pool && d < POOL_R ? 4 : 0) + (d > boxD ? 8 : 0);
         if (k0 < 0) k0 = k;
         k1 = k;
       }
@@ -848,10 +850,10 @@ varying float vGlow; varying float vPool;`,
           if (!frustum.intersectsSphere(sph)) continue;
           if (dx * dx + dy * dy + dz * dz < nearR * nearR && nearL.n < nearL.a.length) { nearL.a[nearL.n++] = i; continue; }
         }
-        farL.a[farL.n++] = i;
+        if (v & 8) boxL.a[boxL.n++] = i; else farL.a[farL.n++] = i;
       }
     }
-    nearL.done(); farL.done(); heavyL.done(); poolL.done();
+    nearL.done(); farL.done(); boxL.done(); heavyL.done(); poolL.done();
   }
 
   // ---------------------------------------------------------------- update
@@ -892,5 +894,5 @@ varying float vGlow; varying float vPool;`,
     pickVisible();
   }
   update(0);
-  return { update, rows: NR, vehicles: NV, drawn: () => ({ near: nearL.n, far: farL.n, heavy: heavyL.n, pools: poolL.n }) };
+  return { update, rows: NR, vehicles: NV, drawn: () => ({ near: nearL.n, far: farL.n, box: boxL.n, heavy: heavyL.n, pools: poolL.n }) };
 }

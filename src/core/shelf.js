@@ -61,7 +61,7 @@ export function createShelf(renderer, put, report) {
   }
   const all = ({ geometry: g }) => [...Object.values(g.attributes), g.index].map((a) => a?.data || a).filter(Boolean);
   const buffers = (meshes) => new Set(meshes.flatMap(all).filter((b) => b.kept || b.onUploadCallback === keep));
-  const frame = () => new Promise((r) => { const id = setTimeout(r, 200); requestAnimationFrame(() => { clearTimeout(id); r(); }); });   // (a hidden tab has no frames)
+  const frame = () => new Promise((r) => { const id = setTimeout(r, 200); requestAnimationFrame(() => { clearTimeout(id); const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); }); });   // after the frame is drawn (a hidden tab has no frames)
   let t0 = 0, hurry = false, at = null, open = false, rush = 0;
   const coming = () => packs.some((q) => q.on && !q.up);
   const urgent = () => performance.now() < rush && coming();   // just arrived and not all there yet: main.js holds the picture meanwhile

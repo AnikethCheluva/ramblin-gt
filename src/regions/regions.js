@@ -21,7 +21,6 @@ const REGIONS = [downtown, eastside];   // in the order of RECTS
 const LOW = ['sculptures', 'scc', 'wreck_home', 'stingers'];   // nor are these low things of the campus: 15 draw calls for a few pixels
 const DEEP = ['connector', 'student_apts'];   // nor are these, 2 km behind the houses, from a street of the east side (highway.js draws its lanes within 900 m),
 const WIDE = ['dining', 'dining-food', 'gt_signs', 'signals', 'fifth_street_bridge', 'stamps_field', 'frat_row'];   // and these small things of the campus, 900 m and more away, from anywhere on the east side
-const BUDGET = 5;              // ms of building per frame
 
 // host: what main.js keeps to itself: { shadow, farSets, updaters, small }. Puts ctx[key] for every region:
 // { state: 'idle' | 'loading' | 'ready' | 'failed', shown, load(), settle() }.
@@ -63,6 +62,9 @@ export function start(ctx, host) {
   }
 }
 
+// Runs f in a task of its own after the frame is drawn (from a rAF callback): the build's share does not lengthen the frame.
+// Phones only: on a computer it gave a region load one or two more frames over 50 ms.
+const after = (f) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); f(); }; c.port2.postMessage(0); };
 // Phones (core/shelf.js): how far street blocks are drawn.
 const reach = () => (!ctx0.lean ? Infinity : ctx0.quality.trees === 'simple' ? 350 : 600);
 let ctx0 = null;
@@ -81,11 +83,12 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
   group.name = R.key; group.visible = false;
 
   // ---------------------------------------------------------------- small steps
+  const BUDGET = ctx.lean ? 5 : 10;   // ms of building per frame
   let t0 = performance.now(), hurry = false, share = BUDGET;   // share: ms now; a quarter of long frames, or a slow machine would never finish
   const due = () => performance.now() - t0 > (hurry ? 40 : share);
   const rest = () => new Promise((r) => {   // the next frame; a hidden tab has none
-    const go = () => { const t = performance.now(); share = Math.min(4 * BUDGET, Math.max(BUDGET, (t - t0) / 4)); t0 = t; r(); };   // (never more: one long frame would make the next long too)
-    const id = setTimeout(() => { cancelAnimationFrame(f); go(); }, hurry ? 0 : 200), f = requestAnimationFrame(() => { clearTimeout(id); go(); });
+    const go = () => { const t = performance.now(); share = Math.min(20, Math.max(BUDGET, (t - t0) / 4)); t0 = t; r(); };   // (never more: one long frame would make the next long too)
+    const id = setTimeout(() => { cancelAnimationFrame(f); go(); }, hurry ? 0 : 200), f = requestAnimationFrame(() => { clearTimeout(id); if (ctx.lean) after(go); else go(); });
   });
 
   // ---------------------------------------------------------------- loading
@@ -96,7 +99,7 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
     const mods = R.landmarks.map((L) => L.load().then((mod) => ({ key: L.key, mod }), (e) => { ctx.report(`landmark ${L.key} import`, e); return null; }));
     // The same module objects main.js loaded: no second download.
     const [world, ground, buildings, trees, first, ...lms] = await Promise.all([
-      loadRegion('./' + R.file, ctx.terrain, (d, T) => steps(deckSteps(d, T, ctx.ground.decks), due, rest), rest), import('../modules/ground.js'), import('../modules/buildings.js'), ctx.trees, R.first?.(), ...mods]);
+      loadRegion('./' + R.file, ctx.terrain, (d, T) => steps(deckSteps(d, T, ctx.ground.decks), due, rest), rest, due), import('../modules/ground.js'), import('../modules/buildings.js'), ctx.trees, R.first?.(), ...mods]);
     mark('decoded');
     await rest();
     const W = ctx.world;

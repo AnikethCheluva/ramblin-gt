@@ -2,7 +2,7 @@
 // and the land beside the cut keeps its level.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bedAt, halfAt, hasBed, hasLane, laneAt, levelBeds, rimAt } from '../src/core/roadbeds.js';
+import { bedAt, cut, halfAt, hasBed, hasLane, laneAt, levelBeds, rimAt } from '../src/core/roadbeds.js';
 
 const G = { x0: -2400, z0: -2720, dx: 5, nx: 1217, nz: 1073 }, H = new Float32Array(G.nx * G.nz).fill(30);
 levelBeds(G, H);
@@ -49,4 +49,32 @@ test('ramps: the floor is flat out to the wall, a chain has each way\'s own widt
     assert.ok(at(x, z) < laneAt(ids, x, z, 30) + 0.15, `bank at ${x.toFixed(1)}, ${z.toFixed(1)}`);
   }
   assert.equal(laneAt('w600956778', 400, 400, 7), 7, 'far from the cut');
+});
+
+test('rimAt gives what it gave before it lost its arrays, to the bit', () => {
+  const old = (x, z, g, far = false) => {   // rimAt as it was (0238fe9)
+    const { at, H, x0, z0, dx, nx } = cut, fx = (x - x0) / dx, fz = (z - z0) / dx, i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * nx + i;
+    const c = u + v <= 1 ? [[k, 1 - u - v], [k + 1, u], [k + nx, v]] : [[k + nx + 1, u + v - 1], [k + 1, 1 - v], [k + nx, 1 - u]];
+    let s = 0, t = 0, low = Infinity, top = -Infinity;
+    if (far) for (let q = -1; q <= 2; q++) for (let p = -1; p <= 2; p++) if (!at.has(k + q * nx + p)) top = Math.max(top, H[k + q * nx + p]);
+    const down = (n) => at.has(n) || H[n] < top - 3;
+    if (!c.some(([n]) => at.has(n))) return g;
+    for (const [n, w] of c) if (down(n)) low = Math.min(low, H[n]); else { s += (w + 1e-6) * H[n]; t += w + 1e-6; }
+    if (!t && !far) return g;
+    let a = 0, b = 0;
+    if (far) for (let q = -1; q <= 2; q++) for (let p = -1; p <= 2; p++) {
+      const n = k + q * nx + p, d2 = (p - u) ** 2 + (q - v) ** 2, w = down(n) ? 0 : (Math.max(0, 1 - d2 / 4) * Math.max(0, H[n] - low) ** 2) ** 2 / (d2 + 1e-4);
+      a += w; b += w * H[n];
+    }
+    const y = far ? s + (1 - t) * (a ? b / a : g) : s / t;
+    return y > g ? g + Math.max(0, Math.min(1, y - low - (far ? 4 : 1))) * (y - g) : g;
+  };
+  let seed = 7, moved = 0;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  for (let n = 0; n < 200000; n++) {   // round the cut (x 700..1250, z 600..1150), the ground there or a little off it
+    const x = 700 + rnd() * 550, z = 600 + rnd() * 550, g = at(x, z) + (rnd() - 0.5) * 4, far = rnd() < 0.5, r = rimAt(x, z, g, far);
+    assert.ok(Object.is(r, old(x, z, g, far)), `at ${x}, ${z}, ${g}, ${far}`);
+    if (r !== g) moved++;
+  }
+  assert.ok(moved > 1000, `only ${moved} samples on a rim`);
 });

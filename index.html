@@ -151,7 +151,7 @@
   keeps the last three messages. Everything that moves is a CSS animation of transform or opacity, so the bees keep
   flying on the compositor while main.js blocks the main thread. main.js's boot object calls rbBoot.set(p, msg) and
   adds .done to #boot (pointer-events stop at once; the exit fits in 800 ms, then main.js removes #boot).
-  .rb-bee and @keyframes rbfl are global: the game UI reuses them after #boot is gone. ?rm=1 or reduced motion: no flight. -->
+  .rb-bee and @keyframes rbfl are global: the game UI reuses them after #boot is gone. ?rm=1, reduced motion or a touch screen (phones boot faster without it): no flight. -->
 <div id="boot">
   <div class="tex"></div>
   <div class="comb"><svg class="bp" viewBox="-21 -13 42 26" aria-hidden="true"><path/></svg><div class="cells"></div><div class="cour"></div><div class="wm" role="img" aria-label="GT Simulator"><b><span style="--i:0">G</span><span style="--i:0">T</span></b><span style="--i:4">S</span><span style="--i:3">I</span><span style="--i:2">M</span><span style="--i:1">U</span><span style="--i:0">L</span><span style="--i:1">A</span><span style="--i:2">T</span><span style="--i:3">O</span><span style="--i:4">R</span></div></div>
@@ -173,7 +173,7 @@
 (function () {
 var B = document.getElementById('boot'); if (!B) return;
 var M = Math, S3 = M.sqrt(3), po = innerHeight > innerWidth * 1.1, ax = po ? 5.1 : 7.2, ay = po ? 5.6 : 3.4;
-if (matchMedia('(prefers-reduced-motion: reduce)').matches || /[?&]rm=1/.test(location.search)) B.classList.add('rm');
+if (matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(pointer: coarse)').matches || /[?&]rm=1/.test(location.search)) B.classList.add('rm');
 function h(a, b) { var s = M.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - M.floor(s); }
 function f(n, d) { return n.toFixed(d == null ? 2 : d); }
 function hx(x, y) { return 'M' + f(x) + ',' + f(y - 1) + 'l.866,.5v1l-.866,.5l-.866-.5v-1z'; }

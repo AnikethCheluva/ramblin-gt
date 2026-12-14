@@ -154,7 +154,10 @@ export async function build(ctx) {
     S.door = Math.min(door, Math.max(0, E.doors.length - 1));
     if (!instant) await fade(true);
     let room;
-    try { room = await getRoom(E); if (room.pack && !ctx.shelf.want(room.pack, true)) await ctx.shelf.settle(); await room.extra.onEnter?.(S.door); } catch (e) {
+    try {
+      room = await getRoom(E); if (room.pack && !ctx.shelf.want(room.pack, true)) await ctx.shelf.settle(); await room.extra.onEnter?.(S.door);
+      await ctx.renderer?.compileAsync(room.group, cam, ctx.scene);   // its programs link behind the fade, not in the first frame
+    } catch (e) {
       ctx.report(`interior ${key}`, e);
       ctx.ui.toast(`${E.name} is closed for now`, 2500);
       S.busy = false; fade(false); return false;

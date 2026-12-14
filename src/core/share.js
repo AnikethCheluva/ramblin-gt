@@ -82,7 +82,8 @@ export function shareMaterials(mats) {
   for (const m of new Set(mats)) {
     const src = SOURCE.get(m);
     if (!src) continue;
-    const { o, lit } = src, key = JSON.stringify([lit, o.fog, o.defines, m.side, m.transparent, m.vertexColors, m.blending]);
+    // a body that discards keeps the others off the GPU's early depth test: opaque ones share programs of their own
+    const { o, lit } = src, key = JSON.stringify([lit, o.fog, o.defines, m.side, m.transparent, m.vertexColors, m.blending, /\bdiscard\b/.test(o.fragmentMain)]);
     const text = [o.vertexPars, o.vertexMain, o.vertexWorld, o.fragmentPars, o.fragmentMain].map((s) => s || '').join('\n\n');
     const set = sets.get(key) || sets.set(key, new Map()).get(key);
     const same = set.get(text);

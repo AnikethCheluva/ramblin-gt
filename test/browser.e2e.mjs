@@ -152,7 +152,7 @@ try {
   assert.equal(await second.evaluate(() => window.rb.ctx.multiplayer.mode.state), 'online');
   // The title offers two ways to play and how many are online.
   await second.evaluate(() => window.rb.ctx.setState('title'));
-  await second.locator('[data-menu="title"] [data-act="play"]').filter({ hasText: /Multiplayer.*1 online/ }).waitFor({ timeout: 15000 });
+  await second.locator('[data-menu="title"] [data-act="play"]').filter({ hasText: /Global lobby.*1 online/ }).waitFor({ timeout: 15000 });
   await second.locator('[data-menu="title"] [data-act="solo"]').click();
   await second.waitForFunction(() => window.rb.ctx.state === 'play' && window.rb.ctx.multiplayer.mode.state === 'solo', null, { timeout: 15000 });
   await firstContext.close();
@@ -161,7 +161,7 @@ try {
   const offline = await offlineContext.newPage();
   await offline.goto('http://localhost:5192/?play&q=low&multiplayerServer=http%3A%2F%2Flocalhost%3A1');
   await offline.waitForFunction(() => window.rb?.ready && window.rb.ctx.state === 'play' &&
-    document.querySelector('[data-status]')?.textContent === 'Single player', null, { timeout: 120000 });
+    document.querySelector('[data-status]')?.textContent === 'Personal lobby', null, { timeout: 120000 });
   const initialX = await offline.evaluate(() => window.rb.ctx.avatar.pos.x);
   await offline.keyboard.down('w');
   await offline.waitForFunction((x) => Math.abs(window.rb.ctx.avatar.pos.x - x) > 0.2,
@@ -170,6 +170,8 @@ try {
   // Downtown: the coarse land under it is put away, or it would lie in green patches on the streets.
   const land = await offline.evaluate(async () => {
     const { ctx } = window.rb;
+    // ctx.downtown is set once the regions module loads, which can land after the first steps.
+    while (!ctx.downtown) await new Promise((r) => setTimeout(r, 50));
     await ctx.downtown.settle();
     window.rb.tp(505, 2235); window.rb.frames(3);
     const l = [];
