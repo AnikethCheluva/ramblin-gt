@@ -1,22 +1,37 @@
 // The simulated day at Hartsfield-Jackson, a pure function of the time (ms, Date.now()) and of the day it is in (the seed), so
 // every page at the airport sees the same planes without a word over the network. No three.js.
 // P: assets/airport/paths.json.gz (tools/airport_paths.py). poses(t, out) fills `out` with reused objects and returns how many:
-//   { id, cls, x, y, z, yaw, pitch, roll, gear, air, stand }
+//   { id, cls, x, y, z, yaw, pitch, roll, gear, air, v, pow, tug, frt, stand, since, until }
 // y: the game's height while air, else 0 (the caller puts it on its ground). yaw: the compass heading of the nose (AGENTS.md: 0
-// north, pi/2 east, facing (sin yaw, -cos yaw)); pitch: nose up; stand: the stand's number while parked, else -1.
+// north, pi/2 east, facing (sin yaw, -cos yaw)); pitch: nose up; roll: right wing down; v: m/s over the ground; pow: 0..1, take-off
+// (or reverse) thrust; tug: a tug at the nose (the push back); frt: a freighter (the cargo stands: no cabin windows); stand: the
+// stand's number while parked, else -1, and then since (s since it parked) and until (s to its push back).
 // The day runs from 09:00 UTC (04:00 or 05:00 in Atlanta, the quietest hour): it starts with 85 % of the stands holding a parked
-// airliner, and then an arrival or a departure every 45-90 s, west flow (landing and taking off towards the west), east flow in
-// Atlanta's hours 10 and 22. Arrivals use the outer runways, departures the inner ones (8R/26L, 9L/27R). An arrival parks at an
+// airliner, and then movements at RATE[the Atlanta hour], about 2,100 a day, 15 an hour at night and 100-140 by day. The flow (landing and
+// taking off towards the west, or the east) is drawn for the day: west on about 70 % of days, and on about a third of them it
+// turns once in the afternoon. Arrivals use the outer runways, departures the inner ones (8R/26L, 9L/27R). An arrival parks at an
 // empty stand and stays there until a departure takes it away (the same id all the way, so nothing pops); more departures in the
 // morning and more arrivals in the evening keep the parked share near 70 % by day and 85 % at night. Movements are made in order
-// from the day's start, each one later (up to 3.5 min) until no other mover is within reach of it on the ground and no other
-// uses a runway it is on; one that still meets traffic is left out. The day's first 15 and last 25 minutes have no movements,
-// so none is under way at the turn of the day, when the parked fleet is dealt anew (the one moment planes change in place).
+// from the day's start, each one later (up to 3 min; an arrival may instead hold short of a runway it crosses) until no
+// other mover is within reach of it on the ground and none lands or takes off on a runway where it is ahead; one that still meets
+// traffic is left out. Departures queue (70 m apart) at the holding point and line up while the one ahead rolls. The day's first and last 25 minutes have no movements, so none is
+// under way at the turn of the day, when the parked fleet is dealt anew (the one moment planes change in place).
+// On the ground they move as airliners do: pushed straight back by a tug with the tail swung onto the taxilane; every corner is a
+// turn of up to 35 m radius at 5 m/s or less (never faster than 11.5 degrees a second); 10 m/s on the straights, 5 m/s near the
+// stand and 2 m/s for the last 30 m in; a departure lines up in one turn from its holding point.
 export const LEN = [38.0, 46.0, 62.0, 36.2];   // m, airliners.js builds the classes to these lengths
-export const MIX = [0.60, 0.15, 0.10, 0.15];   // narrow, long narrow, wide, regional
+export const MIX = [0.50, 0.28, 0.07, 0.15];   // narrow, long narrow, wide, regional
 export const GLIDE = (3 * Math.PI) / 180;
-const DAY = 86400, START = 9 * 3600, PRE = 900, STAY = 3600, STEP = 2;   // s: the day's start (UTC), the longest taxi out, the shortest turnaround, separation samples
-const KT = 0.514444, TAXI = 9, VREF = 140 * KT, VR = 78, CLIMB = (7 * Math.PI) / 180, CROSS = 3000;   // CROSS: m of taxiway a runway crossing costs
+const SIZE = [1, 2, 3, 0];   // the classes by size: regional, narrow, long narrow, wide
+const DAY = 86400, START = 9 * 3600, PRE = 1500, STAY = 3600, STEP = 2;   // s: the day's start (UTC), the longest taxi out, the shortest turnaround, separation samples
+const KT = 0.514444, CROSS = 3000, DEG = Math.PI / 180;   // CROSS: m of taxiway a runway crossing costs
+// By class: approach speed, take-off acceleration (m/s2), rotation speed (m/s), climb angle. Rolls of 1.3 to 2.5 km.
+const VREF = [140, 145, 150, 135].map((k) => k * KT), ACC = [1.7, 1.6, 1.4, 1.9], VR = [76, 80, 84, 70], CLIMB = [8, 7, 6, 9].map((d) => d * DEG);
+const PITCH = 0.27;   // rad, the nose up from the rotation
+// On the ground, m/s: straights, the most in a turn, near the stand (the first and last 150 m), the last 30 m in, the push; m: turns
+const FAST = 10, TURN = 5, LANE = 5, SLOW = 2, PUSH = 1.2, RAD = 35, SP = 70;   // SP: m between places in a queue
+// ponytail: a hand curve of movements an hour by the Atlanta hour (about 2,150 a day; 796,224 in 2024 is 2,180), not a timetable
+const RATE = [16, 15, 15, 15, 15, 45, 100, 140, 140, 140, 140, 140, 140, 140, 140, 140, 140, 140, 140, 140, 140, 140, 80, 35];
 
 const HOUR = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' });
 export const atlHour = (ms) => +HOUR.format(ms) % 24;
@@ -30,6 +45,40 @@ export const dayOf = (ms) => Math.floor((ms / 1000 - START) / DAY);
 export const hash = (n) => { n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const pick = (u, mix) => { let c = 0; while (c < mix.length - 1 && u >= mix[c]) u -= mix[c++]; return c; };
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const head = (ax, az, bx, bz) => Math.atan2(bx - ax, -(bz - az));
+// West flow at t (s) on day d (begin: its first second)? Drawn for the day, with at most one change, between 13:00 and 18:00.
+export function westAt(d, begin, t) {
+  const turn = hash(d * 37 + 11) < 0.35 ? begin + (9 + 5 * hash(d * 41 + 3)) * 3600 : Infinity;
+  return (hash(d * 31 + 7) >= 0.3) !== (t >= turn);
+}
+
+// A ground path through the points [x, z]: back-and-forths dropped, every corner rounded into an arc of at most `rad` m (less where
+// the legs are short) -> [[x, z, heading of the way there, radius of the arc that ends there or 0], ...]
+export function round(pts, rad = RAD) {
+  const p = [];
+  for (const q of pts) {
+    if (p.length && Math.hypot(q[0] - p.at(-1)[0], q[1] - p.at(-1)[1]) < 0.5) continue;
+    // there and back, or nearly: the corner is dropped
+    while (p.length > 1 && Math.abs(wrap(head(p.at(-1)[0], p.at(-1)[1], q[0], q[1]) - head(p.at(-2)[0], p.at(-2)[1], p.at(-1)[0], p.at(-1)[1]))) > 2.6) p.pop();
+    if (!p.length || Math.hypot(q[0] - p.at(-1)[0], q[1] - p.at(-1)[1]) >= 0.5) p.push(q);
+  }
+  const out = [[p[0][0], p[0][1], p.length > 1 ? head(p[0][0], p[0][1], p[1][0], p[1][1]) : 0, 0]];
+  for (let i = 1; i < p.length; i++) {
+    const [ax, az] = p[i - 1], [bx, bz] = p[i], h1 = head(ax, az, bx, bz), c = p[i + 1];
+    const turn = c ? wrap(head(bx, bz, c[0], c[1]) - h1) : 0;
+    if (Math.abs(turn) < 0.05) { out.push([bx, bz, h1, 0]); continue; }
+    const t = Math.tan(Math.abs(turn) / 2), r = Math.min(rad, Math.min(Math.hypot(bx - ax, bz - az), Math.hypot(c[0] - bx, c[1] - bz)) / 2 / t), tl = r * t;
+    const sg = Math.sign(turn), x0 = bx - Math.sin(h1) * tl, z0 = bz + Math.cos(h1) * tl;
+    const cx = x0 + sg * Math.cos(h1) * r, cz = z0 + sg * Math.sin(h1) * r;   // the centre: to the right of the way for a right turn
+    out.push([x0, z0, h1, 0]);
+    for (let k = 1, n = Math.ceil(Math.abs(turn) / (10 * DEG)); k <= n; k++) {
+      const h = h1 + (turn * k) / n;
+      out.push([cx - sg * Math.cos(h) * r, cz - sg * Math.sin(h) * r, h, r]);
+    }
+  }
+  return out;
+}
 
 export function createSim(P) {
   const N = P.nodes, nx = (i) => N[2 * i], nz = (i) => N[2 * i + 1], nodes = N.length / 2;
@@ -39,8 +88,10 @@ export function createSim(P) {
     adj[a].push(b, w); adj[b].push(a, w);
     if (P.edges[k + 2]) onRw[a] = onRw[b] = 1;
   }
-  const stands = P.stands.map(([x, z, yaw, room, node, fx, fz, fit], k) => ({ k, x, z, yaw, room, node, fx, fz, fit }));
+  // (cargo: north of 8L/26R and south of 9R/27L, away from the passenger concourses)
+  const stands = P.stands.map(([x, z, yaw, room, node, fx, fz, fit], k) => ({ k, x, z, yaw, room, node, fx, fz, fit, cargo: z < P.rw[0].a[1] || z > P.rw[3].a[1] }));
   const fits = (s, c) => ((s.fit >> c) & 1) === 1;   // (the bake: wings clear of the neighbours, tail of the taxilane, all of buildings)
+  for (const s of stands) s.big = Math.max(...[0, 1, 2, 3].filter((c) => fits(s, c)).map((c) => SIZE[c]));   // the biggest class it takes
   const runways = P.rw.map((r) => { const len = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]); return { ...r, len, ux: (r.b[0] - r.a[0]) / len, uz: (r.b[1] - r.a[1]) / len }; });
 
   // Shortest paths from one node to every other (Dijkstra with a binary heap) -> prev. A runway crossing costs CROSS more, so the
@@ -74,138 +125,203 @@ export function createSim(P) {
     return out[out.length - 1] === from ? out.reverse() : [from];
   }
 
-  // A movement's path in time: keyframes [s, x, y, z, yaw, pitch, air, gear, back, runway use]. Built when first needed; null
-  // when the taxi out would take longer than PRE.
+  // A runway seen from where a movement starts on it: d metres along it from its start end, its heading, its height.
+  function frame(R, west) {
+    const dir = west ? -1 : 1, ux = R.ux * dir, uz = R.uz * dir, start = west ? R.b : R.a, end = west ? R.a : R.b;
+    const along = (x, z) => (x - start[0]) * ux + (z - start[1]) * uz;
+    return {
+      ux, uz, start, along, ryaw: Math.atan2(ux, -uz), thr: west ? R.thr[1] : R.thr[0],
+      at: (d) => [start[0] + ux * d, start[1] + uz * d],
+      yAt: (d) => start[2] + (end[2] - start[2]) * (Math.min(Math.max(d, 0), R.len) / R.len),
+      side: (x, z) => Math.abs(-(x - start[0]) * uz + (z - start[1]) * ux),
+      onIt: (x, z) => Math.abs(-(x - start[0]) * uz + (z - start[1]) * ux) < 45 && along(x, z) > -60 && along(x, z) < R.len + 60,
+    };
+  }
+  // The legs of a rounded path: cumulative metres dd and seconds tt of each leg; cap(metres done, metres to go) -> the most speed.
+  function legs(path, cap) {
+    const dd = [0], tt = [0];
+    for (let i = 1; i < path.length; i++) dd.push(dd[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
+    for (let i = 1, r; i < path.length; i++) tt.push((dd[i] - dd[i - 1]) / Math.min((r = path[i][3]) ? Math.min(TURN, r * 0.2) : FAST, cap(dd[i - 1], dd.at(-1) - dd[i])));
+    return { dd, tt };
+  }
+  const outCap = (done) => (done < 150 ? LANE : FAST), inCap = (done, left) => (left < 30 ? SLOW : left < 150 ? LANE : FAST);
+  // A departure's ways, by its stand, runway, flow and class (no times): the push back (straight back, the tail swung onto the
+  // taxilane so that the nose points the way out), and the taxi to the holding point within 600 m of the runway's start end that
+  // is nearest the stand (its side of the runway) and on in one turn to the centre line. ih: the holding point's index in it;
+  // seconds: pushT (from the start, with 20 s before and 15 s after the push), toHold, lineup. null when there is no way.
+  function ways(ev) {
+    const R = runways[ev.rw], s = stands[ev.stand], half = LEN[ev.cls] / 2, F = frame(R, ev.west);
+    const hold = P.holds.filter((h) => h[2] === ev.rw && h[3] === (ev.west ? 1 : 0) && F.along(h[0], h[1]) < 600).sort((p, q) => Math.hypot(p[0] - s.fx, p[1] - s.fz) - Math.hypot(q[0] - s.fx, q[1] - s.fz))[0];
+    const holdNode = hold ? hold[4] : ev.west ? R.nb : R.na, out = route(holdNode, s.node).reverse();
+    const next = out.find((n) => Math.hypot(nx(n) - s.fx, nz(n) - s.fz) > 5);
+    if (next === undefined || out.at(-1) !== holdNode) return null;
+    const cx = s.x - Math.sin(s.yaw) * half, cz = s.z + Math.cos(s.yaw) * half, hd = head(s.fx, s.fz, nx(next), nz(next));
+    const push = round([[cx, cz], [s.fx, s.fz], [s.fx - Math.sin(hd) * 80, s.fz + Math.cos(hd) * 80]], 25);
+    push.pop();
+    const p0 = push.at(-1), dE = Math.max(0, F.along(nx(holdNode), nz(holdNode)));
+    const taxi = round([[p0[0], p0[1]], ...out.map((n) => [nx(n), nz(n)]), F.at(dE), F.at(dE + 400)]);
+    taxi.pop();
+    let ih = 0;
+    taxi.forEach((q, i) => { if (Math.hypot(q[0] - nx(holdNode), q[1] - nz(holdNode)) < Math.hypot(taxi[ih][0] - nx(holdNode), taxi[ih][1] - nz(holdNode))) ih = i; });
+    const T = legs(taxi, outCap), sum = (a, b) => T.tt.slice(a, b).reduce((x, y) => x + y, 0);
+    return { cx, cz, push, taxi, ih, dh: T.dd[ih], pushT: 35 + legs(push, () => PUSH).dd.at(-1) / PUSH, toHold: sum(1, ih + 1), lineup: sum(ih + 1) };
+  }
+
+  // A movement's path in time: keyframes [s, x, y, z, yaw, pitch, air, gear, back (pushed), on its runway, roll, pow]. Built when
+  // first needed; null when there is no way. K.free: from then on (s) a departure holds no runway; K.roll: from then on it does.
   const tracks = new Map(), exits = new Map();
   function track(ev) {
     let K = tracks.get(ev.id);
     if (K) return K;
     K = [];
-    const R = runways[ev.rw], s = stands[ev.stand], half = LEN[ev.cls] / 2;
-    const dir = ev.west ? -1 : 1, ux = R.ux * dir, uz = R.uz * dir, ryaw = Math.atan2(ux, -uz);
-    const start = ev.west ? R.b : R.a, end = ev.west ? R.a : R.b, thr = ev.west ? R.thr[1] : R.thr[0];
-    const yAt = (d) => start[2] + (end[2] - start[2]) * (d / R.len);   // runway height d metres from the start end
-    const at = (d) => [start[0] + ux * d, start[1] + uz * d];
-    const cx = s.x - Math.sin(s.yaw) * half, cz = s.z + Math.cos(s.yaw) * half;   // the parked plane's middle
+    K.rw = ev.rw; K.dir = ev.west ? -1 : 1;
+    const c = ev.cls, R = runways[ev.rw], s = stands[ev.stand], F = frame(R, ev.west), { at, yAt, along, ryaw } = F;
     let T = 0;
-    const key = (x, z, yaw, o = {}) => K.push([T, x, o.y || 0, z, yaw, o.pitch || 0, o.air ? 1 : 0, o.gear === false ? 0 : 1, o.back ? 1 : 0, o.rwy ? 1 : 0]);
-    const head = (ax, az, bx, bz) => Math.atan2(bx - ax, -(bz - az));
-    const taxi = (nodes, v, yaw) => {   // along the nodes at v m/s
-      let px = K.at(-1)[1], pz = K.at(-1)[3];
-      for (const n of nodes) {
-        const x = nx(n), z = nz(n), d = Math.hypot(x - px, z - pz);
-        if (d < 0.5) continue;
-        T += d / v; yaw = head(px, pz, x, z); key(x, z, yaw); px = x; pz = z;
+    const key = (x, z, yaw, o = {}) => K.push([T, x, o.y || 0, z, yaw, o.pitch || 0, o.air ? 1 : 0, o.gear === false ? 0 : 1, o.back ? 1 : 0, !o.air && (o.rwy ?? F.onIt(x, z)) ? 1 : 0, o.roll || 0, o.pow || 0]);
+    // along a rounded path (o.back: pushed, the nose the other way); stops [{ d (m along it), until (s) or wait (s) }], in order
+    const go = (path, cap, o = {}, stops = []) => {
+      const { dd, tt } = legs(path, cap), turn = o.back ? Math.PI : 0;
+      for (let i = 1, j = 0, cur = 0; i < path.length; i++) {
+        const [x, z, h] = path[i], [ax, az, h0] = path[i - 1], len = dd[i] - dd[i - 1], v = len > 0 && tt[i] > 0 ? len / tt[i] : Infinity;
+        for (; j < stops.length && stops[j].d <= dd[i]; j++) {
+          const d = Math.max(cur, stops[j].d), f = len > 0 ? (d - dd[i - 1]) / len : 1, yaw = h0 + wrap(h - h0) * f + turn;
+          T += (d - cur) / v; key(ax + (x - ax) * f, az + (z - az) * f, yaw, o); cur = d;
+          T = Math.max(T + (stops[j].wait || 0), stops[j].until ?? -Infinity); key(K.at(-1)[1], K.at(-1)[3], yaw, o);
+        }
+        T += (dd[i] - cur) / v; key(x, z, h + turn, o); cur = dd[i];
       }
-      return yaw;
     };
     if (ev.arr) {
-      const td = thr + 300, far = 10000, ytd = yAt(td);
-      const [x0, z0] = at(td - far), [x1, z1] = at(td);
-      T = ev.t - far / VREF;
-      key(x0, z0, ryaw, { y: ytd + far * Math.tan(GLIDE), pitch: 0.05, air: 1 });
-      T = ev.t; key(x1, z1, ryaw, { y: ytd, pitch: 0.05, rwy: 1 });
-      // landing roll: 1.7 m/s2 down to 12 m/s, then on to the first junction off the runway
-      const a = 1.7, v1 = 12, tr = (VREF - v1) / a;
-      for (let k = 2; k <= tr + 1.99; k += 2) { const q = Math.min(k, tr); T = ev.t + q; const d = td + VREF * q - a * q * q / 2, [x, z] = at(d); key(x, z, ryaw, { y: yAt(d), rwy: 1 }); }
-      const ek = ev.rw * 2 + dir;
+      const vref = VREF[c], td = F.thr + 300, far = 10000, ytd = yAt(td), up = (d) => ytd + d * Math.tan(GLIDE);
+      const half = LEN[c] / 2, cx = s.x - Math.sin(s.yaw) * half, cz = s.z + Math.cos(s.yaw) * half;
+      T = ev.t - far / vref; key(...at(td - far), ryaw, { y: up(far), pitch: 0.05, air: 1 });
+      T = ev.t - 5; key(...at(td - 5 * vref), ryaw, { y: up(5 * vref), pitch: 0.05, air: 1 });   // the flare
+      T = ev.t; key(...at(td), ryaw, { y: ytd, pitch: 0.1 });
+      // landing roll: 1.7 m/s2 down to 12 m/s (reversers for the first 10 s), then on to the first junction off the runway
+      const a = 1.7, v1 = 12, tr = (vref - v1) / a;
+      for (let k = 2; k <= tr + 1.99; k += 2) { const q = Math.min(k, tr); T = ev.t + q; const d = td + vref * q - a * q * q / 2; key(...at(d), ryaw, { y: yAt(d), pitch: k === 2 ? 0.04 : 0, pow: q <= 10 ? 0.5 : 0 }); }
+      const ek = (ev.rw * 2 + (ev.west ? 1 : 0)) * 4 + c;
       let exit = exits.get(ek);
       if (exit === undefined) {
-        const dStop = td + (VREF * VREF - v1 * v1) / (2 * a);
+        const dStop = td + (vref * vref - v1 * v1) / (2 * a);
         let best = Infinity;
         exit = ev.west ? R.na : R.nb;
-        for (let n = 0; n < nodes; n++) {
-          const d = (nx(n) - start[0]) * ux + (nz(n) - start[1]) * uz, side = Math.abs(-(nx(n) - start[0]) * uz + (nz(n) - start[1]) * ux);
-          if (side < 3 && d >= dStop && d < best && adj[n].length >= 6) { best = d; exit = n; }
-        }
+        for (let n = 0; n < nodes; n++) { const d = along(nx(n), nz(n)); if (F.side(nx(n), nz(n)) < 3 && d >= dStop && d < best && adj[n].length >= 6) { best = d; exit = n; } }
         exits.set(ek, exit);
       }
-      const [ex, ez] = [nx(exit), nz(exit)], dx = Math.hypot(ex - K.at(-1)[1], ez - K.at(-1)[3]);
-      T += dx / v1; key(ex, ez, ryaw, { rwy: 1 });
-      taxi(route(exit, s.node).slice(1), TAXI, ryaw);
-      // the foot is straight behind the stand: in along the stand's heading
-      T += Math.hypot(s.fx - K.at(-1)[1], s.fz - K.at(-1)[3]) / TAXI; key(s.fx, s.fz, head(K.at(-1)[1], K.at(-1)[3], s.fx, s.fz));
-      T += Math.hypot(cx - s.fx, cz - s.fz) / 3; key(cx, cz, s.yaw);
+      // in to the stand; where it first comes onto another runway's strip it holds short for ev.w s (for a gap in the traffic)
+      const path = round([[K.at(-1)[1], K.at(-1)[3]], ...route(exit, s.node).map((n) => [nx(n), nz(n)]), [cx, cz]]), stops = [];
+      if (ev.w) {
+        const { dd } = legs(path, inCap);
+        find: for (let i = 1; i < path.length; i++) {
+          for (let d = dd[i - 1]; d < dd[i]; d += 5) {
+            const f = (d - dd[i - 1]) / (dd[i] - dd[i - 1]), x = path[i - 1][0] + (path[i][0] - path[i - 1][0]) * f, z = path[i - 1][1] + (path[i][1] - path[i - 1][1]) * f;
+            if (runways.some((_, r) => r !== ev.rw && strip(r, x, z, 70))) { stops.push({ d: Math.max(0, d - 5), wait: ev.w }); break find; }
+          }
+        }
+      }
+      go(path, inCap, {}, stops);
+      K.roll = -Infinity; K.lu = Infinity; K.free = Infinity;
     } else {
-      // backwards from the start of the take-off roll: line up, the holding point, the taxi, the push back
-      const hold = P.holds.filter((h) => h[2] === ev.rw && h[3] === (ev.west ? 1 : 0)).sort((p, q) => Math.hypot(p[0] - start[0], p[1] - start[1]) - Math.hypot(q[0] - start[0], q[1] - start[1]))[0];
-      const endNode = ev.west ? R.nb : R.na, holdNode = hold ? hold[4] : endNode;
-      const out = route(holdNode, s.node).reverse(), on = route(holdNode, endNode);
-      const len = (nodes, x, z) => nodes.reduce((sum, n) => { const d = Math.hypot(nx(n) - x, nz(n) - z); x = nx(n); z = nz(n); return sum + d; }, 0);
-      const pushback = Math.hypot(cx - s.fx, cz - s.fz) / 1.5;
-      const taxiOut = len(out, s.fx, s.fz) / TAXI, lineUp = len(on, nx(holdNode), nz(holdNode)) / 6;
-      const total = 20 + pushback + 15 + taxiOut + 30 + lineUp + 12;
-      if (total > PRE) return null;
-      T = ev.t - total;
-      key(cx, cz, s.yaw);
-      T += 20; key(cx, cz, s.yaw, { back: 1 });
-      T += pushback; const back = head(s.fx, s.fz, cx, cz); key(s.fx, s.fz, back);
-      T += 15; key(s.fx, s.fz, out.length > 1 ? head(s.fx, s.fz, nx(out[1]), nz(out[1])) : back);
-      taxi(out, TAXI, back);
-      T += 30; key(K.at(-1)[1], K.at(-1)[3], K.at(-1)[4]);
-      taxi(on, 6, K.at(-1)[4]);
-      T = Math.max(T, ev.t - 12); key(K.at(-1)[1], K.at(-1)[3], K.at(-1)[4], { rwy: 1 });
-      T = ev.t; key(start[0], start[1], ryaw, { y: start[2], rwy: 1 });
-      // take-off roll at 2 m/s2 to VR, then 7 degrees up at 80 m/s, gear up after 6 s, out to 10 km
-      const a = 2, tr = VR / a;
-      for (let k = 2; k <= tr + 1.99; k += 2) { const q = Math.min(k, tr); T = ev.t + q; const d = a * q * q / 2, [x, z] = at(d); key(x, z, ryaw, { y: yAt(d), rwy: 1, pitch: q > tr - 3 ? 0.16 * (1 - (tr - q) / 3) : 0 }); }
-      const d0 = VR * VR / (2 * a);
-      for (const q of [6, 125]) { T = ev.t + tr + q; const [x, z] = at(d0 + 80 * q); key(x, z, ryaw, { y: yAt(Math.min(d0, R.len)) + 80 * q * Math.tan(CLIMB), pitch: 0.16, gear: q < 6, air: 1 }); }
+      // from the push at ev.p; in the queue behind the holding point (SP m a place, one place up each time a plane ahead leaves
+      // the holding point: ev.q, when they do), at the holding point until the line-up, lined up on the runway until ev.t
+      const W = ways(ev);
+      if (!W) return null;
+      T = ev.p;
+      key(W.cx, W.cz, s.yaw); T += 20; key(W.cx, W.cz, s.yaw, { back: 1 });
+      go(W.push, () => PUSH, { back: 1 });
+      const p0 = K.at(-1);
+      T += 15; key(p0[1], p0[3], p0[4]);
+      const q = ev.q || [], stops = q.map((tq, k) => ({ d: Math.max(0, W.dh - (q.length - k) * SP), until: tq }));
+      go(W.taxi, outCap, { rwy: false }, [...stops, { d: W.dh, until: ev.t - 12 - W.lineup }]);
+      if (T > ev.t - 11) return null;
+      const L = K.at(-1), dS = along(L[1], L[3]);
+      T = ev.t; key(L[1], L[3], ryaw);
+      // take-off roll by class, the nose up from 3 s before lift-off, gear up after 6 s, take-off power for 20 s; on half the
+      // departures a turn of 10 to 30 degrees from 2 km past the runway's end; out to 10 km
+      const a = ACC[c], vr = VR[c], tr = vr / a, vc = vr + 8, cl = CLIMB[c];
+      const qs = [...Array.from({ length: Math.floor(tr / 2) }, (_, i) => 2 * i + 2).filter((q) => q < tr - 3.5), tr - 3, tr];
+      for (const q of qs) { T = ev.t + q; const d = dS + a * q * q / 2; key(...at(d), ryaw, { y: yAt(d), pitch: q > tr - 3 ? PITCH * (1 - (tr - q) / 3) : 0, pow: 1 }); }
+      const dLo = dS + vr * vr / (2 * a), y0 = yAt(dLo), t0 = ev.t + tr;
+      K.roll = ev.t; K.lu = ev.t - 12 - W.lineup; K.lift = t0; K.free = t0 + 1800 / vc;
+      let [px, pz] = at(dLo), h = ryaw, run = 0;
+      const fly = (len, o) => { px += Math.sin(h) * len; pz -= Math.cos(h) * len; run += len; T = t0 + run / vc; key(px, pz, h, { y: y0 + run * Math.tan(cl), pitch: PITCH, air: 1, gear: false, ...o }); };
+      fly(6 * vc, { pow: 1 }); fly(14 * vc, { pow: 1 });
+      const u = hash(ev.stand * 977 + Math.round(ev.t)), turn = u < 0.5 ? (u < 0.25 ? -1 : 1) * (10 + 80 * (u % 0.25)) * DEG : 0;
+      if (turn) {
+        fly(Math.max(100, R.len + 2000 - (dLo + run)));
+        const r = 1600, n = Math.ceil(Math.abs(turn) / (5 * DEG)), step = 2 * r * Math.sin(Math.abs(turn) / n / 2), h0 = h;
+        for (let k = 1; k <= n; k++) { h = h0 + (turn * (k - 0.5)) / n; fly(step, { roll: k < n ? Math.sign(turn) * 0.4 : 0 }); }
+        h = h0 + turn;
+      }
+      fly(Math.max(500, 10000 - run));
     }
     tracks.set(ev.id, K);
-    if (tracks.size > 64) tracks.delete(tracks.keys().next().value);
+    if (tracks.size > 96) tracks.delete(tracks.keys().next().value);
     return K;
   }
 
-  // The pose of a track at s seconds, into o. Heading from the way it moves (the next 2 s) where it moves, else the keyframe's.
+  // The pose of a track at s seconds, into o: everything between two keyframes in proportion (headings the short way round).
   function at(K, s, o) {
     let lo = 0, hi = K.length - 1;
     while (hi - lo > 1) { const m = (lo + hi) >> 1; if (K[m][0] <= s) lo = m; else hi = m; }
-    const lerp = (q, A, B) => (B[0] > A[0] ? Math.min(1, Math.max(0, (q - A[0]) / (B[0] - A[0]))) : 1);
-    const A = K[lo], B = K[hi], f = lerp(s, A, B);
+    const A = K[lo], B = K[hi], span = B[0] - A[0], f = span > 0 ? Math.min(1, Math.max(0, (s - A[0]) / span)) : 1;
     o.x = A[1] + (B[1] - A[1]) * f; o.z = A[3] + (B[3] - A[3]) * f;
     o.air = f < 1 ? A[6] | B[6] : B[6];   // (from the last approach point down to the touchdown, and from lift-off up)
     o.y = o.air ? A[2] + (B[2] - A[2]) * f : 0;
     o.pitch = A[5] + (B[5] - A[5]) * f;
     o.gear = !!(f < 1 ? A[7] : B[7]);
-    const dy = Math.atan2(Math.sin(B[4] - A[4]), Math.cos(B[4] - A[4]));
-    o.yaw = A[4] + dy * f;
-    if (!o.air && !A[8]) {   // on the ground and not pushed: face where it goes
-      const s2 = Math.min(s + 2, K.at(-1)[0]);
-      let j = lo; while (j < K.length - 1 && K[j + 1][0] <= s2) j++;
-      const C = K[j], D = K[Math.min(j + 1, K.length - 1)], g = lerp(s2, C, D);
-      const x2 = C[1] + (D[1] - C[1]) * g, z2 = C[3] + (D[3] - C[3]) * g;
-      if (Math.hypot(x2 - o.x, z2 - o.z) > 1) o.yaw = Math.atan2(x2 - o.x, -(z2 - o.z));
-    }
-    o.roll = 0;
+    o.yaw = A[4] + wrap(B[4] - A[4]) * f;
+    o.roll = A[10] + (B[10] - A[10]) * f;
+    o.pow = A[11] + (B[11] - A[11]) * f;
+    o.tug = f < 1 ? A[8] | B[8] : B[8];
+    o.v = f < 1 && span > 0 ? Math.hypot(B[1] - A[1], B[3] - A[3]) / span : 0;
     return o;
   }
 
-  // Where a track is every STEP s (on the grid of whole STEPs): x, z and flags (1 on the ground, 2 << r on runway r's strip:
-  // within 60 m of its centre line, on it or, in the air, within 3 km of its ends), to keep movements apart.
+  // Where a track is every STEP s (on the grid of whole STEPs): x, z, flags (1 on the ground, 2 << r on runway r's strip: within
+  // 60 m of its centre line, on it or, in the air, within 3 km of its ends), al (m along that runway from its end a) and mv (it
+  // lands or takes off there: a departure from its roll to 1.8 km past lift-off, an arrival from 3 km out to the runway's exit),
+  // to keep movements apart. A departure lining up (from its holding point to its roll) holds no strip of its own runway; one
+  // taxiing along it before that, or an arrival crossing its own runway again later, is like any other on the ground there.
   function samples(K, cls) {
     const i0 = Math.ceil(K[0][0] / STEP), n = Math.max(0, Math.floor(K.at(-1)[0] / STEP) - i0 + 1);
-    const xz = new Float32Array(2 * n), f = new Uint8Array(n), o = {};
-    for (let i = 0; i < n; i++) {
-      at(K, (i0 + i) * STEP, o);
+    const xz = new Float32Array(2 * n), f = new Uint8Array(n), al = new Float32Array(n), mv = new Uint8Array(n), o = {};
+    for (let i = 0, was = 0, off = 0; i < n; i++) {
+      const t = (i0 + i) * STEP;
+      at(K, t, o);
       let b = o.air ? 0 : 1;
-      for (let r = 0; r < runways.length; r++) {
-        const R = runways[r], dx = o.x - R.a[0], dz = o.z - R.a[1], al = dx * R.ux + dz * R.uz;
-        if (Math.abs(dz * R.ux - dx * R.uz) < 60 && (o.air ? al > -3000 && al < R.len + 3000 : al > -60 && al < R.len + 60)) b |= 2 << r;
+      if (!o.air || t < K.free) {
+        for (let r = 0; r < runways.length; r++) {
+          if (r === K.rw && t >= K.lu && t < K.roll) continue;
+          const R = runways[r], d = (o.x - R.a[0]) * R.ux + (o.z - R.a[1]) * R.uz;
+          if (strip(r, o.x, o.z, 60, o.air ? 3000 : 60)) { b |= 2 << r; al[i] = d; mv[i] = r === K.rw && t >= K.roll && !off ? 1 : 0; }
+        }
       }
+      if (mv[i]) was = 1; else if (was) off = 1;
       xz[2 * i] = o.x; xz[2 * i + 1] = o.z; f[i] = b;
     }
-    return { i0, n, xz, f, half: LEN[cls] / 2 };
+    return { i0, n, xz, f, al, mv, dir: K.dir, half: LEN[cls] / 2 };
   }
-  // Too close: both on one runway's strip, or both on the ground with less than their half lengths and 3 m between them.
+  // Within w m of runway r's centre line, and no more than `out` m past its ends.
+  function strip(r, x, z, w, out = 60) {
+    const R = runways[r], dx = x - R.a[0], dz = z - R.a[1], d = dx * R.ux + dz * R.uz;
+    return Math.abs(dz * R.ux - dx * R.uz) < w && d > -out && d < R.len + out;
+  }
+  // Too close -> 0, or: on one runway's strip together, where one lands or takes off and the other has not passed it by 100 m or
+  // crosses ahead of it (2 << r, + 1 when A is on the ground), or both on the ground with less than their half lengths and 3 m
+  // between them (1).
   function clash(A, B) {
     const lo = Math.max(A.i0, B.i0), hi = Math.min(A.i0 + A.n, B.i0 + B.n), sep = (A.half + B.half + 3) ** 2;
     for (let i = lo; i < hi; i++) {
       const a = i - A.i0, b = i - B.i0, both = A.f[a] & B.f[b];
-      if (both > 1) return true;
-      if (both && (A.xz[2 * a] - B.xz[2 * b]) ** 2 + (A.xz[2 * a + 1] - B.xz[2 * b + 1]) ** 2 < sep) return true;
+      if (both > 1 && (A.mv[a] || B.mv[b])) {
+        const ahead = A.mv[a] && B.mv[b] ? 1 : A.mv[a] ? (B.al[b] - A.al[a]) * A.dir : (A.al[a] - B.al[b]) * B.dir;
+        if (ahead > -100) return (both & ~1) | (A.f[a] & 1);
+      }
+      if (both & 1 && (A.xz[2 * a] - B.xz[2 * b]) ** 2 + (A.xz[2 * a + 1] - B.xz[2 * b + 1]) ** 2 < sep) return 1;
     }
-    return false;
+    return 0;
   }
 
   // The days: d -> { list (movements, in the order made), at (stand -> its movements), first (stand -> who is parked there at the
@@ -214,46 +330,69 @@ export function createSim(P) {
   function day(d) {
     let D = days.get(d);
     if (D) return D;
-    const begin = d * DAY + START, r = rng(d * 2654435761 + 1013), busy = new Float64Array(stands.length).fill(-Infinity), turn = [0, 0], active = [];
+    const begin = d * DAY + START, r = rng(d * 2654435761 + 1013), busy = new Float64Array(stands.length).fill(-Infinity), turn = [0, 0], active = [], queues = [];
     const occ = stands.map((s) => {
       if (hash(s.k * 7919 + d * 104729) >= 0.85) return null;
-      let c = pick(hash(s.k * 104729 + d * 7919 + 17), MIX);
+      let c = fits(s, 2) ? 2 : pick(hash(s.k * 104729 + d * 7919 + 17), MIX);   // (the few stands for wide bodies hold them)
       if (!fits(s, c)) c = [0, 3, 1, 2].find((q) => fits(s, q));
       return { id: `p${d}_${s.k}`, cls: c };
     });
     let count = occ.filter(Boolean).length, i = 0;
     D = { list: [], at: stands.map(() => []), first: occ.slice(), t: begin + PRE + 45 * r(), done: false };
     D.next = () => {
-      const t = D.t;
-      D.t += 45 + 45 * r();
-      if (t >= begin + DAY - 1500) { D.done = true; return; }
-      const target = share(t * 1000) * stands.length, arr = count < target - 0.5 || (count <= target + 0.5 && i % 2 === 0), h = atlHour(t * 1000);
+      const t = D.t, h = atlHour(t * 1000);
+      D.t += (3600 / RATE[h]) * (0.5 + r());
+      if (t >= begin + DAY - PRE) { D.done = true; return; }
+      // ponytail: count holds the planes landed or parked as made so far; RATE * 0.15 stands for those still taxiing in and those
+      // whose push (some 15 min before the departure is made) has already emptied a stand, so the parked share comes out right
+      const target = share(t * 1000) * stands.length + RATE[h] * 0.15, arr = count < target - 0.5 || (count <= target + 0.5 && i % 2 === 0);
       const rw = arr ? [0, 3, 4][turn[0]++ % 3] : [1, 2][turn[1]++ % 2], id = `${arr ? 'a' : 'd'}${d}_${i++}`;
-      // a stand: empty for an arrival, with a plane for a departure; first one of the class drawn, else any
+      // a stand: empty for an arrival, with a plane for a departure; first one of the class drawn (an arrival: one of its size, else
+      // one that takes it and is not for wide bodies, else any that takes it), else any
       let cls = pick(r(), MIX), stand = -1;
       const k0 = Math.floor(r() * stands.length);
-      for (let pass = 0; pass < 2 && stand < 0; pass++) {
+      const ok = arr ? [(s) => fits(s, cls) && s.big === SIZE[cls], (s) => fits(s, cls) && (cls === 2 || !fits(s, 2)), (s) => fits(s, cls), () => true] : [(s) => occ[s.k].cls === cls, () => true];
+      for (let pass = 0; pass < ok.length && stand < 0; pass++) {
         for (let j = 0; j < stands.length; j++) {
           const s = stands[(k0 + j) % stands.length];
-          if (busy[s.k] <= t && !occ[s.k] === arr && (pass || (arr ? fits(s, cls) : occ[s.k].cls === cls))) { stand = s.k; break; }
+          if (busy[s.k] <= t && !occ[s.k] === arr && ok[pass](s)) { stand = s.k; break; }
         }
       }
       if (stand < 0) return;
       cls = !arr ? occ[stand].cls : fits(stands[stand], cls) ? cls : [0, 3, 1, 2].find((q) => fits(stands[stand], q));
-      const ev = { id, arr, t, rw, west: h !== 10 && h !== 22, cls, stand, day: d, occ: arr ? id : occ[stand].id };
+      const ev = { id, arr, t, g: t, rw, west: westAt(d, begin, t), cls, stand, day: d, occ: arr ? id : occ[stand].id };
       for (let k = active.length - 1; k >= 0; k--) if ((active[k].i0 + active[k].n) * STEP < t - PRE) active.splice(k, 1);
-      let S = null;
-      for (let k = 0; k < 8 && !S; k++) {   // later, until the way is clear
-        ev.t = t + 30 * k; tracks.delete(id);
-        const K = track(ev);
+      // A departure pushes so as to roll at t; it lines up after the one before it on that runway (20 s after it left the holding
+      // point, to roll when that one has let go of the runway) and queues behind those still at the holding point when it comes.
+      let S = null, why = 0, W = null, Q = null, L = 0, free = 0;
+      if (!arr) {
+        W = ways(ev);
+        if (!W) return;
+        Q = queues[rw * 2 + (ev.west ? 1 : 0)] ||= [];
+        const last = Q.at(-1);
+        L = Math.max(t - 12 - W.lineup, last ? Math.max(last.L + 20, last.free - 12 - W.lineup) : -Infinity);
+      }
+      // Until the way is clear: an arrival lands 20 s later, or holds short 20 s longer where it meets another runway on the
+      // ground; a departure goes all of it 20 s later.
+      let ta = t, w = 0;
+      for (let k = 0; k < 9 && !S; k++) {
+        if (arr) { ev.t = ta; ev.w = w; }
+        else {
+          ev.p = t + 20 * k - 12 - W.lineup - 30 - W.toHold - W.pushT; ev.t = L + 20 * k + W.lineup + 12;
+          ev.q = Q.filter((x) => x.L > ev.p + W.pushT + W.toHold - 20).map((x) => x.L);
+        }
+        tracks.delete(id);
+        const K = !arr && ev.t - ev.p > PRE ? null : track(ev);
         if (!K || K.at(-1)[0] > begin + DAY) break;
         const A = samples(K, cls);
-        if (!active.some((B) => clash(A, B))) { S = A; ev.t0 = K[0][0]; ev.t1 = K.at(-1)[0]; }
+        why = 0; for (const B of active) if ((why = clash(A, B))) break;
+        if (!why) { S = A; ev.t0 = K[0][0]; ev.t1 = K.at(-1)[0]; free = K.free; } else if (why & 1 && why > 1 && !(why & (2 << rw))) w += 20; else ta += 20;
       }
+      if (S && !arr) { Q.push({ L: ev.t - 12 - W.lineup, free }); if (Q.length > 12) Q.shift(); }
       if (!S) { tracks.delete(id); return; }
       active.push(S);
       D.list.push(ev); D.at[stand].push(ev);
-      if (arr) { occ[stand] = ev; busy[stand] = ev.t + STAY; count++; } else { occ[stand] = null; busy[stand] = ev.t + 300; count--; }
+      if (arr) { occ[stand] = ev; busy[stand] = ev.t + STAY; count++; } else { occ[stand] = null; busy[stand] = ev.t0 + 300; count--; }
     };
     days.set(d, D);
     if (days.size > 3) days.delete(days.keys().next().value);
@@ -265,15 +404,22 @@ export function createSim(P) {
     while (!D.done && D.t <= until) { D.next(); if (performance.now() > deadline) return D.done || D.t > until; }
     return true;
   }
-  // Who is parked at stand s at t (s): { id or occ, cls } or null.
-  function parked(s, t) {
+  // Who is parked at stand s at t (s): { id or occ, cls } or null; into o (if given) since (s since it parked) and until (s to
+  // its push back), Infinity when not known.
+  function parked(s, t, o) {
     const d = dayOf(t * 1000), D = day(d);
     extend(d, t + PRE);
-    let p = D.first[s.k];
-    for (const ev of D.at[s.k]) { if ((ev.arr ? ev.t1 : ev.t0) > t) break; p = ev.arr ? ev : null; }
+    let p = D.first[s.k], since = Infinity, until = Infinity;
+    for (const ev of D.at[s.k]) {
+      const te = ev.arr ? ev.t1 : ev.t0;
+      if (te > t) { if (!ev.arr && ev.g <= t + PRE) until = te - t; break; }   // (known as far as the day is made for t)
+      p = ev.arr ? ev : null; since = t - te;
+    }
+    if (o) { o.since = since; o.until = until; }
     return p;
   }
 
+  const was = {};
   return {
     stands, runways, route, track, at, fits,
     // The day's movements, all made: [{ id, arr, t (s: touchdown, or the start of the take-off roll), t0, t1 (its track's ends),
@@ -281,27 +427,27 @@ export function createSim(P) {
     events(d) { extend(d, Infinity); return day(d).list; },
     // Makes what poses(ms) needs, for at most `ms` milliseconds of work now -> true when all is there (to slice the first time).
     warm(ms, budget) { return extend(dayOf(ms), ms / 1000 + PRE, performance.now() + budget); },
-    parked: (s, ms) => parked(s, ms / 1000),
-    // ms: time. live: null, or a Set of stands to leave empty (live aircraft there); with it no movers come, only the parked ones.
-    poses(ms, out, live = null) {
+    parked: (s, ms, o) => parked(s, ms / 1000, o),
+    // ms: time. live: null, or a Set of stands to leave empty (live aircraft there); with it no new movers come, only the parked
+    // ones and those that were in the air at `since` (ms, when the live ones came), to the end of their tracks.
+    poses(ms, out, live = null, since = 0) {
       const t = ms / 1000;
       let n = 0;
-      const next = () => out[n] || (out[n] = { id: '', cls: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, gear: true, air: 0, stand: -1 });
+      const next = () => out[n] || (out[n] = { id: '', cls: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, gear: true, air: 0, v: 0, pow: 0, tug: 0, frt: false, stand: -1, since: 0, until: 0 });
       const d = dayOf(ms);
       extend(d, t + PRE);
-      if (!live) {
-        for (const ev of day(d).list) {
-          if (ev.t > t + PRE + 300) break;   // (made in order of t; 3.5 min later at the most)
-          if (t < ev.t0 || t > ev.t1) continue;
-          const o = at(track(ev), t, next()); o.id = ev.occ; o.cls = ev.cls; o.stand = -1; n++;
-        }
+      for (const ev of day(d).list) {
+        if (ev.g > t + PRE) break;   // (made in order; a track starts at most PRE before it was made)
+        if (t < ev.t0 || t > ev.t1) continue;
+        if (live && !(ev.t0 * 1000 <= since && at(track(ev), since / 1000, was).air)) continue;
+        const o = at(track(ev), t, next()); o.id = ev.occ; o.cls = ev.cls; o.frt = stands[ev.stand].cargo; o.stand = -1; n++;
       }
       for (const s of stands) {
-        const p = live?.has(s.k) ? null : parked(s, t);
+        const o = next(), p = live?.has(s.k) ? null : parked(s, t, o);
         if (!p) continue;
-        const o = next(), half = LEN[p.cls] / 2;
+        const half = LEN[p.cls] / 2;
         o.id = p.occ || p.id; o.cls = p.cls; o.x = s.x - Math.sin(s.yaw) * half; o.z = s.z + Math.cos(s.yaw) * half; o.y = 0;
-        o.yaw = s.yaw; o.pitch = o.roll = 0; o.gear = true; o.air = 0; o.stand = s.k;
+        o.yaw = s.yaw; o.pitch = o.roll = o.v = o.pow = o.tug = 0; o.gear = true; o.air = 0; o.frt = s.cargo; o.stand = s.k;
         n++;
       }
       return n;

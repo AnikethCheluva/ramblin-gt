@@ -1,0 +1,68 @@
+// The simulated day at the airport (src/airport/sim.js), one whole day for each of three seeds (a winter, a summer and a spring
+// day): airliners move as airliners (no flips, no turns on the spot, gentle turns), the field is as busy as Atlanta's, the class
+// mix holds and the flow changes at most once a day.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import zlib from 'node:zlib';
+import { MIX, atlHour, createSim, dayOf } from '../src/airport/sim.js';
+
+const P = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('../assets/airport/paths.json.gz', import.meta.url))));
+const sim = createSim(P);
+const DAYS = ['2026-12-14T17:00:00Z', '2026-07-04T17:00:00Z', '2027-03-20T17:00:00Z'].map((s) => dayOf(Date.parse(s)));
+const deg = (a) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) * 180 / Math.PI;
+
+for (const d of DAYS) {
+  const list = sim.events(d), begin = d * 86400 + 9 * 3600;
+
+  test(`day ${d}: on the ground no flips, no turns on the spot, no turn faster than 15 degrees a second`, () => {
+    const o = {}, p = {}, bad = { flip: [], spot: [], rate: [], node: [] };
+    let worst = 0;
+    for (const e of list) {
+      const K = sim.track(e);
+      for (let s = K[0][0]; s < K.at(-1)[0]; s += 0.5) {
+        sim.at(K, s, o); sim.at(K, s + 0.5, p);
+        if (o.air || p.air) continue;
+        const turn = deg(p.yaw - o.yaw), v = Math.hypot(p.x - o.x, p.z - o.z) / 0.5;
+        if (turn > 45 && v < 0.3) bad.flip.push(e.id);
+        if (turn / 0.5 > 20 && v < 0.5) bad.spot.push(e.id);
+        if (turn / 0.5 > 15) bad.rate.push(`${e.id} ${(turn / 0.5).toFixed(1)}`);
+        worst = Math.max(worst, turn / 0.5);
+      }
+      // the way it goes from one keyframe to the next turns by less than 120 degrees (the end of the push is not a turn)
+      for (let i = 1; i + 1 < K.length; i++) {
+        if (K[i][6] || K[i][8]) continue;
+        const [a, b, c] = [K[i - 1], K[i], K[i + 1]], l1 = Math.hypot(b[1] - a[1], b[3] - a[3]), l2 = Math.hypot(c[1] - b[1], c[3] - b[3]);
+        if (l1 < 0.5 || l2 < 0.5) continue;
+        if (deg(Math.atan2(c[1] - b[1], -(c[3] - b[3])) - Math.atan2(b[1] - a[1], -(b[3] - a[3]))) > 120) bad.node.push(e.id);
+      }
+    }
+    assert.deepEqual(bad.flip, [], 'flips of more than 45 degrees in 0.5 s while standing');
+    assert.deepEqual(bad.spot, [], 'turns faster than 20 degrees a second below 0.5 m/s');
+    assert.deepEqual(bad.rate.slice(0, 5), [], `turns faster than 15 degrees a second (worst ${worst.toFixed(1)})`);
+    assert.deepEqual(bad.node, [], 'turns of more than 120 degrees at one point');
+  });
+
+  test(`day ${d}: 100-140 movements an hour from 07:00 to 22:00, 12-20 from 00:00 to 05:00, 1,900-2,400 a day`, () => {
+    assert.ok(list.length >= 1900 && list.length <= 2400, `${list.length} movements`);
+    // an hour's rate over the part of it that has movements (none in the day's first and last 25 minutes)
+    const n = new Array(24).fill(0), open = new Array(24).fill(0);
+    for (const e of list) n[atlHour(e.t * 1000)]++;
+    for (let t = begin + 1500; t < begin + 86400 - 1500; t += 60) open[atlHour(t * 1000)] += 60;
+    const rate = n.map((k, h) => (open[h] ? (k * 3600) / open[h] : 0));
+    for (let h = 7; h < 22; h++) assert.ok(rate[h] >= 100 && rate[h] <= 140, `${h}:00 ${rate[h].toFixed(0)} an hour`);
+    // 00:00-05:00: each whole hour, and the block (04:00 has only its last 35 minutes, too few movements to judge alone)
+    for (let h = 0; h < 4; h++) assert.ok(rate[h] >= 12 && rate[h] <= 20, `${h}:00 ${rate[h].toFixed(0)} an hour`);
+    const night = (n.slice(0, 5).reduce((a, b) => a + b) * 3600) / open.slice(0, 5).reduce((a, b) => a + b);
+    assert.ok(night >= 12 && night <= 20, `00:00-05:00 ${night.toFixed(0)} an hour`);
+  });
+
+  test(`day ${d}: the class mix within 3 points, the flow turns at most once`, () => {
+    const mix = [0, 0, 0, 0];
+    for (const e of list) mix[e.cls]++;
+    mix.forEach((m, c) => assert.ok(Math.abs(m / list.length - MIX[c]) <= 0.03, `class ${c}: ${(m / list.length).toFixed(3)}`));
+    let turns = 0;
+    for (let i = 1; i < list.length; i++) if (list[i].west !== list[i - 1].west) turns++;
+    assert.ok(turns <= 1, `${turns} changes of flow`);
+  });
+}
