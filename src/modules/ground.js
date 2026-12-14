@@ -1015,7 +1015,7 @@ export async function init(ctx) {
   // level there (where two claim a corner the higher has it: the Connector's two sides stand apart), as levelBeds() does
   // for the surveyed part. connector.js walls what then stands beside them.
   const LV = await import('../regions/level.js');   // (kept out of the boot bundle)
-  if (!REG) LV.levelArea(T, W.roads, nearArea, distToLine, NEVER_LIFT, RANK);
+  if (!REG) { LV.levelArea(T, W.roads, nearArea, distToLine, NEVER_LIFT, RANK); await rest(); }   // (at boot it and the strips below are a long stretch)
 
   // A way whose last metre turns back on itself (West Peachtree St at Simpson St) loses the point it turns at.
   for (const r of RD) for (const [a, b, c] of [[0, 2, 4], [r.pts.length - 2, r.pts.length - 4, r.pts.length - 6]]) {
@@ -1036,6 +1036,7 @@ export async function init(ctx) {
   const FX0 = T.x0 + I0 * T.dx, FX1 = T.x0 + I1 * T.dx, FZ0 = T.z0 + J0 * T.dx, FZ1 = T.z0 + J1 * T.dx;
   // (the strip north of the fine region, and Fowler St along the top of its 8 m wall over the Connector)
   if (!REG) for (const box of [[-95, T.z0 + 15, 775, FZ0 - 5], [285, -2160, 385, -1900]]) gradeStreets(T, T.heightAt, W.roads.filter((r) => !r.tunnel && (r.kind === 'rail' || RANK[r.kind] > 1)).map((r) => ({ p: r.pts, hw: (r.width || 4) / 2, keep: r.kind === 'rail' || r.bridge || /^motorway/.test(r.kind) || /_link$/.test(r.kind) })), box, () => true);
+  if (due()) await rest();
   const N0 = REG ? FZ0 - 60 : FZ0;   // a region's streets and cover run on over the seam to know what they meet there
   // Where the motorways run on past it: the Connector from Baker St to I-20 with its ramps, and I-75 and the Buford-Spring
   // Connector to the map's north edge. Streets there get the same ribbons, decks and 5 m ground (the cover stays coarse).
