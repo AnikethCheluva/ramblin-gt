@@ -286,7 +286,7 @@ export function code(id, round) {
 export const MAGIC = 7311, HEAD = 12, ROSTER = 8, JACK = 32, LOOT_CHUNK = 24, VEH_CHUNK = 8, VEHICLES = 32, CHUNKS = Math.ceil(IDS / (LOOT_CHUNK * 15));
 export const STATE_LEN = HEAD + ROSTER * 2 + JACK * 4 + LOOT_CHUNK + VEH_CHUNK * 3;   // 204, the server takes 240
 // act: what a jacket does, for drawing it
-// pc: where a jacket is (paint_marta.js: 0 the street, 13 a station, 1..12 a train), over the fourth number's 15 bits
+// pc: where a jacket is (paint_marta.js: 0 the street, 15 a station, 1..14 a train), over the fourth number's 15 bits
 export const PC = 32768;
 export const ACT = { IDLE: 0, FIRE: 1, HEAL: 2, FALL: 3, WING: 4, HIVE: 5, DRIVE: 6, RIDE: 7 };
 /** The round as numbers: W = { round, t, phase, opt, entrants, winner (team, -1), roster [{ code, j }], jackets [{ keeper (roster index, -1 the host), team, life, act, x, z, yaw, clean, held, pc }],
@@ -315,7 +315,7 @@ export function check(n) {
   for (let i = 0; i < ROSTER; i++) { const c = n[HEAD + i * 2], f = n[HEAD + i * 2 + 1]; if (c < 0 || c > 32767 || f < 0 || f >= JACK * 64) return false; }
   for (let i = 0; i < JACK; i++) {
     const o = HEAD + ROSTER * 2 + i * 4, a = n[o];
-    if (a < 0 || a >= (ROSTER + 1) * 2048 || ((a >> 4) & 3) > 2 || Math.abs(n[o + 1]) > 20000 || Math.abs(n[o + 2]) > 20000 || n[o + 3] < 0 || n[o + 3] >= PC * 14) return false;
+    if (a < 0 || a >= (ROSTER + 1) * 2048 || ((a >> 4) & 3) > 2 || Math.abs(n[o + 1]) > 20000 || Math.abs(n[o + 2]) > 20000 || n[o + 3] < 0 || n[o + 3] >= PC * 16) return false;
   }
   const lo = HEAD + ROSTER * 2 + JACK * 4;
   for (let i = 0; i < LOOT_CHUNK; i++) if (n[lo + i] < 0 || n[lo + i] > 32767) return false;
