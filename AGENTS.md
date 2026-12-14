@@ -360,13 +360,33 @@ Shared named things. The owner sets them; readers must cope with them missing.
   `TRACK` and draws the trains of `outdoor()`, the same ones you can ride. Positions are s (metres along `TRACK.wb`) and b (metres to
   its right). New track above ground: add its levels to `RAIL` and its span to `OPEN`; the cuts and
   the strips that cover their bent-down edges follow from `CUTS` in `src/marta/cuts.js` (a boot module: `core/data.js` grades by it).
+- The airport (Hartsfield-Jackson, `src/airport/`, none of it in the boot): an area of its own at x -5000..-500, z 12950..17450,
+  13 km south, reached only by MARTA (Red and Gold end at the stop `airport`, the last of `STOPS`). The MARTA room emits
+  `marta:toward { stop, from }` when the train you ride sets off on a run; toward `airport` the area starts to load
+  (`area.js`: `assets/airport/airport.bin.gz` by `tools/airport.py`, built in 5 ms slices), and the Airport exit waits behind the
+  fade until it stands. There `ctx.area` = `{ key: 'airport', rect, heightAt, mask, campus }` (else `null`), the camera draws
+  layer 6 (rooms stay on 5), `ctx.terrain.away` answers the ground off the campus grid, phones shelve the campus' still meshes,
+  and the activity is "exploring the airport" (walk and rocket bike; MARTA and the hangar let in). Events `airport:in` and
+  `airport:out`. Riding away from the Airport, or a teleport out of the rectangle, gives the campus back and frees it all.
+  Airliners (`traffic.js`, `sim.js`, `airliners.js`, taxi graph `assets/airport/paths.json.gz` by `tools/airport_paths.py`): live
+  from our server's `GET /flights` while it has them, else a simulated day. Airport yaws are compass yaws as everywhere.
+  `rb.airport()` loads it and stands you at the station door; `rb.air()` says how far it is.
+- `GET /flights` (`server/flights.js`): the aircraft at the airport from adsb.lol, polled upstream only when asked and the
+  cached answer is older than 20 s, at most 400 polls a UTC day (the count is kept in the file `FLIGHTS_STATE`, default in the temp folder), 429 waits `Retry-After`;
+  any failure answers `{"src":"sim"}`. Rows are `[hex, x dm, z dm, y, gs, hdg, class, tail]` with no callsign, type or owner.
+  `FLIGHTS_UPSTREAM` overrides the upstream for tests. Never point tests at the real upstream.
+- The flying club (`src/planes/`): `fleet.js` (boot, data) lists the five aircraft; the hangar room `flying_club`
+  (`src/interiors/flying_club.js`, door on Ramp 20 at the airport) unlocks one with Q: save `planes` = `{ got: [ids] }`, event
+  `planes:collect { id }`. `plane.js` (later chunk) sets `ctx.planes = { list, got, pick, getOut, makeVisual, state }`; modes
+  `plane:<id>`, sent as `veh:gtfc_<id>`. Owned planes join the hotbar (group "Flying club"); they stay over the terrain box.
 - Chat and names pass `server/moderation.js`. Keep it mild: strong swearing becomes stars, slurs are refused.
 - Save keys in use: look, hour, graphics, graphicsFails, quality (the preset for the next run only, after the graphics were lost), settings, hotbar, pin, log, pos, guide, hints, games, dining, traditions, rockets,
-  teamVehicles, welcome, news.
+  teamVehicles, welcome, news, planes.
 - `ctx.welcome` (welcome.js): the five pages for a new player. `open()` shows them, `due` says that Play will. They read their
   keys from `input.KEYMAP` and from the Controls sheet (`ctx.ui.controls`): change a key there and the pages follow.
   The same box shows the update card "What is new" (src/modules/news.js, pictures in assets/news): once per browser, after Play,
   until save 'news' equals welcome.js `NEWS`. For the next update: new pages and pictures, and a new `NEWS`.
+  For now `ALWAYS` (welcome.js) shows it after every Play: whoever has shut this `NEWS` before sees only its first page.
 - `ctx.wreck` (wreck.js): `{ object, pos, yaw, speed, occupied, park(pos, yaw) }`.
 - `ctx.buzz` (buzz.js): `{ active, carry(object3d), drop() -> object3d | null, carrying }`. `carry` reparents the
   object under Buzz (it dangles below); `drop` hands it back, detached.
