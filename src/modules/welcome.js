@@ -5,12 +5,15 @@
 // Save 'welcome': false while they are open for the first time, true once finished or skipped.
 // The same box shows the update card, "What is new" (news.js, loaded when it opens): once per browser for each NEWS, right after
 // Play (after the welcome pages for a new player), and from its row by How to play. Save 'news' = NEWS once it has been shut.
+// For now (ALWAYS) it comes after every Play from the title: whoever has shut this NEWS before gets only its first page (the Airport).
 export const NEWS = '2026-12-dec';
+const ALWAYS = true;
 const STARTS = ['play', 'inside', 'snap', 'cam', 'spawn'];   // addresses that say where to start
 
 // A new player: nobody who has played before these pages existed ('pos' and 'log' are written in the first seconds).
 export const isNew = (save, params) => !STARTS.some((k) => params.has(k)) && (save('welcome', null) ?? !!(save('pos', null) || save('log', null))) === false;
-export const seesNews = (save, params) => !STARTS.some((k) => params.has(k)) && save('news', null) !== NEWS;
+export const seesNews = (save, params) => !STARTS.some((k) => params.has(k)) && (ALWAYS || save('news', null) !== NEWS);
+export const onlyFirst = (save) => save('news', null) === NEWS;   // seen this card already: the newest page alone
 
 const CSS = `
 dialog.rb-wl { position: fixed; inset: 0; margin: auto; padding: 0; border: 0; background: none; color: #fff; overflow: visible; pointer-events: auto; zoom: var(--ui);
@@ -92,7 +95,7 @@ dialog.rb-wl { position: fixed; inset: 0; margin: auto; padding: 0; border: 0; b
   dialog.rb-wl { width: min(800px, calc(100vw - 24px - var(--sal) - var(--sar))); }
   .rb-wl-end { padding: 6px 10px 6px 16px; }
   .rb-wl-end:first-child { position: absolute; left: 102px; bottom: 0; } .rb-wl-end .rb-k { display: none; }   /* Skip goes down beside the dots */
-  .rb-wl.news .rb-wl-end:first-child { left: 142px; }
+  .rb-wl.news .rb-wl-end:first-child { left: var(--skip); }   /* beside as many dots as there are pages */
   .rb-wl-pages { padding-top: 14px; }
   .rb-wl section { position: relative; min-height: 200px; padding-left: calc(46% + 18px); }
   .rb-wl-pic { position: absolute; left: 0; top: 0; bottom: 0; width: 46%; height: auto; zoom: 1; } .rb-wl.news .rb-wl-pic { aspect-ratio: auto; }
@@ -118,6 +121,7 @@ export async function init(ctx) {
   const { input } = ctx, tone = (f, f1) => ctx.audio.tone({ type: 'triangle', f, f1, dur: 0.1, gain: 0.045 });
   let due = isNew(ctx.save.get, ctx.params), at = 0, from = null;   // from: the state they were opened in, null while closed
   let fresh = seesNews(ctx.save.get, ctx.params), kind = 'howto', N = null, loading = null, wait = false;   // fresh: the update card is due; N: news.js; wait: it opens soon
+  const one = onlyFirst(ctx.save.get);   // as saved before this visit: after Play the card shows its first page only
   const news = () => (loading ||= import('./news.js').then((m) => { N = m; }, () => { loading = null; }));
 
   // ---------------------------------------------------------------- what is on the pages
@@ -164,11 +168,12 @@ export async function init(ctx) {
   for (const b of root.querySelectorAll('.rb-mi[data-act="controls"]')) b.insertAdjacentHTML('beforebegin', '<button class="rb-mi" data-act="howto"><span class="rb-mi-i"></span>How to play</button><button class="rb-mi" data-act="news"><span class="rb-mi-i"></span>What is new</button>');
 
   function build() {
-    const news = kind === 'news', P = news ? N.pages(root.classList.contains('rb-touchui') ? 'tap the gold button' : `press ${key('interact')}`) : pages();
+    const news = kind === 'news', P = news ? N.pages(root.classList.contains('rb-touchui') ? 'tap the gold button' : `press ${key('interact')}`, one && from === 'play') : pages();
     dlg.classList.toggle('news', news);
+    dlg.style.setProperty('--skip', P.length > 1 ? `${24 + 17 * P.length}px` : '16px');
     dlg.innerHTML = `<div class="rb-panel rb-wl-box"><div class="rb-wl-end"><div class="rb-k"><i class="rb-hexi"></i>${news ? 'What is new' : 'How to play'}</div><button type="button" class="rb-btn" data-wl="skip">${from === 'play' ? 'Skip' : 'Close'}</button></div>
       <div class="rb-wl-pages">${P.map(([title, pic, extra, ...lines], i) => `<section aria-labelledby="rb-wl-${i}"><div class="rb-wl-pic"${news ? '' : ' aria-hidden="true" inert'}>${pic}</div><h2 class="rb-h2" id="rb-wl-${i}" tabindex="-1">${title}</h2>${extra}${lines.filter(Boolean).map((l) => `<p>${l}</p>`).join('')}</section>`).join('')}</div>
-      <div class="rb-wl-end"><div class="rb-wl-dots" role="img">${'<i></i>'.repeat(P.length)}</div><button type="button" class="rb-btn" data-wl="back">Back</button><button type="button" class="rb-btn rb-btn-p" data-wl="next"></button></div></div>`;
+      <div class="rb-wl-end"><div class="rb-wl-dots" role="img">${P.length > 1 ? '<i></i>'.repeat(P.length) : ''}</div><button type="button" class="rb-btn" data-wl="back">Back</button><button type="button" class="rb-btn rb-btn-p" data-wl="next"></button></div></div>`;
     const nm = $('input'), mp = ctx.multiplayer;
     if (nm) {   // the same name as in Customize and Settings
       nm.value = mp.name;

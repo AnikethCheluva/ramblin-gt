@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isNew, seesNews, NEWS } from '../src/modules/welcome.js';
+import { isNew, seesNews, onlyFirst, NEWS } from '../src/modules/welcome.js';
+import { pages } from '../src/modules/news.js';
 
 test('who sees the welcome pages', () => {
   const sees = (saved, address = '') => isNew((k, d) => saved[k] ?? d, new URLSearchParams(address));
@@ -18,8 +19,20 @@ test('who sees the update card', () => {
   const sees = (saved, address = '') => seesNews((k, d) => saved[k] ?? d, new URLSearchParams(address));
   assert.equal(sees({}), true, 'a new player: after the welcome pages');
   assert.equal(sees({ welcome: true, pos: { x: 1 }, log: { seen: [] } }), true, 'a returning player');
-  assert.equal(sees({ pos: { x: 1 }, news: NEWS }), false, 'already seen');
+  assert.equal(sees({ pos: { x: 1 }, news: NEWS }), true, 'already seen: at every login for now');
   assert.equal(sees({ pos: { x: 1 }, news: '2026-11-old' }), true, 'a new version');
   for (const q of ['play', 'inside=culc', 'snap', 'cam=1,2,3,4,5,6', 'spawn=0,0']) assert.equal(sees({ pos: { x: 1 } }, q), false, q);
   assert.equal(sees({}, 'lobby=main'), true, 'an invite link');
+});
+
+test('the Airport page: first for everyone, alone for who has seen this card, and no word of what the item is', () => {
+  const all = pages('press Q'), one = pages('press Q', true), text = (p) => p.join(' ');
+  assert.equal(all[0][0], 'The Airport');
+  assert.deepEqual(one, [all[0]], 'seen the card: the Airport page alone');
+  assert.equal(onlyFirst((k, d) => ({ news: NEWS })[k] ?? d), true);
+  assert.equal(onlyFirst((k, d) => ({ news: '2026-11-old' })[k] ?? d), false);
+  assert.equal(onlyFirst((k, d) => d), false, 'a new player');
+  assert.match(text(all[0]), /unlock a new item/);
+  assert.match(text(all[0]), /Waypoint to Five Points Station/);
+  assert.doesNotMatch(text(all[0]).replace('watch the planes land', ''), /plane|fly|flying|flight club|equip|aircraft/i);
 });
