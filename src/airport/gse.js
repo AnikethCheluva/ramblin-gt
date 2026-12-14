@@ -1,0 +1,161 @@
+// Ground crews' vehicles at the airport, started by traffic.js: at every parked airliner a tug, a belt loader at the forward
+// hold, a baggage tractor with three carts, a fuel truck under the right wing, a ground power unit by the nose and four cones;
+// none in the 10 min before its push (only the push tug, waiting at the nose) or the 5 min after it parks. A tug 5 m ahead of
+// the nose of each push back. Vans and baggage trains drive the service lanes behind the stands, as a pure function of the
+// time (every page sees the same). One InstancedMesh per kind (6 calls), boxes in plain white, grey, yellow and dark red.
+// update(shown, now): shown = traffic.js's poses, each { pose: sim.poses fields, y, cls }. The kits are made again only when
+// the set of worked stands changes; the movers are written each frame.
+import * as THREE from 'three';
+import { DIMS } from './airliners.js';
+import { LEN } from './sim.js';
+
+const WHITE = '#e9eaea', GREY = '#8c9196', DARK = '#3a3d40', YELLOW = '#d2a92c', RED = '#7e2b25';
+// Boxes [x, y, z (middle), length, height, width, colour, pitch]: x forward, y up, z right; the bottom at y 0.
+const KINDS = {
+  tug: [[0, 0.75, 0, 6.2, 1.1, 2.9, YELLOW], [-2.2, 1.7, 0, 1.4, 0.9, 1.6, DARK], [2.9, 0.5, 0, 0.5, 0.5, 2.6, DARK]],
+  belt: [[-1, 0.45, 0, 6.5, 0.7, 2.0, YELLOW], [0.6, 1.9, 0, 7.6, 0.25, 1.2, DARK, 0.3], [-3.3, 1.3, 0, 1.2, 1.0, 1.6, GREY]],
+  cart: [[0, 0.55, 0, 3.0, 0.4, 1.6, GREY], [0, 1.35, 0, 2.8, 1.2, 1.5, WHITE]],
+  fuel: [[2.4, 1.3, 0, 2.0, 2.2, 2.4, WHITE], [-1.1, 1.25, 0, 4.6, 1.9, 2.4, WHITE], [-1.1, 0.4, 0, 6.8, 0.5, 2.2, GREY]],
+  gpu: [[0, 0.8, 0, 2.6, 1.3, 1.5, GREY], [0.8, 1.6, 0, 0.9, 0.4, 1.3, DARK]],
+  cone: [[0, 0.38, 0, 0.45, 0.75, 0.45, RED]],
+};
+const CAP = { tug: 280, belt: 240, cart: 820, fuel: 280, gpu: 520, cone: 960 };
+const WORK = { after: 300, before: 600, hook: 600 };   // s: bare after it parks and before its push; the push tug waits at the nose
+const LANES = 30, LANE_V = [5.5, 8.5];               // movers on the service lanes; their speeds, m/s
+
+function boxes(list, lin) {
+  const P = [], N = [], C = [];
+  const F = [[[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[-1, 0, 0], [0, 0, 1], [0, 1, 0]], [[0, 1, 0], [0, 0, 1], [1, 0, 0]], [[0, -1, 0], [1, 0, 0], [0, 0, 1]], [[0, 0, 1], [1, 0, 0], [0, 1, 0]], [[0, 0, -1], [0, 1, 0], [1, 0, 0]]];
+  for (const [x, y, z, l, h, w, hex, pitch = 0] of list) {
+    const c = lin(hex), s = [l / 2, h / 2, w / 2], cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const rot = (p) => [x + p[0] * cp - p[1] * sp, y + p[0] * sp + p[1] * cp, z + p[2]];
+    for (const [n, u, v] of F) {
+      const at = (a, b) => rot([0, 1, 2].map((i) => (n[i] + u[i] * a + v[i] * b) * s[i]));
+      const q = [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)], nn = rot(n).map((t, i) => t - [x, y, z][i]);
+      const e1 = [0, 1, 2].map((i) => q[1][i] - q[0][i]), e2 = [0, 1, 2].map((i) => q[2][i] - q[0][i]);
+      const out = (e1[1] * e2[2] - e1[2] * e2[1]) * nn[0] + (e1[2] * e2[0] - e1[0] * e2[2]) * nn[1] + (e1[0] * e2[1] - e1[1] * e2[0]) * nn[2] > 0;
+      for (const k of out ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { P.push(...q[k]); N.push(...nn); C.push(c.r, c.g, c.b); }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  return g;
+}
+
+export function createGse(ctx, air, sim) {
+  const material = ctx.look.litMaterial({ vertexColors: true });
+  const mesh = {}, count = {}, fixed = {};
+  for (const k in KINDS) {
+    const m = new THREE.InstancedMesh(boxes(KINDS[k], ctx.look.lin), material, CAP[k]);
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    m.frustumCulled = false; m.count = 0; m.visible = false; m.name = 'gse:' + k;
+    air.add(m); mesh[k] = m; count[k] = 0; fixed[k] = 0;
+  }
+  // one instance: at (x, z) on the ground, facing yaw (compass)
+  const put = (k, x, z, yaw, y = air.heightAt(x, z)) => {
+    const i = count[k];
+    if (i >= CAP[k]) return;
+    const a = mesh[k].instanceMatrix.array, o = i * 16, f = [Math.sin(yaw), -Math.cos(yaw)];
+    a[o] = f[0]; a[o + 1] = 0; a[o + 2] = f[1]; a[o + 3] = 0; a[o + 4] = 0; a[o + 5] = 1; a[o + 6] = 0; a[o + 7] = 0;
+    a[o + 8] = -f[1]; a[o + 9] = 0; a[o + 10] = f[0]; a[o + 11] = 0; a[o + 12] = x; a[o + 13] = y; a[o + 14] = z; a[o + 15] = 1;
+    count[k] = i + 1;
+  };
+
+  // A stand's kit, about the parked plane's middle (x, z), facing yaw, class c
+  function kit(x, z, yaw, c, y) {
+    const fx = Math.sin(yaw), fz = -Math.cos(yaw), rx = -fz, rz = fx, L = LEN[c], R = DIMS[c].D / 2, S = DIMS[c].S;
+    const at = (f, r) => [x + fx * f + rx * r, z + fz * f + rz * r];
+    const P = (k, f, r, dy) => { const [px, pz] = at(f, r); put(k, px, pz, yaw + dy, y); };
+    P('tug', L / 2 + 7, -5, Math.PI);
+    P('belt', L * 0.24, R + 4.4, -Math.PI / 2 - 0.35);
+    P('gpu', L * 0.24 - 3, R + 11, 0);   // the baggage tractor, its carts behind
+    for (let k = 0; k < 3; k++) P('cart', L * 0.24 - 6.2 - 3.5 * k, R + 11, 0);
+    P('fuel', -L * 0.03, R + 6 + S * 0.12, 0);
+    P('gpu', L * 0.36, -(R + 2.6), Math.PI / 2);
+    P('cone', L / 2 + 1.5, 0, 0); P('cone', -L / 2 - 1.5, 0, 0);
+    const tip = -L * 0.1; P('cone', tip, S / 2 + 0.6, 0); P('cone', tip, -S / 2 - 0.6, 0);
+  }
+
+  // The service lanes: behind each row of stands, 8 m past the tail of the longest plane it takes; rows split at gaps of 120 m.
+  const lanes = [];
+  {
+    const rows = new Map();
+    for (const s of sim.stands) {
+      const Lmax = Math.max(...[0, 1, 2, 3].filter((c) => sim.fits(s, c)).map((c) => LEN[c]), 36);
+      const fx = Math.sin(s.yaw), fz = -Math.cos(s.yaw), x = s.x - fx * (Lmax + 8), z = s.z - fz * (Lmax + 8);
+      const key = Math.round(s.yaw / 0.17) % 37 + ':' + Math.round((x * fx + z * fz) / 40);
+      if (!rows.has(key)) rows.set(key, []);
+      rows.get(key).push({ x, z, side: x * -fz + z * fx });
+    }
+    for (const row of rows.values()) {
+      row.sort((a, b) => a.side - b.side);
+      let run = [row[0]];
+      const close = () => { if (run.length >= 4) lanes.push(run); };
+      for (let i = 1; i < row.length; i++) { if (row[i].side - row[i - 1].side > 120) { close(); run = []; } run.push(row[i]); }
+      close();
+    }
+    for (const L of lanes) { L.d = [0]; for (let i = 1; i < L.length; i++) L.d.push(L.d[i - 1] + Math.hypot(L[i].x - L[i - 1].x, L[i].z - L[i - 1].z)); L.len = L.d.at(-1); }
+  }
+  // The movers: [lane, speed, phase (m), train]
+  const movers = [], total = lanes.reduce((a, L) => a + L.len, 0);
+  let seed = 1234567;
+  const rnd = () => ((seed = Math.imul(seed ^ (seed >>> 15), 2246822519) + 0x9e3779b9 | 0) >>> 0) / 4294967296;
+  for (const L of lanes) for (let k = Math.max(1, Math.round((LANES * L.len) / total)); k > 0; k--) movers.push([L, LANE_V[0] + (LANE_V[1] - LANE_V[0]) * rnd(), rnd() * 2 * L.len, rnd() < 0.35]);
+  // where a mover is u m along its lane: x, z, compass heading
+  const along = (L, u, o) => {
+    let i = 1;
+    while (i < L.length - 1 && L.d[i] < u) i++;
+    const a = L[i - 1], b = L[i], f = (u - L.d[i - 1]) / (L.d[i] - L.d[i - 1] || 1);
+    o.x = a.x + (b.x - a.x) * f; o.z = a.z + (b.z - a.z) * f; o.h = Math.atan2(b.x - a.x, -(b.z - a.z));
+    return o;
+  };
+  const q = { x: 0, z: 0, h: 0 };
+
+  let worked = '', since = 0;
+  return {
+    lanes, movers,
+    update(shown, now) {
+      // the kits, again when the stands worked change (looked at every 2 s)
+      if (now - since > 2000) {
+        since = now;
+        const list = [];
+        for (const s of shown) { const o = s.pose; if (o.stand >= 0 && o.since > WORK.after && o.until > WORK.before && s.fade > 0.99) list.push(s); }
+        const key = list.map((s) => s.pose.stand).join(',');
+        if (key !== worked) {
+          worked = key;
+          for (const k in count) count[k] = 0;
+          for (const s of list) kit(s.pose.x, s.pose.z, s.pose.yaw, s.cls, s.y);
+          for (const k in count) fixed[k] = count[k];
+        }
+      }
+      for (const k in count) count[k] = fixed[k];
+      // push tugs, and those hooked up before the push
+      for (const s of shown) {
+        const o = s.pose;
+        if (!(o.tug || (o.stand >= 0 && o.until < WORK.hook))) continue;
+        const half = LEN[s.cls] / 2 + 5;
+        put('tug', o.x + Math.sin(o.yaw) * half, o.z - Math.cos(o.yaw) * half, o.yaw + Math.PI, s.y);
+      }
+      // the service lanes, back and forth, keeping right
+      const t = now / 1000;
+      for (const [L, v, ph, train] of movers) {
+        const s = (t * v + ph) % (2 * L.len), back = s > L.len, u = back ? 2 * L.len - s : s;
+        along(L, u, q);
+        const h = q.h + (back ? Math.PI : 0), rx = Math.cos(h) * 2.5, rz = Math.sin(h) * 2.5;
+        put(train ? 'gpu' : 'fuel', q.x + rx, q.z + rz, h);
+        if (train) for (let k = 1; k <= 3; k++) { const w = Math.min(L.len, Math.max(0, u + (back ? 1 : -1) * 3.6 * k)); along(L, w, q); put('cart', q.x + rx, q.z + rz, h); }
+      }
+      for (const k in mesh) {
+        const m = mesh[k], n = count[k];
+        m.count = n; m.visible = n > 0;
+        if (n) { m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n * 16); m.instanceMatrix.needsUpdate = true; }
+      }
+    },
+    dispose() {
+      for (const k in mesh) { mesh[k].removeFromParent(); mesh[k].geometry.dispose(); mesh[k].dispose?.(); }
+      material.dispose();
+    },
+  };
+}
