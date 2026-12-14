@@ -1,13 +1,13 @@
 // What stands round Hartsfield-Jackson, from the bake's `scenery` (tools/airport.py; OpenStreetMap contributors, ODbL): built by
 // build.js, so it loads and goes with the airport. Nothing here is in the boot.
-// - land(ctx, S): a canvas over the woods and towns 3 km round the fence (red woods, green towns, blue the motorways and main
+// - land(ctx, S, due, rest): a canvas over the woods and towns 3 km round the fence (red woods, green towns, blue the motorways and main
 //   roads) that the ground shader paints with; { tex, box: Vector4(x0, z0, 1 / width, 1 / depth) }.
 // - build(ctx, S, hAt): three instanced meshes: low trees (8 triangles each) in the woods and yards, the buildings outside the
 //   airport as boxes, and the 40 tallest towers of downtown and Midtown at their true places 13-16 km north. The skyline draws its
 //   own haze (a lighter one than the fog's, as on a clear day from the airport), so it reads at that distance.
 import * as THREE from 'three';
 
-export function land(ctx, S) {
+export async function land(ctx, S, due, rest) {
   let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
   for (const [, r] of S.land) for (let i = 0; i < r.length; i += 2) { x0 = Math.min(x0, r[i]); x1 = Math.max(x1, r[i]); z0 = Math.min(z0, r[i + 1]); z1 = Math.max(z1, r[i + 1]); }
   const N = ctx.lean ? 512 : 1024, kx = N / (x1 - x0), kz = N / (z1 - z0), cv = document.createElement('canvas');
@@ -17,9 +17,9 @@ export function land(ctx, S) {
   g.setTransform(kx, 0, 0, kz, -x0 * kx, -z0 * kz);
   g.globalCompositeOperation = 'lighter';   // woods and towns may overlap: both channels stay
   const path = (p) => { g.beginPath(); g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); };
-  for (const [wood, r] of S.land) { g.fillStyle = wood ? '#ff0000' : '#00ff00'; path(r); g.closePath(); g.fill(); }
+  for (const [wood, r] of S.land) { g.fillStyle = wood ? '#ff0000' : '#00ff00'; path(r); g.closePath(); g.fill(); if (due()) await rest(); }
   g.strokeStyle = '#0000ff'; g.lineCap = g.lineJoin = 'round';
-  for (const [w, p] of S.hwy) { g.lineWidth = Math.max(w, 1.4 / kx); path(p); g.stroke(); }
+  for (const [w, p] of S.hwy) { g.lineWidth = Math.max(w, 1.4 / kx); path(p); g.stroke(); if (due()) await rest(); }
   const tex = new THREE.CanvasTexture(cv);
   tex.flipY = false;
   return { tex, box: new THREE.Vector4(x0, z0, 1 / (x1 - x0), 1 / (z1 - z0)) };
@@ -45,6 +45,7 @@ export async function build(ctx, S, hAt, due, rest) {
       m4.compose(p.set(x, hAt(x, z) - 0.3, z), q, s.set(w, h, w));
       mesh.setMatrixAt(i, m4);
       mesh.setColorAt(i, greens[(v + i) % greens.length]);
+      if ((i & 1023) === 0 && due()) await rest();
     }
     mesh.name = 'airport:trees';
     meshes.push(mesh);
@@ -94,6 +95,7 @@ export async function build(ctx, S, hAt, due, rest) {
       const k = B[8 * i + 7], set = cols[k];
       kind.array[i] = k;
       mesh.setColorAt(i, c.copy(look.lin(set[i % set.length])));
+      if ((i & 511) === 0 && due()) await rest();
     }
     mesh.name = 'airport:boxes';
     meshes.push(mesh);

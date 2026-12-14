@@ -94,7 +94,7 @@ test('the curbs: roads at both terminals, decks at their layer\'s height over th
 
 test('the surroundings: trees off the roads and the aerodrome, boxes outside the rectangle, a skyline 10 to 15 km north', () => {
   const S = D.scenery, T = ground();
-  assert.ok(S.trees.length / 3 >= 3000 && S.trees.length / 3 <= 10000, `${S.trees.length / 3} trees`);
+  assert.ok(S.trees.length / 3 >= 3000 && S.trees.length / 3 <= 8000, `${S.trees.length / 3} trees`);
   for (let i = 0; i < S.trees.length; i += 3) {
     const x = S.trees[i], z = S.trees[i + 1];
     assert.ok(x >= S.box[0] && x <= S.box[2] && z >= S.box[1] && z <= S.box[3], `tree at ${x} ${z}`);

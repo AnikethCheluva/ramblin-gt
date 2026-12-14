@@ -20,7 +20,7 @@ game frame (+x east, +z south, metres from Tech Green; y = NAVD88 - 284.1). This
   ground; the Domestic Terminal's two curbs, which OpenStreetMap maps only as stubs, laid under their canopies (HOK: 8 lanes);
   the glazed footbridges from the terminals to their decks.
 - the scenery round the fence (src/airport/scenery.js), 3 km out: woods, towns and main roads (layout.json's land, from an Overpass
-  pull of natural=wood, landuse=forest|residential and motorway..primary roads); up to 10,000 trees on a jittered grid in the woods
+  pull of natural=wood, landuse=forest|residential and motorway..primary roads); up to 8,000 trees on a jittered grid in the woods
   and yards, never on a road, a building, the aerodrome or under an approach; the buildings outside the rectangle as rectangles
   (oriented boxes with a height from tags, else by kind and size); the 40 tallest towers of the game's own downtown (data/world.json,
   data/downtown.json) for the skyline to the north.
@@ -276,7 +276,7 @@ def building(b, H):
 
 # ---------------------------------------------------------------- the scenery round the fence (src/airport/scenery.js)
 SCEN = [RECT[0] - 3000, RECT[1] - 3000, RECT[2] + 3000, RECT[3] + 3000]   # trees and boxes stay in here: 3 km round the rectangle
-TREES = 10000                                      # at most this many trees, the nearest to the fence first
+TREES = 8000                                       # at most this many trees, the nearest to the fence first
 SKY_N = 40                                         # towers in the skyline
 SKY_AT = (-2750, 14000, 14800)                     # within the camera's 15 km of the north airfield: downtown, not Midtown
 

@@ -79,7 +79,9 @@ export async function buildAirport(ctx, D, due, rest) {
   // and leaves red and green alone).
   g.globalCompositeOperation = 'lighten'; g.filter = `blur(${Math.max(2, Math.round(35 * k))}px)`;
   g.strokeStyle = g.fillStyle = 'rgb(0,0,115)'; g.lineWidth = 170;
-  for (const b of D.buildings) if (b.k === 1 || b.k === 2) { line(b.r); g.closePath(); g.fill(); g.stroke(); }
+  g.beginPath();   // (one path: a blurred draw is a whole pass)
+  for (const b of D.buildings) if (b.k === 1 || b.k === 2) { const r = b.r; g.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) g.lineTo(r[i], r[i + 1]); g.closePath(); }
+  g.fill(); g.stroke();
   g.filter = 'none'; g.globalCompositeOperation = 'source-over';
   const mask = new THREE.CanvasTexture(cv);
   mask.flipY = false; mask.anisotropy = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
@@ -95,7 +97,7 @@ export async function buildAirport(ctx, D, due, rest) {
   [...GLYPHS].forEach((ch, i) => { const w = gg.measureText(ch).width; gg.save(); gg.translate(GW * (i + 0.5), GH * 0.985); gg.scale((GW * 0.9) / w, 1); gg.fillText(ch, 0, 0); gg.restore(); });
   const glyph = new THREE.CanvasTexture(gc);
   textures.push(glyph);
-  const LD = sceneryLand(ctx, D.scenery);   // woods, towns and main roads round the fence
+  const LD = await sceneryLand(ctx, D.scenery, due, rest);   // woods, towns and main roads round the fence
   textures.push(LD.tex);
 
   // ---------------------------------------------------------------- ground
@@ -674,6 +676,7 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
   geo.setAttribute('aB', new THREE.Float32BufferAttribute(B, 2));
+  P.length = N.length = C.length = B.length = 0;   // (copied: the maps' closure would keep these alive)
   const bmat = look.litMaterial({
     vertexColors: true,
     uniforms: { uBeacon: { value: beacon } },
@@ -746,7 +749,7 @@ ${CARS_GLSL(v3)}`,
   if (due()) await rest();
   for (const m of await buildScenery(ctx, D.scenery, hAt, due, rest)) root.add(m);   // trees, the buildings outside, the skyline
 
-  for (const t of textures) { ctx.renderer.initTexture(t); t.image.width = t.image.height = 1; }   // on the card: the canvases go
+  for (const t of textures) { ctx.renderer.initTexture(t); t.image.width = t.image.height = 1; if (due()) await rest(); }   // on the card: the canvases go
   root.traverse((o) => {
     o.layers.set(LAYER);
     if (o.isMesh) { o.matrixAutoUpdate = false; tris[o.name] = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; }
@@ -775,5 +778,13 @@ ${CARS_GLSL(v3)}`,
     gm.restore();
   };
 
+  // The card keeps what it draws: the ground's, the lines' and the signs' arrays go once uploaded (the buildings' stay, for the
+  // shadow casters), and the bake's bulk goes (the closure kept for the maps would otherwise keep all of D).
+  for (const n of ['airport:ground', 'airport:lines', 'airport:signs']) {
+    const g = root.getObjectByName(n).geometry;
+    g.computeBoundingSphere();
+    for (const a of [...Object.values(g.attributes), g.index]) a?.onUpload(function () { this.array = null; });
+  }
+  for (const k of ['scenery', 'paint', 'signs', 'taxi', 'buildings', 'roads', 'decks', 'lots', 'aprons', 'gates', 'ground', 'holds', 'marta', 'sky', 'kerbs', 'walks']) D[k] = null;
   return { root, heightAt: hAt, colliders, textures, overlay, tris };
 }
