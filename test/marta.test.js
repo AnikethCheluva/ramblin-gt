@@ -9,7 +9,7 @@ const near = (a, b, e, m) => assert.ok(Math.abs(a - b) <= e, `${m}: ${a} vs ${b}
 
 test('laps are whole headways, colours stay with their train', () => {
   for (const n of Object.values(LINES)) { near(n.lap, n.loop, 1e-9, 'lap'); assert.equal(n.loop % (2 * HEADWAY), 0); assert.equal(86400 % n.loop, 0); assert.ok(n.wait > 5 && n.wait < 25, `wait ${n.wait}`); }
-  assert.deepEqual(TRAINS, ['ns0', 'ns1', 'ns2', 'ns3', 'ns4', 'ns5', 'ns6', 'ns7', 'ew0', 'ew1', 'ew2', 'ew3']);
+  assert.deepEqual(TRAINS, ['ns0', 'ns1', 'ns2', 'ns3', 'ns4', 'ns5', 'ns6', 'ns7', 'ns8', 'ns9', 'ew0', 'ew1', 'ew2', 'ew3']);
   for (const id of TRAINS) assert.match('veh:marta_' + id, /^veh:[a-z0-9_]{1,24}$/);
 });
 test('a train moves without jumps; doors open only standing at a platform', () => {
@@ -26,7 +26,7 @@ test('a train moves without jumps; doors open only standing at a platform', () =
 });
 test('one train at a time on a platform track, and never closer than a train and a half', () => {
   const w = TRAINS.map(() => ({}));
-  for (let t = 0; t < 960; t += 0.5) {
+  for (let t = 0; t < LINES.ns.loop; t += 0.5) {
     TRAINS.forEach((id, i) => where(id, t, w[i]));
     for (let i = 0; i < w.length; i++) for (let j = i + 1; j < w.length; j++) if (w[i].net === w[j].net && w[i].stop === w[j].stop && w[i].dir === w[j].dir) assert.ok(Math.abs(w[i].z - w[j].z) > 140, `${w[i].id} ${w[j].id} at ${t}`);
   }
@@ -50,7 +50,7 @@ test('the hidden shift keeps the place in the car and returns', () => {
 });
 test('run profile', () => { for (const L of [150, 600, 942]) { near(dist(L, run(L)), L, 1e-9, 'end'); near(dist(L, run(L) / 2), L / 2, 1e-9, 'middle'); } });
 test('map position and street trains follow the real track', () => {
-  for (const id of TRAINS) { let p = mapPos(where(id, 0)); for (let t = 0.5; t < 960; t += 0.5) { const q = mapPos(where(id, t)); near(Math.hypot(q.x - p.x, q.z - p.z), 0, VMAX * 0.5 + 0.6, `${id} map at ${t}`); p = q; } }
+  for (const id of TRAINS) { let p = mapPos(where(id, 0)); for (let t = 0.5; t < LINES[id.slice(0, 2)].loop; t += 0.5) { const q = mapPos(where(id, t)); near(Math.hypot(q.x - p.x, q.z - p.z), 0, VMAX * 0.5 + 0.6, `${id} map at ${t}`); p = q; } }
   let most = 0;
   for (let t = 0; t < 480; t += 0.5) {
     const a = new Map(), b = new Map(); let n = 0;
@@ -61,6 +61,17 @@ test('map position and street trains follow the real track', () => {
   }
   assert.ok(most <= 12, `${most} trains outdoors`);
 });
+test('the Airport: the last Red and Gold stop, a long leg in the open, the map leaves at the south edge', () => {
+  const n = LINES.ns, w = {};
+  assert.equal(n.trains, 10); assert.equal(n.legs.at(-1), 1500);
+  near(run(1500), 88.2, 0.1, 'the ride from Five Points');
+  for (let t = 0; t < n.loop; t += 0.5) {
+    const id = TRAINS[Math.floor(t) % 10]; where(id, t, w);
+    if (w.stop === 'airport') { const p = mapPos(w); assert.ok(p.z > 2640, `${id} off the map at ${t}: ${p.z}`); }
+  }
+  const p = mapPos({ net: 'ns', kind: 'run', stop: 'five_points', next: 'airport', dir: 1, gone: 1400, L: 1500, z: -1400 });
+  near(p.x, 275.7, 0.01, 'edge x'); near(p.z, 2670.6, 0.01, 'edge z');
+});
 test('a street train stands at Vine City with the train you can ride', () => {
   for (let t = 0; t < 480; t += 1) for (const id of ['ew0', 'ew1', 'ew2', 'ew3']) {
     const w = where(id, t); if (w.kind !== 'dwell' || w.stop !== 'vine_city' || w.end && w.dir === -1) continue;
@@ -70,7 +81,8 @@ test('a street train stands at Vine City with the train you can ride', () => {
 test('names, doors and frames agree', () => {
   assert.deepEqual(STOPS.filter((s) => s.net === 'ns').map((s) => s.key), LINES.ns.stops);
   assert.deepEqual(['five_points', ...STOPS.filter((s) => s.net === 'ew').map((s) => s.key)], LINES.ew.stops);
-  assert.equal(DOORS.length, 20);
+  assert.equal(DOORS.length, 21);
+  assert.deepEqual([DOORS.at(-1).stop, LINES.ns.stops.at(-1), STOPS.at(-1).key], ['airport', 'airport', 'airport'], 'the Airport is last everywhere: no door number moved');
   for (const s of STOPS) { const f = FRAMES[s.net][s.key]; for (const d of s.doors) assert.ok(Math.hypot(d.x - f.x, d.z - f.z) < 220, `${s.key} ${d.to}`); }
 });
 test('signs: every text is looked up where the kit painted it', () => {

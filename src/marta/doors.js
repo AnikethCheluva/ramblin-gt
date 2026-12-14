@@ -33,6 +33,9 @@ export const STOPS = [
   { key: 'vine_city', name: 'Vine City', net: 'ew', x: -647, z: 2004, doors: [
     { x: -648, z: 1993, yaw: 5.25, to: 'Electric Ave' },
     { x: -588, z: 2003, yaw: Math.PI / 2, to: 'Northside Dr' }] },
+  // last, so that no door number above moves: the end of Red and Gold, 13 km south; its street side is the airport's (src/airport)
+  { key: 'airport', name: 'Airport', net: 'ns', x: -4524, z: 14801, doors: [
+    { x: -4535.2, z: 14811, y: 26.2, yaw: 3 * Math.PI / 2, to: 'Domestic Terminal' }] },
 ];
 // one flat list: its index is the interior's door number
 export const DOORS = STOPS.flatMap((s) => s.doors.map((d, k) => ({ ...d, stop: s.key, k, label: `Enter ${s.name} Station` })));

@@ -241,5 +241,5 @@ export function createShadow(renderer, scene, heightAt, short = false) {   // sh
   // Every caster with the material it wears in the shadow pass, and the map: warm.js draws each once before the game starts.
   const worn = () => casters.map(({ o, d }) => [o, d || DEPTH[o.isInstancedMesh ? (o.instanceColor ? 2 : 1) : 0]]);
 
-  return { set shelf(s) { shelf = s; }, configure, add, remove, bake, baking, update, worn, redraw() { frame = -1; }, get target() { return rt; }, camera: cam, get casters() { return casters.length; }, get calls() { return calls; }, get tris() { return tris; } };
+  return { set shelf(s) { shelf = s; }, configure, add, remove, bake, baking, update, worn, casts: (o) => index.has(o), redraw() { frame = -1; }, get target() { return rt; }, camera: cam, get casters() { return casters.length; }, get calls() { return calls; }, get tris() { return tris; } };
 }

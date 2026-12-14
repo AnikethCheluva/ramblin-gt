@@ -161,7 +161,7 @@ async function main() {
     if (soon || IS_TOUCH) try { localStorage.setItem('ramblin:quality', '"low"'); } catch {}   // main() reads it on the way back
     if (IS_TOUCH && !document.hidden) save.set('died', 1);   // and every visit after, as when the page died (not a loss in the background)
     tab.set('lost', Date.now());
-    if (window.rb.ready && ctx.state !== 'title') { const { x, y, z } = (ctx.inside && ctx.interiors.door(ctx.inside.key)) || ctx.avatar.pos; tab.set('back', { t: Date.now(), x, y, z, yaw: ctx.avatar.yaw }); }
+    if (window.rb.ready && ctx.state !== 'title' && !ctx.area) { const { x, y, z } = (ctx.inside && ctx.interiors.door(ctx.inside.key)) || ctx.avatar.pos; tab.set('back', { t: Date.now(), x, y, z, yaw: ctx.avatar.yaw }); }
     const box = document.createElement('div');
     box.id = 'rb-lost';
     box.style.cssText = 'position:fixed;inset:0;display:grid;place-items:center;background:#003057;color:#fff;font:16px/1.5 ui-monospace,Menlo,monospace;z-index:99;padding:16px;text-align:center';
@@ -205,7 +205,8 @@ async function main() {
   const audio = createAudio();
   const ui = createUI($('ui'));
   const t = world.terrain;
-  const collide = createCollide({ x0: t.x0, z0: t.z0, x1: t.xMax, z1: t.zMax }, t.heightAt);
+  const collide = createCollide({ x0: Math.min(t.x0, -5200), z0: t.z0, x1: t.xMax, z1: Math.max(t.zMax, 17600) }, t.heightAt);
+  collide.bare = collide.groundAt;   // the airport (src/airport/area.js) stands on its own ground, under none of the campus' wrappers
 
   // --------------------------------------------------------------- the shared context (AGENTS.md)
   const handlers = new Map();
@@ -657,6 +658,7 @@ async function main() {
   window.rb.ready = true;
   ctx.emit('ready', {});
   requestAnimationFrame(loop);
+  ctx.host = { shadow, updaters, small, cells: squares, still: [...still, ...['buildings', 'props', 'team_vehicles', 'patrol_cars'].map((k) => ctx.layers.get(k))].filter(Boolean) };   // for the airport (src/airport/area.js)
   // Downtown and the east side in detail, loaded while you play. ?nodt: without them.
   if (!only && !params.has('nodt')) import('./regions/regions.js').then((m) => m.start(ctx, { shadow, farSets, updaters, small })).catch((e) => report('regions', e));
   // Last Jacket Standing, the paintball battle royale: its pin and party entry come a moment after the first frame (the game at its first start).

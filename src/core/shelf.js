@@ -2,6 +2,7 @@
 // about a seventh, until somebody comes near again. A pack is a list of meshes that go and come together, out of sight:
 //   const p = shelf.pack(meshes[, put]);   once keep has been their buffers' onUpload (freeArrays; index.isIndex = true)
 //   if (shelf.want(p, near)) ...    every frame: true while it is on the card. Show it only then, and only while near.
+//   await shelf.settle([p])         in a hurry: everything, or until p is there (what goes waits meanwhile)
 // A little is done per frame, one pack after the other, those that come before those that go. Nothing else may free or
 // change the geometry. Where the browser cannot deflate there is no shelf (createShelf returns null) and all of it stays.
 const PIECE = 1 << 17, READ = 1 << 19;   // bytes deflated, and read back from the graphics card, in one go: some ms on a phone
@@ -64,7 +65,7 @@ export function createShelf(renderer, put, report) {
   const frame = () => new Promise((r) => { const id = setTimeout(r, 200); requestAnimationFrame(() => { clearTimeout(id); const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); }); });   // after the frame is drawn (a hidden tab has no frames)
   let t0 = 0, hurry = false, at = null, open = false, rush = 0;
   const coming = () => packs.some((q) => q.on && !q.up);
-  const urgent = () => performance.now() < rush && coming();   // just arrived and not all there yet: main.js holds the picture meanwhile
+  const urgent = () => (hurry || performance.now() < rush) && coming();   // just arrived (main.js holds the picture), or waited for, and not all there yet
   const rest = async () => { if (performance.now() - t0 > (hurry || urgent() ? 40 : performance.now() < rush ? 16 : 4)) { await frame(); t0 = performance.now(); } };
 
   async function goes(p) {
@@ -113,6 +114,6 @@ export function createShelf(renderer, put, report) {
     rush() { rush = performance.now() + 4000; },   // somebody has just arrived from afar: more of it per frame
     coming,   // something wanted is not on the graphics card yet
     start() { open = true; },   // once all there is has been drawn (warm.js)
-    async settle() { hurry = true; while (at) await at; hurry = false; },   // for tests and pictures
+    async settle(p) { hurry = true; while (at && !p?.up) await (p ? frame() : at); hurry = false; },   // all of it (tests and pictures), or until pack p is there
   };
 }

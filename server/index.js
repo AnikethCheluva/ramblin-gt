@@ -1,7 +1,10 @@
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Server, matchMaker } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
 import { Door, guard, LIMITS, TEXT } from './door.js';
+import { createFlights } from './flights.js';
 import { CampusRoom, PROTOCOL_VERSION } from './room.js';
 import { stats } from './stats.js';
 import { addressOf, ASKS, SOCKETS, Turns } from './turns.js';
@@ -43,7 +46,8 @@ const HEAD = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin'
 const JOIN = '/matchmake/joinById/', BODY = 4096;   // bytes in a request; a join has about 120
 await server.listen(Number(process.env.PORT || 2567), '0.0.0.0');
 const asks = new Turns(ASKS, ASKS * 20);
-const COST = { '/stats': 200, '/stats.json': 200 };   // turns: these pages are big, and 60,000 of them would use up the data
+const COST = { '/stats': 200, '/stats.json': 200, '/flights': 10 };   // turns: these pages are big, and 60,000 of them would use up the data
+const flights = createFlights({ state: process.env.FLIGHTS_STATE || join(tmpdir(), 'ramblin-flights.json') });   // the aircraft at the airport (server/flights.js)
 const JOINS = /^\/matchmake\/(?:joinById|reconnect)\/[\w-]{1,32}$/, OTHERS = new Set(['/healthz', '/stats', '/stats.json', '/']);
 const others = http.listeners('request');
 http.removeAllListeners('request');
@@ -56,6 +60,9 @@ http.on('request', (request, response) => {
   const refuse = (code, error) => response.writeHead(code, { ...HEAD, 'Access-Control-Allow-Origin': request.headers.origin || '*', 'Access-Control-Allow-Credentials': 'true' }).end(JSON.stringify({ code, error }));
   if (!asks.take(addressOf(request), COST[path])) return refuse(429, 'Too many requests. Try again in a minute.');
   if (post && path === '/solo') { stats.solo(); return response.writeHead(204, HEAD).end(); }
+  if (request.method === 'GET' && path === '/flights') {
+    return flights.answer().then((body) => response.writeHead(200, { ...HEAD, 'Content-Encoding': 'gzip', 'Content-Length': body.length }).end(body));
+  }
   if (request.method === 'GET' && (path === '/lobbies' || path === '/session')) {
     if (path === '/lobbies') stats.open();
     const body = door.answer(path);

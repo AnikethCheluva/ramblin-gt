@@ -231,7 +231,7 @@ test('state: pack, check and unpack, every loot bit in CHUNKS chunks', () => {
     assert.ok(Math.abs(u.x - v.x) <= 0.1 && u.driver === v.driver);
   }
   const n = R.pack(W, 0);
-  for (const bad of [[0, 1], [1, NaN], [5, 0], [3, 9], [R.HEAD + R.ROSTER * 2 + 3, R.PC * 14]]) { const m = n.slice(); m[bad[0]] = bad[1]; assert.equal(R.check(m), false, `refuses [${bad}]`); }
+  for (const bad of [[0, 1], [1, NaN], [5, 0], [3, 9], [R.HEAD + R.ROSTER * 2 + 3, R.PC * 16]]) { const m = n.slice(); m[bad[0]] = bad[1]; assert.equal(R.check(m), false, `refuses [${bad}]`); }
   assert.equal(R.check(n.slice(1)), false, 'refuses a bad length');
 });
 

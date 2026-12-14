@@ -145,4 +145,5 @@ Vercel, static. Ask the user before every deploy.
 ## Credits
 - Map data (c) OpenStreetMap contributors, ODbL. The baked `data/world.json` is a derivative database under ODbL.
 - Elevation: USGS 3DEP bare-earth DEM (1 m lidar, 2019), via The National Map 3DEPElevation ImageServer (public domain).
+- Aircraft positions: adsb.lol (ODbL 1.0), shown in the game while live data is on screen.
 - Fonts and sounds: OFL / CC0 or synthesised in code.
