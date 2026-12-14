@@ -370,6 +370,11 @@ Shared named things. The owner sets them; readers must cope with them missing.
   `airport:out`. Riding away from the Airport, or a teleport out of the rectangle, gives the campus back and frees it all.
   Airliners (`traffic.js`, `sim.js`, `airliners.js`, taxi graph `assets/airport/paths.json.gz` by `tools/airport_paths.py`): live
   from our server's `GET /flights` while it has them, else a simulated day. Airport yaws are compass yaws as everywhere.
+  The traffic keeps real Atlanta time (the hour of `Date.now()`), not the game's sky clock, so every player sees the same
+  airport; at night it never drops below 12 movements an hour, so a night sky over a busy field is expected. Started by
+  `traffic.js` with them: `gse.js` (ground crews at the parked airliners, push tugs, vans on the service lanes), `jets.js` (jet
+  sound on `ctx.audio.amb`, its own updater in `ctx.host.updaters` so it falls silent in rooms) and the aircraft lights
+  (`createLights` in `airliners.js`, drawn only while `uNight` > 0).
   `rb.airport()` loads it and stands you at the station door; `rb.air()` says how far it is.
 - `GET /flights` (`server/flights.js`): the aircraft at the airport from adsb.lol, polled upstream only when asked and the
   cached answer is older than 20 s, at most 400 polls a UTC day (the count is kept in the file `FLIGHTS_STATE`, default in the temp folder), 429 waits `Retry-After`;
