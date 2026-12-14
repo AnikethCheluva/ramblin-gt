@@ -104,9 +104,9 @@ on top). Emulated phone 390x844, December 2026, after a collection (the perf scr
   there is no antialiasing, so `alphaToCoverage` materials drop whole pixels (`uGrain`, look.js).
 - **Arrays.** After the first frame a still mesh has no arrays left in the page (`freeArrays`, share.js; its bounding box and sphere
   stay), so nothing may read or change `attribute.array` later. A mesh of which somebody does gets `userData.keep = true`.
-- **Shelf** (`ctx.shelf`, core/shelf.js; phones only, undefined on a computer). `pack(meshes)` makes a pack, `want(pack, on)` fetches
-  it or puts it away, `pack.up` says whether it can be drawn, `await settle()` waits. Away means compressed in the page and off the
-  graphics card. Street blocks, signals, both regions (and the campus' far picture of each while it is shown), shadow squares and rooms
+- **Shelf** (`ctx.shelf`, core/shelf.js; computers too, null only where the browser cannot deflate). `pack(meshes)` makes a pack,
+  `want(pack, on)` fetches it or puts it away, `pack.up` says whether it can be drawn, `await settle([pack])` waits (for everything,
+  or for that pack). Away means compressed in the page and off the graphics card. Street blocks, signals, both regions (and the campus' far picture of each while it is shown), shadow squares and rooms
   use it. `ctx.ground.blocks` lists `{ m, pack, box }` by place. Draw a pack only while it is `up`. Never pack a mesh whose attributes
   another mesh draws with (`ground:outer`). Colliders and heights never ask the shelf.
 - **After a jump** (any `'teleport'`) a phone keeps the last picture, at most 2.5 s, while something wanted is still on its way
@@ -365,7 +365,7 @@ Shared named things. The owner sets them; readers must cope with them missing.
   `marta:toward { stop, from }` when the train you ride sets off on a run; toward `airport` the area starts to load
   (`area.js`: `assets/airport/airport.bin.gz` by `tools/airport.py`, built in 5 ms slices), and the Airport exit waits behind the
   fade until it stands. There `ctx.area` = `{ key: 'airport', rect, heightAt, mask, campus }` (else `null`), the camera draws
-  layer 6 (rooms stay on 5), `ctx.terrain.away` answers the ground off the campus grid, phones shelve the campus' still meshes,
+  layer 6 (rooms stay on 5), `ctx.terrain.away` answers the ground off the campus grid, the campus' still meshes go on the shelf,
   and the activity is "exploring the airport" (walk and rocket bike; MARTA and the hangar let in). Events `airport:in` and
   `airport:out`. Riding away from the Airport, or a teleport out of the rectangle, gives the campus back and frees it all.
   Airliners (`traffic.js`, `sim.js`, `airliners.js`, taxi graph `assets/airport/paths.json.gz` by `tools/airport_paths.py`): live

@@ -1,15 +1,16 @@
 // Hartsfield-Jackson, an area of its own 13 km south of downtown that only MARTA reaches (Red and Gold end at Airport station).
-// Loaded on the way there, freed on the way back. Nothing here is in the boot. The rest of the world is not unloaded: phones put the
-// campus' still meshes on the shelf while here (their buffers leave the card; textures stay), as the regions do theirs this far away
-// (regions.js); computers, which have no shelf, keep downtown, the east side and the campus as they are.
+// Loaded on the way there, freed on the way back. Nothing here is in the boot. The rest of the world is not unloaded: the campus'
+// still meshes go on the shelf while here (their buffers leave the card; textures stay), as the regions do theirs this far away
+// (regions.js). Only where the browser cannot deflate (no shelf) does all of it stay.
 // - load(ctx): idempotent. Starts on 'marta:toward' { stop: 'airport' } (src/landmarks/interiors.js) and is awaited behind the black
 //   fade when you walk out at the Airport door. Builds in 5 ms slices (build.js), then A2's traffic (./traffic.js) inside the load.
 // - arrive(ctx, campusMask): ctx.area = { key: 'airport', rect, heightAt, mask, campus }, the ground hook (terrain.away), the camera
-//   on layer 6 (rooms keep theirs; interiors.js gives the area's mask back at their exit), phones put the campus' still meshes on
-//   the shelf, the activity 'exploring the airport' (walk and the rocket bike; MARTA and the flying club hangar let in), the marker
-//   to the hangar, the minimap's airport. Emits 'airport:in'.
+//   on layer 6 (rooms keep theirs; interiors.js gives the area's mask back at their exit), the campus' still meshes on the shelf,
+//   the activity 'exploring the airport' (walk and the rocket bike; MARTA and the flying club hangar let in), the marker to the hangar,
+//   the minimap's airport. Emits 'airport:in'.
 // - leave(ctx): on 'marta:toward' to another stop, a 'marta:shift' or a 'teleport' that ends outside the rectangle: everything back,
-//   'airport:out', then geometry, materials, textures, colliders and the traffic are freed.
+//   'airport:out', then geometry, materials, textures, colliders and the traffic are freed. The picture holds (ctx.holding) until
+//   the campus is on the graphics card again.
 // Debug: rb.airport() (interiors.js) loads and puts you outside the station door; rb.air() says where it stands.
 import { DOORS } from '../marta/doors.js';
 import { buildAirport, LAYER, RECT } from './build.js';
