@@ -46,8 +46,10 @@ export const gradeCuts = (...grid) => { for (const c of Object.values(CUTS)) gra
 
 // The strips behind the north walls cover drives, parking aisles and paths of two lots: such a way ends where a strip begins
 // (its ribbon would stand out of it in pieces). r: a road of the world; returns what is left of it, in as many pieces as it takes.
+const BOX = [Infinity, Infinity, -Infinity, -Infinity];   // round all the strips
 const STRIPS = Object.values(CUTS).filter((c) => c.rim).map((c) => {
   const { p, b: [, b1] } = c, n = p.length, l = Math.hypot(p[n - 3] - p[0], p[n - 2] - p[1]), ux = (p[n - 3] - p[0]) / l, uz = (p[n - 2] - p[1]) / l, [a, w] = brim(c, 0);
+  for (const t of [-a, l + a]) for (const b of [0, b1 + w + 1]) { const x = p[0] + ux * t - uz * b, z = p[1] + uz * t + ux * b; BOX[0] = Math.min(BOX[0], x); BOX[1] = Math.min(BOX[1], z); BOX[2] = Math.max(BOX[2], x); BOX[3] = Math.max(BOX[3], z); }
   return (x, z) => { const px = x - p[0], pz = z - p[1], t = px * ux + pz * uz, b = pz * ux - px * uz; return t > -a && t < l + a && b > 0 && b < b1 + w + 1; };
 });
 export function besideCuts(r) {
@@ -57,6 +59,7 @@ export function besideCuts(r) {
   const end = () => { if (run.length > 4 && Math.hypot(run.at(-2) - run[0], run.at(-1) - run[1]) > 3) out.push({ ...r, pts: new Float32Array(run) }); run = []; };
   for (let i = 0; i + 1 < p.length; i += 2) {
     const last = i + 3 >= p.length, dx = last ? 0 : p[i + 2] - p[i], dz = last ? 0 : p[i + 3] - p[i + 1], n = Math.max(1, Math.ceil(Math.hypot(dx, dz)));
+    if (Math.max(p[i], p[i] + dx) < BOX[0] || Math.min(p[i], p[i] + dx) > BOX[2] || Math.max(p[i + 1], p[i + 1] + dz) < BOX[1] || Math.min(p[i + 1], p[i + 1] + dz) > BOX[3]) { run.push(p[i], p[i + 1]); continue; }   // (far from them: only its first point stays)
     for (let k = 0; k < n; k++) {   // every metre; kept are the way's own points and the ends of each piece
       const x = p[i] + dx * k / n, z = p[i + 1] + dz * k / n;
       if (on(x, z)) { cut = true; end(); } else if (!k || !run.length || on(p[i] + dx * (k + 1) / n, p[i + 1] + dz * (k + 1) / n)) run.push(x, z);

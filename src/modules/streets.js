@@ -66,7 +66,7 @@ export function* joinSteps(ways, key, crossings = []) {   // the same, a few way
   }
   const split = [];
   for (const [, N] of nodes) {
-    if (!(++beat & 127)) yield;
+    if (!(++beat & 31)) yield;
     const E = N.filter((q) => q.e >= 0);
     // A two-way street that divides: its halves start side by side on it, not on top of each other.
     const halves = new Set();
@@ -209,10 +209,12 @@ function* median(ways, openOf) {
   const ease = (q) => { for (let i = 1; i < q.length; i++) q[i][1] = Math.max(q[i][1], q[i - 1][1] - (q[i][0] - q[i - 1][0]) / 20); for (let i = q.length - 2; i >= 0; i--) q[i][1] = Math.max(q[i][1], q[i + 1][1] - (q[i + 1][0] - q[i][0]) / 20); };
   const had = ways.filter((w) => w.want);
   for (let k = 0; k < 3; k++) for (const w of had) {
+    yield;
     ease(w.want);
     [0, 1].forEach((e) => { const m = w.end[e].mate; if (m?.[0].want) { const a = w.want[e ? w.want.length - 1 : 0], b = m[0].want[m[1] ? m[0].want.length - 1 : 0]; a[1] = b[1] = Math.max(a[1], b[1]); } });
   }
   for (const w of had) {
+    yield;
     const q = w.want;
     ease(q);
     for (const [a, b] of openOf(w)) for (const c of q) c[1] = Math.max(0, c[1] - Math.max(0, GAP / 2 + 0.05 - Math.max(0, a - c[0], c[0] - b) / 10));   // (they lap 0.1 m there: their yellow lines part them)
@@ -272,7 +274,7 @@ export function* outlineSteps(ways, radius, { tMax = 14, hole = 18, nose = 0.6 }
     cells(q.x0, q.z0, q.x1, q.z1, (k) => { const l = grid.get(k); if (l) l.push(q); else grid.set(k, [q]); });
   };
   for (const w of ways) {
-    if (!(++beat & 15)) yield;
+    if (!(++beat & 3)) yield;
     w.rows = rowsOf(w);
     const R = w.rows, P = R.map(([x, z, a, b, , h]) => [[x - a * h, z - b * h], [x + a * h, z + b * h]]);
     if (R.length < 2) continue;
@@ -307,7 +309,7 @@ export function* outlineSteps(ways, radius, { tMax = 14, hole = 18, nose = 0.6 }
   let tick = 0;
   const covers = new Map(), pieces = [];
   for (const e of edges) {
-    if (!(++beat & 127)) yield;
+    if (!(++beat & 31)) yield;
     const I = [], { a, b, w } = e;
     if (e.side && dot(minus(b, a), e.d) * e.side < 0) continue;   // folded over by a sharp bend
     tick++;
@@ -341,7 +343,9 @@ export function* outlineSteps(ways, radius, { tMax = 14, hole = 18, nose = 0.6 }
   const by = (p) => (p.e.side ? (p.e.side > 0 ? p.e.i : -p.e.i) : 0);
   const groups = new Map();
   for (const p of pieces) { const k = p.e.side; let g = groups.get(p.e.w); if (!g) groups.set(p.e.w, (g = { '1': [], '-1': [], 0: [] })); g[k].push(p); }
+  yield;
   for (const [w, g] of groups) for (const sd of [1, -1, 0]) {
+    if (!(++beat & 63)) yield;
     const l = g[sd].sort((p, q) => by(p) - by(q) || p.u - q.u);
     last = null;
     for (const p of l) {
@@ -352,18 +356,21 @@ export function* outlineSteps(ways, radius, { tMax = 14, hole = 18, nose = 0.6 }
   const len = (P) => { let s = 0; for (let i = 1; i < P.length; i++) s += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); return s; };
   for (const r of runs) { r.len = len(r.P); r.cut = [0, 0]; r.next = r.prev = null; }
   const live = runs.filter((r) => r.len > 1);   // (the end of a strip narrower than that is its tip)
+  yield;
   // The end of a run meets the start of the next one round the block.
   {
     const near = new Map(), key = (p) => Math.floor(p[0]) * 100003 + Math.floor(p[1]);
     for (const r of live) { const k = key(r.P[0]); const l = near.get(k); if (l) l.push(r); else near.set(k, [r]); }
     const cand = [];
     for (const r of live) {
+      if (!(++beat & 255)) yield;
       const p = r.P[r.P.length - 1];
       for (let i = -2; i < 3; i++) for (let j = -2; j < 3; j++) for (const q of near.get(key([p[0] + i, p[1] + j])) || []) {
         const d = Math.hypot(q.P[0][0] - p[0], q.P[0][1] - p[1]);
         if (d < 1.6 && (q !== r || r.len > 3)) cand.push([d, r, q]);
       }
     }
+    yield;
     cand.sort((a, b) => a[0] - b[0]);
     for (const [, r, q] of cand) if (!r.next && !q.prev) { r.next = q; q.prev = r; }
   }
@@ -378,7 +385,7 @@ export function* outlineSteps(ways, radius, { tMax = 14, hole = 18, nose = 0.6 }
   const holes = [], isles = [];
   yield;
   for (const r of live) {
-    if (!(++beat & 255)) yield;
+    if (!(++beat & 63)) yield;
     if (r.loop !== undefined) continue;
     const L = [];
     let q = r;
@@ -396,6 +403,7 @@ export function* outlineSteps(ways, radius, { tMax = 14, hole = 18, nose = 0.6 }
   // Corners: an arc of the radius the two streets ask for, smaller where there is no room.
   const corners = [];
   for (const r of live) {
+    if (!(++beat & 255)) yield;
     const q = r.next;
     if (!q || r.gone) continue;
     const a = dirAt(r.P, true), b = dirAt(q.P, false), turn = Math.atan2(cross(a, b), dot(a, b));
@@ -412,7 +420,7 @@ export function* outlineSteps(ways, radius, { tMax = 14, hole = 18, nose = 0.6 }
   const first = (P, d) => { const o = [P[0]]; for (let i = 1; i < P.length; i++) { const l = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); if (l >= d) { o.push([P[i - 1][0] + ((P[i][0] - P[i - 1][0]) * d) / l, P[i - 1][1] + ((P[i][1] - P[i - 1][1]) * d) / l]); return o; } o.push(P[i]); d -= l; } return o; };
   const out = [];
   for (const c of corners) {
-    if (!(++beat & 15)) yield;
+    if (!(++beat & 3)) yield;
     const { r, q, turn } = c, room = (o, e) => { const [x, y] = o.cut; return x + y > o.len - 0.3 ? (Math.max(0, o.len - 0.3) * o.cut[e]) / (x + y) : o.cut[e]; };
     const C = r.P[r.P.length - 1], ra = room(r, 1), rb = room(q, 0), A = first(back(r.P), ra + 0.05), B = first(q.P, rb + 0.05);
     let best = null;
@@ -444,15 +452,18 @@ export function* outlineSteps(ways, radius, { tMax = 14, hole = 18, nose = 0.6 }
   }
   // What the corners leave of each run, as s along its way.
   const sAt = (r, d) => { for (let i = 1; i < r.P.length; i++) { const l = Math.hypot(r.P[i][0] - r.P[i - 1][0], r.P[i][1] - r.P[i - 1][1]); if (d <= l + 1e-9 || i === r.P.length - 1) return r.S[i - 1] + (r.S[i] - r.S[i - 1]) * Math.min(1, d / (l || 1)); d -= l; } return r.S[0]; };
-  for (const c of out) { c.ta = sAt(c.r, c.r.len - c.r.cut[1]); c.tb = sAt(c.q, c.q.cut[0]); c.ca = sAt(c.r, c.r.len); c.cb = sAt(c.q, 0); }
+  for (const c of out) { if (!(++beat & 255)) yield; c.ta = sAt(c.r, c.r.len - c.r.cut[1]); c.tb = sAt(c.q, c.q.cut[0]); c.ca = sAt(c.r, c.r.len); c.cb = sAt(c.q, 0); }
+  yield;
   const kept = live.filter((r) => !r.gone && r.len - r.cut[0] - r.cut[1] > 0.02).map((r) => {
     const s0 = sAt(r, r.cut[0]), s1 = sAt(r, r.len - r.cut[1]);
     return { w: r.w, side: r.side, a: Math.min(s0, s1), b: Math.max(s0, s1), P: r.side ? null : r.P, at: r.side ? 0 : r.S[0] };
   });
+  yield;
   const gone = live.filter((r) => r.gone && r.side).map((r) => ({ w: r.w, side: r.side, flush: r.gone === 'paint' && r.side < 0, a: Math.min(sAt(r, 0), sAt(r, r.len)), b: Math.max(sAt(r, 0), sAt(r, r.len)) }));
   const trim = (r) => back(first(back(first(r.P, r.len - r.cut[1])), Math.max(0.01, r.len - r.cut[0] - r.cut[1])));
   const arcOf = new Map(out.map((c) => [c.r, c.arc]));
   const rings = isles.map((L) => L.flatMap((r) => [...trim(r), ...(arcOf.get(r) || [])]));
+  yield;
   for (const { r, q, ...c } of out) { const v = [c.C, ...c.A.slice(1), ...c.arc.slice(1), ...c.B.slice(0, -1).reverse()]; put({ w: c.wa, v }); }
   for (const v of holes) put({ w: null, v });
   // Whether (x, z) is on a street whose way passes `ok`, or (`paved`) on a paved hole.
@@ -486,14 +497,16 @@ export function* gradeSteps(t, heightAt, ways, [bx0, bz0, bx1, bz1], ok) {   // 
   const { H, x0, z0, dx, nx } = t, best = new Map();
   let beat = 0;
   for (const { p, hw, keep } of ways) {
-    if (!(++beat & 7)) yield;
+    if (!(++beat & 3)) yield;
     const S = [];
     for (let i = 0; i + 3 < p.length; i += 2) {
       const l = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]), n = Math.max(1, Math.ceil(l / 2.5));
       for (let k = i ? 1 : 0; k <= n; k++) { const x = p[i] + ((p[i + 2] - p[i]) * k) / n, z = p[i + 1] + ((p[i + 3] - p[i + 1]) * k) / n; S.push([x, z, heightAt(x, z)]); }
     }
-    S.forEach(([x, z], i) => {
-      if (x < bx0 - 20 || x > bx1 + 20 || z < bz0 - 20 || z > bz1 + 20) return;
+    for (let i = 0; i < S.length; i++) {
+      const [x, z] = S[i];
+      if (!(++beat & 63)) yield;
+      if (x < bx0 - 20 || x > bx1 + 20 || z < bz0 - 20 || z > bz1 + 20) continue;
       let y = 0, c = 0;
       for (let k = Math.max(0, i - 3); k <= Math.min(S.length - 1, i + 3); k++) { y += S[k][2]; c++; }
       y /= c;
@@ -502,7 +515,7 @@ export function* gradeSteps(t, heightAt, ways, [bx0, bz0, bx1, bz1], ok) {   // 
         const X = x0 + q * dx, Z = z0 + j * dx, d = Math.hypot(X - x, Z - z), k = j * nx + q, b = best.get(k);
         if (d < R && X >= bx0 && X <= bx1 && Z >= bz0 && Z <= bz1 && (!b || d - hw < b[0])) best.set(k, [d - hw, d, y, keep, X, Z]);
       }
-    });
+    }
   }
   let n = 0;
   for (const [k, [o, d, y, keep, X, Z]] of best) {

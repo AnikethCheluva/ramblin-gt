@@ -46,9 +46,12 @@ export function* deckSteps({ rings, kinds, x0, z0, rows, h }, T, seam = []) {   
     const e = [R[i], R[i + 1], R[(i + 2) % n], R[(i + 3) % n]];
     if (!(Math.abs(e[0] - e[2]) < 0.01 && e[0] > XE - 3.6)) outline.push(e);   // (not where it is cut, 3.5 m inside the edge)
   }
-  const onOutline = (x, z) => {
+  // (asked only within 8 m: the edges by 16 m cells, each in those it comes within 8 m of, in their order)
+  const og = new Map(), oc = (i, j) => i * 100003 + j;
+  for (const e of outline) for (let i = Math.floor((Math.min(e[0], e[2]) - 8) / 16); i <= Math.floor((Math.max(e[0], e[2]) + 8) / 16); i++) for (let j = Math.floor((Math.min(e[1], e[3]) - 8) / 16); j <= Math.floor((Math.max(e[1], e[3]) + 8) / 16); j++) { const l = og.get(oc(i, j)); if (l) l.push(e); else og.set(oc(i, j), [e]); }
+  const onOutline = (x, z) => {   // [distance, nearest point] to the outline, if under 8 m
     let b = [Infinity, x, z];
-    for (const [ax, az, bx, bz] of outline) {
+    for (const [ax, az, bx, bz] of og.get(oc(Math.floor(x / 16), Math.floor(z / 16))) || []) {
       const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), px = ax + dx * t, pz = az + dz * t, d = Math.hypot(px - x, pz - z);
       if (d < b[0]) b = [d, px, pz];
     }
@@ -126,11 +129,13 @@ export function* deckSteps({ rings, kinds, x0, z0, rows, h }, T, seam = []) {   
     }
     for (let j = Math.max(0, Math.floor((b0 - z0) / CS)); j < Math.min(nz - 1, (b1 - z0) / CS); j++) {
       yield;
-      const X = x0, Z = z0 + j * CS;
+      const X = x0, Z = z0 + j * CS, zc = Z + CS / 2, xs = [];
+      for (let a = 0, b = n - 2; a < n; b = a, a += 2) if ((R[a + 1] > zc) !== (R[b + 1] > zc)) xs.push(((R[b] - R[a]) * (zc - R[a + 1])) / (R[b + 1] - R[a + 1]) + R[a]);
+      const inRow = (x) => { let s = false; for (const c of xs) if (x < c) s = !s; return s; };   // inRing(R, x, zc), the row's crossings found once
       let strip = null;   // the outline between this row's two lines
       for (let i = Math.max(0, Math.floor((a0 - x0) / CS)); i < Math.min(nx - 1, (a1 - x0) / CS); i++) {
         const c = j * nx + i, x = X + i * CS;
-        if (!cross.has(c)) { if (inRing(R, x + CS / 2, Z + CS / 2)) cell[c] = -2; continue; }
+        if (!cross.has(c)) { if (inRow(x + CS / 2)) cell[c] = -2; continue; }
         strip ??= half(half(R, 0, 1, -Z), 0, -1, Z + CS);
         const box = half(half(strip, 1, 0, -x), -1, 0, x + CS), s = x + Z + CS;   // the diagonal: x + z = s
         const two = [half(box, -1, -1, s), half(box, 1, 1, -s)].map(trim);

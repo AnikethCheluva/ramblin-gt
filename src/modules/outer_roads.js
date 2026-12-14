@@ -628,7 +628,7 @@ export function start(ctx, { cells, updaters }) {
   const rest = () => new Promise((r) => {   // the next frame; a hidden tab has none
     if (!hurry) D.stats.longest = Math.max(D.stats.longest, +(performance.now() - t0).toFixed(1));
     const go = () => { t0 = performance.now(); r(); };
-    const id = setTimeout(() => { cancelAnimationFrame(f); go(); }, hurry ? 0 : 200), f = requestAnimationFrame(() => { clearTimeout(id); go(); });
+    const id = setTimeout(() => { cancelAnimationFrame(f); go(); }, hurry ? 0 : 200), f = requestAnimationFrame(() => { clearTimeout(id); const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); go(); }; c.port2.postMessage(0); });   // (after the frame is drawn)
   });
   const inside = (b, x, z, m = 0) => x > b[0] - m && x < b[2] + m && z > b[1] - m && z < b[3] + m;
   const F = G.stats.fine, boxes = [F, RECT, ...G.blocks.map((b) => b.box).filter((b) => !inside(F, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2))];   // laid by others
