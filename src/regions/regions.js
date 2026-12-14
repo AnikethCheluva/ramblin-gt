@@ -63,6 +63,7 @@ export function start(ctx, host) {
 }
 
 // Runs f in a task of its own after the frame is drawn (from a rAF callback): the build's share does not lengthen the frame.
+// Phones only: on a computer it gave a region load one or two more frames over 50 ms.
 const after = (f) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); f(); }; c.port2.postMessage(0); };
 // Phones (core/shelf.js): how far street blocks are drawn.
 const reach = () => (!ctx0.lean ? Infinity : ctx0.quality.trees === 'simple' ? 350 : 600);
@@ -87,7 +88,7 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
   const due = () => performance.now() - t0 > (hurry ? 40 : share);
   const rest = () => new Promise((r) => {   // the next frame; a hidden tab has none
     const go = () => { const t = performance.now(); share = Math.min(20, Math.max(BUDGET, (t - t0) / 4)); t0 = t; r(); };   // (never more: one long frame would make the next long too)
-    const id = setTimeout(() => { cancelAnimationFrame(f); go(); }, hurry ? 0 : 200), f = requestAnimationFrame(() => { clearTimeout(id); after(go); });
+    const id = setTimeout(() => { cancelAnimationFrame(f); go(); }, hurry ? 0 : 200), f = requestAnimationFrame(() => { clearTimeout(id); if (ctx.lean) after(go); else go(); });
   });
 
   // ---------------------------------------------------------------- loading
