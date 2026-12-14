@@ -24,6 +24,7 @@ export const FRAMES = {
     civic_center: { x: 910.58, z: 901.47, yaw: 3.1543, h: 2.45, y: 0, sides: 'out' },
     peachtree_center: { x: 900.56, z: 1674.49, yaw: 3.1535, h: 4.65, y: 0, sides: 'in' },
     five_points: { x: 526.65, z: 2301.60, yaw: 3.7411, h: 6.50, y: 0, sides: 'both' },
+    airport: { x: -4523.5, z: 14801, yaw: Math.PI, h: 6.50, y: 35, sides: 'in' },    // raised, in the west end of the Domestic Terminal (tracks at x -4530 and -4517)
   },
   ew: {
     five_points: { x: 530.49, z: 2296.58, yaw: 5.3119, h: 7.50, y: 5.8, sides: 'both' },
@@ -32,9 +33,10 @@ export const FRAMES = {
   },
 };
 
-// stops in dir 1 order, metres between stops (mean of both tracks), dwell s, tail = metres run past an end station
+// stops in dir 1 order, metres between stops (mean of both tracks), dwell s, tail = metres run past an end station.
+// Five Points to the Airport is about 11.7 km with six stations between: here one leg of 1,500 m (about 88 s).
 const NET = {
-  ns: { stops: Object.keys(FRAMES.ns), legs: [910, 942, 677, 773.5, 772], dwell: [22, 22, 22, 22, 22, 30], tail: 150, loop: 960, phase: 0, lines: ['Red', 'Gold'] },
+  ns: { stops: Object.keys(FRAMES.ns), legs: [910, 942, 677, 773.5, 772, 1500], dwell: [22, 22, 22, 22, 22, 30, 30], tail: 150, loop: 1200, phase: 0, lines: ['Red', 'Gold'] },
   ew: { stops: Object.keys(FRAMES.ew), legs: [632, 616.5], dwell: [30, 22, 22], tail: 150, loop: 480, phase: 37, lines: ['Blue', 'Green'] },
 };
 export const DEST = { Red: ['Airport', 'North Springs'], Gold: ['Airport', 'Doraville'], Blue: ['H. E. Holmes', 'Indian Creek'], Green: ['Bankhead', 'Edgewood-Candler Park'] };   // [dir 1, dir -1]
@@ -69,7 +71,7 @@ for (const n of Object.values(NET)) {
   n.trains = n.loop / HEADWAY;
 }
 export const LINES = NET;
-export const TRAINS = Object.entries(NET).flatMap(([k, n]) => Array.from({ length: n.trains }, (_, i) => k + i));   // ns0..ns7, ew0..ew3
+export const TRAINS = Object.entries(NET).flatMap(([k, n]) => Array.from({ length: n.trains }, (_, i) => k + i));   // ns0..ns9, ew0..ew3
 
 const mod = (a, b) => ((a % b) + b) % b;
 const netOf = (id) => id.slice(0, 2);
@@ -140,9 +142,10 @@ export function at(T, s, o = {}) {
   o.x = T.p[i - 2] + (T.p[i] - T.p[i - 2]) * u; o.z = T.p[i - 1] + (T.p[i + 1] - T.p[i - 1]) * u;
   return o;
 }
-const S_RG = [1488.3, 2398.2, 3339.3, 4016.2, 4789.8, 5561.0], S_WB = [3717.2, 4351.7, 4970.2], S_EB = [3290.8, 2660.9, 2045.8];   // stops along rg, wb, eb
+const S_RG = [1488.3, 2398.2, 3339.3, 4016.2, 4789.8, 5561.0, 7061.0], S_WB = [3717.2, 4351.7, 4970.2], S_EB = [3290.8, 2660.9, 2045.8];   // stops along rg, wb, eb
 
-// The real x, z of a train (for the maps), from what where() returned.
+// The real x, z of a train (for the maps), from what where() returned. TRACK.rg ends just past the map's south edge: a train on its
+// way to the Airport (S_RG past the end) leaves the map there and waits at the edge until it is back.
 export function mapPos(w, o = {}) {
   const rg = w.net === 'ns', S = rg ? S_RG : S_WB, n = NET[w.net], i = n.stops.indexOf(w.stop), j = n.stops.indexOf(w.next);
   if (w.kind !== 'run') return at(rg ? TRACK.rg : TRACK.wb, S[i] - w.z, o);
