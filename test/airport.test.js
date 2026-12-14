@@ -146,3 +146,14 @@ test('the building forms: the Domestic Terminal precast, cambered roofs on Conco
   for (const b of v) assert.ok(b.vault.length === 9 && b.vault[8] >= 4 && b.vault[8] <= 7);
   assert.ok(at(-1950, 14855).some((b) => b.vault), 'the International Terminal');
 });
+
+test('the tanks stand 11-15 m over their berms; Victor runs in a trench at least 8.5 m under 8R/26L\'s west end', () => {
+  const T = ground(), tanks = D.buildings.filter((b) => b.k === 19);
+  assert.ok(tanks.length >= 15, `${tanks.length} tanks`);
+  for (const b of tanks) {
+    const h = b.y1 - (T.heightAt(b.tank[0], b.tank[1]) + 1.5);
+    assert.ok(h >= 11 && h <= 15, `tank at ${b.tank}: ${h.toFixed(1)} m`);
+  }
+  const r = D.runways.find((q) => q.ref === '8R/26L'), floor = T.heightAt(-4259, 14139);
+  assert.ok(r.y0 - floor >= 8.5, `Victor floor ${floor.toFixed(1)}, 8R west end ${r.y0}`);
+});

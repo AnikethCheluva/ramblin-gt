@@ -23,8 +23,8 @@ import { land as sceneryLand, build as buildScenery } from './scenery.js';
 export const LAYER = 6, RECT = [-5000, 12950, -500, 17450];
 const GLYPHS = '0123456789LR';
 // facade colours by kind (tools/airport.py): plain, concourse, Concourse E, glass hall, hangar, deck, cargo, house, tower, canopy,
-// club hangar, concrete, jet bridge, rail, road deck (asphalt on top), vehicle (keeps its colours), lamp (lit at night), the beacon, precast (the Domestic Terminal; its kind carries its height: 18 + h / 100)
-const WALL = ['#BDB6A8', '#CFC8BC', '#D6D2C8', '#AEB4B8', '#C9CDD0', '#B8B2A6', '#C4C0B6', '#B9A48C', '#D9D6CF', '#EEEEE9', '#D8DADC', '#BDB7AC', '#CDD0D3', '#4A4744', '#BDB7AC', '#FFFFFF', '#FFE2B0', '#F4F4F0', '#D3CCBF'];
+// club hangar, concrete, jet bridge, rail, road deck (asphalt on top), vehicle (keeps its colours), lamp (lit at night), the beacon, precast (the Domestic Terminal; its kind carries its height: 18 + h / 100), storage tank
+const WALL = ['#BDB6A8', '#CFC8BC', '#D6D2C8', '#AEB4B8', '#C9CDD0', '#B8B2A6', '#C4C0B6', '#B9A48C', '#D9D6CF', '#EEEEE9', '#D8DADC', '#BDB7AC', '#CDD0D3', '#4A4744', '#BDB7AC', '#FFFFFF', '#FFE2B0', '#F4F4F0', '#D3CCBF', '#E6E4DC'];
 // Parked cars, painted (a car park holds thousands: as meshes they would cost more triangles than the whole airport). carPaint: a
 // body colour by a hash; lotCars: stalls of 2.7 x 5.4 m in pairs of rows along x with 7.2 m aisles, six in ten taken, seen from above.
 const CARS_GLSL = (v3) => `
@@ -482,6 +482,14 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
         const gap = curb ? 14 : 26;
         for (let s = curb ? 7 : 12; s < l - 6; s += gap) { const x = ax + (ex * s) / l, z = az + (ez * s) / l; post(x, z, hAt(x, z) - 0.3, b.y0, curb ? 1.4 : 0.9, 11, lin[11]); }
       }
+      return;
+    }
+    if (kind === 19) {   // a storage tank: on a grassed berm, a cone cap
+      const [x, z, rr] = b.tank, yb = b.y1 - 13;
+      cyl(x, z, b.y0, yb, rr + 7, rr + 5, 24, 15, look.linV('#6F7F48'), b.y0);
+      cyl(x, z, yb - 0.2, b.y1, rr, rr, 24, 19, col, yb);
+      cyl(x, z, b.y1, b.y1 + rr * 0.12, rr, 0.5, 24, 19, col, yb);
+      colliders.push(['circle', x, z, rr + 5, { top: yb, bottom: b.y0 }], ['circle', x, z, rr, { top: b.y1 + rr * 0.12, bottom: b.y0 }]);
       return;
     }
     if (kind === 10) {   // the flying club hangar: steel box, a low gable along x, the sliding doors and a door at the club's door

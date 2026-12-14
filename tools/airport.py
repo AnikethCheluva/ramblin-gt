@@ -7,10 +7,12 @@ layout.json is the research step's file (OpenStreetMap (c) contributors, ODbL; F
 game frame (+x east, +z south, metres from Tech Green; y = NAVD88 - 284.1). This keeps what src/airport/*.js draws and nothing else:
 - ground: a 50 m grid over the airport and 500 m round it, from the 3DEP 500 m points; each runway level across its width and straight
   between its FAA end heights; flat pads at the MARTA door (y 26.2) and the flying club hangar door (y 18.9); fading to one height at
-  the rim, where the far ground starts;
+  the rim, where the far ground starts; Taxiway Victor in a trench where it passes under 8R/26L's west approach (73 m of floor
+  9.1 m under the runway's west end, sides of 1:4);
 - runways (ends, landing thresholds, stopways), taxiway lines with refs and widths, holding positions with their direction, aprons,
   roads, parking lots, gates with their jet-bridge lines;
 - buildings inside the airport rectangle as rings with a kind, a base and a top (heights: tags, else the estimates of layout.md);
+  round outlines are storage tanks (13 m on a 1.5 m berm); Concourse F and the International Terminal get a cambered roof;
   no names (nothing with a company name is drawn); the three small OSM hangars under the club hangar are dropped;
 - the MARTA viaduct and tail tracks (rail heights) and the SkyTrain guideway;
 - the curbs: every service road in the rectangle (not parking aisles); raised ones (layer >= 1 or a bridge) as decks with a top
@@ -87,6 +89,17 @@ def smooth(a, b, x):
     return t * t * (3 - 2 * t)
 
 
+# Taxiway Victor (OSM w211772865), the end-around taxiway: in a trench where it crosses under 8R/26L's west approach, 73 m of floor
+# 9.1 m under the runway's west end, sides of 1:4, the floor rising 1.5 % each way from 100 m off the crossing until it meets the ground
+VICTOR = [-4005, 14312, -4079, 14262, -4090, 14256, -4100, 14254, -4188, 14254, -4201, 14251, -4215, 14242, -4222, 14233, -4252, 14182,
+          -4258, 14168, -4260, 14152, -4259, 14117, -4256, 14103, -4252, 14092, -4213, 14040, -4199, 14030, -4184, 14024, -4169, 14022,
+          -3907, 14021, -3884, 14015, -3870, 14007, -3856, 13996, -3837, 13978, -3824, 13968]
+VICTOR_CROSS = (-4259, 14139.0)
+VICTOR_DEPTH, VICTOR_HALF, VICTOR_GRADE = 9.1, 36.5, 0.015
+# Storage tanks: round outlines (12 corners or more, radius 5-20 m, within 15 %) become 13 m tanks with a cone cap on a 1.5 m berm
+TANK_H, TANK_BERM = 13.0, 1.5
+
+
 def ground(L):
     """Heights on the 50 m grid, row by row (z), as the game's makeTerrain reads them."""
     pts = L['ground']['elev_3dep_grid']['pts']
@@ -136,6 +149,31 @@ def ground(L):
             d = max(CLUB[0] - x, x - CLUB[2], CLUB[1] - z, z - (CLUB[3] + 30), 0) - 50
             if d < 100:
                 H[j][i] += (CLUB_Y - H[j][i]) * (1 - smooth(0, 100, d))
+    # Victor's trench
+    pts = [(VICTOR[i], VICTOR[i + 1]) for i in range(0, len(VICTOR), 2)]
+    acc = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        acc.append(acc[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+    def along(x, z):   # (distance to the line, arc length at the nearest point)
+        best = (1e18, 0.0)
+        for k, (a, b) in enumerate(zip(pts, pts[1:])):
+            dx, dz = b[0] - a[0], b[1] - a[1]
+            l2 = dx * dx + dz * dz
+            u = min(1, max(0, ((x - a[0]) * dx + (z - a[1]) * dz) / l2))
+            d = math.hypot(a[0] + u * dx - x, a[1] + u * dz - z)
+            if d < best[0]:
+                best = (d, acc[k] + u * math.sqrt(l2))
+        return best
+    sc = along(*VICTOR_CROSS)[1]
+    y8r = next(r['west_end_gameY'] for r in L['runways'] if r['ref'] == '8R/26L')
+    for j in range(N):
+        for i in range(N):
+            x, z = G0X + i * DX, G0Z + j * DX
+            if not (-4500 < x < -3700 and 13850 < z < 14450):
+                continue
+            d, s = along(x, z)
+            floor = y8r - VICTOR_DEPTH + max(0.0, abs(s - sc) - 100) * VICTOR_GRADE
+            H[j][i] = min(H[j][i], floor + max(0.0, d - VICTOR_HALF) / 4)
     # the rim: from the rectangle out to the grid's edge the ground fades to FAR_Y
     for j in range(N):
         for i in range(N):
@@ -160,7 +198,7 @@ def inside(x, z, m=0):
 
 
 # Kinds (src/airport/build.js reads the same numbers): 0 plain, 1 concourse, 2 Concourse E, 3 glass hall, 4 hangar, 5 parking deck,
-# 6 cargo / warehouse, 7 house, 8 the tower, 9 canopy roof, 10 the club hangar, 18 precast (the Domestic Terminal)
+# 6 cargo / warehouse, 7 house, 8 the tower, 9 canopy roof, 10 the club hangar, 18 precast (the Domestic Terminal), 19 storage tank
 HEIGHTS = {  # OSM id -> (kind, height above the pad); layout.md estimates (no height tags in OSM but the tower's)
     'w24445333': (1, 14), 'w24445165': (1, 14), 'w24445168': (1, 14), 'w24445167': (1, 14), 'w24445166': (1, 14),
     'w1375871784': (1, 14), 'w1375871788': (1, 14), 'w24445175': (2, 20), 'w169784353': (3, 20), 'w328278997': (3, 28),
@@ -211,10 +249,19 @@ def building(b, H):
     else:
         kind, h = 0, lv * 3.6 + 1 if lv else 12 if a > 5000 else 9 if a > 1000 else 6
     n = len(ring) // 2
+    tank = None
+    if kind in (0, 6) and n >= 12:   # a storage tank: a round outline
+        cx2, cz2 = sum(ring[0::2]) / n, sum(ring[1::2]) / n
+        rs = [math.hypot(ring[2 * i] - cx2, ring[2 * i + 1] - cz2) for i in range(n)]
+        if 5 <= min(rs) and max(rs) <= 20 and max(rs) < min(rs) * 1.15:
+            kind, h, tank = 19, TANK_H, [r1(cx2), r1(cz2), r1(sum(rs) / n)]
     ys = sorted([height_at(H, ring[2 * i], ring[2 * i + 1]) for i in range(n)]
                 + [height_at(H, (ring[2 * i] + ring[2 * ((i + 1) % n)]) / 2, (ring[2 * i + 1] + ring[2 * ((i + 1) % n) + 1]) / 2) for i in range(n)])
     pad = ys[len(ys) // 2]
     out = {'k': kind, 'y0': r1(ys[0] - 0.4 if bottom == 0 else pad + bottom), 'y1': r1(pad + h), 'r': ring}
+    if tank:
+        out['tank'] = tank
+        out['y1'] = r1(pad + TANK_BERM + h)
     if oid in VAULTS:   # the smallest rectangle round it, for a roof arched across its short way
         cx, cz, w, d, yaw = obox(ring)
         ux, uz, vx, vz = math.sin(yaw), -math.cos(yaw), math.cos(yaw), math.sin(yaw)
