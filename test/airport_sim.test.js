@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import zlib from 'node:zlib';
-import { schemeOf } from '../src/airport/airliners.js';
+import * as THREE from 'three';
+import { build, schemeOf } from '../src/airport/airliners.js';
 import { MIX, atlHour, createSim, dayOf } from '../src/airport/sim.js';
 
 const P = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('../assets/airport/paths.json.gz', import.meta.url))));
@@ -72,4 +73,24 @@ test('every id gets a scheme of 0 to 3 (a negative one would flip the gear sign 
   const seen = new Set();
   for (let i = 0; i < 6000; i++) seen.add(schemeOf(`${i % 2 ? 'a' : 'd'}20638_${i}`)).add(schemeOf(`p20638_${i}`));
   assert.deepEqual([...seen].sort(), [0, 1, 2, 3]);
+});
+
+// Each model turns about its middle at the wheels' bottom (traffic.js): its lowest point at a pitch, gear left out.
+const models = [0, 1, 2, 3].map((c) => build(c, (hex) => new THREE.Color(hex)));
+const lowest = (c, p) => {
+  const g = models[c], xyz = g.attributes.position.array, flag = g.attributes.aFlag.array, s = Math.sin(p), k = Math.cos(p);
+  let low = Infinity;
+  for (let i = 0; i < flag.length; i++) if (flag[i] !== 2) low = Math.min(low, xyz[3 * i] * s + xyz[3 * i + 1] * k);
+  return low;
+};
+test('no tail strikes: on the runway the nose stays short of it, and in the climb the tail is clear of the ground', () => {
+  const worst = [0, 0, 0, 0], o = {};
+  for (const e of sim.events(DAYS[0])) {
+    const K = sim.track(e);
+    for (const k of K) if (!k[6]) worst[e.cls] = Math.max(worst[e.cls], k[5]);
+    if (e.arr) continue;
+    const y0 = K.find((k) => k[0] === K.lift)[2];
+    for (let s = K.lift; s < K.lift + 8; s += 0.25) { sim.at(K, s, o); assert.ok(o.y - y0 + lowest(e.cls, o.pitch) > -0.05, `${e.id} at +${(s - K.lift).toFixed(2)} s`); }
+  }
+  worst.forEach((p, c) => assert.ok(lowest(c, p) > -0.05, `class ${c}: ${(lowest(c, p)).toFixed(2)} m at ${(p * 180 / Math.PI).toFixed(1)} degrees`));
 });

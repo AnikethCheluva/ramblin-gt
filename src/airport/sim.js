@@ -27,7 +27,10 @@ const DAY = 86400, START = 9 * 3600, PRE = 1500, STAY = 3600, STEP = 2;   // s: 
 const KT = 0.514444, CROSS = 3000, DEG = Math.PI / 180;   // CROSS: m of taxiway a runway crossing costs
 // By class: approach speed, take-off acceleration (m/s2), rotation speed (m/s), climb angle. Rolls of 1.3 to 2.5 km.
 const VREF = [140, 145, 150, 135].map((k) => k * KT), ACC = [1.7, 1.6, 1.4, 1.9], VR = [76, 80, 84, 70], CLIMB = [8, 7, 6, 9].map((d) => d * DEG);
-const PITCH = 0.27;   // rad, the nose up from the rotation
+// rad, the nose up: on the runway at most ROT (lift-off, short of each model's tail strike at 6.5-9 degrees, as it turns about
+// its middle on the ground; test/airport_sim.test.js), and PITCH in the climb, reached 6 s after lift-off
+export const ROT = [0.14, 0.13, 0.125, 0.1];
+const PITCH = 0.27;
 // On the ground, m/s: straights, the most in a turn, near the stand (the first and last 150 m), the last 30 m in, the push; m: turns
 const FAST = 10, TURN = 5, LANE = 5, SLOW = 2, PUSH = 1.2, RAD = 35, SP = 70;   // SP: m between places in a queue
 // ponytail: a hand curve of movements an hour by the Atlanta hour (about 2,150 a day; 796,224 in 2024 is 2,180), not a timetable
@@ -237,11 +240,11 @@ export function createSim(P) {
       if (T > ev.t - 11) return null;
       const L = K.at(-1), dS = along(L[1], L[3]);
       T = ev.t; key(L[1], L[3], ryaw);
-      // take-off roll by class, the nose up from 3 s before lift-off, gear up after 6 s, take-off power for 20 s; on half the
+      // take-off roll by class, the nose up to ROT from 3 s before lift-off (PITCH 6 s after), gear up after 6 s, take-off power for 20 s; on half the
       // departures a turn of 10 to 30 degrees from 2 km past the runway's end; out to 10 km
       const a = ACC[c], vr = VR[c], tr = vr / a, vc = vr + 8, cl = CLIMB[c];
       const qs = [...Array.from({ length: Math.floor(tr / 2) }, (_, i) => 2 * i + 2).filter((q) => q < tr - 3.5), tr - 3, tr];
-      for (const q of qs) { T = ev.t + q; const d = dS + a * q * q / 2; key(...at(d), ryaw, { y: yAt(d), pitch: q > tr - 3 ? PITCH * (1 - (tr - q) / 3) : 0, pow: 1 }); }
+      for (const q of qs) { T = ev.t + q; const d = dS + a * q * q / 2; key(...at(d), ryaw, { y: yAt(d), pitch: q > tr - 3 ? ROT[c] * (1 - (tr - q) / 3) : 0, pow: 1 }); }
       const dLo = dS + vr * vr / (2 * a), y0 = yAt(dLo), t0 = ev.t + tr;
       K.roll = ev.t; K.lu = ev.t - 12 - W.lineup; K.lift = t0; K.free = t0 + 1800 / vc;
       let [px, pz] = at(dLo), h = ryaw, run = 0;
