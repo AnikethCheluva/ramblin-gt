@@ -66,7 +66,7 @@ export function* joinSteps(ways, key, crossings = []) {   // the same, a few way
   }
   const split = [];
   for (const [, N] of nodes) {
-    if (!(++beat & 127)) yield;
+    if (!(++beat & 31)) yield;
     const E = N.filter((q) => q.e >= 0);
     // A two-way street that divides: its halves start side by side on it, not on top of each other.
     const halves = new Set();
@@ -209,10 +209,12 @@ function* median(ways, openOf) {
   const ease = (q) => { for (let i = 1; i < q.length; i++) q[i][1] = Math.max(q[i][1], q[i - 1][1] - (q[i][0] - q[i - 1][0]) / 20); for (let i = q.length - 2; i >= 0; i--) q[i][1] = Math.max(q[i][1], q[i + 1][1] - (q[i + 1][0] - q[i][0]) / 20); };
   const had = ways.filter((w) => w.want);
   for (let k = 0; k < 3; k++) for (const w of had) {
+    yield;
     ease(w.want);
     [0, 1].forEach((e) => { const m = w.end[e].mate; if (m?.[0].want) { const a = w.want[e ? w.want.length - 1 : 0], b = m[0].want[m[1] ? m[0].want.length - 1 : 0]; a[1] = b[1] = Math.max(a[1], b[1]); } });
   }
   for (const w of had) {
+    yield;
     const q = w.want;
     ease(q);
     for (const [a, b] of openOf(w)) for (const c of q) c[1] = Math.max(0, c[1] - Math.max(0, GAP / 2 + 0.05 - Math.max(0, a - c[0], c[0] - b) / 10));   // (they lap 0.1 m there: their yellow lines part them)
