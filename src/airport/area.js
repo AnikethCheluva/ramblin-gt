@@ -1,5 +1,7 @@
 // Hartsfield-Jackson, an area of its own 13 km south of downtown that only MARTA reaches (Red and Gold end at Airport station).
-// Loaded on the way there, freed on the way back: only one big area is in memory at a time. Nothing here is in the boot.
+// Loaded on the way there, freed on the way back. Nothing here is in the boot. The rest of the world is not unloaded: phones put the
+// campus' still meshes on the shelf while here (their buffers leave the card; textures stay), as the regions do theirs this far away
+// (regions.js); computers, which have no shelf, keep downtown, the east side and the campus as they are.
 // - load(ctx): idempotent. Starts on 'marta:toward' { stop: 'airport' } (src/landmarks/interiors.js) and is awaited behind the black
 //   fade when you walk out at the Airport door. Builds in 5 ms slices (build.js), then A2's traffic (./traffic.js) inside the load.
 // - arrive(ctx, campusMask): ctx.area = { key: 'airport', rect, heightAt, mask, campus }, the ground hook (terrain.away), the camera
@@ -34,7 +36,7 @@ async function run(ctx, s) {
   let t0 = performance.now();
   const due = () => performance.now() - t0 > 5;
   const rest = () => new Promise((r) => { const go = () => { t0 = performance.now(); r(); }, id = setTimeout(go, 200); requestAnimationFrame(() => { clearTimeout(id); go(); }); });
-  const alive = () => { if (s.dead) throw new Error('airport: left before it was ready'); };
+  const alive = () => { if (s.dead) throw Object.assign(new Error('airport: left before it was ready'), { abort: true }); };   // (not a fault: the train turned back)
   const res = await fetch('./assets/airport/airport.bin.gz');
   if (!res.ok) throw new Error(`airport data: ${res.status}`);
   const D = JSON.parse(await new Response((await res.blob()).stream().pipeThrough(new DecompressionStream('gzip'))).text());
@@ -60,7 +62,7 @@ async function run(ctx, s) {
     add(o) { B.root.add(o); o.traverse((c) => { c.layers.enable(LAYER); c.layers.disable(0); }); return o; },
   };
   try { s.traffic = await (await import('./traffic.js')).start(ctx, air); } catch (e) { ctx.report('airport traffic', e); }
-  if (s.dead) throw new Error('airport: left before it was ready');
+  alive();
   s.ms = Math.round(performance.now() - s.t0);
   s.state = 'ready';
 }

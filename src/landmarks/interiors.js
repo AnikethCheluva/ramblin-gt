@@ -215,7 +215,7 @@ export async function build(ctx) {
     await fade(true);
     if (air) {   // out at Airport: the airport is held behind the black until it stands (loading began when the train set off)
       try { const m = await import('../airport/area.js'); await m.load(ctx); m.arrive(ctx, saved.mask); } catch (e) {
-        ctx.report('airport', e);
+        if (!e.abort) ctx.report('airport', e);
         ctx.ui.toast('The airport is closed for now', 2500);
         S.busy = false; fade(false); return false;
       }
@@ -230,7 +230,7 @@ export async function build(ctx) {
   ctx.on('teleport', () => { if (S.cur && !selfTp && Math.abs(A.pos.y - S.cur.origin.y) > 300) finish(false); });
   ctx.on('modeChange', ({ to }) => { if (S.cur && to !== 'walk') finish(true); });
   // The train sets off for Airport: the airport starts loading (src/airport/area.js), so that it is there, or nearly, on arrival.
-  ctx.on('marta:toward', (d) => { if (d?.stop === 'airport') import('../airport/area.js').then((m) => m.load(ctx)).catch((e) => ctx.report('airport', e)); });
+  ctx.on('marta:toward', (d) => { if (d?.stop === 'airport') import('../airport/area.js').then((m) => m.load(ctx)).catch((e) => e.abort || ctx.report('airport', e)); });
 
   // ------------------------------------------------ indoor light and the ceiling, around the main render only
   const keep = { dir: new THREE.Vector3(), tint: new THREE.Vector3(), shade: new THREE.Vector3(), bounce: new THREE.Vector3(), fog: new THREE.Vector4(), exp: 1, sh: 0, on: false };
