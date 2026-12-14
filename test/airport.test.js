@@ -108,3 +108,22 @@ test('the surroundings: trees off the roads and the aerodrome, boxes outside the
     assert.ok(d > 10000 && d < 14800 && S.sky[i + 6] > 90, `tower ${i / 7} at ${d.toFixed(0)} m, ${S.sky[i + 6]} m tall`);
   }
 });
+
+test('the field lights: one approach-light system per end of its AirNav length, one PAPI per runway end, the masts on the ramps', () => {
+  const want = { '8L': 3, '26R': 3, '9R': 3, '27L': 3, '10': 3, '28': 3, '8R': 2, '26L': 2, '9L': 1, '27R': 1 }, len = { 1: 426.7, 2: 731.5, 3: 731.5 };
+  assert.equal(D.als.length, 10);
+  assert.equal(D.papi.length, 10);
+  for (const r of D.runways) {
+    const [a, b] = r.ref.split('/');
+    for (const [ref, t, o] of [[a, r.t0, -1], [b, r.t1, 1]]) {
+      const s = D.als.filter((q) => Math.abs(q[0] - t) < 1 && Math.abs(q[1] - r.z) < 1 && q[2] === o);
+      assert.equal(s.length, 1, `${ref}: one chain`);
+      assert.equal(s[0][3], want[ref], `${ref}: type`);
+      assert.ok(Math.abs(s[0][4] - len[want[ref]]) < 1, `${ref}: ${s[0][4]} m`);
+      const p = D.papi.filter((q) => Math.abs(q[0] - (t - o * 330)) < 1 && Math.abs(Math.abs(q[1] - r.z) - (r.w / 2 + 15)) < 1);
+      assert.equal(p.length, 1, `${ref}: one PAPI`);
+    }
+    assert.equal(r.tdz, ['8L/26R', '9R/27L', '10/28'].includes(r.ref) ? 1 : 0, `${r.ref} touchdown-zone lights`);
+  }
+  assert.ok(D.masts.length >= 15, `${D.masts.length} masts`);
+});

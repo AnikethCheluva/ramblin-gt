@@ -4,7 +4,8 @@
 //   far ground round it. Pavement is a mask painted once on a canvas (concrete red, asphalt green); runway paint is worked out in the
 //   shader from the five runways (threshold bars, designators from a small glyph atlas, touchdown zone and aiming point, centre line,
 //   edges, the displaced threshold of 27R with its arrows, stopway chevrons) and so are the lights at night (runway edge and centre
-//   lines, green thresholds, blue taxiway and apron edges).
+//   lines, green thresholds, blue taxiway and apron edges, touchdown zones, the approach lights with their flashers beyond the
+//   thresholds, PAPIs that turn red and white with the eye's angle, the ramps' warm floodlight).
 // - lines: yellow taxiway centre lines and hold-short bars as thin ribbons a few centimetres over the ground.
 // - buildings: every outline extruded (its kind picks the facade in the shader: glazing bands, curtain walls, open deck floors,
 //   ribbed metal, the diagrid of the curb canopies' vaults), the hubs' clerestories, the tower, jet bridges, the MARTA viaduct and station front, the
@@ -20,8 +21,8 @@ import { land as sceneryLand, build as buildScenery } from './scenery.js';
 export const LAYER = 6, RECT = [-5000, 12950, -500, 17450];
 const GLYPHS = '0123456789LR';
 // facade colours by kind (tools/airport.py): plain, concourse, Concourse E, glass hall, hangar, deck, cargo, house, tower, canopy,
-// club hangar, concrete, jet bridge, rail, road deck (asphalt on top), vehicle (keeps its colours)
-const WALL = ['#BDB6A8', '#CFC8BC', '#D6D2C8', '#AEB4B8', '#C9CDD0', '#B8B2A6', '#C4C0B6', '#B9A48C', '#D9D6CF', '#EEEEE9', '#D8DADC', '#BDB7AC', '#CDD0D3', '#4A4744', '#BDB7AC', '#FFFFFF'];
+// club hangar, concrete, jet bridge, rail, road deck (asphalt on top), vehicle (keeps its colours), lamp (lit at night), the beacon
+const WALL = ['#BDB6A8', '#CFC8BC', '#D6D2C8', '#AEB4B8', '#C9CDD0', '#B8B2A6', '#C4C0B6', '#B9A48C', '#D9D6CF', '#EEEEE9', '#D8DADC', '#BDB7AC', '#CDD0D3', '#4A4744', '#BDB7AC', '#FFFFFF', '#FFE2B0', '#F4F4F0'];
 // Parked cars, painted (a car park holds thousands: as meshes they would cost more triangles than the whole airport). carPaint: a
 // body colour by a hash; lotCars: stalls of 2.7 x 5.4 m in pairs of rows along x with 7.2 m aisles, six in ten taken, seen from above.
 const CARS_GLSL = (v3) => `
@@ -72,6 +73,12 @@ export async function buildAirport(ctx, D, due, rest) {
   for (const r of D.runways) g.fillRect(r.s0, r.z - r.w / 2, r.s1 - r.s0, r.w);
   { const [x0, z0, x1, z1] = D.club.rect; g.fillRect(x0 - 8, z0 - 4, x1 - x0 + 16, z1 - z0 + 40); }   // the club's hangar and its apron
   g.fillRect(D.door[0] - 30, D.door[1] - 40, 31, 80);   // the plaza before the station door
+  // Warm floodlight on the ramps, about 120 m round the concourses and softened: blue up to 0.45 ('lighten' keeps a car park's 1
+  // and leaves red and green alone).
+  g.globalCompositeOperation = 'lighten'; g.filter = `blur(${Math.max(2, Math.round(35 * k))}px)`;
+  g.strokeStyle = g.fillStyle = 'rgb(0,0,115)'; g.lineWidth = 170;
+  for (const b of D.buildings) if (b.k === 1 || b.k === 2) { line(b.r); g.closePath(); g.fill(); g.stroke(); }
+  g.filter = 'none'; g.globalCompositeOperation = 'source-over';
   const mask = new THREE.CanvasTexture(cv);
   mask.flipY = false; mask.anisotropy = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
   textures.push(mask);
@@ -111,9 +118,10 @@ export async function buildAirport(ctx, D, due, rest) {
       uniforms: {
         uMask: { value: mask }, uGlyph: { value: glyph }, uLand: { value: LD.tex }, uLB: { value: LD.box }, uMR: { value: new THREE.Vector4(RECT[0], RECT[1], 1 / W, 1 / (RECT[3] - RECT[1])) },
         uRa: { value: V4((r) => new THREE.Vector4(r.x0, r.x1, r.z, r.w / 2)) }, uRb: { value: V4((r) => new THREE.Vector4(r.t0, r.t1, r.s0, r.s1)) },
-        uDw: { value: rw.map((r) => dg(r.ref.split('/')[0])) }, uDe: { value: rw.map((r) => dg(r.ref.split('/')[1])) },
+        uDw: { value: rw.map((r) => dg(r.ref.split('/')[0])) }, uDe: { value: rw.map((r) => dg(r.ref.split('/')[1])) }, uTd: { value: rw.map((r) => r.tdz || 0) },
+        uAl: { value: D.als.map(([x, z, o, t]) => new THREE.Vector4(x, z, o, t)) }, uPp: { value: D.papi.map(([x, z, s, y]) => new THREE.Vector4(x, z, s, y)) },
       },
-      fragmentPars: `uniform sampler2D uMask; uniform sampler2D uGlyph; uniform sampler2D uLand; uniform vec4 uLB; uniform vec4 uMR; uniform vec4 uRa[${rw.length}]; uniform vec4 uRb[${rw.length}]; uniform vec3 uDw[${rw.length}]; uniform vec3 uDe[${rw.length}];
+      fragmentPars: `uniform sampler2D uMask; uniform sampler2D uGlyph; uniform sampler2D uLand; uniform vec4 uLB; uniform vec4 uMR; uniform vec4 uRa[${rw.length}]; uniform vec4 uRb[${rw.length}]; uniform vec3 uDw[${rw.length}]; uniform vec3 uDe[${rw.length}]; uniform float uTd[${rw.length}]; uniform vec4 uAl[${D.als.length}]; uniform vec4 uPp[${D.papi.length}];
 float bx(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) - smoothstep(b - w, b + w, x); }
 float gly(float i, vec2 p) { return i < 0.0 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 ? 0.0 : texture(uGlyph, vec2((i + p.x) / 12.0, p.y)).r; }
 float lampAt(vec2 d, vec2 r) { return 1.0 - smoothstep(0.4, 1.0, length(d / r)); }   // a light d metres off (x, z), r its size each way
@@ -183,6 +191,10 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
     float lt = step(av, hw) * lampAt(vec2(min(abs(uw - 0.5), abs(ue - 0.5)), (fract(v / 3.0 + 0.5) - 0.5) * 3.0), lr);
     float go = (abs(uw - 0.5) < abs(ue - 0.5)) == west ? 1.0 : 0.0;
     lamp += mix(${v3('#FFF1D6')}, ${v3('#FFC43A')}, step(rem, 610.0)) * le + mix(${v3('#FFF1D6')}, ${v3('#FF2A1A')}, red) * lc + mix(${v3('#FF2A1A')}, ${v3('#3DFF6E')}, go) * lt;
+    if (uTd[i] > 0.5) {   // touchdown-zone lights: rows of three either side, every 100 ft over the first 3,000 ft, toward the landing
+      float u = west ? uw : ue, kz = floor(u / 30.5 + 0.5);
+      lamp += ${v3('#FFF6E8')} * step(0.5, kz) * step(kz, 30.0) * step(4.8, av) * step(av, 9.2) * lampAt(vec2(u - kz * 30.5, (fract((av - 5.5) / 1.5 + 0.5) - 0.5) * 1.5), lr);
+    }
     float p = endPaint(uw, v, hw, uDw[i], fu, fs);
     p = max(p, endPaint(ue, -v, hw, uDe[i], fu, fs));
     p = max(p, bx(av, hw - 1.2, hw - 0.3, fs));   // edges
@@ -194,6 +206,40 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
     p = max(p, step(22.0, dd) * (bx(ah, 0.0, 7.5, fu) * (1.0 - smoothstep(-fs, fs, av - ah * 0.3)) + bx(ah, 7.5, 24.0, fu) * bx(av, -1.0, 0.45, fs)));
     white = max(white, p);
   }
+  // Beyond the thresholds, the approach lights (AirNav): white barrettes of five on the centre line, a crossbar at 1,000 ft (and
+  // at 500 ft on ALSF-2), red side barrettes over ALSF-2's inner 900 ft, and flashers running toward the runway twice a second
+  // (ALSF-2 from 1,000 ft out; MALSR's RAIL from 1,600 ft).
+  for (int i = 0; i < ${D.als.length}; i++) {
+    vec4 al = uAl[i];
+    float d = (xz.x - al.x) * al.z, s = xz.y - al.y, as_ = abs(s), len = al.w < 1.5 ? 426.7 : 731.5;
+    if (d < 10.0 || d > len + 20.0 || as_ > 25.0) continue;
+    bool full = al.w > 2.5;
+    float sp = full ? 30.5 : 61.0, ks = floor(d / sp + 0.5), dd = d - ks * sp, at = ks * sp;
+    float on = step(0.5, ks) * step(at, (full ? 731.5 : 426.7) + 1.0);
+    float l = on * step(as_, 2.2) * lampAt(vec2(dd, (fract(s / 1.05 + 0.5) - 0.5) * 1.05), lr);
+    float cb = abs(at - 305.0) < 1.0 ? step(3.5, as_) * step(as_, 15.5) : full && abs(at - 152.5) < 1.0 ? step(3.5, as_) * step(as_, 9.5) : 0.0;
+    l += on * cb * lampAt(vec2(dd, (fract(s / 1.5 + 0.5) - 0.5) * 1.5), lr);
+    float rs = full ? on * step(at, 275.0) * step(4.8, as_) * step(as_, 9.2) * lampAt(vec2(dd, (fract((as_ - 5.5) / 1.5 + 0.5) - 0.5) * 1.5), lr) : 0.0;
+    float fl = 0.0;
+    if ((full && d > 290.0) || (!full && al.w > 1.5 && d > 470.0)) {
+      float kf = floor(d / sp + 0.5), idx = (len - kf * sp) / (sp * (full ? 15.0 : 5.0));
+      fl = (1.0 - smoothstep(0.0, 0.07, abs(fract(uTime * 2.0) - idx))) * step(kf * sp, len + 1.0) * lampAt(vec2(d - kf * sp, s), lr * 1.8);
+    }
+    lamp += ${v3('#FFF1D6')} * l + ${v3('#FF2A1A')} * rs + vec3(2.2, 2.3, 2.6) * fl;
+  }
+  // PAPI: four boxes in a row off the runway's edge; each shows white above its angle and red below (3.5, 3.17, 2.83 and 2.5 deg
+  // from the runway out), so a 3 deg path shows two of each. Lit by day too.
+  vec3 papi = vec3(0.0);
+  for (int i = 0; i < ${D.papi.length}; i++) {
+    vec4 pp = uPp[i];
+    vec2 o = xz - pp.xy;
+    float a = o.y * pp.z;
+    if (abs(o.x) > 5.0 || a < -5.0 || a > 33.0) continue;
+    float j = clamp(floor(a / 9.0 + 0.5), 0.0, 3.0);
+    vec2 bp = pp.xy + vec2(0.0, pp.z * 9.0 * j);
+    float ang = degrees(atan(uCamPos.y - pp.w - 1.0, length(uCamPos.xz - bp)));
+    papi += mix(${v3('#FF2A1A')}, ${v3('#FFF6E8')}, step(3.5 - j / 3.0, ang)) * lampAt(xz - bp, lr * 1.5);
+  }
   col = mix(col, lotCars(col, xz, vec2(fu, fs) / 0.7), smoothstep(0.75, 0.95, mb.b) * asph);   // car parks
   col = mix(col, ${v3('#EDEDE6')}, white * conc);
   col = mix(col, ${v3('#E2B33A')}, yellow * conc);
@@ -201,7 +247,8 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
   // blue edge lights round the taxiways and aprons: where the concrete's edge crosses a 30 m grid, off the runways
   vec2 gq = abs(fract(xz / 30.0 + 0.5) - 0.5) * 30.0;
   lamp += ${v3('#3D63FF')} * smoothstep(0.2, 0.45, m.r) * (1.0 - smoothstep(0.55, 0.8, m.r)) * (1.0 - nearRw) * (1.0 - smoothstep(0.4, 1.0, min(gq.x / lr.x, gq.y / lr.y)));
-  emissive = lamp * 1.6 * uNight;
+  float flood = smoothstep(0.05, 0.4, mb.b) * (1.0 - smoothstep(0.7, 0.9, mb.b)) * max(conc, asph);   // the ramps' floodlight
+  emissive = lamp * 1.6 * uNight + papi * 1.6 * max(uNight, 0.7) + albedo * ${v3('#FFC98A')} * flood * 0.6 * uNight;
   }`,
     });
   }
@@ -286,6 +333,7 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
 
   // ---------------------------------------------------------------- buildings and structures
   const P = [], N = [], C = [], B = [], lin = WALL.map((h) => look.linV(h));
+  const beacon = new THREE.Vector3();
   const tri = (ax, ay, az, bx, by, bz, cx2, cy, cz2, kind, col, base) => {
     const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx2 - ax, vy = cy - ay, vz = cz2 - az;
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
@@ -359,6 +407,11 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
       cyl(x, z, top - 13, top - 6.5, 10.5, 11.2, 20, 3, lin[3], top - 16);
       cyl(x, z, top - 6.5, top - 4.5, 12.2, 12.2, 20, 8, col, y0);
       cyl(x, z, top - 4.5, top, 0.25, 0.15, 6, 13, lin[13], y0);
+      cyl(x, z, top, top + 1.4, 0.55, 0.55, 8, 17, lin[17], top);   // the beacon: white and green, turning (uBeacon)
+      beacon.set(x, top + 0.7, z);
+      const bq = [x - 21, z - 13, x + 21, z - 13, x + 21, z + 13, x - 21, z + 13];   // the base building, three storeys
+      prism(bq, y0, y0 + 11.5, 1, lin[1], y0 - 4.5);
+      colliders.push(['poly', bq, { top: y0 + 11.5, bottom: y0 }]);
       colliders.push(['circle', x, z, 6.9, { top: top - 4.5, bottom: y0 }]);
       return;
     }
@@ -490,6 +543,25 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
   }
   if (due()) await rest();
 
+  // ---------------------------------------------------------------- the field's lights by day: approach-light stanchions with
+  // their bars, PAPI boxes, the ramp's light masts (their heads kind 16, lit at night)
+  for (const [t, z, o, type, len] of D.als) {
+    const sp = type === 3 ? 30.5 : 61, rr = D.runways.find((q) => Math.abs(q.z - z) < 1);
+    for (let d = sp; d <= len + 1; d += sp) {
+      const x = t + o * d, g0 = hAt(x, z), cross = Math.abs(d - 305) < 1 ? 15.5 : type === 3 && Math.abs(d - 152.5) < 1 ? 9.5 : type === 3 || d < 430 ? 2.2 : 0.3;
+      if (x > rr.s0 - 5 && x < rr.s1 + 5) continue;   // on a stopway the lights are flush
+      post(x, z, g0 - 0.2, g0 + 0.9, 0.2, 13, lin[13]);
+      beam(x, g0 + 1.1, z - cross, x, g0 + 1.1, z + cross, 0.25, 0.2, 13, lin[13]);
+    }
+  }
+  for (const [x, z, s, y] of D.papi) for (let j = 0; j < 4; j++) beam(x - 0.8, y + 1.0, z + s * 9 * j, x + 0.8, y + 1.0, z + s * 9 * j, 1.2, 0.8, 13, lin[13]);
+  for (const [x, z, y] of D.masts) {
+    post(x, z, y - 0.3, y + 25, 0.7, 11, lin[11]);
+    beam(x - 2.2, y + 26, z, x + 2.2, y + 26, z, 1.6, 1.0, 16, lin[16]);
+    colliders.push(['circle', x, z, 0.5, { top: y + 25, bottom: y - 1 }]);
+  }
+  if (due()) await rest();
+
   // MARTA: deck, parapets and rails on piers; the station front with its door; SkyTrain guideway on columns
   const seg = (p, f) => { for (let i = 0; i + 5 < p.length; i += 3) { const n = Math.max(1, Math.ceil(Math.hypot(p[i + 3] - p[i], p[i + 4] - p[i + 1]) / 30)); for (let j = 0; j < n; j++) { const t0 = j / n, t1 = (j + 1) / n, L = (a, t) => p[i + a] + (p[i + 3 + a] - p[i + a]) * t; f(L(0, t0), L(2, t0), L(1, t0), L(0, t1), L(2, t1), L(1, t1)); } } };
   for (const p of D.marta) {
@@ -532,9 +604,10 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
   geo.setAttribute('aB', new THREE.Float32BufferAttribute(B, 2));
   const bmat = look.litMaterial({
     vertexColors: true,
+    uniforms: { uBeacon: { value: beacon } },
     vertexPars: 'attribute vec2 aB; varying vec2 vB;',
     vertexMain: 'vB = aB;',
-    fragmentPars: `varying vec2 vB;
+    fragmentPars: `varying vec2 vB; uniform vec3 uBeacon;
 float bx(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) - smoothstep(b - w, b + w, x); }
 ${CARS_GLSL(v3)}`,
     fragmentMain: `{
@@ -568,6 +641,13 @@ ${CARS_GLSL(v3)}`,
   g = clamp(g, 0.0, 1.0);
   albedo = mix(c, glass, g);
   emissive = albedo * g * ${v3('#FFD9A0')} * 0.8 * uNight * (0.5 + 0.8 * hash2(floor(xz / 4.0) + floor(h / 3.6)));
+  if (abs(k - 16.0) < 0.5) emissive = ${v3('#FFD9A0')} * 2.5 * uNight * step(n.y, -0.6);   // a mast's lamps, under its head
+  if (abs(k - 9.0) < 0.5 && under) emissive = c * ${v3('#FFE7C4')} * 0.7 * uNight;   // the canopies lit from below
+  if (abs(k - 17.0) < 0.5) {   // the beacon turns six times a minute: a white and a green beam
+    vec2 e = uCamPos.xz - uBeacon.xz;
+    float a = atan(e.y, e.x) - uTime * 0.628, cw = cos(a);
+    emissive = (vec3(3.0) * pow(max(cw, 0.0), 24.0) + vec3(0.3, 3.0, 0.8) * pow(max(-cw, 0.0), 24.0)) * (0.15 + uNight) + albedo * 0.2 * uNight;
+  }
   }`,
   });
   const blds = new THREE.Mesh(geo, bmat);

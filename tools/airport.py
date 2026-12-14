@@ -22,6 +22,8 @@ game frame (+x east, +z south, metres from Tech Green; y = NAVD88 - 284.1). This
   and yards, never on a road, a building, the aerodrome or under an approach; the buildings outside the rectangle as rectangles
   (oriented boxes with a height from tags, else by kind and size); the 40 tallest towers of the game's own downtown (data/world.json,
   data/downtown.json) for the skyline to the north.
+- the field's lights by runway end from AirNav (FAA 5010): the approach-light system (ALSF-2, MALSR or MALS) and its length, the
+  PAPI's side and place, touchdown-zone lights by runway; the ramp's light masts, 90 m off the concourses where the apron is.
 Rings are flat [x0, z0, x1, z1, ...], not closed, positive signed area (AGENTS.md). Numbers are rounded to 0.1 m.
 """
 import gzip, json, math, os, random, sys
@@ -383,6 +385,54 @@ def scenery(L, H, roads, decks, runways):
     return {'box': SCEN, 'land': land, 'hwy': hwy, 'trees': trees, 'boxes': boxes, 'sky': sky}
 
 
+# ---------------------------------------------------------------- the field's lights (AirNav KATL, from the FAA's 5010 data)
+# Approach lights by landing end: 3 ALSF-2 (2,400 ft, sequenced flashers), 2 MALSR (1,400 ft of bars, RAIL flashers to 2,400 ft),
+# 1 MALS (1,400 ft); PAPI: four boxes at 3.00 deg on the pilot's left (-1) or right (+1); touchdown-zone lights by runway.
+ALS = {'8L': 3, '26R': 3, '9R': 3, '27L': 3, '10': 3, '28': 3, '8R': 2, '26L': 2, '9L': 1, '27R': 1}
+ALS_LEN = {1: 426.7, 2: 731.5, 3: 731.5}
+PAPI = {'8L': -1, '26R': -1, '8R': -1, '26L': -1, '9R': -1, '9L': 1, '27R': 1, '27L': 1, '10': 1, '28': 1}
+PAPI_AT = 330.0                                    # from the landing threshold, by the aiming point
+TDZ = {'8L/26R', '9R/27L', '10/28'}
+
+
+def field_lights(H, runways, blds, aprons):
+    """[threshold x, z, outward direction (-1 west, +1 east), type, length, y] for each end's approach lights; [first box x, z,
+    side (z direction from the centre line), y, landing direction] for each PAPI; the ramp's light masts [x, z, y]."""
+    als, papi = [], []
+    for r in runways:
+        a, b = r['ref'].split('/')
+        r['tdz'] = 1 if r['ref'] in TDZ else 0
+        for ref, t, out, y in ((a, r['t0'], -1, r['y0']), (b, r['t1'], 1, r['y1'])):
+            k = ALS.get(ref, 0)
+            if k:
+                als.append([t, r['z'], out, k, ALS_LEN[k], r1(height_at(H, t, r['z']))])
+            if ref in PAPI:
+                land = -out                                # the landing direction along x
+                side = PAPI[ref] * land                    # landing east (+x) the pilot's right is south (+z)
+                x = t + land * PAPI_AT
+                z = r['z'] + side * (r['w'] / 2 + 15)
+                papi.append([r1(x), r1(z), side, r1(height_at(H, x, z)), land])
+    # masts: 90 m off the concourses' long sides, every 150 m, where the apron is
+    masts = []
+    for bd in blds:
+        if bd['k'] not in (1, 2):
+            continue
+        r = bd['r']
+        for i in range(0, len(r), 2):
+            ax, az, bx, bz = r[i], r[i + 1], r[(i + 2) % len(r)], r[(i + 3) % len(r)]
+            l = math.hypot(bx - ax, bz - az)
+            if l < 200:
+                continue
+            nx, nz = (bz - az) / l, -(bx - ax) / l       # outward for a counter-clockwise ring (x east, z south)
+            for s in range(75, int(l) - 50, 150):
+                x, z = ax + (bx - ax) * s / l + nx * 90, az + (bz - az) * s / l + nz * 90
+                if any(pip(x, z, ap) for ap in aprons) and not any(pip(x, z, o['r']) for o in blds) \
+                        and all(math.hypot(x - m[0], z - m[1]) > 100 for m in masts):
+                    masts.append([r1(x), r1(z), r1(height_at(H, x, z))])
+    print(f'lights: {len(als)} approach-light systems, {len(papi)} PAPIs, {len(masts)} masts')
+    return als, papi, masts
+
+
 def main():
     L = json.load(open(SRC))
     H = ground(L)
@@ -489,12 +539,13 @@ def main():
     lots = [x for x in (ccw(p['ring']) for p in L['parking'] if p.get('parking') != 'underground') if x and inside(x[0], x[1], 300)]
     aprons = [x for x in (ccw(a['ring']) for a in L['aprons']) if x]
     socks = [[r1(x), r1(z)] for x, z in L['windsocks'] if inside(x, z)]
+    als, papi, masts = field_lights(H, runways, blds, aprons)
     out = {
         'v': 1, 'src': 'OpenStreetMap contributors (ODbL), FAA runway data, USGS 3DEP',
         'rect': RECT, 'door': list(DOOR), 'club': {'rect': list(CLUB), 'door': [-2979, 13454.4, CLUB_Y]},
         'ground': {'x0': G0X, 'z0': G0Z, 'dx': DX, 'nx': N, 'nz': N, 'far': FAR_Y, 'h': [round(v, 2) for row in H for v in row]},
         'runways': runways, 'taxi': taxi, 'holds': holds, 'aprons': aprons, 'gates': gates, 'buildings': blds,
-        'marta': marta, 'sky': sky, 'roads': roads, 'decks': decks, 'walks': walks, 'kerbs': kerbs, 'curbs': curbs, 'foot': foot, 'lots': lots, 'socks': socks, 'scenery': scenery(L, H, roads, decks, runways),
+        'marta': marta, 'sky': sky, 'roads': roads, 'decks': decks, 'walks': walks, 'kerbs': kerbs, 'curbs': curbs, 'foot': foot, 'lots': lots, 'socks': socks, 'als': als, 'papi': papi, 'masts': masts, 'scenery': scenery(L, H, roads, decks, runways),
     }
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     raw = json.dumps(out, separators=(',', ':')).encode()
