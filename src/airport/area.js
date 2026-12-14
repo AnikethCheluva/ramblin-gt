@@ -67,12 +67,12 @@ async function run(ctx, s) {
   s.state = 'ready';
 }
 
-// The campus' still meshes (main.js ctx.host.still) as one shelf pack. Meshes that another pack moves (street blocks, landmarks'
+// The campus' still meshes (main.js ctx.host.still) as one shelf pack. Meshes that another pack moves (street blocks, the regions'
 // far pictures) stay out, and so do the shadow pass' own (casters and those whose buffers a shadow part shares): it draws whatever
 // reaches its map, the camera's layers or not.
 function pack(ctx) {
   if (campusPack || !ctx.shelf || !ctx.host?.still) return campusPack;
-  const skip = new Set((ctx.ground?.blocks || []).map((b) => b.m)), far = new Set(), cast = ctx.host.shadow.casts;
+  const skip = new Set([...(ctx.ground?.blocks || []).map((b) => b.m), ...(ctx.buildings?.far || []).flat()]), far = new Set(), cast = ctx.host.shadow.casts;
   for (const L of ctx.landmarks.values()) if (L.meta?.far && L.group) L.group.traverse((o) => far.add(o));
   const meshes = [];
   for (const r of ctx.host.still) r.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && !skip.has(o) && !far.has(o) && !cast(o) && !o.children.some(cast)) meshes.push(o); });
