@@ -3,10 +3,11 @@
 // - ground: the 50 m grid of the bake (makeTerrain, so the mesh is exactly the heightAt that feet and wheels read) and a flat ring of
 //   far ground round it. Pavement is a mask painted once on a canvas (concrete red, asphalt green); runway paint is worked out in the
 //   shader from the five runways (threshold bars, designators from a small glyph atlas, touchdown zone and aiming point, centre line,
-//   edges, the displaced threshold of 27R, stopway chevrons).
+//   edges, the displaced threshold of 27R with its arrows, stopway chevrons) and so are the lights at night (runway edge and centre
+//   lines, green thresholds, blue taxiway and apron edges).
 // - lines: yellow taxiway centre lines and hold-short bars as thin ribbons a few centimetres over the ground.
 // - buildings: every outline extruded (its kind picks the facade in the shader: glazing bands, curtain walls, open deck floors,
-//   ribbed metal, the canopies' diagrid), the hubs' clerestories, the tower, jet bridges, the MARTA viaduct and station front, the
+//   ribbed metal, the diagrid of the curb canopies' vaults), the hubs' clerestories, the tower, jet bridges, the MARTA viaduct and station front, the
 //   SkyTrain guideway, the flying club hangar. No names or signs anywhere.
 // The whole airport is one merged mesh per kind of surface, so the far picture is the near one: about 0.2 M triangles in 3 calls.
 import * as THREE from 'three';
@@ -89,6 +90,7 @@ export async function buildAirport(ctx, D, due, rest) {
       fragmentPars: `uniform sampler2D uMask; uniform sampler2D uGlyph; uniform vec4 uMR; uniform vec4 uRa[${rw.length}]; uniform vec4 uRb[${rw.length}]; uniform vec3 uDw[${rw.length}]; uniform vec3 uDe[${rw.length}];
 float bx(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) - smoothstep(b - w, b + w, x); }
 float gly(float i, vec2 p) { return i < 0.0 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 ? 0.0 : texture(uGlyph, vec2((i + p.x) / 12.0, p.y)).r; }
+float lampAt(vec2 d, vec2 r) { return 1.0 - smoothstep(0.4, 1.0, length(d / r)); }   // a light d metres off (x, z), r its size each way
 float bars(float a, float n, float fs) { float k = (a - 11.0) / 3.35; return step(0.0, k) * step(k, n - 0.45) * bx(fract(k), 0.0, 0.546, fs / 3.35); }
 // one runway end: u metres from its landing threshold along the landing, s metres to the pilot's right, hw half width, d designator
 float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
@@ -121,28 +123,48 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
   col = mix(col, concrete, conc);
   // runway paint
   float white = 0.0, yellow = 0.0, fu = max(fwidth(xz.x), 0.02) * 0.7, fs = max(fwidth(xz.y), 0.02) * 0.7;
+  vec3 lamp = vec3(0.0);   // the airfield's lights at night (emissive: past the fog)
+  vec2 lr = max(vec2(0.35), 2.2 * vec2(fu, fs));   // (a light stays about three pixels wide far off)
+  float nearRw = 0.0;
   for (int i = 0; i < ${rw.length}; i++) {
     vec4 a = uRa[i], b = uRb[i];
     float v = xz.y - a.z, hw = a.w;
-    if (abs(v) > hw + 1.0 || xz.x < b.z - 1.0 || xz.x > b.w + 1.0) continue;
+    if (abs(v) > hw + 3.0 || xz.x < b.z - 1.0 || xz.x > b.w + 1.0) continue;
     float x = xz.x, av = abs(v);
+    nearRw = 1.0;
     if (x < a.x || x > a.y) {   // a stopway: yellow chevrons pointing at the runway
       float dd = x < a.x ? a.x - x : x - a.y;
       yellow = max(yellow, bx(fract((dd - av) / 30.5), 0.0, 0.03, (fu + fs) / 30.5) * step(av, hw - 0.5));
       continue;
     }
     float uw = x - b.x, ue = b.y - x;
+    // The lights as seen from the eye's side (they shine one way each): rem is the runway left ahead of somebody there.
+    // Edge lights every 61 m, yellow over the last 600 m; centre-line lights every 15 m, red over the last 300 m and red and white
+    // over the 600 m before; the thresholds green from outside, red from the runway.
+    bool west = uCamPos.x < x;
+    float rem = west ? a.y - x : x - a.x, ci = floor((x - a.x) / 15.2 + 0.5), red = rem < 305.0 ? 1.0 : rem < 914.0 ? mod(ci, 2.0) : 0.0;
+    float le = lampAt(vec2((fract((x - a.x) / 61.0 + 0.5) - 0.5) * 61.0, av - hw - 0.6), lr), lc = lampAt(vec2(x - a.x - ci * 15.2, v), lr);
+    float lt = step(av, hw) * lampAt(vec2(min(abs(uw - 0.5), abs(ue - 0.5)), (fract(v / 3.0 + 0.5) - 0.5) * 3.0), lr);
+    float go = (abs(uw - 0.5) < abs(ue - 0.5)) == west ? 1.0 : 0.0;
+    lamp += mix(${v3('#FFF1D6')}, ${v3('#FFC43A')}, step(rem, 610.0)) * le + mix(${v3('#FFF1D6')}, ${v3('#FF2A1A')}, red) * lc + mix(${v3('#FF2A1A')}, ${v3('#3DFF6E')}, go) * lt;
     float p = endPaint(uw, v, hw, uDw[i], fu, fs);
     p = max(p, endPaint(ue, -v, hw, uDe[i], fu, fs));
     p = max(p, bx(av, hw - 1.2, hw - 0.3, fs));   // edges
     p = max(p, bx(av, -1.0, 0.45, fs) * bx(fract(uw / 61.0), 0.0, 0.6, fu / 61.0) * step(112.0, uw) * step(112.0, ue));   // centre line
-    p = max(p, (bx(ue, -3.0, 0.0, fu) + bx(uw, -3.0, 0.0, fu)) * step(av, hw - 0.3));   // displaced threshold bar
-    p = max(p, bx(av, -1.0, 0.45, fs) * bx(fract(min(ue, uw) / 30.0), 0.0, 0.5, fu / 30.0) * step(min(ue, uw), 0.0));   // and its arrows' shafts
+    // a displaced threshold: the bar, a row of arrowheads before it, and arrows on the centre line before those, all pointing at it
+    float dd = -min(ue, uw), ah = fract((dd - 22.0) / 36.6) * 36.6, ac = (fract(v / 9.0 + 0.5) - 0.5) * 9.0;
+    p = max(p, (bx(ue, -3.0, 0.0, fu) + bx(uw, -3.0, 0.0, fu)) * step(av, hw - 0.3));
+    p = max(p, step(0.0, dd) * bx(dd, 4.5, 12.0, fu) * step(av, hw - 3.0) * (1.0 - smoothstep(-fs, fs, abs(ac) - (dd - 4.5) * 0.3)));
+    p = max(p, step(22.0, dd) * (bx(ah, 0.0, 7.5, fu) * (1.0 - smoothstep(-fs, fs, av - ah * 0.3)) + bx(ah, 7.5, 24.0, fu) * bx(av, -1.0, 0.45, fs)));
     white = max(white, p);
   }
   col = mix(col, ${v3('#EDEDE6')}, white * conc);
   col = mix(col, ${v3('#E2B33A')}, yellow * conc);
   albedo = col;
+  // blue edge lights round the taxiways and aprons: where the concrete's edge crosses a 30 m grid, off the runways
+  vec2 gq = abs(fract(xz / 30.0 + 0.5) - 0.5) * 30.0;
+  lamp += ${v3('#3D63FF')} * smoothstep(0.2, 0.45, m.r) * (1.0 - smoothstep(0.55, 0.8, m.r)) * (1.0 - nearRw) * (1.0 - smoothstep(0.4, 1.0, min(gq.x / lr.x, gq.y / lr.y)));
+  emissive = lamp * 1.6 * uNight;
   }`,
     });
   }
@@ -230,6 +252,26 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
     for (let i = 0; i < p.length; i += 3) { P.push(p[i] + x, p[i + 1] + (y0 + y1) / 2, p[i + 2] + z); N.push(q[i], q[i + 1], q[i + 2]); C.push(col.x, col.y, col.z); B.push(kind, base); }
     g2.dispose();
   };
+  // a quad A B C D ([x, y, z] corners in order) turned to face o
+  const face = (A, Bq, Cq, Dq, o, kind, col, base) => {
+    const u = [Bq[0] - A[0], Bq[1] - A[1], Bq[2] - A[2]], v = [Cq[0] - A[0], Cq[1] - A[1], Cq[2] - A[2]];
+    if ((u[1] * v[2] - u[2] * v[1]) * o[0] + (u[2] * v[0] - u[0] * v[2]) * o[1] + (u[0] * v[1] - u[1] * v[0]) * o[2] < 0) [Bq, Dq] = [Dq, Bq];
+    tri(...A, ...Bq, ...Cq, kind, col, base); tri(...A, ...Cq, ...Dq, kind, col, base);
+  };
+  // a 0.5 m shell over a four-cornered ring, arched across its short way from y0 at the eaves to y1 at the crown, in 12 facets
+  const vault = (r, y0, y1, col) => {
+    const o = Math.hypot(r[2] - r[0], r[3] - r[1]) < Math.hypot(r[4] - r[2], r[5] - r[3]) ? 0 : 2, c = [0, 1, 2, 3].map((i) => [r[(o + 2 * i) % 8], r[(o + 2 * i + 1) % 8]]);
+    const pt = (t, u, dy) => { const w = [(1 - t) * (1 - u), t * (1 - u), t * u, (1 - t) * u]; let x = 0, z = 0; w.forEach((k, i) => { x += k * c[i][0]; z += k * c[i][1]; }); return [x, y0 + (y1 - y0) * Math.sin(Math.PI * t) + dy, z]; };
+    const al = [c[3][0] - c[0][0], 0, c[3][1] - c[0][1]], ac = [c[1][0] - c[0][0], 0, c[1][1] - c[0][1]], neg = (a) => a.map((x) => -x);
+    for (let i = 0; i < 12; i++) {
+      const t0 = i / 12, t1 = (i + 1) / 12;
+      face(pt(t0, 0, 0), pt(t1, 0, 0), pt(t1, 1, 0), pt(t0, 1, 0), [0, 1, 0], 9, col, y0);
+      face(pt(t0, 0, -0.5), pt(t1, 0, -0.5), pt(t1, 1, -0.5), pt(t0, 1, -0.5), [0, -1, 0], 9, col, y0);
+      face(pt(t0, 0, -0.5), pt(t1, 0, -0.5), pt(t1, 0, 0), pt(t0, 0, 0), neg(al), 9, col, y0);   // the arched ends
+      face(pt(t0, 1, -0.5), pt(t1, 1, -0.5), pt(t1, 1, 0), pt(t0, 1, 0), al, 9, col, y0);
+    }
+    for (const t of [0, 1]) face(pt(t, 0, -0.5), pt(t, 1, -0.5), pt(t, 1, 0), pt(t, 0, 0), t ? ac : neg(ac), 9, col, y0);   // the eaves
+  };
   const signed = (r) => { let a = 0; for (let i = 0, n = r.length / 2; i < n; i++) { const j = (i + 1) % n; a += r[2 * i] * r[2 * j + 1] - r[2 * j] * r[2 * i + 1]; } return a / 2; };
 
   D.buildings.forEach((b, i) => {
@@ -245,8 +287,8 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
       colliders.push(['circle', x, z, 6.9, { top: top - 4.5, bottom: y0 }]);
       return;
     }
-    if (kind === 9) {   // a canopy: a slab on posts along its long sides
-      prism(r, b.y0, b.y1 - 0.4, 9, col, b.y0, true);
+    if (kind === 9) {   // a canopy on posts along its long sides; the two curb canopies a light vault across their width, crown at y1
+      if (r.length === 8 && b.y1 - b.y0 > 2) vault(r, b.y0, b.y1, col); else prism(r, b.y0, b.y1 - 0.4, 9, col, b.y0, true);
       const n = r.length / 2;
       for (let j = 0; j < n; j++) {
         const k2 = (j + 1) % n, ax = r[2 * j], az = r[2 * j + 1], ex = r[2 * k2] - ax, ez = r[2 * k2 + 1] - az, l = Math.hypot(ex, ez);
