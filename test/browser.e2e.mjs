@@ -170,6 +170,8 @@ try {
   // Downtown: the coarse land under it is put away, or it would lie in green patches on the streets.
   const land = await offline.evaluate(async () => {
     const { ctx } = window.rb;
+    // ctx.downtown is set once the regions module loads, which can land after the first steps.
+    while (!ctx.downtown) await new Promise((r) => setTimeout(r, 50));
     await ctx.downtown.settle();
     window.rb.tp(505, 2235); window.rb.frames(3);
     const l = [];
