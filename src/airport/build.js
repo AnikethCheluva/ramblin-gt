@@ -23,8 +23,8 @@ import { land as sceneryLand, build as buildScenery } from './scenery.js';
 export const LAYER = 6, RECT = [-5000, 12950, -500, 17450];
 const GLYPHS = '0123456789LR';
 // facade colours by kind (tools/airport.py): plain, concourse, Concourse E, glass hall, hangar, deck, cargo, house, tower, canopy,
-// club hangar, concrete, jet bridge, rail, road deck (asphalt on top), vehicle (keeps its colours), lamp (lit at night), the beacon
-const WALL = ['#BDB6A8', '#CFC8BC', '#D6D2C8', '#AEB4B8', '#C9CDD0', '#B8B2A6', '#C4C0B6', '#B9A48C', '#D9D6CF', '#EEEEE9', '#D8DADC', '#BDB7AC', '#CDD0D3', '#4A4744', '#BDB7AC', '#FFFFFF', '#FFE2B0', '#F4F4F0'];
+// club hangar, concrete, jet bridge, rail, road deck (asphalt on top), vehicle (keeps its colours), lamp (lit at night), the beacon, precast (the Domestic Terminal; its kind carries its height: 18 + h / 100)
+const WALL = ['#BDB6A8', '#CFC8BC', '#D6D2C8', '#AEB4B8', '#C9CDD0', '#B8B2A6', '#C4C0B6', '#B9A48C', '#D9D6CF', '#EEEEE9', '#D8DADC', '#BDB7AC', '#CDD0D3', '#4A4744', '#BDB7AC', '#FFFFFF', '#FFE2B0', '#F4F4F0', '#D3CCBF'];
 // Parked cars, painted (a car park holds thousands: as meshes they would cost more triangles than the whole airport). carPaint: a
 // body colour by a hash; lotCars: stalls of 2.7 x 5.4 m in pairs of rows along x with 7.2 m aisles, six in ten taken, seen from above.
 const CARS_GLSL = (v3) => `
@@ -435,18 +435,18 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
     tri(...A, ...Bq, ...Cq, kind, col, base); tri(...A, ...Cq, ...Dq, kind, col, base);
   };
   // a 0.5 m shell over a four-cornered ring, arched across its short way from y0 at the eaves to y1 at the crown, in 12 facets
-  const vault = (r, y0, y1, col) => {
+  const vault = (r, y0, y1, col, kind = 9) => {
     const o = Math.hypot(r[2] - r[0], r[3] - r[1]) < Math.hypot(r[4] - r[2], r[5] - r[3]) ? 0 : 2, c = [0, 1, 2, 3].map((i) => [r[(o + 2 * i) % 8], r[(o + 2 * i + 1) % 8]]);
     const pt = (t, u, dy) => { const w = [(1 - t) * (1 - u), t * (1 - u), t * u, (1 - t) * u]; let x = 0, z = 0; w.forEach((k, i) => { x += k * c[i][0]; z += k * c[i][1]; }); return [x, y0 + (y1 - y0) * Math.sin(Math.PI * t) + dy, z]; };
     const al = [c[3][0] - c[0][0], 0, c[3][1] - c[0][1]], ac = [c[1][0] - c[0][0], 0, c[1][1] - c[0][1]], neg = (a) => a.map((x) => -x);
     for (let i = 0; i < 12; i++) {
       const t0 = i / 12, t1 = (i + 1) / 12;
-      face(pt(t0, 0, 0), pt(t1, 0, 0), pt(t1, 1, 0), pt(t0, 1, 0), [0, 1, 0], 9, col, y0);
-      face(pt(t0, 0, -0.5), pt(t1, 0, -0.5), pt(t1, 1, -0.5), pt(t0, 1, -0.5), [0, -1, 0], 9, col, y0);
-      face(pt(t0, 0, -0.5), pt(t1, 0, -0.5), pt(t1, 0, 0), pt(t0, 0, 0), neg(al), 9, col, y0);   // the arched ends
-      face(pt(t0, 1, -0.5), pt(t1, 1, -0.5), pt(t1, 1, 0), pt(t0, 1, 0), al, 9, col, y0);
+      face(pt(t0, 0, 0), pt(t1, 0, 0), pt(t1, 1, 0), pt(t0, 1, 0), [0, 1, 0], kind, col, y0);
+      face(pt(t0, 0, -0.5), pt(t1, 0, -0.5), pt(t1, 1, -0.5), pt(t0, 1, -0.5), [0, -1, 0], kind, col, y0);
+      face(pt(t0, 0, -0.5), pt(t1, 0, -0.5), pt(t1, 0, 0), pt(t0, 0, 0), neg(al), kind, col, y0);   // the arched ends
+      face(pt(t0, 1, -0.5), pt(t1, 1, -0.5), pt(t1, 1, 0), pt(t0, 1, 0), al, kind, col, y0);
     }
-    for (const t of [0, 1]) face(pt(t, 0, -0.5), pt(t, 1, -0.5), pt(t, 1, 0), pt(t, 0, 0), t ? ac : neg(ac), 9, col, y0);   // the eaves
+    for (const t of [0, 1]) face(pt(t, 0, -0.5), pt(t, 1, -0.5), pt(t, 1, 0), pt(t, 0, 0), t ? ac : neg(ac), kind, col, y0);   // the eaves
   };
   const signed = (r) => { let a = 0; for (let i = 0, n = r.length / 2; i < n; i++) { const j = (i + 1) % n; a += r[2 * i] * r[2 * j + 1] - r[2 * j] * r[2 * i + 1]; } return a / 2; };
 
@@ -496,11 +496,17 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
       return;
     }
     if (signed(r) <= 0) return;
+    if (kind === 18) {   // precast: the shader needs the height for the clerestory under the roof line
+      prism(r, b.y0, b.y1, 18 + (b.y1 - b.y0) / 100, col, b.y0);
+      colliders.push(['poly', r, { top: b.y1, bottom: b.y0 }]);
+      return;
+    }
     prism(r, b.y0, b.y1, kind, col, kind === 1 || kind === 2 || kind === 3 || kind === 5 ? b.y0 + 0.4 : b.y0);
     if (b.hub) {   // the hub: 3 m more with a clerestory
       const [x0, z0, x1, z1, top] = b.hub;
       prism([x0, z0, x1, z0, x1, z1, x0, z1], b.y1 - 0.2, top, 1, col, b.y0 + 0.4);
     }
+    if (b.vault) vault(b.vault.slice(0, 8), b.y1 - 0.6, b.y1 + b.vault[8], lin[0], 0);   // a cambered roof across its short way
     colliders.push(['poly', r, { top: b.y1, bottom: b.y0 }]);
   });
   if (due()) await rest();
@@ -678,7 +684,10 @@ ${CARS_GLSL(v3)}`,
   if (roof) {
     c = abs(k - 9.0) < 0.5 || abs(k - 15.0) < 0.5 ? c : abs(k - 5.0) < 0.5 ? lotCars(${v3('#55585A')}, xz, fwidth(xz)) : abs(k - 14.0) < 0.5 ? ${v3('#3C3E40')} : abs(k - 7.0) < 0.5 ? ${v3('#6B5F55')} : ${v3('#D4D4CE')} * (0.9 + 0.12 * vnoise(xz * 0.3));
   } else if (!under) {
-    if (abs(k - 1.0) < 0.5) g = bx(h, 5.0, 9.5, fh) + bx(h, 14.3, 16.6, fh);
+    if (abs(k - 1.0) < 0.5) {
+      g = bx(h, 5.0, 9.5, fh) + bx(h, 14.3, 16.6, fh);
+      c = mix(c, ${v3('#77746E')}, bx(h, -0.4, 3.6, fh) * bx(fract(along / 14.0), 0.15, 0.42, fwidth(along) / 14.0));   // ramp-level doors
+    }
     else if (abs(k - 2.0) < 0.5) { g = bx(h, 5.0, 15.5, fh); glass = ${v3('#3E5A5E')}; }
     else if (abs(k - 3.0) < 0.5) { g = step(2.6, h) * (1.0 - bx(fract(along / 1.6), 0.0, 0.06, fwidth(along) / 1.6)) * (1.0 - bx(fract(h / 3.6), 0.0, 0.05, fh / 3.6)); glass = ${v3('#4F5D68')}; }
     else if (abs(k - 5.0) < 0.5) {   // a deck's open floors, six bays in ten with a car in them
@@ -688,9 +697,24 @@ ${CARS_GLSL(v3)}`,
     }
     else if (abs(k - 4.0) < 0.5 || abs(k - 10.0) < 0.5) {
       c *= 0.9 + 0.1 * smoothstep(0.2, 0.5, abs(fract(along / 0.9) - 0.5));   // ribbed metal
+      if (abs(k - 4.0) < 0.5 && abs(n.z) > 0.7) {   // the hangar doors: leaves 9 m wide under a header
+        float fa = fwidth(along);
+        c *= 1.0 - 0.1 * step(h, 16.0) - 0.4 * bx(fract(along / 9.0), 0.0, 0.015, fa / 9.0) * step(h, 16.0) - 0.25 * bx(h, 16.0, 17.2, fh);
+      }
       if (abs(k - 10.0) < 0.5 && n.z > 0.6) c *= 1.0 - 0.45 * bx(fract((xz.x + 3011.0) / 8.0), 0.0, 0.03, fwidth(xz.x) / 8.0) * step(h, 8.0);   // the sliding doors' seams
     }
-    else if (abs(k - 6.0) < 0.5) c *= 1.0 - 0.12 * step(h, 3.0);
+    else if (abs(k - 6.0) < 0.5) {   // cargo: dock doors every 4.6 m over a bumper line
+      float fa = fwidth(along);
+      c *= 1.0 - 0.12 * step(h, 1.2);
+      c = mix(c, ${v3('#4E4D4A')}, bx(h, 1.3, 4.3, fh) * bx(fract(along / 4.6), 0.18, 0.82, fa / 4.6));
+    }
+    else if (abs(k - 18.2) < 0.25) {   // precast panels: joints, spandrel bands, storefronts at the curb, a clerestory under the roof
+      float th = (k - 18.0) * 100.0, fa = fwidth(along);
+      c *= 1.0 - 0.16 * bx(fract(along / 3.0), 0.0, 0.025, fa / 3.0) - 0.1 * bx(fract(h / 4.6), 0.0, 0.14, fh / 4.6);
+      g = bx(h, 0.5, 4.3, fh) * (1.0 - bx(fract(along / 6.0), 0.0, 0.06, fa / 6.0));
+      g = max(g, bx(h, th - 3.8, th - 1.2, fh) * (1.0 - bx(fract(along / 1.5), 0.0, 0.1, fa / 1.5)));
+      glass = ${v3('#33404A')};
+    }
   }
   if (abs(k - 9.0) < 0.5) {   // the canopies' diagrid: white cushions between dark steel
     float d1 = abs(fract((xz.x + xz.y) / 9.0) - 0.5), d2 = abs(fract((xz.x - xz.y) / 9.0) - 0.5), w = fwidth(xz.x) / 9.0 + 0.02;

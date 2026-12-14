@@ -160,16 +160,17 @@ def inside(x, z, m=0):
 
 
 # Kinds (src/airport/build.js reads the same numbers): 0 plain, 1 concourse, 2 Concourse E, 3 glass hall, 4 hangar, 5 parking deck,
-# 6 cargo / warehouse, 7 house, 8 the tower, 9 canopy roof, 10 the club hangar
+# 6 cargo / warehouse, 7 house, 8 the tower, 9 canopy roof, 10 the club hangar, 18 precast (the Domestic Terminal)
 HEIGHTS = {  # OSM id -> (kind, height above the pad); layout.md estimates (no height tags in OSM but the tower's)
     'w24445333': (1, 14), 'w24445165': (1, 14), 'w24445168': (1, 14), 'w24445167': (1, 14), 'w24445166': (1, 14),
     'w1375871784': (1, 14), 'w1375871788': (1, 14), 'w24445175': (2, 20), 'w169784353': (3, 20), 'w328278997': (3, 28),
-    'r10189710': (3, 25), 'w44488347': (3, 20), 'w44488346': (3, 20), 'w277644650': (4, 30),
+    'r10189710': (18, 25), 'w44488347': (18, 20), 'w44488346': (18, 20), 'w277644650': (4, 30),
 }
 HUBS = {  # concourse -> z range of the hub, 3 m over the arm with a clerestory (layout.md)
     'w24445333': (14770, 14850), 'w24445165': (14780, 14830), 'w24445168': (14790, 14840), 'w24445167': (14785, 14845),
     'w24445166': (14790, 14840),
 }
+VAULTS = {'w169784353': 5.0, 'w328278997': 6.0}   # cambered roofs (their rise, m): Concourse F and the International Terminal
 CANOPIES = {'w737702225': (16.5, 22.5), 'w737702226': (15.5, 21.5)}   # (bottom, top) above the pad: the two curb canopies
 SKIP = {'w264678569', 'w865161773', 'w279206949'}   # a duplicate of the Domestic Terminal, the underground mall, College Park station (below ground)
 
@@ -214,6 +215,11 @@ def building(b, H):
                 + [height_at(H, (ring[2 * i] + ring[2 * ((i + 1) % n)]) / 2, (ring[2 * i + 1] + ring[2 * ((i + 1) % n) + 1]) / 2) for i in range(n)])
     pad = ys[len(ys) // 2]
     out = {'k': kind, 'y0': r1(ys[0] - 0.4 if bottom == 0 else pad + bottom), 'y1': r1(pad + h), 'r': ring}
+    if oid in VAULTS:   # the smallest rectangle round it, for a roof arched across its short way
+        cx, cz, w, d, yaw = obox(ring)
+        ux, uz, vx, vz = math.sin(yaw), -math.cos(yaw), math.cos(yaw), math.sin(yaw)
+        out['vault'] = [r1(cx + su * ux * w / 2 + sv * vx * d / 2) if k == 0 else r1(cz + su * uz * w / 2 + sv * vz * d / 2)
+                        for su, sv in ((1, 1), (-1, 1), (-1, -1), (1, -1)) for k in (0, 1)] + [VAULTS[oid]]
     if oid in HUBS:
         z0, z1 = HUBS[oid]
         xs = [ring[2 * i] for i in range(n) if z0 <= ring[2 * i + 1] <= z1]

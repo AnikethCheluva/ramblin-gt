@@ -137,3 +137,12 @@ test('the ramp: a lead-in, stop bars and a nose box at every stand; holding sign
   for (const s of hold) assert.match(s[4], /^\d+[LR]?-\d+[LR]?$/);
   for (const s of D.signs) assert.ok(/^[A-Z0-9-]+$/.test(s[4]) && inside(s[0], s[1]), `plain text inside the airport: ${s[4]}`);
 });
+
+test('the building forms: the Domestic Terminal precast, cambered roofs on Concourse F and the International Terminal', () => {
+  const at = (x, z) => D.buildings.filter((b) => { let c = false; const r = b.r; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > z) !== (r[j + 1] > z) && x < r[i] + ((z - r[i + 1]) * (r[j] - r[i])) / (r[j + 1] - r[i + 1])) c = !c; return c; });
+  assert.ok(at(-4380, 14800).some((b) => b.k === 18), 'the Domestic Terminal');
+  const v = D.buildings.filter((b) => b.vault);
+  assert.equal(v.length, 2);
+  for (const b of v) assert.ok(b.vault.length === 9 && b.vault[8] >= 4 && b.vault[8] <= 7);
+  assert.ok(at(-1950, 14855).some((b) => b.vault), 'the International Terminal');
+});
