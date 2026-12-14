@@ -233,7 +233,7 @@ export async function build(ctx) {
   const blocked = (x, z) => tileAt(x, z, 'o') === 1;
 
   const decks = (ctx.ground && ctx.ground.decks) || [];
-  const levelIds = new Set(ctx.ground?.stats?.level || []);
+  const levelIds = new Set(ctx.ground?.stats?.level || []), levelStreets = streets.filter((q) => levelIds.has(q.id));
   // bounding box first (padded 1 cm): outside it inRing is false
   const dbb = new Map(decks.map((d) => {
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
@@ -241,7 +241,9 @@ export async function build(ctx) {
     return [d, [x0 - 0.01, z0 - 0.01, x1 + 0.01, z1 + 0.01]];
   }));
   const inDeckRing = (x, z, d) => { const b = dbb.get(d); return x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && inRing(x, z, d.ring); };
-  const deckAt = (x, z) => decks.find((d) => !d.plank && inDeckRing(x, z, d));
+  const deckCells = new Map();   // 32 m cells -> the decks (not planks) whose box reaches into them, in the order of decks
+  for (const d of decks) if (!d.plank) { const b = dbb.get(d); for (let i = Math.floor(b[0] / 32); i <= Math.floor(b[2] / 32); i++) for (let j = Math.floor(b[1] / 32); j <= Math.floor(b[3] / 32); j++) { const k = i * 4096 + j; (deckCells.get(k) || deckCells.set(k, []).get(k)).push(d); } }
+  const deckAt = (x, z) => deckCells.get(Math.floor(x / 32) * 4096 + Math.floor(z / 32))?.find((d) => inDeckRing(x, z, d));
   for (const r of planks) r.deck = decks.find((d) => d.plank && d.id === r.id);
   // The road's surface on way r: its own bridge, else the ground.
   const laid = new Map(every.map((r) => [r, r.ids.filter(hasLane)]));   // (surveyed: core/roadbeds.js; a chain is several ways)
@@ -388,7 +390,7 @@ export async function build(ctx) {
           // ground.js lays some streets level across (Williams St beside the trench): take the kerb from that street's
           // own surface and build no slab, which would sit over its painted lanes.
           // Nor on a street that runs on into one within 12 m: its last metres lie on the ground, and a slab would hang over them.
-          const joins = !levelIds.has(st.id) && streets.some((q) => levelIds.has(q.id) && streetNear(q, sx, sz)[0] < 12), lvl = joins || levelIds.has(st.id) || hasLane(st.id) || laid.get(r).length > 0;   // (round Civic Center the ground carries every street: a slab would lie across the lot's drive)
+          const joins = !levelIds.has(st.id) && levelStreets.some((q) => streetNear(q, sx, sz)[0] < 12), lvl = joins || levelIds.has(st.id) || hasLane(st.id) || laid.get(r).length > 0;   // (round Civic Center the ground carries every street: a slab would lie across the lot's drive)
           if (joins) T = Math.min(T, hitStreet);   // (a ramp comes in there too: stop at its edge)
           const ys = lvl ? ctx.ground.surfaceAt(sx, sz) : Math.max(H(sx, sz), H(ex, ez), H(sx + nx * (st.hw + 3), sz + nz * (st.hw + 3)) - 0.13);
           kmin = ys + 0.1;

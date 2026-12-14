@@ -306,6 +306,7 @@ export function roadStyle(r, H, nearSignal) {
   return { T: T_CONCRETE, F: (green ? F_LANES : 0) | (/^Skiles/.test(r.name || '') ? F_EDGE : 0), col: '#C8C2B4', lift: 0.04, layer: 1.1, hw };
 }
 
+const NONE = [];   // (an empty cell)
 // Grid cells as Map keys: cell (i, j), and the cell a point is in.
 const cellKey = (i, j) => i * 100000 + j, cellAt = (x, z, size) => cellKey(Math.floor(x / size), Math.floor(z / size));
 
@@ -2648,6 +2649,7 @@ export async function init(ctx) {
   const arcOf = (p, i) => lenOf(p.slice(0, i * 2 + 2));
   // Half-width factor s metres along a way of length L: the wider of two streets joined end to end narrows over up to 30 m.
   const widen = (w, hw, s, L) => { const T = Math.min(L / 2, Math.max(30, 20 * (w - hw))); return s < T ? 1 + ((w - hw) / hw) * (1 - s / T) : 1; };
+  let byId = null;   // taper()'s index of drawn
   const taperAt = (r, L, s) => { const st = styles.get(r); if (st.w0 > st.hw && s < L / 2) return widen(st.w0, st.hw, s, L); if (st.w1 > st.hw && s >= L / 2) return widen(st.w1, st.hw, L - s, L); return halfAt(ways.get(r), s) / st.hw; };
   // One leg's lanes in its direction of travel: l, r the travel lanes' edges right of the centreline, c the lane centres
   // from the left, codes their turn codes (the centre turn lane comes first where it has one).
@@ -3765,7 +3767,9 @@ export async function init(ctx) {
   const joins = RD.filter((r) => !r.tunnel && (RANK[r.kind] !== undefined || r.footway === 'crossing')).map((r) => ({ r, bb: bbox(r.pts) }))
     .filter(({ bb: b }) => decks.some((d) => b[0] < d.bb[2] + 10 && b[2] > d.bb[0] - 10 && b[1] < d.bb[3] + 10 && b[3] > d.bb[1] - 10));
   // onLid: a plaza lid, where every street ribbon (not the motorway under it) rides the deck whatever the terrain.
-  const through = (list) => (x, z, y, onLid = false, plank = false) => list.some(({ r, bb }) => {
+  // (each list in 32 m cells: those whose box reaches into the cell)
+  const through = (list) => { const cells = new Map(); for (const o of list) { const e = o.r.width / 2 + 0.3, b = o.bb; for (let i = Math.floor((b[0] - e) / 32); i <= Math.floor((b[2] + e) / 32); i++) for (let j = Math.floor((b[1] - e) / 32); j <= Math.floor((b[3] + e) / 32); j++) { const k = i * 4096 + j; (cells.get(k) || cells.set(k, []).get(k)).push(o); } }
+    return (x, z, y, onLid = false, plank = false) => (cells.get(Math.floor(x / 32) * 4096 + Math.floor(z / 32)) || NONE).some(({ r, bb }) => {
     const e = r.width / 2 + 0.3;
     if (x < bb[0] - e || x > bb[2] + e || z < bb[1] - e || z > bb[3] + e) return false;
     if (r.bridge && plank) return false;
@@ -3776,7 +3780,7 @@ export async function init(ctx) {
       if (Math.hypot(x - ax - dx * t, z - az - dz * t) < e) return true;
     }
     return false;
-  });
+  }); };
   if (due()) await ctx.rest();
   // East side: the walks, cycle tracks and stairs that reach a deck's edge at its height too (its streets meet their
   // bridges on slopes, and walks leave them anywhere along the way), and no parapet where there is no drop behind it.
@@ -3785,7 +3789,12 @@ export async function init(ctx) {
   // the streets that end on deck d's road: they come up to it, however low the bank is (Randolph St and Corley St at Highland Ave)
   const onto = (d) => through(d.fb || d.plank || !d.line ? [] : joins.filter(({ r: { kind, bridge, pts: p } }) => !bridge && RANK[kind] !== undefined && !NEVER_LIFT.has(kind)
     && [0, p.length - 2].some((i) => distToLine(p[i], p[i + 1], d.line) < 1.5)));
-  const inHouse = (x, z, y) => W.buildings.some((b) => b.top > y && Math.abs(b.cx - x) < 80 && Math.abs(b.cz - z) < 80 && inRing(x, z, b.ring));
+  const houses = new Map();   // the buildings by 80 m cell of their centre
+  for (const b of W.buildings) { const k = Math.floor(b.cx / 80) * 4096 + Math.floor(b.cz / 80); (houses.get(k) || houses.set(k, []).get(k)).push(b); }
+  const inHouse = (x, z, y) => {
+    for (let I = Math.floor(x / 80), i = I - 1; i <= I + 1; i++) for (let J = Math.floor(z / 80), j = J - 1; j <= J + 1; j++) for (const b of houses.get(i * 4096 + j) || NONE) if (b.top > y && Math.abs(b.cx - x) < 80 && Math.abs(b.cz - z) < 80 && inRing(x, z, b.ring)) return true;
+    return false;
+  };
   const cWalk = linCol('#C8C2B4'), cRail = linCol('#5C6266'), cAsph = linCol('#55565A'), RAIL_H = 1.07;
   for (const d of decks) {
     if (REG && !d.dt) continue;   // the first run's
@@ -4165,7 +4174,10 @@ export async function init(ctx) {
       paved[n] = quadHeights(yield* pavingSteps(groups, (x, z) => (inFiveM(x, z) ? H(x, z) : Math.min(H(x, z), h20(x, z))), box), box, 2, n === 'all' ? 65521 : 8191);
     },
     // How much wider or narrower than its own width way `id` is drawn s metres along it (length L).
-    taper(id, s, L) { const r = drawn.find((q) => q.id === id), st = r && styles.get(r); return st && st.vehicle ? taperAt(r, L, s) : 1; },
+    taper(id, s, L) {   // (drawn is final once init is done: index it by id at the first call, the first of each id as find() had it)
+      if (!byId) { byId = new Map(); for (const q of drawn) if (!byId.has(q.id)) byId.set(q.id, q); }
+      const r = byId.get(id), st = r && styles.get(r); return st && st.vehicle ? taperAt(r, L, s) : 1;
+    },
     // Metres right of way id's line, s metres along it, where its cross-section has u: what is painted there (the halves of a divided street open out).
     across(id, s, u) { const w = wayOf.get(id); return w ? across(w, s, u) : u; },
     // Height of OSM way `id`'s ribbon at (x, z): the deck it rides (its own bridge, a motorway's approaches to its
