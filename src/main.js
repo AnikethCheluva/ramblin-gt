@@ -159,7 +159,7 @@ async function main() {
     lost = true;
     const before = tab.get('lost') || 0, soon = Date.now() - before < 300000, ctx = window.rb.ctx;
     if (soon || IS_TOUCH) try { localStorage.setItem('ramblin:quality', '"low"'); } catch {}   // main() reads it on the way back
-    if (IS_TOUCH) save.set('died', 1);   // and every visit after, as when the page died
+    if (IS_TOUCH && !document.hidden) save.set('died', 1);   // and every visit after, as when the page died (not a loss in the background)
     tab.set('lost', Date.now());
     if (window.rb.ready && ctx.state !== 'title') { const { x, y, z } = (ctx.inside && ctx.interiors.door(ctx.inside.key)) || ctx.avatar.pos; tab.set('back', { t: Date.now(), x, y, z, yaw: ctx.avatar.yaw }); }
     const box = document.createElement('div');
@@ -250,7 +250,7 @@ async function main() {
     // A row of Settings > Graphics, see ROWS in core/quality.js: setQuality('trees', 'simple'), 'auto' follows the preset.
     setQuality(row, value) {
       hand[row] = value;
-      if (row === 'quality') { less = null; if (value !== 'auto') save.set('died', null); }   // a preset picked by hand ends `died`
+      if (row === 'quality') { less = null; save.set('died', null); }   // a preset (or Auto) picked by hand ends `died`
       if (!forced) save.set('graphics', hand);
       auto.rungs = ladder(P, rows(), first); auto.rest();
       applyQuality();
@@ -605,7 +605,7 @@ async function main() {
   const startPlay = back || params.has('play') || params.has('cam') || !ctx.cameraDrivers.title;
   ctx.avatar.pos.y = collide.groundAt(ctx.avatar.pos.x, ctx.avatar.pos.z, spawn.y);   // (the door of a room lies under its building's roof)
   if (params.has('cam')) { const v = params.get('cam').split(',').map(Number); window.rb.cam(...v); }
-  if (begin && (died || tab.get('lost'))) { const off = ctx.on('state', ({ to }) => { if (to === 'play') { off(); ctx.ui.toast('Graphics set to Low. You can change this in Settings.', 7000); } }); }
+  if (begin && (save.get('died', null) || tab.get('lost'))) { const off = ctx.on('state', ({ to }) => { if (to === 'play') { off(); ctx.ui.toast('Graphics set to Low. You can change this in Settings.', 7000); } }); }
   ctx.setState(startPlay ? 'play' : 'title');
   if (params.get('mode')) ctx.avatar.setMode(params.get('mode'));
   boot.set(0.97, 'Slow on first visit only');
