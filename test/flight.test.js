@@ -1,20 +1,20 @@
 // The flying club's aircraft fly their POH numbers (club.md) at maximum weight, sea level, standard day.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fit, step, state, lift, takeoff, landing, TYPES, H0, KT, FT, FPM, G } from '../src/planes/flight.js';
+import { fit, step, state, lift, drag, thrust, takeoff, landing, sigma, TYPES, H0, KT, FT, FPM, G } from '../src/planes/flight.js';
 
 // club.md, as published (top speed with fairings where the POH says so; the model flies without them)
 const POH = {
-  '172S': { vmax: 126, roc: 730, vs: [53, 48], to: 960, ldg: 575, ceil: 14000, vy: 74 },
-  '172P': { vmax: 124, roc: 680, vs: [53, 48], to: 960, ldg: 575, ceil: 17000, vy: 76 },
-  '182T': { vmax: 150, roc: 924, vs: [54, 49], to: 795, ldg: 590, ceil: 18100, vy: 80 },
+  '172S': { vmax: 126, roc: 730, vs: [53, 48], to: 960, ldg: 575, ceil: 14000, vy: 74, cr: [75, 8500, 124], bg: 68 },
+  '172P': { vmax: 124, roc: 680, vs: [53, 48], to: 960, ldg: 575, ceil: 17000, vy: 76, cr: [75, 8500, 122], bg: 68 },
+  '182T': { vmax: 150, roc: 924, vs: [54, 49], to: 795, ldg: 590, ceil: 18100, vy: 80, cr: [80, 7000, 145], bg: 76 },
 };
 const near = (got, want, tol, what) => assert.ok(Math.abs(got - want) <= tol * want, `${what}: ${got.toFixed(1)} vs ${want} (${(tol * 100).toFixed(0)}%)`);
 const dt = 1 / 60;
 
 // Fly with a small autopilot: hold altitude (top speed) or hold an airspeed (climb), full throttle. -> { V, vy } averaged
-function fly(P, { y = -H0, V, hold, secs = 120 }) {
-  const s = state({ y, vz: -V, ground: false, pitch: 0.03 }), inp = { pitch: 0, roll: 0, thr: 1, flaps: 0, brake: 0 }, y0 = y;
+function fly(P, { y = -H0, V, hold, secs = 120, thr = 1 }) {
+  const s = state({ y, vz: -V, ground: false, pitch: 0.03 }), inp = { pitch: 0, roll: 0, thr, flaps: 0, brake: 0 }, y0 = y;
   let n = 0, sv = 0, svy = 0;
   for (let t = 0; t < secs; t += dt) {
     const v = Math.hypot(s.vx, s.vy, s.vz);
@@ -38,6 +38,19 @@ for (const type of Object.keys(TYPES)) {
   test(`${type}: top speed within 5%, climb within 15%`, () => {
     near(fly(P, { V: 60, hold: 'alt', secs: 300 }).V / KT, R.vmax, 0.05, 'top speed kt');
     near(fly(P, { V: R.vy * KT, hold: 'speed', secs: 60 }).vy / FPM, R.roc, 0.15, 'climb fpm');
+  });
+  test(`${type}: cruise within 5% (at its power, or full throttle if that is less), best glide speed and ratio`, () => {
+    const [pct, ft, kt] = R.cr, y = ft * FT - H0, thr = Math.min(1, pct / 100 / ((sigma(y) - P.c) / (1 - P.c)));
+    near(fly(P, { y, V: kt * KT, hold: 'alt', secs: 300, thr }).V / KT, kt, 0.05, 'cruise KTAS');
+    let best = 0, at = 0;   // power off, the propeller idling: lift over drag along the polar
+    for (let V = 25; V < 60; V += 0.05) {
+      const qS = 0.5 * 1.225 * V * V * P.S, cl = (P.m * G) / qS, ld = (cl * qS) / (qS * drag(P, cl, 0) - thrust(P, V, 1, 0));
+      if (cl < lift(P, P.alS, 0) && ld > best) { best = ld; at = V / KT; }
+    }
+    assert.ok(Math.abs(at - R.bg) <= 3 && best > 8.5 && best < 10.5, `best glide ${best.toFixed(1)} at ${at.toFixed(1)} kt vs ${R.bg}`);
+  });
+  test(`${type}: the static thrust cap binds and stays below a third of the weight`, () => {
+    assert.ok(thrust(P, 1, 1) === P.Tcap && P.Tcap < P.W / 3, `static ${thrust(P, 1, 1).toFixed(0)} N, cap ${P.Tcap.toFixed(0)} N, W ${P.W.toFixed(0)} N`);
   });
   test(`${type}: take-off and landing ground rolls within 20%`, () => {
     near(takeoff(P) / FT, R.to, 0.2, 'take-off roll ft');

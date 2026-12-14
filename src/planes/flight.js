@@ -2,8 +2,10 @@
 // club.md. Point mass with an attitude: the pilot sets the angle of attack (elevator) and the bank (ailerons); lift, drag,
 // thrust, gravity and the wheels do the rest. Turns are coordinated (the nose follows the flight path).
 //   Lift   CL = CL0 + a * alpha (+ flaps), up to CL max (from the stall speeds), then it falls away.
-//   Drag   CD = CD0 + flaps * dCD0 + k * CL^2, CD0 fitted to the top speed.
-//   Thrust min(static cap, eta(V) * P / V) * throttle, eta(V) = etaT * (1 - exp(-V / Vc)) fitted to top speed and climb;
+//   Drag   CD = CD0 + flaps * dCD0 + k * CL^2, CD0 fitted to the POH cruise (a fixed-pitch propeller cannot turn full
+//          power at top speed, so the top speed only checks it); the idling propeller adds (1 - throttle) * dCDp, fitted to
+//          the best glide speed.
+//   Thrust min(static cap, eta(V) * P / V) * throttle, eta(V) = etaT * (1 - exp(-V / Vc)) fitted to cruise and climb;
 //          power falls with density as (sigma - c) / (1 - c), c fitted to the service ceiling; the cap to the take-off roll.
 //   Wheels rolling friction 0.02, brakes fitted to the landing roll, nose-wheel steering.
 // Units SI; speeds in m/s, angles in radians, y in game metres (sea level is y = -H0).
@@ -11,12 +13,13 @@ export const G = 9.81, H0 = 284.1, KT = 0.514444, FT = 0.3048, FPM = 0.00508;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 
-// club.md: POH at maximum weight, standard day. vmax without wheel fairings (the club's aircraft have none). vc: the speed
-// scale of the propeller's efficiency (lower for the 182T's constant-speed propeller, which pulls harder when slow).
+// club.md: POH at maximum weight, standard day. cr: cruise [% power, ft, KTAS] (172P: the 172Q's, its proxy); bg: best
+// glide KIAS (182T: its POH, 76). vc: the speed scale of the propeller's efficiency (lower for the 182T's constant-speed
+// propeller, which holds its static thrust further into the roll).
 export const TYPES = {
-  '172S': { m: 1157, hp: 180, S: 16.2, b: 11.0, base: 1.65, vs: [53, 48], vmax: 124, vy: 74, roc: 730, ceil: 14000, to: 960, ldg: 575, vr: 55, flap: 30 },
-  '172P': { m: 1157, hp: 180, S: 16.2, b: 10.97, base: 1.65, vs: [53, 48], vmax: 124, vy: 76, roc: 680, ceil: 17000, to: 960, ldg: 575, vr: 55, flap: 30 },
-  '182T': { m: 1406, hp: 230, S: 16.2, b: 10.97, base: 1.69, vs: [54, 49], vmax: 147, vy: 80, roc: 924, ceil: 18100, to: 795, ldg: 590, vr: 52, flap: 38, vc: 28 },
+  '172S': { m: 1157, hp: 180, S: 16.2, b: 11.0, base: 1.65, vs: [53, 48], cr: [75, 8500, 124], bg: 68, vy: 74, roc: 730, ceil: 14000, to: 960, ldg: 575, vr: 55, flap: 30 },
+  '172P': { m: 1157, hp: 180, S: 16.2, b: 10.97, base: 1.65, vs: [53, 48], cr: [75, 8500, 122], bg: 68, vy: 76, roc: 680, ceil: 17000, to: 960, ldg: 575, vr: 55, flap: 30 },
+  '182T': { m: 1406, hp: 230, S: 16.2, b: 10.97, base: 1.69, vs: [54, 49], cr: [80, 7000, 145], bg: 76, vy: 80, roc: 924, ceil: 18100, to: 795, ldg: 590, vr: 52, flap: 38, vc: 20 },
 };
 
 export function sigma(y) {   // ISA density ratio at game height y
@@ -31,9 +34,9 @@ export function lift(P, al, f) {
   return al <= as ? cl : Math.max(0.65 * top, top - 2.5 * (al - as));
 }
 export const drag = (P, cl, f) => P.CD0 + f * P.dCD + P.k * cl * cl;
-export function thrust(P, V, sg) {
+export function thrust(P, V, sg, thr = 1) {   // less the idling propeller's drag
   const pw = P.P0 * Math.max(0, (sg - P.c) / (1 - P.c));
-  return Math.min(P.Tcap * sg, (P.etaT * (1 - Math.exp(-Math.max(V, 0.5) / P.Vc)) * pw) / Math.max(V, 0.5));
+  return thr * Math.min(P.Tcap * sg, (P.etaT * (1 - Math.exp(-Math.max(V, 0.5) / P.Vc)) * pw) / Math.max(V, 0.5)) - (1 - thr) * 0.5 * RHO * sg * V * V * P.S * P.dCDp;
 }
 
 // The numbers of one type, fitted once.
@@ -41,26 +44,30 @@ const fits = new Map();
 export function fit(type) {
   if (fits.has(type)) return fits.get(type);
   const T = TYPES[type], W = T.m * G, AR = (T.b * T.b) / T.S;
-  const P = { type, T, m: T.m, W, S: T.S, base: T.base, a: (2 * Math.PI * AR) / (AR + 2), k: 1 / (Math.PI * E * AR), P0: T.hp * 745.7, c: 0.12, Vc: T.vc || 40, Tcap: 1e9, mub: 0.4 };
+  const P = { type, T, m: T.m, W, S: T.S, base: T.base, a: (2 * Math.PI * AR) / (AR + 2), k: 1 / (Math.PI * E * AR), P0: T.hp * 745.7, c: 0.12, Vc: T.vc || 40, Tcap: 1e9, mub: 0.4, dCDp: 0 };
   const q = (V) => 0.5 * RHO * V * V;
   P.CLmax0 = W / (q(T.vs[0] * KT) * T.S);
   P.dCL = W / (q(T.vs[1] * KT) * T.S) - P.CLmax0;
   P.alS = (P.CLmax0 - CL0) / P.a;
   P.dCD = 0.045 * (T.flap / 30);
-  // top speed and the climb at Vy, both at full power: two linear equations in etaT and CD0
-  const row = (V, extra) => {
-    const cl = W / (q(V) * T.S), qs = q(V) * T.S * V;
-    return [(1 - Math.exp(-V / P.Vc)) * P.P0, qs, qs * P.k * cl * cl + extra];   // A etaT - B CD0 = C
+  // the cruise and the climb at Vy (full power, sea level): two linear equations in etaT and CD0
+  const row = (V, extra, sg = 1, pw = 1) => {
+    const cl = W / (sg * q(V) * T.S), qs = sg * q(V) * T.S * V;
+    return [(1 - Math.exp(-V / P.Vc)) * P.P0 * pw, qs, qs * P.k * cl * cl + extra];   // A etaT - B CD0 = C
   };
-  const [A1, B1, C1] = row(T.vmax * KT, 0), [A2, B2, C2] = row(T.vy * KT, W * T.roc * FPM);
+  const [A1, B1, C1] = row(T.cr[2] * KT, 0, sigma(T.cr[1] * FT - H0), T.cr[0] / 100), [A2, B2, C2] = row(T.vy * KT, W * T.roc * FPM);
   P.etaT = (C1 * B2 - C2 * B1) / (A1 * B2 - A2 * B1);
   P.CD0 = (A1 * P.etaT - C1) / B1;
   // power lapse: the best climb at the ceiling is 100 ft/min
   const best = (y) => { let r = -1e9; const sg = sigma(y); for (let V = 20; V < 80; V += 0.5) { const cl = W / (0.5 * RHO * sg * V * V * T.S); if (cl > P.CLmax0) continue; r = Math.max(r, (thrust(P, V, sg) * V - 0.5 * RHO * sg * V * V * T.S * drag(P, cl, 0) * V) / W); } return r; };
   let lo = -0.6, hi = 0.6;
   for (let i = 0; i < 40; i++) { P.c = (lo + hi) / 2; if (best(T.ceil * FT - H0) > 100 * FPM) lo = P.c; else hi = P.c; }
-  // the static cap: the take-off ground roll; the brakes: the landing roll
-  lo = 500; hi = 20000;
+  // the idling propeller: the best glide (the most lift for the drag, power off) at its speed
+  const glide = (V) => { const cl = W / (q(V) * T.S); return cl / (drag(P, cl, 0) + P.dCDp); };
+  lo = 0; hi = 0.1;
+  for (let i = 0; i < 40; i++) { P.dCDp = (lo + hi) / 2; if (glide(T.bg * KT * 1.02) > glide(T.bg * KT * 0.98)) lo = P.dCDp; else hi = P.dCDp; }
+  // the static cap: the take-off ground roll (it must bind: below the weight); the brakes: the landing roll
+  lo = 500; hi = W;
   for (let i = 0; i < 40; i++) { P.Tcap = (lo + hi) / 2; if (takeoff(P) > T.to * FT) lo = P.Tcap; else hi = P.Tcap; }
   lo = 0; hi = 1.5;
   for (let i = 0; i < 40; i++) { P.mub = (lo + hi) / 2; if (landing(P) > T.ldg * FT) lo = P.mub; else hi = P.mub; }
@@ -88,7 +95,7 @@ export function step(s, P, inp, dt, gy) {
   s.alpha = al;
   s.stall = !s.ground && al > P.alS;
   const cl = lift(P, al, s.flaps), cd = drag(P, cl, s.flaps), qS = 0.5 * rho * V * V * P.S;
-  const Th = thrust(P, V, sg) * s.thr;
+  const Th = thrust(P, V, sg, s.thr);
   let ax = (Th * f[0]) / P.m, ay = (Th * f[1]) / P.m - G, az = (Th * f[2]) / P.m;
   if (V > 0.3) {
     const ix = s.vx / V, iy = s.vy / V, iz = s.vz / V, ud = u[0] * ix + u[1] * iy + u[2] * iz;
