@@ -116,7 +116,8 @@ const tab = {
   set(k, v) { try { if (v == null) sessionStorage.removeItem('ramblin:' + k); else sessionStorage.setItem('ramblin:' + k, JSON.stringify(v)); } catch {} },
 };
 // A phone that runs out of memory throws the page away without a word and loads it again. `run` is only there while the page
-// is being looked at, so a run that begins with it follows one that died: this one takes the smallest preset.
+// is being looked at, so a run that begins with it follows one that died: this one and every later one take the smallest
+// preset, until the player picks one by hand (save key `died`, core/quality.js saved()).
 const died = IS_TOUCH && !!tab.get('run');
 const running = () => tab.set('run', document.hidden ? null : 1);
 addEventListener('visibilitychange', running);
@@ -132,7 +133,7 @@ async function main() {
     get(k, d) { try { const v = localStorage.getItem('ramblin:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
     set(k, v) { try { localStorage.setItem('ramblin:' + k, JSON.stringify(v)); } catch {} },
   };
-  if (died) save.set('quality', 'low');
+  if (died) save.set('died', 1);
   const { hand, begin } = saved(save), forced = params.get('q');   // ?q= is for this page only
   // How much this page must save, for as long as it lives: 0 a computer, 1 a phone, 2 a phone that begins on Low (it died before,
   // Low was chosen, or there is little memory).
@@ -158,6 +159,7 @@ async function main() {
     lost = true;
     const before = tab.get('lost') || 0, soon = Date.now() - before < 300000, ctx = window.rb.ctx;
     if (soon || IS_TOUCH) try { localStorage.setItem('ramblin:quality', '"low"'); } catch {}   // main() reads it on the way back
+    if (IS_TOUCH && !document.hidden) save.set('died', 1);   // and every visit after, as when the page died (not a loss in the background)
     tab.set('lost', Date.now());
     if (window.rb.ready && ctx.state !== 'title') { const { x, y, z } = (ctx.inside && ctx.interiors.door(ctx.inside.key)) || ctx.avatar.pos; tab.set('back', { t: Date.now(), x, y, z, yaw: ctx.avatar.yaw }); }
     const box = document.createElement('div');
@@ -198,7 +200,7 @@ async function main() {
   const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 15000);
   camera.layers.enable(0);
   U.uGrain.value = lean > 1 ? 1 : 0;
-  const shadow = createShadow(renderer, scene, world.terrain.heightAt, lean > 0);
+  const shadow = createShadow(renderer, scene, world.terrain.heightAt, true);   // 16-bit depth: 5 cm steps along the light, half the memory
   const input = createInput(canvas);
   const audio = createAudio();
   const ui = createUI($('ui'));
@@ -248,7 +250,7 @@ async function main() {
     // A row of Settings > Graphics, see ROWS in core/quality.js: setQuality('trees', 'simple'), 'auto' follows the preset.
     setQuality(row, value) {
       hand[row] = value;
-      if (row === 'quality') less = null;
+      if (row === 'quality') { less = null; save.set('died', null); }   // a preset (or Auto) picked by hand ends `died`
       if (!forced) save.set('graphics', hand);
       auto.rungs = ladder(P, rows(), first); auto.rest();
       applyQuality();
@@ -262,8 +264,8 @@ async function main() {
     console.error(msg);
   }
   ctx.report = report;
-  // Phones: what is far off leaves the graphics card (core/shelf.js, loaded with the boot only there).
-  if (lean) { const { createShelf, createPut } = await import('./core/shelf.js'); ctx.shelf = shadow.shelf = createShelf(renderer, createPut(renderer, camera, THREE), report); }
+  // What is far off leaves the graphics card (core/shelf.js).
+  { const { createShelf, createPut } = await import('./core/shelf.js'); ctx.shelf = shadow.shelf = createShelf(renderer, createPut(renderer, camera, THREE), report); }
 
   // --------------------------------------------------------------- avatar (player.js owns walking and the rig)
   const was = tab.get('back'), back = was && Date.now() - was.t < 600000 ? was : null;   // after a lost graphics card
@@ -374,6 +376,8 @@ async function main() {
       landmarksWarm = warm(groups.flatMap(worn), camera).catch((e) => report('warm', e));   // while the next modules build
       continue;
     }
+    const shelf = ctx.shelf;
+    if (!lean && name === 'signals') ctx.shelf = undefined;   // computers: the signals in a few big blocks, always on the card (fewer calls)
     try {
       const mod = await pre.get(name);
       const n0 = scene.children.length;
@@ -381,6 +385,7 @@ async function main() {
       if (inst && inst.update) updaters.push({ name, fn: inst.update });
       for (const o of scene.children.slice(n0)) renderer.compile(o, camera, scene);   // the browser compiles while the next modules build
     } catch (e) { report(`module ${name}`, e); }
+    ctx.shelf = shelf;
     await breathe();
   }
 
@@ -389,17 +394,28 @@ async function main() {
   // Landmarks and props that would cover only a few pixels (radius under 0.25% of their distance) leave the main pass
   // and come back at 0.3%, so nothing flickers at the limit. Only layer 0 changes: `visible` belongs to the modules and
   // shadows are cast on layer 1. userData.size (m): for small things spread wide in one mesh, the size of one of them.
+  // Without it a mesh of under 1,000 triangles counts as a disc of its surface where that is smaller than its sphere
+  // (userData.fill, a share of the radius): a few thin or flat things far apart.
   let small = [], cells = null;   // cells: the wide meshes, cut into squares (after the first frame)
-  const ball = new THREE.Sphere(), LAND = new THREE.Box3();
+  const ball = new THREE.Sphere(), LAND = new THREE.Box3(), va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3();
   scene.traverse((o) => {
     if (!o.isMesh || o.isInstancedMesh || !o.frustumCulled || !(o.layers.mask & 1)) return;
-    if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+    const g = o.geometry, p = g.attributes.position, ix = g.index, n = ix ? ix.count : p?.count;
+    if (!g.boundingSphere) g.computeBoundingSphere();
     small.push(o);
+    if (o.userData.size || n > 3000 || !p?.array?.length || !g.boundingSphere.radius) return;
+    let area = 0;
+    for (let i = 0; i + 2 < n; i += 3) {
+      va.fromBufferAttribute(p, ix ? ix.getX(i) : i); vb.fromBufferAttribute(p, ix ? ix.getX(i + 1) : i + 1); vc.fromBufferAttribute(p, ix ? ix.getX(i + 2) : i + 2);
+      area += vb.sub(va).cross(vc.sub(va)).length() / 2;
+    }
+    const fill = Math.sqrt(area / Math.PI) / g.boundingSphere.radius;
+    if (fill > 0 && fill < 1) o.userData.fill = fill;
   });
   ctx.least = 0.0025;   // (regions.js raises it on the east side)
   function skipSmall() {
     let todo = 8;   // boxes a frame
-    for (let i = 0; i < small.length; i++) {
+    for (let i = ctx.frame % 3; i < small.length; i += 3) {   // a third of them each frame
       const o = small[i];
       if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();   // a module put another geometry in (trees, when downtown is there)
       if (ctx.lowEye) {   // in a street of the east side (regions.js): what stays low behind the houses and trees
@@ -410,7 +426,7 @@ async function main() {
         if (b && b !== LAND && b.max.y - camera.position.y < lowLimit(b.distanceToPoint(camera.position))) { o.layers.disable(0); continue; }
       }
       ball.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
-      const k = (o.userData.size || ball.radius) / ball.center.distanceTo(camera.position);
+      const k = (o.userData.size || ball.radius * (o.userData.fill || 1)) / ball.center.distanceTo(camera.position);
       if (k < ctx.least) o.layers.disable(0); else if (k > ctx.least * 1.2) o.layers.enable(0);
     }
   }
@@ -501,13 +517,15 @@ async function main() {
     if (camera.near !== near && camera.near <= 1.2) { camera.near = near; camera.updateProjectionMatrix(); }
     camera.updateMatrixWorld();
     sky.position.copy(camera.position);
-    scene.updateMatrixWorld();
     // The look (sky colours, sun) only changes with the hour: recompute it when the hour has moved enough, else keep
     // the uniforms unchanged so three skips re-uploading them. Jumps (rb.hour, multiplayer sync, the 24 h wrap) recompute at once.
     if (Math.abs(c.hour - lookHour) > 0.002) { updateLook(c.hour, camera, ctx.time); lookHour = c.hour; }
     else { U.uCamPos.value.copy(camera.position); U.uTime.value = ctx.time; }
     if (ctx.state === 'play' || ctx.state === 'pause') focus.copy(ctx.avatar.pos);
     else { camera.getWorldDirection(fwd); focus.copy(camera.position).addScaledVector(fwd, 120); focus.y = t.heightAt(focus.x, focus.z); }
+    // Nothing shows behind the full map; under the pause menu one frame in four will do, unless others play along.
+    if (ctx.ui.covered || (ctx.state === 'pause' && ctx.frame % 4 && !ctx.games?.live && !ctx.multiplayer?.players.length)) { input.endFrame(); return; }
+    scene.updateMatrixWorld();
     if (!dead.has('shadow')) { try { shadow.update(focus, camera); } catch (e) { fault('shadow', e); } }
     skipSmall();
     cells?.look(camera, ctx.quality.trees === 'simple' ? 350 : Infinity, ctx.lowEye);
@@ -515,11 +533,14 @@ async function main() {
     input.endFrame();
   }
 
-  let last = performance.now();
+  let last = performance.now(), due = 0;
   function loop(now) {
     if (lost) return;
     requestAnimationFrame(loop);
     const ms = now - last;
+    // A 90 or 120 Hz phone draws at most 60 frames a second (two rAFs in three, one in two), less work and heat. due: when the
+    // next frame is; it moves on by a 60th of a second from the last, or from now after a long frame.
+    if (IS_TOUCH) { if (now < due - 2) return; due = Math.max(due, now - 17) + 1000 / 60; }
     last = now;
     // Auto (core/quality.js). Before the frame: a canvas that changes its size is blank until something is drawn into it.
     if (ctx.quality.auto && ctx.state === 'play' && !params.has('snap')) {
@@ -584,7 +605,7 @@ async function main() {
   const startPlay = back || params.has('play') || params.has('cam') || !ctx.cameraDrivers.title;
   ctx.avatar.pos.y = collide.groundAt(ctx.avatar.pos.x, ctx.avatar.pos.z, spawn.y);   // (the door of a room lies under its building's roof)
   if (params.has('cam')) { const v = params.get('cam').split(',').map(Number); window.rb.cam(...v); }
-  if (begin && (died || tab.get('lost'))) { const off = ctx.on('state', ({ to }) => { if (to === 'play') { off(); ctx.ui.toast('Graphics set to Low. You can change this in Settings.', 7000); } }); }
+  if (begin && (save.get('died', null) || tab.get('lost'))) { const off = ctx.on('state', ({ to }) => { if (to === 'play') { off(); ctx.ui.toast('Graphics set to Low. You can change this in Settings.', 7000); } }); }
   ctx.setState(startPlay ? 'play' : 'title');
   if (params.get('mode')) ctx.avatar.setMode(params.get('mode'));
   boot.set(0.97, 'Slow on first visit only');
@@ -603,14 +624,21 @@ async function main() {
   // Far streets are then the paint on the ground (trees `Simple`), but for those on bridges, where there is none.
   for (const o of [...(ctx.ground?.blocks || []).map((b) => b.m), ...(ctx.layers.get('signals')?.children || [])]) o.userData.thin = true;
   const bridges = ctx.ground?.decks.map((d) => [d.ring.filter((_, i) => i % 2 === 0), d.ring.filter((_, i) => i % 2)].flatMap((v) => [Math.min(...v), Math.max(...v)])) || [];
-  const squares = createCells(gl), wide = squares.cut([ctx.layers.get('signals'), ctx.layers.get('buildings'), ...(ctx.layers.get('ground')?.children || []).filter((o) => !/:tile:/.test(o.name))].filter(Boolean), (b, o) => o.parent !== ctx.layers.get('signals') && bridges.some((d) => d[0] < b[3] && d[1] > b[0] && d[2] < b[5] && d[3] > b[2]));   // (a tile changes its geometry with the distance)
+  // Landmarks too, but those with an update of their own: it may change their meshes (skyline_downtown its draw range).
+  const lmCut = [...ctx.landmarks.values()].filter((L) => L.group && !L.update).map((L) => L.group);
+  const squares = createCells(gl), wide = squares.cut([...lmCut, ctx.layers.get('signals'), ctx.layers.get('buildings'), ...(ctx.layers.get('ground')?.children || []).filter((o) => !/:tile:/.test(o.name))].filter(Boolean), (b, o) => o.parent !== ctx.layers.get('signals') && bridges.some((d) => d[0] < b[3] && d[1] > b[0] && d[2] < b[5] && d[3] > b[2]));   // (a tile changes its geometry with the distance)
   small = small.filter((o) => !wide.has(o));
+  for (const o of wide) o.geometry.index.needsUpdate = true;   // sorted by square: landmarks were drawn once before (warm), with the old order
   if (ctx.shelf) freeArrays([...still, ...['buildings', 'props', 'team_vehicles', 'patrol_cars'].map((k) => ctx.layers.get(k)), ...(ctx.ground?.blocks || []).map((b) => b.m), ...(ctx.ground?.far || []).flat().filter((o) => !/:tile:/.test(o.name))].filter(Boolean), ctx.shelf);
   // One frame of the game that draws nothing, so that everything stands where it belongs; then all there is, whatever
   // the view, goes to the graphics card a little at a time (warm.js) before the player looks round.
   const eyes = [camera, shadow.camera], masks = eyes.map((c) => c.layers.mask);
   for (const c of eyes) c.layers.mask = 0;
   frame(1 / 60);
+  // World matrices: the layers and landmarks that stood still until the first picture keep their matrix from then on, so
+  // scene.updateMatrixWorld() no longer recomputes everything under them each frame. (Nothing moves one of these roots;
+  // what moves is a child of it, or a root of its own.)
+  const roots = [...ctx.layers.values(), ...[...ctx.landmarks.values()].map((L) => L.group)].filter((o) => o?.parent === scene), stood = roots.map((o) => o.matrix.clone());
   eyes.forEach((c, i) => { c.layers.mask = masks[i]; });
   await warm(worn(scene), camera, null, (k) => boot.set(0.97 + 0.02 * k)).catch((e) => report('warm', e));
   if (shadow.target) await warm(shadow.worn(), shadow.camera, shadow.target).catch((e) => report('warm shadows', e));
@@ -621,6 +649,8 @@ async function main() {
   applyQuality();   // now without what the player has switched off
   shadow.redraw();
   frame(1 / 60);
+  scene.updateMatrix(); scene.matrixAutoUpdate = false;
+  roots.forEach((o, i) => { if (o.matrix.equals(stood[i])) o.matrixAutoUpdate = false; });
   boot.set(1, 'Hive ready');
   clearTimeout(slow);
   boot.done();

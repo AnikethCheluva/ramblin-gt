@@ -439,7 +439,7 @@ export async function loadData(base, onProgress) {
 // first. Its file name carries its content's hash (src/regions/<name>.data.js), so a new deploy never meets an old one.
 // strip: the ground beyond the first one's east edge (widen).
 // decksOf: src/regions/decks.js. The region's world stands on its decks (terrain: their tops, decks.low: what is under them).
-export async function loadRegion(url, terrain, decksOf, rest = async () => {}) {
+export async function loadRegion(url, terrain, decksOf, rest = async () => {}, due = () => false) {
   const b = await gunzip(await fetchBytes(url, () => {}));
   await rest();
   const w = unpackWorld(b);
@@ -454,7 +454,7 @@ export async function loadRegion(url, terrain, decksOf, rest = async () => {}) {
   }
   const decks = w.decks && await decksOf({ ...w.decks, rings: w.decks.rings.map(m) }, terrain);   // (decksOf may take its time)
   await rest();
-  return { ...decode(w, decks ? decks.upper : terrain), decks };
+  return { ...await decode(w, decks ? decks.upper : terrain, due, rest), decks };
 }
 
 // Facade types of downtown's ordinary buildings (tools/bake.py `ft`): the archetype of buildings.js, its window [bay m, width,
@@ -466,9 +466,10 @@ const FT = {
   w: ['house'], v: ['house'], b: ['house'], r: ['house'], n: ['house'], m: ['house'], t: ['house'],   // the east side's houses: HOUSES in buildings.js
 };
 
-// The packed world in metres: the shapes AGENTS.md "World data" lists.
-function decode(w, terrain) {
-  const buildings = w.buildings.map((b) => {
+// The packed world in metres: the shapes AGENTS.md "World data" lists. A region's in pieces: rest() when due().
+async function decode(w, terrain, due = () => false, rest) {
+  const map = async (a, f) => { const o = new Array(a.length); for (let i = 0; i < a.length; i++) { if (due()) await rest(); o[i] = f(a[i]); } return o; };
+  const buildings = await map(w.buildings, (b) => {
     const ring = m(b.r);
     const { cx, cz, area } = centroidArea(ring);
     const st = terrain.ringStats(ring);
@@ -490,9 +491,9 @@ function decode(w, terrain) {
     if (w.region) { b.arch ||= o.arch; b.win ||= o.win; b.cw ??= o.cw; }
     b.pad = o.pad; b.y0 = Math.min(b.y0, o.y0); b.top = b.pad + b.h; b.bottom = b.pad + b.mh;
   }
-  const roads = w.roads.map((r) => {
+  const roads = (await map(w.roads, (r) => {
     const f = ROAD_FIX[r.id] || {}, bl = f.bl ?? (r.bl || 0), pk = r.pk || 0, cy = r.cy || 0;
-    return {
+    return besideCuts({
       id: r.id, kind: r.k, name: r.n || '', width: f.w ?? r.w * 0.1, pts: m(r.p), surface: r.s || '', bridge: !!(f.br ?? r.br),
       tunnel: !!r.tn, low: !!r.lo, closed: !!r.cl, layer: r.ly || 0, lanes: f.ln ?? (r.ln || 0), oneway: !!r.ow, footway: r.fw || '',
       // An odd count with no split tagged and no centre turn lane: the extra lane runs forward.
@@ -506,8 +507,8 @@ function decode(w, terrain) {
       // Side bits (1 left, 2 right): kerbed bike track, buffered bike lane, sharrows, diagonal parking; bus-only lanes (bit 0 = leftmost).
       track: r.ct || 0, buffer: r.cb || 0, sharrow: r.cs || 0, diagonal: r.pd || 0, busLanes: r.bu || 0,
       signal: !!r.xs, island: !!r.ci, calming: r.tc || '',   // crossings: signalised, refuge island; traffic_calming
-    };
-  }).flatMap(besideCuts);
+    });
+  })).flat();
   const areas = w.areas.filter((a) => !DROP_AREAS.has(a.id)).map((a) => ({ id: a.id, kind: a.k, name: a.n || '', ring: m(a.r), holes: a.hl ? a.hl.map(m) : null, tag: a.tg || '' }));
   // heading: compass degrees of the traffic the sign faces.
   const stops = (w.stops || []).map((s) => ({ x: s.x * 0.1, z: s.z * 0.1, heading: s.d, all: !!s.a, yield: !!s.y, way: s.w }));
