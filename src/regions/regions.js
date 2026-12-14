@@ -183,11 +183,7 @@ function region(ctx, { shadow, farSets, updaters, small }, R, n) {
     for (const o of meshes) { upload(o); if (due()) await rest(); }
     streets = rctx.ground.blocks;   // phones: what goes and comes with the region; its street blocks go each by itself
     const apart = new Set(streets.map((b) => b.m));
-    // A phone's goes with its painted textures that nothing of the campus draws with (the ground cover, signal blades, sign
-    // sheets). Not a computer's: its ground cover is four times as large, and its upload alone is a 55-65 ms task there.
-    const tex = new Set(), theirs = new Set(), of = (o, l) => { for (const { value: t } of Object.values(o.material?.uniforms || {})) if (t?.isCanvasTexture) l.add(t); };
-    if (ctx.shelf && ctx.lean) for (const o of [group, ...scene.children]) { o.traverse((m) => of(m, o === group ? tex : theirs)); if (due()) await rest(); }
-    pack = ctx.shelf?.pack(meshes.filter((o) => !/:tile:/.test(o.name) && !apart.has(o)), undefined, [...tex].filter((t) => !theirs.has(t)));   // (a tile changes its geometry)
+    pack = ctx.shelf?.pack(meshes.filter((o) => !/:tile:/.test(o.name) && !apart.has(o)));   // (a tile changes its geometry)
     mark('uploaded');
 
     // ---------------------------------------------------------------- swap

@@ -1,11 +1,9 @@
 // Phones: what is too far off to be drawn leaves the graphics card. Its numbers are read back and wait in the page, deflated to
 // about a seventh, until somebody comes near again. A pack is a list of meshes that go and come together, out of sight:
-//   const p = shelf.pack(meshes[, put[, textures]]);   once keep has been their buffers' onUpload (freeArrays; index.isIndex = true)
+//   const p = shelf.pack(meshes[, put]);   once keep has been their buffers' onUpload (freeArrays; index.isIndex = true)
 //   if (shelf.want(p, near)) ...    every frame: true while it is on the card. Show it only then, and only while near.
 // A little is done per frame, one pack after the other, those that come before those that go. Nothing else may free or
 // change the geometry. Where the browser cannot deflate there is no shelf (createShelf returns null) and all of it stays.
-// textures: painted ones whose canvas is gone (freeCanvases) and that nothing outside the pack draws with. They go the same way
-// and come back with their mips, before the pack is up.
 const PIECE = 1 << 17, READ = 1 << 19;   // bytes deflated, and read back from the graphics card, in one go: some ms on a phone
 
 async function through(stream, data, step, rest, turn = (u) => u) {
@@ -56,32 +54,6 @@ export const createPut = (renderer, camera, THREE) => {
 export function createShelf(renderer, put, report) {
   if (typeof CompressionStream === 'undefined' || typeof DecompressionStream === 'undefined') return null;
   const gl = renderer.getContext(), packs = [];
-  // Textures: the size and format each was made with (three.js makes them with texStorage2D), and a framebuffer to read them.
-  const made = new WeakMap(), storage = gl.texStorage2D, fb = gl.createFramebuffer();
-  gl.texStorage2D = function (t, l, f, w, h) { if (t === gl.TEXTURE_2D) made.set(gl.getParameter(gl.TEXTURE_BINDING_2D), [w, h, f]); return storage.apply(gl, arguments); };
-  // read(t, y, n, out): n rows of level 0 from y as RGBA bytes, as stored. A browser that turns sRGB into linear ones on the way
-  // keeps its sRGB textures on the card (WebGL on ANGLE does not).
-  const read = (t, y, n, out) => {
-    const was = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb);
-    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
-    const ok = gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-    if (ok) gl.readPixels(0, y, out.length / 4 / n, n, gl.RGBA, gl.UNSIGNED_BYTE, out);
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was);
-    return ok;
-  };
-  const raw = (() => {
-    const t = gl.createTexture(), b = gl.getParameter(gl.TEXTURE_BINDING_2D), o = new Uint8Array(4);
-    gl.bindTexture(gl.TEXTURE_2D, t); storage.call(gl, gl.TEXTURE_2D, 1, gl.SRGB8_ALPHA8, 1, 1);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([100, 100, 100, 255]));
-    gl.bindTexture(gl.TEXTURE_2D, b);
-    const ok = read(t, 0, 1, o) && o[0] === 100;
-    gl.deleteTexture(t);
-    return ok;
-  })();
-  const FORMATS = [gl.RGBA8, gl.R8, raw && gl.SRGB8_ALPHA8];
-  // A texture that can go: [GL texture, width, height]
-  const glOf = (t) => { const g = renderer.properties.get(t).__webglTexture, m = g && made.get(g); return m && t.image?.width <= 1 && FORMATS.includes(m[2]) ? [g, m[0], m[1]] : null; };
   // The onUpload of every buffer: remember where it lies (asked of the page, not of the card) and let the array go.
   function keep() {
     this.kept = { type: this.array.constructor, n: this.array.byteLength, gl: gl.getParameter(this.isIndex ? gl.ELEMENT_ARRAY_BUFFER_BINDING : gl.ARRAY_BUFFER_BINDING) };
@@ -96,7 +68,7 @@ export function createShelf(renderer, put, report) {
   const rest = async () => { if (performance.now() - t0 > (hurry || urgent() ? 40 : performance.now() < rush ? 16 : 4)) { await frame(); t0 = performance.now(); } };
 
   async function goes(p) {
-    const held = [], pics = [];
+    const held = [];
     p.meshes = p.meshes.filter((m) => all(m).every((b) => b.kept || b.array));   // (what could not come back stays)
     for (const b of buffers(p.meshes)) {
       const a = b.array, type = a?.constructor || b.kept.type, raw = a ? new Uint8Array(a.buffer, a.byteOffset, a.byteLength) : new Uint8Array(b.kept.n);
@@ -110,20 +82,7 @@ export function createShelf(renderer, put, report) {
       held.push([b, await deflate(raw, type.BYTES_PER_ELEMENT, b.isIndex ? 1 : b.stride || b.itemSize, rest), type]);
       if (p.on || urgent() || gl.isContextLost()) return;   // somebody came back meanwhile
     }
-    for (const t of p.tex) {
-      const g = glOf(t);
-      if (!g) continue;
-      const [tex, w, h] = g, raw = new Uint8Array(w * h * 4), rows = Math.max(1, Math.floor(READ / (w * 4)));
-      for (let y = 0; y < h; y += rows) {
-        if (!read(tex, y, Math.min(rows, h - y), raw.subarray(y * w * 4, Math.min(h, y + rows) * w * 4))) break;
-        await rest();
-        if (p.on || urgent()) return;
-      }
-      pics.push([t, { z: await deflate(raw, 1, 4, rest), w, h }]);
-      if (p.on || urgent() || gl.isContextLost()) return;
-    }
     for (const [b, z, type] of held) { b.kept = { type, n: b.kept?.n || b.array.byteLength, z }; b.array = null; }
-    for (const [t, kept] of pics) { t.userData.shelf = kept; t.dispose(); }
     for (const m of p.meshes) m.geometry.dispose();
     p.up = false;
   }
@@ -134,16 +93,6 @@ export function createShelf(renderer, put, report) {
         b.array = new b.kept.type(raw.buffer); b.kept.z = null;
       }
       (p.put || put)(m);
-      await rest();
-    }
-    for (const t of p.tex) if (t.userData.shelf) {   // as it was: the numbers as read, the mips made again
-      const { z, w, h } = t.userData.shelf, raw = await inflate(z, 1, 4, rest), was = t.image;
-      await frame(); t0 = performance.now();   // the upload and its mips start a task of their own (about 20 ms on a phone)
-      t.image = new ImageData(new Uint8ClampedArray(raw.buffer), w, h);
-      t.flipY = t.premultiplyAlpha = false;
-      t.needsUpdate = true;
-      renderer.initTexture(t);
-      t.image = was; t.userData.shelf = null;
       await rest();
     }
     p.up = true;
@@ -159,7 +108,7 @@ export function createShelf(renderer, put, report) {
   }
   return {
     keep,
-    pack(meshes, put, tex = []) { const p = { meshes, put, tex, on: true, up: true }; packs.push(p); return p; },
+    pack(meshes, put) { const p = { meshes, put, on: true, up: true }; packs.push(p); return p; },
     want(p, on) { if (open && p.on !== on) { p.on = on; at ??= run(); } return p.up; },
     rush() { rush = performance.now() + 4000; },   // somebody has just arrived from afar: more of it per frame
     coming,   // something wanted is not on the graphics card yet
