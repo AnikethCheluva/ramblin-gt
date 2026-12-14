@@ -837,7 +837,7 @@ function createTraffic(ctx) {
   let npcsInView = () => false;
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ'), pv = new THREE.Vector3(), cl = new THREE.Color();
   const busyT = (h) => { for (let i = 2; i < TBUSY.length; i += 2) if (h <= TBUSY[i]) return TBUSY[i - 1] + ((TBUSY[i + 1] - TBUSY[i - 1]) * (h - TBUSY[i - 2])) / (TBUSY[i] - TBUSY[i - 2]); return TBUSY[1]; };
-  let fill = true, spawnT = 0;
+  let fill = true, spawnT = 0, tick = 0;
   ctx.on('teleport', () => { fill = true; for (const c of list) c.on = false; });
   // Back in play from the menu, the map or a room where you left it, the cars drive on; from the title or somewhere else
   // they start afresh (a patrol car at work outlives a look at the map).
@@ -943,6 +943,7 @@ function createTraffic(ctx) {
       }
       for (let i = 0; i < list.length; i++) if (list[i].on) lookAhead(i, list[i]);
       const wk = ctx.wreck, wOn = wk && !wk.occupied, play = ctx.state === 'play', SG = ctx.signals;
+      tick++;
       for (let i = 0; i < list.length; i++) {
         const c = list[i];
         if (!c.on || c.own) continue;
@@ -1019,8 +1020,9 @@ function createTraffic(ctx) {
         c.yaw = Math.atan2(c.fx - rx, rz - c.fz);
         const sx = Math.sin(c.yaw), cz = -Math.cos(c.yaw);
         c.x = c.fx + sx * ty.zf; c.z = c.fz + cz * ty.zf;
-        // stand on the four wheels; out of view (with 2 m to spare) on one road height, keeping its pitch and roll
-        if (!fresh && !npcsInView(c.x, c.y + 1, c.z, c.half + 2)) { const climb = 0.3 * c.v * dt; c.y += clamp(roadY(way[c.e], c.x, c.z, c.y) - c.y, -climb, climb); continue; }
+        // stand on the four wheels; out of view (with 2 m to spare) on one road height, keeping its pitch and roll for at
+        // most 3 frames (each car stands on its wheels every 4th), so one that turns into view shows at most 3 frames of old tilt
+        if (!fresh && (i + tick) & 3 && !npcsInView(c.x, c.y + 1, c.z, c.half + 2)) { const climb = 0.3 * c.v * dt; c.y += clamp(roadY(way[c.e], c.x, c.z, c.y) - c.y, -climb, climb); continue; }
         const hw2 = ty.W / 2 - 0.12;
         const fr = wheelY(c, sx, cz, -ty.zf, hw2), fl = wheelY(c, sx, cz, -ty.zf, -hw2), rr = wheelY(c, sx, cz, -ty.zr, hw2), rl = wheelY(c, sx, cz, -ty.zr, -hw2);
         const y = (fr + fl) / 2 + ((rr + rl - fr - fl) / 2) * (-ty.zf / base), climb = fresh ? 99 : 0.3 * c.v * dt;   // no street is steeper: it rolls over a notch in the ground
