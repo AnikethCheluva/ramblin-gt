@@ -1,4 +1,4 @@
-// MARTA: eight stations and the ride between them, in one room. Each station stands at its true x/z on the room's height;
+// MARTA: nine stations and the ride between them, in one room. Each station stands at its true x/z on the room's height;
 // the room's frame is the world's (see INTERIORS), so spawns and exits are world metres.
 //
 // The car you ride in never moves. While you are aboard, the station slides past it, a tunnel scrolls, and half way to the
@@ -9,7 +9,8 @@
 // ctx.marta = { train: id of the train you stand in | null, clock: pinned seconds | null (?martat=), place, onMap, off, note }: place
 // and onMap are for multiplayer.js and the maps, off how far the station on show has slid (Last Jacket Standing draws riders of other
 // trains with it), note(key) words a game adds to "Get off at". Event 'marta:shift' { from, to } (the docks' frames): you were moved
-// between docks.
+// between docks. Event 'marta:toward' { stop, from } (stop keys): the train you ride sets off from `from` for `stop`, sent once on
+// boarding a standing train and once more when a run to a new stop begins (the airport loads on the way there, src/airport).
 import * as THREE from 'three';
 import { createKit } from './kit.js';
 import { DOORS, STOPS, COLORS } from '../marta/doors.js';
@@ -28,6 +29,7 @@ const NOTE = {
   north_avenue: 'Exit for Georgia Tech, Tech Square and the Fox Theatre.', civic_center: 'Exit for West Peachtree Street.',
   peachtree_center: 'Our deepest station: long escalators ahead.', five_points: 'Change here between Red, Gold, Blue and Green.',
   sec_district: 'Exit for Mercedes-Benz Stadium and State Farm Arena.', vine_city: 'Exit for Northside Drive and the stadium.',
+  airport: 'Last stop. Exit for the Domestic Terminal.',
 };
 const dest = (w) => DEST[w.line][w.dir === 1 ? 0 : 1];
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -37,7 +39,7 @@ export const meta = {
   key: 'marta', name: 'MARTA', landmark: 'marta', doors: DOORS,
   spawns: halls.map(({ f, h }) => ({ ...out(f, h.x, h.y, h.z), yaw: h.yaw + f.yaw })),
   exits: halls.map(({ d, f, h }, i) => ({ ...out(f, h.x - Math.sin(h.yaw) * 1.6, h.y, h.z + Math.cos(h.yaw) * 1.6), r: 1.8, door: i, label: `Exit to ${d.to}` })),
-  bounds: { y0: -4, y1: 40 }, camDist: 4.2,
+  bounds: { y0: -4, y1: 45 }, camDist: 4.2,   // the Airport's platform is 35 m up
 };
 
 export function build(ctx, _, hooks) {
@@ -66,7 +68,7 @@ export function build(ctx, _, hooks) {
   if (window.rb) window.rb.marta = M;
   const W = TRAINS.map((id) => where(id, 0));        // every train now, refilled each frame
   const L = {}, P = {}, C = {}, O = {}, POS = {};   // scratch
-  let live = false, cur = null, dock = null, shown = null, leaving = false, t = 0;   // cur: the entry of W I stand in
+  let live = false, cur = null, dock = null, shown = null, leaving = false, t = 0, told = null;   // cur: the entry of W I stand in; told: the last 'marta:toward'
 
   // ------------------------------------------------ stations: at most two in memory
   const stations = new Map(), solid = new Set();     // key -> { key, group, ceilingAt, boards, mouths }; stations whose colliders exist
@@ -152,8 +154,14 @@ export function build(ctx, _, hooks) {
   const local = (D, o = L) => into(D.f, A.pos.x, A.pos.y - Y0, A.pos.z, o);
   const put = (D, x, y, z) => { out(D.f, x, y, z, P); A.pos.set(P.x, P.y + Y0, P.z); };
   function setName(key) { if (ctx.inside) ctx.inside.name = `${NAME[key]} Station`; }
-  function board(D) { cur = D.w; dock = D; M.train = cur.id; A.cam.dist = 2.4; R.lightRot = -D.f.yaw; }
-  function alight() { cur = dock = null; M.train = ctx.mapPos = null; }
+  function board(D) { cur = D.w; dock = D; M.train = cur.id; A.cam.dist = 2.4; R.lightRot = -D.f.yaw; toward(); }
+  function alight() { cur = dock = null; M.train = ctx.mapPos = told = null; }
+  function toward() {                                // once per boarding and run: where my train goes next
+    const k = cur.id + cur.stop + cur.next;
+    if (cur.next === cur.stop || k === told) return;
+    told = k;
+    ctx.emit('marta:toward', { stop: cur.next, from: cur.stop });
+  }
   // Half way to the next station, or at the turn behind an end station: from my dock to the train's new one, unseen.
   function shift() {
     const D = docksOf(cur.stop).find((d) => d.net === cur.net && d.dir === cur.dir), from = dock.f, a = D.f.yaw - dock.f.yaw, c = Math.cos(a), s = Math.sin(a), { x, z } = A.vel;
@@ -210,6 +218,7 @@ export function build(ctx, _, hooks) {
     for (let i = 0; i < W.length; i++) where(TRAINS[i], t, W[i]);
     if (!live) { live = true; setName(shown); }
     if (cur && (cur.stop !== dock.key || cur.dir !== dock.dir)) shift();
+    if (cur?.kind === 'run') toward();
     const here = cur ? dock.key : shown, list = docksOf(here);
 
     for (const D of list) {
@@ -270,7 +279,7 @@ export function build(ctx, _, hooks) {
       T.uPitch.value = cur.kind === 'run' ? cur.L / Math.round(cur.L / 12) : 12;   // a whole number of lamps per leg: no jump half way
       T.uLeg.value = cur.kind === 'run' && cur.stop === cur.next ? -cur.dir * cur.L : 0;           // and the same stains
       T.uHole.value = shown ? PLATFORM : 0;
-      const day = cur.net === 'ew' ? DAY[cur.stop] : null;
+      const day = DAY[cur.net][cur.stop];
       T.uDay.value.set(day ? day[0] : 1e4, day ? day[1] : 1e4);
     }
     prompt(list);
@@ -347,8 +356,9 @@ export function build(ctx, _, hooks) {
 }
 
 // Where the tunnel is open to the sky: metres from the middle of each station along its frame's z (the same two cuts, seen
-// from both ends of a leg). West of Five Points the railway gulch, west of Vine City the open cut.
-const DAY = { five_points: [-232, -89], sec_district: [400, 543], vine_city: [-194, -92] };
+// from both ends of a leg). West of Five Points the railway gulch, west of Vine City the open cut; the whole way between Five Points
+// and the Airport (the real line is in the open south of Garnett) and round the Airport's tail tracks.
+const DAY = { ew: { five_points: [-232, -89], sec_district: [400, 543], vine_city: [-194, -92] }, ns: { five_points: [-1e4, -96], airport: [-1e4, 1e4] } };
 
 // The tube round my track, 400 m long. It stands still with the car: lamps and ribs scroll in the shader.
 function makeTunnel(ctx) {
@@ -452,14 +462,14 @@ function makeHud(ctx) {
     let line = '', say = '';
     if (w.kind === 'dwell') {
       line = `At <b>${NAME[w.stop]}</b> · leaves in ${mmss(w.left)}`;
-      say = w.left < CLOSE + 1.6 ? 'Doors are closing. Please keep clear.' : w.end ? 'Last stop on the map. Stay aboard to ride back.' : '';
+      say = w.left < CLOSE + 1.6 ? 'Doors are closing. Please keep clear.' : w.end ? `Last stop${w.stop === 'airport' ? '' : ' on the map'}. Stay aboard to ride back.` : '';
     } else if (w.kind === 'run') {
       line = `Next: <b>${NAME[w.next]}</b> · ${mmss(w.left)}`;
       if (first) say = `${w.line} Line to ${dest(w)}. Next stop, ${NAME[w.next]}.`;
     } else {
       const back = next(w.net, w.stop, 1, t, 0, o).id === w.id ? o.in : next(w.net, w.stop, -1, t, 0, o).in;
       line = `Back at <b>${NAME[w.stop]}</b> · ${mmss(back)}`;
-      say = `This train goes on past the edge of the map. Stay aboard: it comes back in ${Math.round(back)} seconds.`;
+      say = `This train ${w.stop === 'airport' ? 'turns round south of the station' : 'goes on past the edge of the map'}. Stay aboard: it comes back in ${Math.round(back)} seconds.`;
     }
     if (soon) say = `Now arriving: ${NAME[w.next]}. Doors open ${side}. ${NOTE[w.next]}`;
     if (innerWidth < 600) return dot(w.line) + line + (soon ? `<div style="opacity:.85">Doors open ${side}</div>` : '');   // a phone: the panel lies over your own head
