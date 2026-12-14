@@ -6,7 +6,7 @@
 //   fade when you walk out at the Airport door. Builds in 5 ms slices (build.js), then A2's traffic (./traffic.js) inside the load.
 // - arrive(ctx, campusMask): ctx.area = { key: 'airport', rect, heightAt, mask, campus }, the ground hook (terrain.away), the camera
 //   on layer 6 (rooms keep theirs; interiors.js gives the area's mask back at their exit), the campus' still meshes on the shelf,
-//   the activity 'exploring the airport' (every vehicle of the hotbar and the garage; MARTA and the flying club hangar let in), the
+//   the activity 'exploring the airport' (its refusals say WHY, its Quit row says quit; every vehicle of the hotbar and the garage; MARTA and the flying club hangar let in), the
 //   marker to the hangar, the minimap's airport. Emits 'airport:in'. ctx.area's x0, z0, xMax, zMax are the box the vehicles keep
 //   inside, as they keep inside the campus map (20 m in for cars: the fence itself, 30 m for aircraft, Buzz and rockets: 10 m in).
 // - While here the vehicles' meshes in the rectangle are drawn on its layer, each frame (movers below): a car summoned, an aircraft
@@ -105,8 +105,8 @@ export function arrive(ctx, campus = ctx.camera.layers.mask) {
   if (pack(ctx) && !s.packed) { ctx.shelf.want(campusPack, false); s.packed = true; }
   const name = 'exploring the airport', trike = ctx.scene.getObjectByName('traditions:trike')?.parent;
   const all = [...ctx.avatar.modes.keys(), ...FLEET.map((p) => `plane:${p.id}`)];
-  s.act = { name, get allow() { return ctx.inside ? ['walk'] : all; } /* in its rooms on foot, as in a campus room */, enters: (k) => k === 'marta' || k === 'flying_club', stop: () => toFivePoints(ctx),
-    reset: () => ctx.ui.toast(`Quit ${name} from the pause menu first`), controls: noHome };   // (R in a car: not back to its garage on the campus)
+  s.act = { name, why: WHY, quit: "Leave the airport (MARTA to Five Points)", get allow() { return ctx.inside ? ['walk'] : all; } /* in its rooms on foot, as in a campus room */, enters: (k) => k === 'marta' || k === 'flying_club', stop: () => toFivePoints(ctx),
+    reset: () => ctx.ui.toast(WHY), controls: noHome };   // (R in a car: not back to its garage on the campus)
   ctx.activity = s.act;
   club(ctx);
   s.overlay0 = ctx.mapOverlay;
@@ -120,6 +120,9 @@ export function arrive(ctx, campus = ctx.camera.layers.mask) {
   ctx.host?.updaters.push(s.upd);
   ctx.emit('airport:in');
 }
+
+// What a refused key or pick says here (the activity's name is not shown at the airport): MARTA is the only way out.
+const WHY = "You're at the airport. Take MARTA from Airport station to go anywhere else.";
 
 // The marker to the hangar while some of the club's five aircraft are still to be had there (save `planes`, src/interiors/flying_club.js).
 function club(ctx) {

@@ -84,7 +84,7 @@ function init(ctx) {
     if (!got.has(id)) { ctx.ui.toast('Unlock it at the airport first.'); return; }
     const mode = `plane:${id}`;
     if (A.mode === mode) return;
-    if (ctx.activity && !ctx.activity.allow?.includes(mode)) { ctx.ui.toast(`Finish ${ctx.activity.name} first`); return; }   // (the airport lets it out)
+    if (ctx.activity && !ctx.activity.allow?.includes(mode)) { ctx.ui.toast(ctx.activity.why || `Finish ${ctx.activity.name} first`); return; }   // (the airport lets it out)
     if (A.mode !== 'walk') { ctx.ui.toast('Leave your current vehicle first.'); return; }
     if (!(here && D?.p.id === id && D.parked)) {
       const R = show(id), s = R.s, yaw = A.camYaw, g = collide.groundAt(A.pos.x, A.pos.z, A.pos.y + 0.3);

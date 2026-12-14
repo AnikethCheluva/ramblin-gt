@@ -943,7 +943,7 @@ export async function init(ctx) {
   }
   const busy = (key) => ctx.activity && !ctx.activity.allow?.includes(`veh:${key}`);   // the autocross lets you swap cars
   function enter(S) {
-    if (busy(S.d.key)) { ctx.ui.toast(`Finish ${ctx.activity.name} first`); return; }
+    if (busy(S.d.key)) { ctx.ui.toast(ctx.activity.why || `Finish ${ctx.activity.name} first`); return; }
     if (A.mode !== 'walk' && A.mode !== 'rocket-bike') { ctx.ui.toast('Leave your current vehicle first.'); return; }
     A.setMode(`veh:${S.d.key}`);
   }
@@ -952,7 +952,7 @@ export async function init(ctx) {
     if (!S || S.d.npc) return;
     if (!has(S.d)) { ctx.ui.toast(S.d.fleet ? 'Collect it at the GT Police lot, 10th Street and Hemphill Avenue, first.' : 'Collect it at the Student Competition Center on 14th St first.'); return; }
     if (A.mode === `veh:${key}`) return;
-    if (busy(key)) { ctx.ui.toast(`Finish ${ctx.activity.name} first`); return; }
+    if (busy(key)) { ctx.ui.toast(ctx.activity.why || `Finish ${ctx.activity.name} first`); return; }
     if (A.mode.startsWith('veh:')) A.setMode('walk');
     if (A.mode !== 'walk' && A.mode !== 'rocket-bike') { ctx.ui.toast(A.mode !== 'buzz' ? 'Leave your current vehicle first.' : 'Pick Walk in the hotbar to land first.'); return; }
     if (Math.hypot(S.x - A.pos.x, S.z - A.pos.z) > 6) {   // summon: it rolls up where you stand

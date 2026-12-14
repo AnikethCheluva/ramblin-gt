@@ -226,7 +226,7 @@ export async function init(ctx) {
   const walking = () => A.mode === 'walk';
   const busy = (R) => ctx.activity && !ctx.activity.allow?.includes(R.mode);   // (the airport lets them out)
   function board(R) {
-    if (busy(R)) { ctx.ui.toast(`Finish ${ctx.activity.name} first.`); return; }
+    if (busy(R)) { ctx.ui.toast(ctx.activity.why || `Finish ${ctx.activity.name} first`); return; }
     if (R.phase === 'lying') stand(R, R.C.x, collide.groundAt(R.C.x, R.C.z, R.gy + 0.5), R.C.z, R.yaw);   // set it back up
     A.setMode(R.mode);
   }
@@ -274,7 +274,7 @@ export async function init(ctx) {
     if (!R) return;
     if (!got.has(id)) { ctx.ui.toast('Collect it at the YJSP display outside Montgomery Knight first.'); return; }
     if (A.mode === R.mode) return;
-    if (busy(R)) { ctx.ui.toast(`Finish ${ctx.activity.name} first`); return; }
+    if (busy(R)) { ctx.ui.toast(ctx.activity.why || `Finish ${ctx.activity.name} first`); return; }
     if (A.mode.startsWith('rocket:') && !getOut()) return;
     if (A.mode.startsWith('veh:') || A.mode === 'rocket-bike') A.setMode('walk');
     if (A.mode !== 'walk') { ctx.ui.toast(A.mode !== 'buzz' ? 'Leave your current vehicle first.' : 'Pick Walk in the hotbar to land first.'); return; }
