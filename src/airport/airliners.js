@@ -174,7 +174,7 @@ const FRAG = {
 };
 
 // The fleet's meshes: near[c] and far[c] InstancedMeshes, `cap` instances each. Everything is added through add().
-export function createFleet(ctx, add, { near = 48, far = 360 } = {}) {
+export function createFleet(ctx, add, { near = 64, far = 360 } = {}) {
   const { litMaterial, depthMaterial, lin } = ctx.look;
   const material = litMaterial({ vertexColors: true, ...VERT, ...FRAG });
   const depth = depthMaterial({ ...VERT, fragmentPars: FRAG.fragmentPars, depthMain: DITHER });

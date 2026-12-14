@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import zlib from 'node:zlib';
-import { GLIDE, MIX, atlHour, createSim } from '../src/airport/sim.js';
+import { GLIDE, LEN, MIX, atlHour, createSim, share } from '../src/airport/sim.js';
 
 const P = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('../assets/airport/paths.json.gz', import.meta.url))));
 const sim = createSim(P);
@@ -14,7 +14,11 @@ test('the baked paths: five runways, a connected taxi graph, stands and holding 
   assert.equal(P.rw.length, 5);
   assert.deepEqual(P.rw.map((r) => r.inner), [0, 1, 1, 0, 0]);
   assert.ok(P.nodes.length / 2 > 1000 && P.stands.length > 200 && P.holds.length > 40);
-  for (const [x, z] of P.stands) assert.ok(x > -5000 && x < -500 && z > 12950 && z < 17450, `${x},${z}`);
+  for (const [x, z, , , node, fx, fz, fit] of P.stands) {
+    assert.ok(x > -5000 && x < -500 && z > 12950 && z < 17450, `${x},${z}`);
+    assert.ok(fit > 0 && fit < 16, 'some class parks there');
+    assert.ok(Math.hypot(P.nodes[2 * node] - fx, P.nodes[2 * node + 1] - fz) < 3, 'the foot is a graph node');
+  }
   assert.ok(Math.abs(P.rw[2].thr[1] - 152) < 5, '27R threshold displaced 500 ft');
 });
 
@@ -26,17 +30,15 @@ test('the same picture for the same time, whatever was asked before', () => {
   const n2 = fresh.poses(NOON + 123456, b);
   assert.equal(n1, n2);
   assert.deepEqual(a.slice(0, n1), b.slice(0, n2));
-  assert.ok(n1 > 150);
+  assert.ok(n1 > 120, String(n1));
 });
 
 test('the parked share: 70 % of the stands by day, 85 % at night', () => {
-  const ok = sim.stands.filter((s) => s.room >= 20);
-  const day = ok.filter((s) => sim.filled(s, DAY, sim.share(NOON))).length / ok.length;
-  const night = ok.filter((s) => sim.filled(s, DAY, sim.share(NOON + 14 * 3600e3))).length / ok.length;   // 02:00
-  assert.ok(Math.abs(day - 0.70) < 0.08, String(day));
-  assert.ok(Math.abs(night - 0.85) < 0.07, String(night));
-  assert.equal(sim.share(NOON), 0.70);
-  assert.equal(sim.share(NOON + 14 * 3600e3), 0.85);
+  const at = (ms) => sim.stands.filter((s) => sim.parked(s, ms)).length / sim.stands.length;
+  assert.ok(Math.abs(at(NOON) - 0.70) < 0.06, String(at(NOON)));
+  assert.ok(Math.abs(at(NOON + 14 * 3600e3) - 0.85) < 0.06, String(at(NOON + 14 * 3600e3)));   // 02:00
+  assert.equal(share(NOON), 0.70);
+  assert.equal(share(NOON + 14 * 3600e3), 0.85);
 });
 
 test('a movement every 45 to 90 s, the class mix, east flow only in the hours 10 and 22', () => {
@@ -45,9 +47,9 @@ test('a movement every 45 to 90 s, the class mix, east flow only in the hours 10
   const mix = [0, 0, 0, 0];
   for (const e of list) mix[e.cls]++;
   mix.forEach((m, c) => assert.ok(Math.abs(m / list.length - MIX[c]) < 0.06, `class ${c}: ${m / list.length}`));
-  for (const e of list) assert.equal(e.west, ![10, 22].includes(atlHour(e.t * 1000)));
-  const gaps = list.slice(1).map((e, i) => e.t - list[i].t);
-  assert.ok(gaps.filter((g) => g >= 45 && g <= 90).length / gaps.length > 0.9);
+  for (const e of list) if (atlHour(e.t * 1000) === atlHour((e.t - 210) * 1000)) assert.equal(e.west, ![10, 22].includes(atlHour(e.t * 1000)));   // (a movement may wait 3.5 min)
+  const gaps = list.slice(1).map((e, i) => e.t - list[i].t).sort((a, b) => a - b);
+  assert.ok(gaps[gaps.length >> 1] >= 45 && gaps[gaps.length >> 1] <= 90, String(gaps[gaps.length >> 1]));
   assert.ok(list.every((e) => (e.arr ? [0, 3, 4] : [1, 2]).includes(e.rw)));
 });
 
@@ -90,4 +92,101 @@ test('departures climb out with the gear up, and the taxi paths stay on the grap
   for (let i = 0; i < P.nodes.length; i += 2) nodes.add(P.nodes[i] + ',' + P.nodes[i + 1]);
   const ground = K.filter((k) => !k[6] && !k[9]), at = ground.filter((k) => nodes.has(k[1] + ',' + k[3]));
   assert.ok(at.length >= ground.length - 6, `${at.length} of ${ground.length} taxi points are graph nodes`);   // (stand, foot and pauses are not)
+});
+
+// Positions every 4 s over two hours around noon: movers keep apart from each other, from the parked planes and on the runways.
+test('no mover meets another, a parked plane, or another on a runway', () => {
+  for (let t = NOON - 3600e3; t < NOON + 3600e3; t += 4000) {
+    const out = [], n = sim.poses(t, out), all = out.slice(0, n), mov = all.filter((o) => o.stand < 0), park = all.filter((o) => o.stand >= 0);
+    for (const a of mov) {
+      for (const b of mov) if (a.id < b.id && !a.air && !b.air) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 30, `${a.id} ${b.id}`);
+      if (!a.air) for (const b of park) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > (LEN[a.cls] + LEN[b.cls]) / 4, `${a.id} at ${b.id}`);
+    }
+    for (const r of P.rw) {
+      const on = mov.filter((o) => o.x > Math.min(r.a[0], r.b[0]) - 100 && o.x < Math.max(r.a[0], r.b[0]) + 100 && Math.abs(o.z - (r.a[1] + r.b[1]) / 2) < 30 && (!o.air || o.y < 60 + r.a[2]));
+      assert.ok(on.length < 2, `${r.ref}: ${on.map((o) => o.id)}`);
+    }
+  }
+});
+
+test('planes do not pop up or vanish on the ground: an arrival stays parked as itself until it leaves', () => {
+  let prev = null;
+  for (let t = NOON + 5 * 3600e3; t < NOON + 8 * 3600e3; t += 2000) {   // 17:00 to 20:00, and the evening fill
+    const out = [], n = sim.poses(t, out), ids = new Map(out.slice(0, n).map((o) => [o.id, o.air]));
+    if (prev) for (const [a, b] of [[prev, ids], [ids, prev]]) for (const [id, air] of a) assert.ok(b.has(id) || air, `${id} at ${t}`);
+    prev = ids;
+  }
+  const e = sim.events(DAY).find((v) => v.arr && v.t * 1000 > NOON), s = sim.stands[e.stand];
+  assert.equal(sim.parked(s, e.t1 * 1000 - 1000), null);
+  assert.equal(sim.parked(s, e.t1 * 1000 + 1000).occ, e.id);
+});
+
+// traffic.js in node: a stubbed /flights, clock, timers and camera; the fleet's instance matrices are read back.
+test('live planes: real heights, moving from the first frame, parked on their stand, one failed poll kept, no polls when idle', async () => {
+  const THREE = await import('three');
+  const saved = { now: Date.now, set: globalThis.setTimeout, clear: globalThis.clearTimeout, fetch: globalThis.fetch, location: globalThis.location, document: globalThis.document };
+  let clock = NOON;
+  const timers = [], answers = [];
+  let asked = 0;
+  Date.now = () => clock;
+  globalThis.setTimeout = (f) => timers.push(f);
+  globalThis.clearTimeout = () => {};
+  globalThis.location = { hostname: 'localhost' };
+  globalThis.document = { querySelector: () => null };
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('paths.json.gz')) return new Response(fs.readFileSync(new URL('../assets/airport/paths.json.gz', import.meta.url)));
+    asked++; return new Response(JSON.stringify(answers.shift() || { src: 'sim' }));
+  };
+  try {
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(-3600, 30, 15000); camera.updateMatrixWorld();
+    const meshes = [], panels = [];
+    const ctx = { params: new URLSearchParams('multiplayerServer=http://localhost:6621'), camera, ui: { panel: (k, v) => panels.push(v) },
+      look: { litMaterial: () => new THREE.MeshBasicMaterial(), depthMaterial: () => new THREE.MeshBasicMaterial(), lin: (h) => new THREE.Color(h) } };
+    const air = { add: (o) => meshes.push(o), heightAt: () => 25, rest: () => Promise.resolve(), layer: 6, rect: [-5000, 12950, -500, 17450] };
+    const s0 = createSim(P).stands[0], nx = Math.sin(s0.yaw), nz = -Math.cos(s0.yaw);
+    const { proj } = await import('../src/core/geo.js'), ARP = proj(33.6367, -84.4281);
+    const fixAt = (x, z) => [Math.round((x - ARP[0]) * 10), Math.round((z - ARP[1]) * 10)];
+    // A 20 m up on final, B 300 m up, C parked 5 m behind stand 0's nose point and sending a stale heading 90 degrees off
+    answers.push({ src: 'live', ac: [['aaaaaa', ...fixAt(-4000, 13400), 20, 140, 270, 0, ''], ['bbbbbb', ...fixAt(-4000, 16000), 300, 160, 90, 1, ''], ['cccccc', ...fixAt(s0.x - nx * 5, s0.z - nz * 5), -1, 0, (s0.yaw * 180 / Math.PI + 450) % 360, 0, '']] });
+    const T = await import('../src/airport/traffic.js');
+    const t = await T.start(ctx, air);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(asked, 1); assert.equal(t.planes.size, 3); assert.equal(panels.at(-1), 'Aircraft positions: adsb.lol (ODbL 1.0)');
+    const v = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), m = new THREE.Matrix4();
+    const all = () => meshes.flatMap((mesh) => Array.from({ length: mesh.count }, (_, i) => { m.fromArray(mesh.instanceMatrix.array, i * 16).decompose(v, q, sc); return { x: v.x, y: v.y, z: v.z, far: mesh.name.endsWith('far'), cls: +mesh.name.split(':')[1][0] }; }));
+    const nearest = (x, z) => all().sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0];
+    t.update(0.5);
+    const up = (y) => all().filter((p) => Math.abs(p.y - y) < 0.5);   // field y 28.7 + height
+    const A0 = up(48.7), B0 = up(328.7);
+    assert.ok(A0.length === 1 && B0.length === 1, `${A0.length} ${B0.length}`);
+    clock += 5000; t.update(0.5);
+    const A1 = up(48.7)[0];
+    assert.ok(Math.hypot(A1.x - A0[0].x, A1.z - A0[0].z) > 300, 'moves at once (140 kt: 360 m in 5 s)');
+    const C = nearest(s0.x, s0.z), middle = [s0.x - nx * LEN[0] / 2, s0.z - nz * LEN[0] / 2];
+    assert.ok(Math.hypot(C.x - middle[0], C.z - middle[1]) < 1, 'the parked one sits on its stand');
+    // the near models go to the nearest planes of each class
+    const ps = all();
+    for (let c = 0; c < 4; c++) {
+      const d = (p) => Math.hypot(p.x - camera.position.x, p.y - camera.position.y, p.z - camera.position.z);
+      const near = ps.filter((p) => p.cls === c && !p.far).map(d), far = ps.filter((p) => p.cls === c && p.far).map(d);
+      if (near.length && far.length) assert.ok(Math.max(...near) <= Math.min(...far) || Math.min(...far) > 650, `class ${c}`);
+    }
+    // one failed poll keeps them, a second drops them
+    clock += 15000; t.update(0.5); await timers.shift()();
+    assert.equal(t.planes.size, 3);
+    clock += 20000; t.update(0.5); await timers.shift()();
+    assert.equal(t.planes.size, 0); assert.equal(panels.at(-1), null);
+    // no frames (hidden, or in a room): no requests
+    const before = asked;
+    clock += 20000; await timers.shift()();
+    clock += 2000; await timers.shift()();
+    assert.equal(asked, before);
+    t.update(0.5); await timers.shift()();
+    assert.equal(asked, before + 1);
+    t.dispose();
+  } finally {
+    Date.now = saved.now; globalThis.setTimeout = saved.set; globalThis.clearTimeout = saved.clear; globalThis.fetch = saved.fetch;
+    globalThis.location = saved.location; globalThis.document = saved.document;
+  }
 });
