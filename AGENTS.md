@@ -367,7 +367,7 @@ Shared named things. The owner sets them; readers must cope with them missing.
   fade until it stands. There `ctx.area` = `{ key: 'airport', rect, heightAt, mask, campus, x0, z0, xMax, zMax }` (else `null`; the box fields
   are the fence, read by every vehicle's clamp as `ctx.area || ctx.terrain`), the camera draws
   layer 6 (rooms stay on 5), `ctx.terrain.away` answers the ground off the campus grid, the campus' still meshes go on the shelf,
-  and the activity is "exploring the airport": every hotbar and garage vehicle and the owned planes work (moving meshes get
+  and the activity is "exploring the airport": every hotbar and garage vehicle and the owned planes work outdoors (its rooms: on foot, as on campus; moving meshes get
   layer 6 inside the rect, `area.js` MOVERS), R and map travel refuse, MARTA and the hangar let in, and quitting from a vehicle
   gets out first. Events `airport:in` and
   `airport:out`. Riding away from the Airport, or a teleport out of the rectangle, gives the campus back and frees it all.

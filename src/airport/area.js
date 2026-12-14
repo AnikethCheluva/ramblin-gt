@@ -102,7 +102,8 @@ export function arrive(ctx, campus = ctx.camera.layers.mask) {
   s.root.visible = true;
   if (pack(ctx) && !s.packed) { ctx.shelf.want(campusPack, false); s.packed = true; }
   const name = 'exploring the airport', trike = ctx.scene.getObjectByName('traditions:trike')?.parent;
-  s.act = { name, allow: [...ctx.avatar.modes.keys(), ...FLEET.map((p) => `plane:${p.id}`)], enters: (k) => k === 'marta' || k === 'flying_club', stop: () => toFivePoints(ctx),
+  const all = [...ctx.avatar.modes.keys(), ...FLEET.map((p) => `plane:${p.id}`)];
+  s.act = { name, get allow() { return ctx.inside ? ['walk'] : all; } /* in its rooms on foot, as in a campus room */, enters: (k) => k === 'marta' || k === 'flying_club', stop: () => toFivePoints(ctx),
     reset: () => ctx.ui.toast(`Quit ${name} from the pause menu first`) };   // (R in a car: not back to its garage on the campus)
   ctx.activity = s.act;
   club(ctx);
