@@ -98,6 +98,7 @@ export async function build(ctx) {
   const about = new Map();   // the ways within 48 m of each 32 m cell
   const key32 = (x, z) => Math.floor(x / 32) * 4096 + Math.floor(z / 32);
   for (const r of every) {
+    await breathe();
     const p = r.p, n = p.length / 2;
     r.cum = new Float32Array(n);
     for (let i = 1; i < n; i++) r.cum[i] = r.cum[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
@@ -183,6 +184,7 @@ export async function build(ctx) {
     let any = false;
     for (let i = Math.floor(x0 / 64); i <= x1 / 64 && !any; i++) for (let j = Math.floor(z0 / 64); j <= z1 / 64; j++) if (tiles.has(i * 4096 + j)) { any = true; break; }
     if (!any) continue;
+    await breathe();
     // Scanline fill, the same test as inRing per cell centre: a cell is in when an odd number of edge crossings lie
     // to its right (crossings computed with inRing's own expression).
     for (let z = Math.floor(z0 - 1); z <= Math.ceil(z1 + 1); z++) {
@@ -206,6 +208,7 @@ export async function build(ctx) {
   const trenchIds = new Set(ways.flatMap((r) => r.ids)), streets = [];
   for (const r of ctx.world.roads) {
     if (r.bridge || r.tunnel || FOOT.has(r.kind) || trenchIds.has(r.id) || r.kind === 'motorway' || r.kind === 'motorway_link') continue;
+    await breathe();
     const p = r.pts, hw = r.width / 2 + 0.4, si = streets.push({ p, hw: r.width / 2, id: r.id }) - 1;
     for (let i = 0; i < p.length - 2; i += 2) {
       const ax = p[i], az = p[i + 1], bx = p[i + 2] - ax, bz = p[i + 3] - az, L2 = bx * bx + bz * bz || 1;
@@ -308,6 +311,7 @@ export async function build(ctx) {
   };
   const coll = ctx.collide;
   // Nothing solid in a lane the traffic drives in: a piece that would stand in one (another road's, as a rule) is left out or moved.
+  await breathe();
   const { hits } = trafficRows(ctx);
   const fl = (a) => new Float32Array(a);
   // A walkable top that slopes as it is drawn, for a piece whose two ends (the middles of its end edges, pa and pb: [x, z])

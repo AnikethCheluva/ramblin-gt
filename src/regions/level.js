@@ -18,11 +18,12 @@ export function levelArea(T, roads, nearArea, distToLine, NEVER_LIFT, RANK) {
   // (as there, a street's own ground stays up more than a metre past the lanes' pavement, away from its bridges; the
   // motorways' own count as streets here too, but their 2.8 m wider band lets them down again)
   // (a point off a road's box by its margin or more is not near it)
-  const box = new Map(), bb = (r) => { let b = box.get(r); if (!b) { const p = r.pts; b = [Infinity, Infinity, -Infinity, -Infinity]; for (let i = 0; i < p.length; i += 2) { b[0] = Math.min(b[0], p[i]); b[1] = Math.min(b[1], p[i + 1]); b[2] = Math.max(b[2], p[i]); b[3] = Math.max(b[3], p[i + 1]); } box.set(r, b); } return b; };
-  const st = roads.filter((r) => RANK[r.kind] > 1 && !r.bridge && !r.tunnel), d = (x, z, r, m) => { const b = bb(r), e = r.width / 2 + m; return x >= b[0] - e && x <= b[2] + e && z >= b[1] - e && z <= b[3] + e && distToLine(x, z, r.pts) < e; };
+  const box = (r) => { const p = r.pts, b = [Infinity, Infinity, -Infinity, -Infinity]; for (let i = 0; i < p.length; i += 2) { b[0] = Math.min(b[0], p[i]); b[1] = Math.min(b[1], p[i + 1]); b[2] = Math.max(b[2], p[i]); b[3] = Math.max(b[3], p[i + 1]); } return b; };
+  const st = roads.filter((r) => RANK[r.kind] > 1 && !r.bridge && !r.tunnel), stB = st.map(box), mwB = mw.map(box);
+  const d = (x, z, r, b, m) => { const e = r.width / 2 + m; return x >= b[0] - e && x <= b[2] + e && z >= b[1] - e && z <= b[3] + e && distToLine(x, z, r.pts) < e; };
   for (const [k, y] of low) {
     const x = x0 + (k % nx) * D, z = z0 + Math.floor(k / nx) * D;
-    if (!st.some((r) => d(x, z, r, 0)) || mw.some((r) => d(x, z, r, 2.8))) T.H[k] = Math.min(T.H[k], y);
+    if (!st.some((r, i) => d(x, z, r, stB[i], 0)) || mw.some((r, i) => d(x, z, r, mwB[i], 2.8))) T.H[k] = Math.min(T.H[k], y);
   }
 }
 
