@@ -6,8 +6,8 @@ Writes, coordinates in metres to 0.1:
          thr: [m, m] landing thresholds displaced from the ends, na, nb: the graph nodes at the ends}]
   nodes  the taxi graph's nodes [x0, z0, x1, z1, ...]: line ends, junctions and crossings, points closer than 3 m are one
   edges  [i, j, kind, ...], kind 0 taxiway, 1 runway; only the biggest connected piece is kept
-  stands [[noseX, noseZ, yaw, room, node, footX, footZ], ...]: where a parked aircraft's nose is, which way it faces (yaw: a
-         turn about +y of a model whose nose points +x, so the nose points (cos yaw, -sin yaw)), room to the next stand (m),
+  stands [[noseX, noseZ, yaw, room, node, footX, footZ], ...]: where a parked aircraft's nose is, which way it faces (yaw: compass
+         heading, 0 north, pi/2 east, as AGENTS.md), room to the next stand (m),
          and the point on the taxilane behind it (foot) with its graph node: push back to the foot, taxi from the node
   holds  [[x, z, runway, end (0 west, 1 east), node], ...]: holding points beside the runways
 Python 3.9, standard library only."""
@@ -199,7 +199,7 @@ for p, out in cand:
     else:
         nose = p
     if all(math.hypot(nose[0] - o[0][0], nose[1] - o[0][1]) > 15 for o in stands):   # (some gates are mapped twice)
-        stands.append([nose, math.atan2(-dz, dx), f])
+        stands.append([nose, math.atan2(dx, -dz), f])
 for s in stands:
     s.append(min(math.hypot(s[0][0] - o[0][0], s[0][1] - o[0][1]) for o in stands if o is not s))
 stands = [[r1(s[0][0]), r1(s[0][1]), round(s[1], 4), r1(s[3]), nearest_node(s[2][:2], True), r1(s[2][0]), r1(s[2][1])] for s in stands]

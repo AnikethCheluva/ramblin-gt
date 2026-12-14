@@ -2,8 +2,8 @@
 // every page at the airport sees about the same planes without a word over the network. No three.js.
 // P: assets/airport/paths.json.gz (tools/airport_paths.py). poses(t, out) fills `out` with reused objects and returns how many:
 //   { id, cls, x, y, z, yaw, pitch, roll, gear, air, stand }
-// y: metres above the field (game y) while air, else 0 (the caller puts it on its ground). yaw: a turn about +y of a model whose
-// nose points +x (the nose points to (cos yaw, -sin yaw)); pitch: nose up; stand: the stand's number while parked, else -1.
+// y: metres above the field (game y) while air, else 0 (the caller puts it on its ground). yaw: the compass heading of the nose
+// (AGENTS.md: 0 north, pi/2 east, facing (sin yaw, -cos yaw)); pitch: nose up; stand: the stand's number while parked, else -1.
 // The day: about 70 % of the stands hold a parked airliner (85 % at night), and an arrival or a departure every 45-90 s, west flow
 // (landing and taking off towards the west), east flow in Atlanta's hours 10 and 22. Arrivals use the outer runways, departures
 // the inner ones (8R/26L, 9L/27R), each in turn, so no runway has two of them at once.
@@ -105,14 +105,14 @@ export function createSim(P) {
     if (K) return K;
     K = [];
     const R = runways[ev.rw], s = stands[ev.stand], half = LEN[ev.cls] / 2;
-    const dir = ev.west ? -1 : 1, ux = R.ux * dir, uz = R.uz * dir, ryaw = Math.atan2(-uz, ux);
+    const dir = ev.west ? -1 : 1, ux = R.ux * dir, uz = R.uz * dir, ryaw = Math.atan2(ux, -uz);
     const start = ev.west ? R.b : R.a, end = ev.west ? R.a : R.b, thr = ev.west ? R.thr[1] : R.thr[0];
     const yAt = (d) => start[2] + (end[2] - start[2]) * (d / R.len);   // runway height d metres from the start end
     const at = (d) => [start[0] + ux * d, start[1] + uz * d];
-    const cx = s.x - Math.cos(s.yaw) * half, cz = s.z + Math.sin(s.yaw) * half;   // the parked plane's middle
+    const cx = s.x - Math.sin(s.yaw) * half, cz = s.z + Math.cos(s.yaw) * half;   // the parked plane's middle
     let T = 0;
     const key = (x, z, yaw, o = {}) => K.push([T, x, o.y || 0, z, yaw, o.pitch || 0, o.air ? 1 : 0, o.gear === false ? 0 : 1, o.back ? 1 : 0, o.rwy ? 1 : 0]);
-    const head = (ax, az, bx, bz) => Math.atan2(-(bz - az), bx - ax);
+    const head = (ax, az, bx, bz) => Math.atan2(bx - ax, -(bz - az));
     const taxi = (nodes, v, yaw) => {   // along the nodes at v m/s
       let px = K.at(-1)[1], pz = K.at(-1)[3];
       for (const n of nodes) {
@@ -190,7 +190,7 @@ export function createSim(P) {
       let j = lo; while (j < K.length - 1 && K[j + 1][0] <= s2) j++;
       const C = K[j], D = K[Math.min(j + 1, K.length - 1)], g = lerp(s2, C, D);
       const x2 = C[1] + (D[1] - C[1]) * g, z2 = C[3] + (D[3] - C[3]) * g;
-      if (Math.hypot(x2 - o.x, z2 - o.z) > 1) o.yaw = Math.atan2(-(z2 - o.z), x2 - o.x);
+      if (Math.hypot(x2 - o.x, z2 - o.z) > 1) o.yaw = Math.atan2(x2 - o.x, -(z2 - o.z));
     }
     o.roll = 0;
     return o;
@@ -217,7 +217,7 @@ export function createSim(P) {
       for (const s of stands) {
         if (taken.has(s.k) || live?.has(s.k) || !filled(s, day, sh)) continue;
         const o = next(), c = classAt(s, day, sh), half = LEN[c] / 2;
-        o.id = s.ids[c]; o.cls = c; o.x = s.x - Math.cos(s.yaw) * half; o.z = s.z + Math.sin(s.yaw) * half; o.y = 0;
+        o.id = s.ids[c]; o.cls = c; o.x = s.x - Math.sin(s.yaw) * half; o.z = s.z + Math.cos(s.yaw) * half; o.y = 0;
         o.yaw = s.yaw; o.pitch = o.roll = 0; o.gear = true; o.air = 0; o.stand = s.k;
         n++;
       }
