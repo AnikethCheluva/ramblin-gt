@@ -619,8 +619,11 @@ async function main() {
   // Far streets are then the paint on the ground (trees `Simple`), but for those on bridges, where there is none.
   for (const o of [...(ctx.ground?.blocks || []).map((b) => b.m), ...(ctx.layers.get('signals')?.children || [])]) o.userData.thin = true;
   const bridges = ctx.ground?.decks.map((d) => [d.ring.filter((_, i) => i % 2 === 0), d.ring.filter((_, i) => i % 2)].flatMap((v) => [Math.min(...v), Math.max(...v)])) || [];
-  const squares = createCells(gl), wide = squares.cut([ctx.layers.get('signals'), ctx.layers.get('buildings'), ...(ctx.layers.get('ground')?.children || []).filter((o) => !/:tile:/.test(o.name))].filter(Boolean), (b, o) => o.parent !== ctx.layers.get('signals') && bridges.some((d) => d[0] < b[3] && d[1] > b[0] && d[2] < b[5] && d[3] > b[2]));   // (a tile changes its geometry with the distance)
+  // Landmarks too, but those with an update of their own: it may change their meshes (skyline_downtown its draw range).
+  const lmCut = [...ctx.landmarks.values()].filter((L) => L.group && !L.update).map((L) => L.group);
+  const squares = createCells(gl), wide = squares.cut([...lmCut, ctx.layers.get('signals'), ctx.layers.get('buildings'), ...(ctx.layers.get('ground')?.children || []).filter((o) => !/:tile:/.test(o.name))].filter(Boolean), (b, o) => o.parent !== ctx.layers.get('signals') && bridges.some((d) => d[0] < b[3] && d[1] > b[0] && d[2] < b[5] && d[3] > b[2]));   // (a tile changes its geometry with the distance)
   small = small.filter((o) => !wide.has(o));
+  for (const o of wide) o.geometry.index.needsUpdate = true;   // sorted by square: landmarks were drawn once before (warm), with the old order
   if (ctx.shelf) freeArrays([...still, ...['buildings', 'props', 'team_vehicles', 'patrol_cars'].map((k) => ctx.layers.get(k)), ...(ctx.ground?.blocks || []).map((b) => b.m), ...(ctx.ground?.far || []).flat().filter((o) => !/:tile:/.test(o.name))].filter(Boolean), ctx.shelf);
   // One frame of the game that draws nothing, so that everything stands where it belongs; then all there is, whatever
   // the view, goes to the graphics card a little at a time (warm.js) before the player looks round.
