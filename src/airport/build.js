@@ -12,12 +12,29 @@
 // The whole airport is one merged mesh per kind of surface, so the far picture is the near one: about 0.2 M triangles in 3 calls.
 import * as THREE from 'three';
 import { makeTerrain } from '../core/terrain.js';
+import { CAR_TYPES, nearCar, pickCarType } from '../core/cars.js';
 
 export const LAYER = 6, RECT = [-5000, 12950, -500, 17450];
 const GLYPHS = '0123456789LR';
 // facade colours by kind (tools/airport.py): plain, concourse, Concourse E, glass hall, hangar, deck, cargo, house, tower, canopy,
-// club hangar, concrete, jet bridge, rail
-const WALL = ['#BDB6A8', '#CFC8BC', '#D6D2C8', '#AEB4B8', '#C9CDD0', '#B8B2A6', '#C4C0B6', '#B9A48C', '#D9D6CF', '#EEEEE9', '#D8DADC', '#BDB7AC', '#CDD0D3', '#4A4744'];
+// club hangar, concrete, jet bridge, rail, road deck (asphalt on top), vehicle (keeps its colours)
+const WALL = ['#BDB6A8', '#CFC8BC', '#D6D2C8', '#AEB4B8', '#C9CDD0', '#B8B2A6', '#C4C0B6', '#B9A48C', '#D9D6CF', '#EEEEE9', '#D8DADC', '#BDB7AC', '#CDD0D3', '#4A4744', '#BDB7AC', '#FFFFFF'];
+// Parked cars, painted (a car park holds thousands: as meshes they would cost more triangles than the whole airport). carPaint: a
+// body colour by a hash; lotCars: stalls of 2.7 x 5.4 m in pairs of rows along x with 7.2 m aisles, six in ten taken, seen from above.
+const CARS_GLSL = (v3) => `
+vec3 carPaint(float h) {
+  h = fract(h * 7.31);
+  return h < 0.24 ? ${v3('#E4E4E0')} : h < 0.44 ? ${v3('#A9ADB1')} : h < 0.6 ? ${v3('#202224')} : h < 0.74 ? ${v3('#5D6166')} : h < 0.84 ? ${v3('#2B3C5A')} : h < 0.92 ? ${v3('#8E2424')} : ${v3('#6A6E5A')};
+}
+vec3 lotCars(vec3 c, vec2 xz, vec2 fw) {
+  float zz = mod(xz.y, 18.0), cx = fract(xz.x / 2.7), fx = fw.x / 2.7;
+  float rowA = step(zz, 5.4), rowB = step(12.6, zz), st = rowA + rowB, u = rowA > 0.5 ? zz : 18.0 - zz;
+  float h = hash2(vec2(floor(xz.x / 2.7), floor(xz.y / 9.0)));
+  float body = step(h, 0.6) * st * bx(cx, 0.17, 0.83, fx) * bx(u, 0.5, 5.0, fw.y);
+  float glass = bx(u, 1.5, 3.5, fw.y) * bx(cx, 0.25, 0.75, fx);
+  c = mix(c, ${v3('#D8D8D0')}, 0.4 * st * (1.0 - smoothstep(0.0, 0.02 + fx, min(cx, 1.0 - cx))));
+  return mix(c, mix(carPaint(h), ${v3('#22272C')}, glass), body);
+}`;
 
 export async function buildAirport(ctx, D, due, rest) {
   const { look } = ctx, v3 = (hex) => { const c = look.linV(hex); return `vec3(${c.x.toFixed(4)}, ${c.y.toFixed(4)}, ${c.z.toFixed(4)})`; };
@@ -36,9 +53,13 @@ export async function buildAirport(ctx, D, due, rest) {
   const line = (p) => { g.beginPath(); g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); };
   const ring = (r) => { line(r); g.closePath(); g.fill(); };
   const ASPH = '#00ff00', CONC = '#ff0000';
+  g.fillStyle = CONC;
+  for (const r of D.walks) ring(r);   // the curbs' walks and islands, under their roadways
   g.strokeStyle = g.fillStyle = ASPH;
   for (const [w, p] of D.roads) { g.lineWidth = w; line(p); g.stroke(); }
+  g.fillStyle = '#00ffff';   // blue: a car park (its stalls and cars are painted in the shader)
   for (const r of D.lots) ring(r);
+  g.fillStyle = ASPH;
   for (const [, w, p] of D.taxi) { g.lineWidth = w + 15; line(p); g.stroke(); }   // shoulders
   for (const r of D.runways) g.fillRect(r.s0, r.z - r.w / 2 - 7.5, r.s1 - r.s0, r.w + 15);
   if (due()) await rest();
@@ -92,6 +113,7 @@ float bx(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x
 float gly(float i, vec2 p) { return i < 0.0 || p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 ? 0.0 : texture(uGlyph, vec2((i + p.x) / 12.0, p.y)).r; }
 float lampAt(vec2 d, vec2 r) { return 1.0 - smoothstep(0.4, 1.0, length(d / r)); }   // a light d metres off (x, z), r its size each way
 float bars(float a, float n, float fs) { float k = (a - 11.0) / 3.35; return step(0.0, k) * step(k, n - 0.45) * bx(fract(k), 0.0, 0.546, fs / 3.35); }
+${CARS_GLSL(v3)}
 // one runway end: u metres from its landing threshold along the landing, s metres to the pilot's right, hw half width, d designator
 float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
   float a = abs(s), q = (hw - 3.25) / 15.0, kb = (a - 1.75) / q;
@@ -106,7 +128,8 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
   return p;
 }`,
       fragmentMain: `{   // (a block: its names stay out of the template's)
-  vec2 m = texture(uMask, (vWorld.xz - uMR.xy) * uMR.zw).rg;
+  vec3 mb = texture(uMask, (vWorld.xz - uMR.xy) * uMR.zw).rgb;
+  vec2 m = mb.rg;
   vec2 rmax = uMR.xy + 1.0 / uMR.zw;
   float out_ = max(max(uMR.x - vWorld.x, vWorld.x - rmax.x), max(uMR.y - vWorld.z, vWorld.z - rmax.y));
   m *= 1.0 - step(0.0, out_);
@@ -158,6 +181,7 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
     p = max(p, step(22.0, dd) * (bx(ah, 0.0, 7.5, fu) * (1.0 - smoothstep(-fs, fs, av - ah * 0.3)) + bx(ah, 7.5, 24.0, fu) * bx(av, -1.0, 0.45, fs)));
     white = max(white, p);
   }
+  col = mix(col, lotCars(col, xz, vec2(fu, fs) / 0.7), smoothstep(0.75, 0.95, mb.b) * asph);   // car parks
   col = mix(col, ${v3('#EDEDE6')}, white * conc);
   col = mix(col, ${v3('#E2B33A')}, yellow * conc);
   albedo = col;
@@ -169,13 +193,16 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
     });
   }
 
-  // ---------------------------------------------------------------- lines (taxiway centre lines, hold-short bars)
+  // ---------------------------------------------------------------- lines (taxiway centre lines, hold-short bars, lane lines)
   {
-    const P = [], C = [], yel = look.linV('#E9B528');
-    const quad = (ax, az, bx, bz, hw) => {
+    const P = [], C = [], F = [], yel = look.linV('#E9B528'), wht = look.linV('#E8E8E2');
+    let col = yel, onDeck = 0;
+    // a ribbon from a to b, hw half wide, 6 cm over the ground (or over the deck at ya, yb)
+    const quad = (ax, az, bx, bz, hw, ya = hAt(ax, az), yb = hAt(bx, bz)) => {
       const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1, nx = (-dz / l) * hw, nz = (dx / l) * hw;
-      const ya = hAt(ax, az) + 0.06, yb = hAt(bx, bz) + 0.06;
+      ya += 0.06; yb += 0.06;
       P.push(ax - nx, ya, az - nz, bx + nx, yb, bz + nz, bx - nx, yb, bz - nz, ax - nx, ya, az - nz, ax + nx, ya, az + nz, bx + nx, yb, bz + nz);
+      for (let i = 0; i < 6; i++) { C.push(col.x, col.y, col.z); F.push(onDeck); }
     };
     const strip = (p, hw) => {
       for (let i = 0; i + 3 < p.length; i += 2) {
@@ -195,14 +222,49 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
         }
       });
     }
-    for (let i = 0; i < P.length; i += 3) C.push(yel.x, yel.y, yel.z);
+    // Lane lines, white: on the roads inside the fence with two lanes or more (solid edges, dashed 3 m in 12 between the lanes) and on
+    // every deck (solid edges, and a dashed middle on one 8 m or wider). Pieces of at most 20 m, so they follow the ground.
+    col = wht;
+    const lanes = (p, w, n, ys) => {
+      const offs = [[w / 2 - 0.6, 0], [0.6 - w / 2, 0]];
+      for (let k = 1; k < n; k++) offs.push([-w / 2 + 0.6 + ((w - 1.2) * k) / n, 1]);
+      for (let i = 0; i + 3 < p.length; i += 2) {
+        const ax = p[i], az = p[i + 1], dx = p[i + 2] - ax, dz = p[i + 3] - az, l = Math.hypot(dx, dz);
+        if (l < 0.5) continue;
+        const nx = -dz / l, nz = dx / l, ya = ys?.[i / 2], yb = ys?.[i / 2 + 1];
+        for (const [o, dash] of offs) {
+          const step = dash ? 12 : l / Math.ceil(l / 20);
+          for (let s = 0; s < l - 0.01; s += step) {
+            const e = Math.min(l, s + (dash ? 3 : step)), y0 = ys ? ya + ((yb - ya) * s) / l : undefined, y1 = ys ? ya + ((yb - ya) * e) / l : undefined;
+            quad(ax + (dx * s) / l + nx * o, az + (dz * s) / l + nz * o, ax + (dx * e) / l + nx * o, az + (dz * e) / l + nz * o, 0.08, y0, y1);
+          }
+        }
+      }
+    };
+    const inR = (p) => { for (let i = 0; i < p.length; i += 2) if (p[i] > RECT[0] && p[i] < RECT[2] && p[i + 1] > RECT[1] && p[i + 1] < RECT[3]) return true; return false; };
+    for (const [w, p, n] of D.roads) if (n >= 2 && inR(p)) lanes(p, w, n);
+    onDeck = 1;
+    for (const [w, , p] of D.decks) {
+      const xz = [], ys = [];
+      for (let i = 0; i < p.length; i += 3) { xz.push(p[i], p[i + 1]); ys.push(p[i + 2]); }
+      lanes(xz, w, w >= 8 ? 2 : 1, ys);
+    }
+    onDeck = 0;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(P.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+    geo.setAttribute('aF', new THREE.Float32BufferAttribute(F, 1));
+    // Far off a line would only flicker: it fades into what it lies on (the pavement mask; a deck is asphalt).
     const lines = new THREE.Mesh(geo, look.litMaterial({
       vertexColors: true, polygonOffset: [-2, -6],
-      fragmentMain: `albedo = mix(vColor, ${v3('#B3AFA5')}, smoothstep(250.0, 900.0, distance(vWorld, uCamPos)));`,   // far off they would only flicker
+      uniforms: { uMask: { value: mask }, uMR: { value: new THREE.Vector4(RECT[0], RECT[1], 1 / W, 1 / (RECT[3] - RECT[1])) } },
+      vertexPars: 'attribute float aF; varying float vF;', vertexMain: 'vF = aF;',
+      fragmentPars: 'uniform sampler2D uMask; uniform vec4 uMR; varying float vF;',
+      fragmentMain: `{
+  float conc = smoothstep(0.3, 0.7, texture(uMask, (vWorld.xz - uMR.xy) * uMR.zw).r) * (1.0 - vF);
+  albedo = mix(vColor, mix(${v3('#3C3E40')}, ${v3('#B3AFA5')}, conc), smoothstep(250.0, 900.0, distance(vWorld, uCamPos)));
+  }`,
     }));
     lines.name = 'airport:lines';
     root.add(lines);
@@ -288,12 +350,18 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
       return;
     }
     if (kind === 9) {   // a canopy on posts along its long sides; the two curb canopies a light vault across their width, crown at y1
-      if (r.length === 8 && b.y1 - b.y0 > 2) vault(r, b.y0, b.y1, col); else prism(r, b.y0, b.y1 - 0.4, 9, col, b.y0, true);
+      const curb = r.length === 8 && b.y1 - b.y0 > 2;
+      if (curb) vault(r, b.y0, b.y1, col); else prism(r, b.y0, b.y1 - 0.4, 9, col, b.y0, true);
       const n = r.length / 2;
+      // A curb canopy stands on one row of piers 14 m apart on its outer edge, the one away from the terminal (AISC), and is
+      // cantilevered over the lanes; the small roofs keep posts along both long sides.
+      let outer = -1;
+      if (curb) for (let j = 0, far = -1; j < n; j++) { const d = Math.abs((r[2 * j + 1] + r[2 * ((j + 1) % n) + 1]) / 2 - D.door[1]); if (d > far) { far = d; outer = j; } }
       for (let j = 0; j < n; j++) {
         const k2 = (j + 1) % n, ax = r[2 * j], az = r[2 * j + 1], ex = r[2 * k2] - ax, ez = r[2 * k2 + 1] - az, l = Math.hypot(ex, ez);
-        if (l < 60) continue;
-        for (let s = 12; s < l - 6; s += 26) { const x = ax + (ex * s) / l, z = az + (ez * s) / l; post(x, z, hAt(x, z) - 0.3, b.y0, 0.9, 11, lin[11]); }
+        if (l < 60 || (curb && j !== outer)) continue;
+        const gap = curb ? 14 : 26;
+        for (let s = curb ? 7 : 12; s < l - 6; s += gap) { const x = ax + (ex * s) / l, z = az + (ez * s) / l; post(x, z, hAt(x, z) - 0.3, b.y0, curb ? 1.4 : 0.9, 11, lin[11]); }
       }
       return;
     }
@@ -332,6 +400,80 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
       }
     }
     post(p[0], p[1], hAt(p[0], p[1]), hAt(p[0], p[1]) + 6.6, 2.4, 11, lin[11]);   // the rotunda by the wall
+  }
+  if (due()) await rest();
+
+  // ---------------------------------------------------------------- curbs: raised roads, kerbs, footbridges, cars at the kerb
+  // Decks: the bake gives each point its top. Pieces of at most 30 m (6 m on a ramp, so that each collider is a step a person
+  // climbs) on piers, with parapets; the top is asphalt (kind 14) and walkable.
+  for (const [w, , p] of D.decks) {
+    for (let i = 0; i + 5 < p.length; i += 3) {
+      const ax0 = p[i], az0 = p[i + 1], ya0 = p[i + 2], bx0 = p[i + 3], bz0 = p[i + 4], yb0 = p[i + 5], l = Math.hypot(bx0 - ax0, bz0 - az0);
+      if (l < 0.5) continue;
+      const n = Math.max(1, Math.ceil(l / (Math.abs(yb0 - ya0) / l > 0.01 ? 6 : 30))), dx = (bx0 - ax0) / l, dz = (bz0 - az0) / l, nx = dz, nz = -dx;
+      for (let j = 0; j < n; j++) {
+        const t0 = j / n, t1 = (j + 1) / n, ax = ax0 + (bx0 - ax0) * t0, az = az0 + (bz0 - az0) * t0, bx2 = ax0 + (bx0 - ax0) * t1, bz2 = az0 + (bz0 - az0) * t1;
+        const ya = ya0 + (yb0 - ya0) * t0, yb = ya0 + (yb0 - ya0) * t1, g0 = hAt(ax, az);
+        beam(ax, ya, az, bx2, yb, bz2, w, 1.2, 14, lin[14]);
+        for (const s of [-1, 1]) beam(ax + nx * s * (w / 2 + 0.2), ya + 1.0, az + nz * s * (w / 2 + 0.2), bx2 + nx * s * (w / 2 + 0.2), yb + 1.0, bz2 + nz * s * (w / 2 + 0.2), 0.4, 1.1, 11, lin[11]);
+        if (ya - 1.2 > g0 + 1.5 && (n < 3 || j % 5 === 0)) { post(ax, az, g0 - 0.3, ya - 1.2, 1.6, 11, lin[11]); colliders.push(['box', ax, az, 0.8, 0.8, { top: ya - 1.2, bottom: g0 - 1 }]); }
+        const hw = w / 2 + 0.4;
+        colliders.push(['poly', [ax - nx * hw, az - nz * hw, bx2 - nx * hw, bz2 - nz * hw, bx2 + nx * hw, bz2 + nz * hw, ax + nx * hw, az + nz * hw], { top: Math.max(ya, yb), bottom: Math.min(ya, yb) - 1.2 }]);
+      }
+    }
+  }
+  // kerbs: 15 cm along the curbs' roadways, in pieces that follow the ground
+  for (const [x0, z0, x1, z1] of D.kerbs) {
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 20));
+    for (let j = 0; j < n; j++) {
+      const ax = x0 + ((x1 - x0) * j) / n, az = z0 + ((z1 - z0) * j) / n, bx2 = x0 + ((x1 - x0) * (j + 1)) / n, bz2 = z0 + ((z1 - z0) * (j + 1)) / n;
+      beam(ax, hAt(ax, az) + 0.15, az, bx2, hAt(bx2, bz2) + 0.15, bz2, 0.3, 0.45, 11, lin[11]);
+    }
+  }
+  // footbridges: a slab and a glazed tube (kind 3: glass from 0.1 m over the floor) from the terminal to its deck
+  for (const [x, z0, z1, y] of D.foot) {
+    beam(x, y, z0, x, y, z1, 5.6, 0.9, 11, lin[11]);
+    beam(x, y + 3.7, z0 + 0.5, x, y + 3.7, z1 - 0.5, 5.0, 3.7, 3, lin[3], y - 2.5);
+  }
+  // Cars stopped at the kerbs (nearCar bodies of cars.js baked in, kind 15): about two in three places taken along the kerb lane of
+  // each Domestic roadway, and along the International Terminal's departures deck.
+  {
+    let seed = 20261214;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+    const bodies = CAR_TYPES.map(nearCar), paint = ['#E4E4E0', '#A9ADB1', '#202224', '#5D6166', '#2B3C5A', '#8E2424', '#6A6E5A'].map((h) => look.linV(h));
+    const car = (x, y, z, yaw) => {
+      const m = bodies[pickCarType(rnd())], tint = paint[Math.floor(rnd() * paint.length)], c = Math.cos(yaw), s = Math.sin(yaw);
+      for (const v of m.I) {   // model faces -z: turned to the compass yaw
+        const px = m.P[v * 3], py = m.P[v * 3 + 1], pz = m.P[v * 3 + 2], nx = m.N[v * 3], nz = m.N[v * 3 + 2], k = m.K[v * 4];
+        P.push(x + px * c - pz * s, y + py, z + px * s + pz * c);
+        N.push(nx * c - nz * s, m.N[v * 3 + 1], nx * s + nz * c);
+        C.push(m.C[v * 3] * (k ? tint.x : 1), m.C[v * 3 + 1] * (k ? tint.y : 1), m.C[v * 3 + 2] * (k ? tint.z : 1));
+        B.push(15, y);
+      }
+    };
+    const row = (ax, az, ay, bx2, bz2, by, yaw) => {   // cars along a -> b, 6.5 to 9 m apart, two in three there
+      const l = Math.hypot(bx2 - ax, bz2 - az);
+      for (let s = 4 + rnd() * 6; s < l - 3; s += 6.5 + rnd() * 2.5) {
+        if (rnd() > 0.66) continue;
+        const t = s / l, x = ax + (bx2 - ax) * t, z = az + (bz2 - az) * t;
+        car(x, ay === undefined ? hAt(x, z) : ay + (by - ay) * t, z, yaw);
+      }
+    };
+    for (const [x0, x1, zc, rw, side] of D.curbs) {
+      const z = zc + side * (rw / 2 - 1.9), yaw = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+      row(x0 + 40, z, undefined, x1 - 40, z, undefined, yaw);
+    }
+    for (const [w, layer, p] of D.decks) {   // the International Terminal's curb: the deck in front of it
+      if (layer !== 1 || w < 5) continue;
+      for (let i = 0; i + 5 < p.length; i += 3) {
+        const ax = p[i], az = p[i + 1], bx2 = p[i + 3], bz2 = p[i + 4], l = Math.hypot(bx2 - ax, bz2 - az);
+        if (l < 8 || Math.min(ax, bx2) < -2040 || Math.max(ax, bx2) > -1850 || Math.min(az, bz2) < 14785 || Math.max(az, bz2) > 14815) continue;
+        let nx = (bz2 - az) / l, nz = -(bx2 - ax) / l;
+        if (nz < 0) { nx = -nx; nz = -nz; }   // the side towards the terminal (+z)
+        const o = w / 2 - 1.9;
+        row(ax + nx * o, az + nz * o, p[i + 2], bx2 + nx * o, bz2 + nz * o, p[i + 5], Math.atan2(bx2 - ax, -(bz2 - az)));
+      }
+    }
   }
   if (due()) await rest();
 
@@ -380,7 +522,8 @@ float endPaint(float u, float s, float hw, vec3 d, float fu, float fs) {
     vertexPars: 'attribute vec2 aB; varying vec2 vB;',
     vertexMain: 'vB = aB;',
     fragmentPars: `varying vec2 vB;
-float bx(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) - smoothstep(b - w, b + w, x); }`,
+float bx(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) - smoothstep(b - w, b + w, x); }
+${CARS_GLSL(v3)}`,
     fragmentMain: `{
   float k = vB.x, h = vWorld.y - vB.y, fh = max(fwidth(h), 0.01);
   vec3 c = vColor, glass = ${v3('#3A3F44')};
@@ -389,12 +532,16 @@ float bx(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x
   bool roof = n.y > 0.6, under = n.y < -0.6;
   float along = abs(n.x) > abs(n.z) ? xz.y : xz.x;   // across the facade
   if (roof) {
-    c = abs(k - 9.0) < 0.5 ? c : abs(k - 5.0) < 0.5 ? ${v3('#55585A')} : abs(k - 7.0) < 0.5 ? ${v3('#6B5F55')} : ${v3('#D4D4CE')} * (0.9 + 0.12 * vnoise(xz * 0.3));
+    c = abs(k - 9.0) < 0.5 || abs(k - 15.0) < 0.5 ? c : abs(k - 5.0) < 0.5 ? lotCars(${v3('#55585A')}, xz, fwidth(xz)) : abs(k - 14.0) < 0.5 ? ${v3('#3C3E40')} : abs(k - 7.0) < 0.5 ? ${v3('#6B5F55')} : ${v3('#D4D4CE')} * (0.9 + 0.12 * vnoise(xz * 0.3));
   } else if (!under) {
     if (abs(k - 1.0) < 0.5) g = bx(h, 5.0, 9.5, fh) + bx(h, 14.3, 16.6, fh);
     else if (abs(k - 2.0) < 0.5) { g = bx(h, 5.0, 15.5, fh); glass = ${v3('#3E5A5E')}; }
     else if (abs(k - 3.0) < 0.5) { g = step(2.6, h) * (1.0 - bx(fract(along / 1.6), 0.0, 0.06, fwidth(along) / 1.6)) * (1.0 - bx(fract(h / 3.6), 0.0, 0.05, fh / 3.6)); glass = ${v3('#4F5D68')}; }
-    else if (abs(k - 5.0) < 0.5) c *= 1.0 - 0.8 * bx(fract(h / 3.2), 0.38, 0.86, fh / 3.2);
+    else if (abs(k - 5.0) < 0.5) {   // a deck's open floors, six bays in ten with a car in them
+      float fb = fract(h / 3.2), band = bx(fb, 0.38, 0.86, fh / 3.2), hh = hash2(vec2(floor(along / 2.7), floor(h / 3.2)) + 17.0);
+      c *= 1.0 - 0.8 * band;
+      c = mix(c, carPaint(hh), step(hh, 0.6) * bx(fract(along / 2.7), 0.12, 0.88, fwidth(along) / 2.7) * bx(fb, 0.42, 0.6, fh / 3.2));
+    }
     else if (abs(k - 4.0) < 0.5 || abs(k - 10.0) < 0.5) {
       c *= 0.9 + 0.1 * smoothstep(0.2, 0.5, abs(fract(along / 0.9) - 0.5));   // ribbed metal
       if (abs(k - 10.0) < 0.5 && n.z > 0.6) c *= 1.0 - 0.45 * bx(fract((xz.x + 3011.0) / 8.0), 0.0, 0.03, fwidth(xz.x) / 8.0) * step(h, 8.0);   // the sliding doors' seams

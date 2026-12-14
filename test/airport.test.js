@@ -64,3 +64,30 @@ test('the pads: 26.2 m at the station door, 18.9 m at the club hangar door, and 
     assert.ok(Math.abs(T.heightAt(x, r.z) - y) < 0.3 && Math.abs(T.heightAt(x, r.z + 20) - T.heightAt(x, r.z - 20)) < 0.3, r.ref);
   }
 });
+
+test('the curbs: roads at both terminals, decks at their layer\'s height over the pad, footbridges over the lanes', () => {
+  const T = ground(), hits = (box, p, k = 2) => {   // a polyline (k numbers a point) with a point or a piece in the box
+    const [x0, z0, x1, z1] = box, inB = (x, z) => x >= x0 && x <= x1 && z >= z0 && z <= z1;
+    for (let i = 0; i < p.length; i += k) {
+      if (inB(p[i], p[i + 1])) return true;
+      if (i + k < p.length) for (let t = 0.1; t < 1; t += 0.1) if (inB(p[i] + (p[i + k] - p[i]) * t, p[i + 1] + (p[i + k + 1] - p[i + 1]) * t)) return true;
+    }
+    return false;
+  };
+  const count = (box) => D.roads.filter((r) => hits(box, r[1])).length + D.decks.filter((d) => hits(box, d[2], 3)).length;
+  assert.ok(count([-4510, 14680, -4220, 14745]) >= 3, `north curb: ${count([-4510, 14680, -4220, 14745])}`);
+  assert.ok(count([-4510, 14879, -4220, 14915]) >= 3, 'south curb');
+  assert.ok(count([-2100, 14700, -1800, 14830]) >= 4, `International Terminal curb: ${count([-2100, 14700, -1800, 14830])}`);
+  const H = { 1: 6.5, 3: 13 }, tol = { 1: 1, 3: 1.5 }, top = { 1: 0, 3: 0 };
+  for (const [w, layer, p] of D.decks) {
+    assert.ok(w > 3 && p.length >= 6 && p.length % 3 === 0);
+    for (let i = 0; i < p.length; i += 3) {
+      const over = p[i + 2] - T.heightAt(p[i], p[i + 1]);
+      assert.ok(over > 0.2 && over <= (H[layer] ?? 9.75) + (tol[layer] ?? 1), `deck at ${p[i]}, ${p[i + 1]}: ${over.toFixed(1)} m up`);
+      if (layer in top) top[layer] = Math.max(top[layer], over);
+    }
+  }
+  for (const l of [1, 3]) assert.ok(Math.abs(top[l] - H[l]) <= tol[l], `layer ${l} decks reach ${top[l].toFixed(1)} m`);
+  assert.ok(D.foot.length >= 8);
+  for (const [x, z0, z1, y] of D.foot) assert.ok(y - T.heightAt(x, (z0 + z1) / 2) > 6.5 && z1 - z0 > 30, 'a footbridge clears the lanes');
+});

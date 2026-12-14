@@ -12,7 +12,11 @@ game frame (+x east, +z south, metres from Tech Green; y = NAVD88 - 284.1). This
   roads, parking lots, gates with their jet-bridge lines;
 - buildings inside the airport rectangle as rings with a kind, a base and a top (heights: tags, else the estimates of layout.md);
   no names (nothing with a company name is drawn); the three small OSM hangars under the club hangar are dropped;
-- the MARTA viaduct and tail tracks (rail heights) and the SkyTrain guideway.
+- the MARTA viaduct and tail tracks (rail heights) and the SkyTrain guideway;
+- the curbs: every service road in the rectangle (not parking aisles); raised ones (layer >= 1 or a bridge) as decks with a top
+  height per point, 6.5 m over the ground for layer 1 and 13 m for layer 3, ramping at 6.5 % to an end that meets a road on the
+  ground; the Domestic Terminal's two curbs, which OpenStreetMap maps only as stubs, laid under their canopies (HOK: 8 lanes);
+  the glazed footbridges from the terminals to their decks.
 Rings are flat [x0, z0, x1, z1, ...], not closed, positive signed area (AGENTS.md). Numbers are rounded to 0.1 m.
 """
 import gzip, json, math, os, sys
@@ -27,6 +31,18 @@ FAR_Y = 20.0                                       # the far ground's height (th
 DOOR = (-4535.2, 14811, 26.2)                      # the MARTA station door
 CLUB = (-3011, 13416, -2947, 13455)                # the flying club hangar footprint; its door (-2979, 13454.4) at y 18.9
 CLUB_Y = 18.9
+DECK_H = {1: 6.5, 2: 9.75, 3: 13.0}               # a raised road's top over the ground by its layer
+RAMP = 0.065                                       # ... and the grade of its ramp down to the road on the ground
+CURBS = [   # the Domestic Terminal's curbs: [x0, x1, inner roadway z, outer roadway z, roadway width, walk from z, to z] (canopies
+    # w737702225/6 over them; the South deck's face is at z 14912.5, so its lanes are a little narrower)
+    (-4545, -4215, 14709.8, 14692.4, 14.4, 14724, 14681),
+    (-4545, -4215, 14889.3, 14904.9, 13.6, 14879, 14912),
+]
+FOOT = [   # footbridges [x, z0, z1, floor over the ground]: North and South Terminal to the decks, the International Terminal to its deck
+    (-4400, 14679, 14726, 7.0), (-4340, 14679, 14726, 7.0), (-4280, 14679, 14726, 7.0),
+    (-4400, 14877, 14915, 7.0), (-4340, 14877, 14915, 7.0), (-4280, 14877, 14915, 7.0),
+    (-1995, 14789, 14834, 13.0), (-1895, 14789, 14834, 13.0),
+]
 
 
 def r1(v):
@@ -252,7 +268,51 @@ def main():
             return round(n * 3.6 + (3 if k.startswith('motorway') or k.startswith('primary') else 1.5), 1)
         return {'motorway': 15, 'motorway_link': 7, 'primary': 13, 'primary_link': 7, 'secondary': 11, 'secondary_link': 6,
                 'tertiary': 9, 'tertiary_link': 6}.get(k, 6)
-    roads = [[width(r), flat(r['line'])] for r in L['roads'] if r.get('tunnel') != 'yes' and any(inside(r['line'][i], r['line'][i + 1], 300) for i in range(0, len(r['line']), 2))]
+    def lanes(r):
+        try:
+            return int(str(r.get('lanes') or '').split(';')[0])
+        except ValueError:
+            return 0
+    # Roads on the ground: [width, line, lanes]. Raised ones (layer >= 1 or a bridge) are decks: [width, layer, [x, z, top y, ...]],
+    # the top DECK_H over the ground under it, ramping at 6.5 % down to an end that meets a road on the ground (lay.py 'ends').
+    roads, decks = [], []
+    for r in L['roads']:
+        p = r['line']
+        lay = int(r.get('layer') or 0)
+        if r.get('tunnel') == 'yes' or lay < 0 or not any(inside(p[i], p[i + 1], 300) for i in range(0, len(p), 2)):
+            continue
+        if 'ends' not in r:
+            roads.append([width(r), flat(p), lanes(r)])
+            continue
+        hd = DECK_H.get(min(max(lay, 1), 3))
+        pts = [(p[i], p[i + 1]) for i in range(0, len(p), 2)]
+        s = [0.0]
+        for a, b in zip(pts, pts[1:]):
+            s.append(s[-1] + math.dist(a, b))
+        L0 = s[-1]
+        out = []
+        for (x, z), si in zip(pts, s):
+            h = hd
+            if r['ends'][0]:
+                h = min(h, RAMP * si)
+            if r['ends'][1]:
+                h = min(h, RAMP * (L0 - si))
+            out += [r1(x), r1(z), r1(height_at(H, x, z) + max(h, 0.3))]
+        decks.append([width(r), max(lay, 1), out])
+    # The Domestic Terminal's curbs under the canopies (OSM has stubs only): two four-lane roadways with an island between, on a
+    # concrete walk from the terminal's face to the deck. [x0, x1, inner roadway z, outer roadway z, walk z0, walk z1]
+    # walks: the concrete round them; kerbs [x0, z0, x1, z1]: both edges of each roadway; curbs [x0, x1, z, width, side]: the
+    # roadways, side the way to their kerb lane (towards the terminal), where cars stop
+    walks, kerbs, curbs = [], [], []
+    for x0, x1, zi, zo, rw, w0, w1 in CURBS:
+        side = 1 if w0 > w1 else -1
+        for zc in (zi, zo):
+            roads.append([rw, [x0, zc, x1, zc], 4])
+            kerbs += [[x0 + 15, r1(zc + s * rw / 2), x1 - 15, r1(zc + s * rw / 2)] for s in (-1, 1)]
+            curbs.append([x0, x1, zc, rw, side])
+        walks.append([x0, min(w0, w1), x1, min(w0, w1), x1, max(w0, w1), x0, max(w0, w1)])
+    # glazed footbridges [x, z0, z1, floor y]: from the terminals' upper floors over the curb to the decks
+    foot = [[x, z0, z1, r1(height_at(H, x, (z0 + z1) / 2) + up)] for x, z0, z1, up in FOOT]
     lots = [x for x in (ccw(p['ring']) for p in L['parking'] if p.get('parking') != 'underground') if x and inside(x[0], x[1], 300)]
     aprons = [x for x in (ccw(a['ring']) for a in L['aprons']) if x]
     socks = [[r1(x), r1(z)] for x, z in L['windsocks'] if inside(x, z)]
@@ -261,14 +321,14 @@ def main():
         'rect': RECT, 'door': list(DOOR), 'club': {'rect': list(CLUB), 'door': [-2979, 13454.4, CLUB_Y]},
         'ground': {'x0': G0X, 'z0': G0Z, 'dx': DX, 'nx': N, 'nz': N, 'far': FAR_Y, 'h': [round(v, 2) for row in H for v in row]},
         'runways': runways, 'taxi': taxi, 'holds': holds, 'aprons': aprons, 'gates': gates, 'buildings': blds,
-        'marta': marta, 'sky': sky, 'roads': roads, 'lots': lots, 'socks': socks,
+        'marta': marta, 'sky': sky, 'roads': roads, 'decks': decks, 'walks': walks, 'kerbs': kerbs, 'curbs': curbs, 'foot': foot, 'lots': lots, 'socks': socks,
     }
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     raw = json.dumps(out, separators=(',', ':')).encode()
     with open(OUT, 'wb') as f:
         f.write(gzip.compress(raw, 9, mtime=0))
     print(f'{OUT}: {len(raw)} bytes JSON, {os.path.getsize(OUT)} gzip; {len(blds)} buildings, {len(taxi)} taxiways, {len(gates)} gates, '
-          f'{len(roads)} roads, {len(lots)} lots, {len(marta)} MARTA, {len(sky)} SkyTrain lines')
+          f'{len(roads)} roads, {len(decks)} decks, {len(lots)} lots, {len(marta)} MARTA, {len(sky)} SkyTrain lines')
 
 
 if __name__ == '__main__':
