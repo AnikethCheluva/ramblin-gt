@@ -61,13 +61,13 @@ export const GAMES = {
 const MODES = { walk: 'walk', buzz: 'buzz', 'rocket-bike': 'bike', trike: 'trike', wreck: 'drive', ride: 'ride', stinger: 'transit', streetcar: 'transit', 'veh:skyview': 'transit' };
 const PHASES = { pad: 'pad', fly: 'flight', chute: 'chute' };   // rockets.js
 
-export function controlsNow({ avatar: { mode }, activity, inside, marta, rockets }) {   // -> a key of CONTROLS, '' for none
+export function controlsNow({ avatar: { mode }, activity, inside, marta, rockets, planes }) {   // -> a key of CONTROLS, '' for none
   const own = activity?.controls?.(mode);   // a game with rows of its own (paint.js adds them to CONTROLS)
   if (own) return own;
   const m = MODES[mode] || (mode.startsWith('veh:') ? 'drive' : ''), game = GAMES[m]?.[activity?.name];
   if (game) return game;
   if (mode === 'walk' && inside) return inside.key === 'marta' && marta?.train != null ? 'train' : 'room';
-  if (mode.startsWith('plane:')) return 'plane';
+  if (mode.startsWith('plane:')) return planes?.state()?.chute ? 'chute' : 'plane';
   if (mode.startsWith('rocket:')) { const r = rockets?.state(mode.slice(7)); return r?.phase === 'fly' && r.agl >= CHUTE_MAX ? 'high' : PHASES[r?.phase] || ''; }
   return m;
 }

@@ -1,9 +1,10 @@
 // Flying the club's aircraft (a later chunk: ui.js loads it on the first pick, multiplayer.js on the first one it sees).
 // Picked from the hotbar, the aircraft stands on the ground facing the view when the 300 m ahead is clear, else it starts in
 // the air, 150 m up at 70 kt. W / S pitch, A / D roll (the rudder follows), Shift more power, X less, Space brakes, G flaps.
-// The walk slot gets out once stopped on the ground; in the air below CHUTE_MAX you bail out to the ground below. A wall, or
-// a touchdown sinking faster than 3 m/s or banked, stops it there and you step out. Below HIGH it meets walls; over the edge
-// of the map it turns back by itself. The flight model is flight.js (per type, from club.md).
+// The walk slot gets out once stopped on the ground; in the air below CHUTE_MAX you bail out and float down under a parachute
+// at the rockets' rate while the aircraft goes home. A wall, or a touchdown sinking faster than 3 m/s or banked, stops it
+// there and you step out. Below HIGH it meets walls; near the edge of the map, unless the player banks, it turns back by
+// itself in a held-up turn. The flight model is flight.js (per type, from club.md).
 //   ctx.planes = { list, got (Set of ids), pick(id), getOut() -> true once on foot, makeVisual(id), state() }
 //   mode 'plane:<id>'; save key 'planes' = { got: [ids] } (written by the hangar, interiors/flying_club.js)
 import * as THREE from 'three';
@@ -13,7 +14,7 @@ import { fit, state, step, KT } from './flight.js';
 import { leave } from '../core/reap.js';
 import { CHUTE_MAX } from '../ui/controls.js';
 
-const HIGH = 450, HC = 1.25, PARK = 'planes:parked', DT = 1 / 60;
+const HIGH = 450, HC = 1.25, PARK = 'planes:parked', DT = 1 / 60, CHUTE_VY = -7;   // m/s under the parachute (rockets.js)
 const HANGAR = { x: -2979, z: 13454.4 };   // where an unused aircraft goes back to (reap.js)
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
@@ -23,6 +24,7 @@ export function load(ctx) { return (loading ??= Promise.resolve().then(() => ini
 
 function init(ctx) {
   const { collide, input, avatar: A, look } = ctx, au = ctx.audio, touch = () => input.state.touch;
+  const FLAPS = ['up', '10°', '20°', 'full'];
   const mat = planeMaterial(look), byId = new Map(FLEET.map((p, i) => [p.id, { ...p, row: i }])), models = new Map();
   const model = (id) => { if (!models.has(id)) { const p = byId.get(id); models.set(id, { ...makePlane(p.type, p.row), far: makeFar(p.type) }); } return models.get(id); };
   const got = new Set((ctx.save.get('planes', null)?.got || []).filter((id) => byId.has(id)));
@@ -87,7 +89,7 @@ function init(ctx) {
     if (!(here && D?.p.id === id && D.parked)) {
       const R = show(id), s = R.s, yaw = A.camYaw, g = collide.groundAt(A.pos.x, A.pos.z, A.pos.y + 0.3);
       Object.assign(s, state({ x: A.pos.x, y: g, z: A.pos.z, yaw }));
-      if (clearAhead(A.pos.x, g, A.pos.z, yaw)) ctx.ui.toast(`${R.p.tail} lined up · Shift for power`, 2200);
+      if (clearAhead(A.pos.x, g, A.pos.z, yaw)) ctx.ui.toast(`${R.p.tail} lined up · ${touch() ? 'POWER +' : 'Shift'} for power, ${touch() ? 'stick down' : 'S'} at ${R.P.T.vr} kt to lift off`, 3200);
       else {   // no runway here: an air start
         const v = 70 * KT;
         Object.assign(s, { y: Math.max(g, ctx.heightAt(A.pos.x, A.pos.z)) + 150, ground: false, vx: Math.sin(yaw) * v, vz: -Math.cos(yaw) * v, thr: 0.75, pitch: 0.03 });
@@ -103,12 +105,37 @@ function init(ctx) {
     const s = D.s, v = Math.hypot(s.vx, s.vy, s.vz);
     if (s.ground && v < 1) { A.setMode('walk'); return true; }
     if (s.ground) { ctx.ui.toast(`Stop first: ${touch() ? 'BRAKE' : 'Space'} brakes`, 1800); return false; }
+    if (D.bail) { ctx.ui.toast('Hang on: landing under the parachute.', 1800); return false; }
     if (s.y - D.gy > CHUTE_MAX) { ctx.ui.toast(`Too high to bail out: get below ${CHUTE_MAX} m`, 2200); return false; }
-    D.bail = true;
-    A.setMode('walk');
-    return true;
+    // bail out: the aircraft goes home, you float down (update -> drop) and are on foot on landing
+    D.bail = true; s.thr = D.thr = 0;
+    root.visible = false; A.object.visible = true;
+    if (!canopy) {   // a gold canopy over the player: one draw call while it is out
+      canopy = new THREE.Mesh(new THREE.SphereGeometry(3, 12, 4, 0, Math.PI * 2, 0, Math.PI / 2.6).translate(0, 4.2, 0),
+        look.litMaterial({ side: THREE.DoubleSide, uniforms: { uC: { value: look.linV('#EAAA00') } }, fragmentPars: 'uniform vec3 uC;', fragmentMain: 'albedo = uC;' }));
+      canopy.name = 'planes:chute';
+      ctx.scene.add(canopy);
+    }
+    canopy.visible = true; canopy.position.copy(A.pos);
+    ctx.emit('ui:buttons', { owner: 'plane', buttons: [] }); ctx.ui.panel('plane', null); soundStop();
+    ctx.ui.toast('You bail out: the parachute opens', 2000);
+    return false;
+  }
+  let canopy = null;
+  function drop(dt) {   // under the parachute: the way on dies away, down at CHUTE_VY, on foot on the ground
+    const s = D.s, k = Math.exp(-0.8 * dt);
+    s.vx *= k; s.vz *= k; s.vy = CHUTE_VY;
+    s.x += s.vx * dt; s.z += s.vz * dt; s.y += s.vy * dt;
+    const T = ctx.terrain;
+    if (T) { s.x = clamp(s.x, T.x0 + 30, T.xMax - 30); s.z = clamp(s.z, T.z0 + 30, T.zMax - 30); }
+    const g = groundBelow(s.x, s.z, s.y);
+    if (s.y <= g) s.y = g;
+    A.pos.set(s.x, s.y, s.z); A.vel.set(s.vx, s.vy, s.vz); A.grounded = false;
+    canopy.position.copy(A.pos);
+    if (s.y <= g) A.setMode('walk');
   }
 
+  const stalling = () => !D.s.ground && D.s.alpha > D.P.alS - 0.05;   // the stall warning: 3 degrees early
   // ---------------------------------------------------------------- sound: the engine, the stall horn
   let snd = null, noiseBuf = null, hornT = 0;
   function soundStart() {
@@ -136,7 +163,7 @@ function init(ctx) {
     snd.osc.frequency.setTargetAtTime(rpm / 30, t, 0.15);   // four cylinders: two firings a turn
     snd.lp.frequency.setTargetAtTime(350 + 700 * s.thr, t, 0.15);
     snd.g.gain.setTargetAtTime(on ? 0.07 + 0.1 * s.thr : 0, t, 0.1);
-    if (on && !s.ground && s.alpha > D.P.alS - 0.05 && (hornT -= dt) <= 0) { hornT = 0.3; au.tone({ type: 'square', f: 1250, dur: 0.22, gain: 0.025, attack: 0.01 }); }
+    if (on && stalling() && (hornT -= dt) <= 0) { hornT = 0.3; au.tone({ type: 'square', f: 1250, dur: 0.22, gain: 0.025, attack: 0.01 }); }
   }
 
   // ---------------------------------------------------------------- flight
@@ -168,13 +195,21 @@ function init(ctx) {
     inp.pitch = -m.y; inp.roll = m.x; inp.brake = input.held('jump') ? 1 : 0;
     D.thr = clamp(D.thr + ((input.held('sprint') ? 0.6 : 0) - (input.held('down') ? 0.6 : 0)) * dt, 0, 1);
     inp.thr = D.thr;
-    if (input.pressed('ability')) { D.flapSet = (D.flapSet + 1) % 4; ctx.ui.toast(`Flaps ${['up', '10°', '20°', 'full'][D.flapSet]}`, 900); }
+    if (input.pressed('ability')) { D.flapSet = (D.flapSet + 1) % 4; ctx.ui.toast(`Flaps ${FLAPS[D.flapSet]}`, 900); }
     inp.flaps = D.flapSet / 3;
-    // the edge of the map: a gentle turn back toward the middle
-    const T = ctx.terrain, edge = 260;
-    if (T && !s.ground && (s.x < T.x0 + edge || s.x > T.xMax - edge || s.z < T.z0 + edge || s.z > T.zMax - edge)) {
+    // the edge of the map, the player not banking: a turn back toward the middle, at most 26 degrees of bank, the nose
+    // held up so it does not sink
+    const T = ctx.terrain, edge = 500;
+    if (T && !s.ground && !m.x && (s.x < T.x0 + edge || s.x > T.xMax - edge || s.z < T.z0 + edge || s.z > T.zMax - edge)) {
       const want = Math.atan2((T.x0 + T.xMax) / 2 - s.x, -((T.z0 + T.zMax) / 2 - s.z)), d = wrap(want - s.yaw);
-      if (Math.abs(d) > 0.2) inp.roll = clamp(d * 2, -0.9, 0.9) * (Math.abs(s.roll) < 0.6 || Math.sign(d) !== Math.sign(s.roll) ? 1 : 0);
+      if (Math.abs(d) > 0.2) {
+        inp.roll = clamp((clamp(d, -0.45, 0.45) - s.roll) * 3, -1, 1);
+        inp.pitch = Math.max(inp.pitch, clamp(-0.4 * s.vy, 0, 0.5));
+      }
+    }
+    if (s.ground && !D.told && inp.pitch <= 0 && Math.hypot(s.vx, s.vz) > D.P.T.vr * KT) {   // fast enough: say how to lift off
+      D.told = true;
+      ctx.ui.toast(`Rotate: ${touch() ? 'pull the stick down' : 'hold S'} to lift off`, 2400);
     }
     const n = Math.ceil(dt / DT), h = dt / n;
     for (let i = 0; i < n; i++) {
@@ -210,9 +245,9 @@ function init(ctx) {
     if ((panelT -= dt) > 0) return;
     panelT = 0.1;
     const s = D.s, v = Math.hypot(s.vx, s.vy, s.vz), agl = Math.max(0, s.y - D.gy), fpm = Math.round((s.vy * 196.85) / 10) * 10;
-    const warn = !s.ground && s.alpha > D.P.alS - 0.05 ? '<b style="color:#E0573A"> STALL</b>' : '';
+    const warn = stalling() ? '<b style="color:#E0573A"> STALL</b>' : '';
     ctx.ui.panel('plane', `<div class="rb-k">${D.p.tail} · ${D.p.name}</div><b style="font-size:20px">${Math.round(v / KT)}</b> kt · ${Math.round(v * 2.237)} mph${warn}`
-      + `<div class="rb-k" style="margin-top:4px">${s.ground ? 'On the ground' : `${Math.round(agl * 3.281)} ft up · ${fpm > 0 ? '+' : ''}${fpm} ft/min`} · flaps ${['up', '10°', '20°', 'full'][D.flapSet]}</div>`
+      + `<div class="rb-k" style="margin-top:4px">${s.ground ? 'On the ground' : `${Math.round(agl * 3.281)} ft up · ${fpm > 0 ? '+' : ''}${fpm} ft/min`} · flaps ${FLAPS[D.flapSet]}</div>`
       + `<div style="margin-top:6px;height:7px;width:180px;max-width:100%;background:rgba(255,255,255,.14)"><div style="height:100%;width:${(s.thr * 100).toFixed(0)}%;background:#EAAA00"></div></div>`
       + `<div class="rb-k" style="margin-top:4px">Power ${Math.round(s.thr * 100)}%</div>`, 'rb-veh');
   }
@@ -223,7 +258,7 @@ function init(ctx) {
       enter() {
         show(p.id);
         collide.remove(PARK); ctx.interact.remove('pl:board');
-        D.parked = false; D.bail = false; root.visible = true;
+        D.parked = false; D.bail = false; D.told = false; root.visible = true;
         const s = D.s;
         A.pos.set(s.x, s.y, s.z); A.yaw = s.yaw; A.camYaw = s.yaw; A.camPitch = -0.12; A.vel.set(s.vx, s.vy, s.vz); A.grounded = s.ground;
         Object.assign(A.cam, { dist: 13.5, height: 1.6, fov: 60, shoulder: 0, follow: false, lockY: true });
@@ -237,10 +272,10 @@ function init(ctx) {
         ctx.ui.panel('plane', null);
         A.cam.lockY = false; seeFar(0); soundStop();
         const out = new THREE.Vector3();
+        if (canopy) canopy.visible = false;
         if (gone) {
           home();
           out.set(s.x, groundBelow(s.x, s.z, Math.min(s.y, HIGH)), s.z);
-          if (D.bail) ctx.ui.toast('You bail out and float down under a parachute', 2400);
         } else {
           s.vx = s.vy = s.vz = 0; s.thr = 0; D.thr = 0; pose(); park();
           out.set(s.x - Math.cos(s.yaw) * 1.7, s.y, s.z - Math.sin(s.yaw) * 1.7);   // out of the left door, clear of the strut
@@ -252,6 +287,7 @@ function init(ctx) {
         if (far) ctx.emit('teleport', { x: out.x, z: out.z });
       },
       update(dt) {
+        if (D.bail) { drop(dt); return; }
         flight(dt);
         if (!aboard()) return;
         hud(dt); soundTick(dt);
@@ -272,7 +308,7 @@ function init(ctx) {
 
   ctx.planes = {
     list: FLEET.map((p) => ({ id: p.id, tail: p.tail, type: p.type, name: p.name })),
-    got, pick, getOut, state: () => D && { id: D.p.id, ...D.s, gy: D.gy, flaps: D.flapSet, parked: D.parked, shown: root.visible },
+    got, pick, getOut, state: () => D && { id: D.p.id, ...D.s, gy: D.gy, flaps: D.flapSet, flapsName: FLAPS[D.flapSet], warn: stalling(), chute: !!D.bail && aboard(), parked: D.parked, shown: root.visible },
     // Other players' aircraft (multiplayer): a far version past 250 m; the caller turns it; pitch and bank from how it moves.
     makeVisual(id) {
       if (!byId.has(id)) return null;
