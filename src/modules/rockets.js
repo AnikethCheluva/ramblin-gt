@@ -370,9 +370,12 @@ export async function init(ctx) {
       nx /= nl; nz /= nl;
       C.x += nx * 0.3; C.z += nz * 0.3;
       const vn = V.x * nx + V.z * nz, sp = V.length();
-      if (vn < 0) { V.x -= 1.5 * vn * nx; V.z -= 1.5 * vn * nz; }   // bounce off at half the speed into the wall
-      V.multiplyScalar(0.6);
-      if (Math.hypot(V.x, V.z) > 1) R.yaw = Math.atan2(V.x, -V.z);
+      if (R.phase === 'chute') V.x = V.z = 0;   // under the canopy the way on stops against it, the heading kept
+      else {
+        if (vn < 0) { V.x -= 1.5 * vn * nx; V.z -= 1.5 * vn * nz; }   // bounce off at half the speed into the wall
+        V.multiplyScalar(0.6);
+        if (Math.hypot(V.x, V.z) > 1) R.yaw = Math.atan2(V.x, -V.z);
+      }
       dust(_q.x, _q.y, _q.z, 8, 3); thud(Math.min(1, sp / 60));
       if (sp > 25 && toastT <= 0) { ctx.ui.toast('Bonk! Walls win.', 1200); toastT = 1.5; }
     }
@@ -472,6 +475,8 @@ export async function init(ctx) {
       if (K) K.glide(R, V, m.x, m.y, Math.min(R.agl, lo - collide.groundAt(C.x + V.x * 1.5, C.z + V.z * 1.5, lo)), dt);
       else { V.x *= 1 - k * 0.6; V.z *= 1 - k * 0.6; V.y += (CHUTE_VY - V.y) * k; }
       R.elev += (HALF_PI - R.elev) * (1 - Math.exp(-2 * dt));   // it hangs nose-up under the canopy
+      // gliding on against a wall: held clear of it (so it does not bump it again and again), sliding down
+      if (lo < HIGH && collide.resolve(_p.set(C.x, lo, C.z), R.reach + 0.35, R.len, 0.3)) { C.x = _p.x; C.z = _p.z; }
       const g = move(R, dt);
       if (R.agl <= 0) return touchdown(R, g, (K ? -V.y : V.length()) > 16);   // gliding in is no crash: only the sink counts
     }
