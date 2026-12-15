@@ -68,7 +68,7 @@ export function build(ctx, _, hooks) {
   const boards = makeBoards(ctx), hud = makeHud(ctx), sound = makeSound(ctx);
 
   // The Domestic Terminal, the train to the gates and Concourse A (atl.js): east of the Airport's hall, started while that station
-  // is on show, freed when the train you ride leaves it.
+  // is on show, freed when the train you ride leaves it or the airport goes.
   let atl = null, atlP = null, quiet = false, retry = 0, bar = null, warned = false;
   function terminal() {
     if (atlP || performance.now() < retry) return;
@@ -92,6 +92,7 @@ export function build(ctx, _, hooks) {
   }
   function unterminal() { atl?.free(); atl = atlP = null; }
   ctx.on('marta:toward', (d) => { if (d?.stop === 'airport') import('./atl.js').catch(() => {}); });
+  ctx.on('airport:out', unterminal);   // a quit or a jump away from the airport: nothing of the terminal stays behind
 
   const pinned = ctx.params.get('martat');
   const M = ctx.marta = { train: null, clock: pinned === null ? null : +pinned, place, onMap };
