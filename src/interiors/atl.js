@@ -120,7 +120,8 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
   // ---------------------------------------------------------------- you
   const local = (D, o = L) => into(D.f, A.pos.x, A.pos.y - Y0, A.pos.z, o);
   const put = (D, x, y, z) => { out(D.f, x, y, z, P); A.pos.set(P.x, P.y + Y0, P.z); };
-  function board_(D) { cur = D.w; dock = D; stats.ride = cur.id; A.cam.dist = 2.4; }
+  let boarded = null;   // the stop I got on at
+  function board_(D) { cur = D.w; dock = D; boarded = D.key; stats.ride = cur.id; A.cam.dist = 2.4; }
   function alight() { cur = dock = null; stats.ride = null; }
   function shift() {
     const D = docksOf(cur.stop).find((d) => d.dir === cur.dir), from = dock.f;
@@ -144,7 +145,7 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
     }
     if (!item.D) return;
     out(item.D.f, item.s * EDGE, 0, item.z, P); item.pos.set(P.x, P.y + Y0, P.z);
-    const w = item.D.w, label = cur ? `Get off at ${w.stop === 'domestic' ? 'the Domestic Terminal' : w.stop.toUpperCase()}` : `Board the train to ${w.dir === 1 ? (w.end ? 'the Domestic Terminal' : 'the gates') : 'the Domestic Terminal'}`;
+    const w = item.D.w, label = cur ? `Get off at ${w.stop === 'domestic' ? 'the Domestic Terminal' : w.stop.toUpperCase()}` : `Board the train to ${(w.dir === 1) !== w.end ? 'the gates' : 'the Domestic Terminal'}`;   // a train that ends here turns back
     if (label !== item.label) { item.label = label; ctx.interact.remove(item.id); ctx.interact.add(item); }
   }
 
@@ -298,7 +299,9 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
       let line = '', say = '';
       if (w.kind === 'dwell') {
         line = `At <b>${PLACE(w.stop)}</b> · leaves in ${mmss(w.left)}`;
-        say = w.left < CLOSE + 1.6 ? 'Doors closing. Please stand clear of the doors.' : w.end ? 'This train turns back here. Stay aboard to ride back.' : w.left > 22 ? 'Welcome aboard. Hold on: the train leaves shortly.' : '';
+        const shut = !FLIGHT[w.stop];   // no way up there yet: its doors stay shut
+        say = w.left < CLOSE + 1.6 && !shut ? 'Doors closing. Please stand clear of the doors.' : w.end ? 'This train turns back here. Stay aboard to ride back.'
+          : shut ? 'This stop is closed for now. Please stay aboard.' : w.left > 22 && w.stop === boarded ? 'Welcome aboard. Hold on: the train leaves shortly.' : '';
       } else if (w.kind === 'run') {
         line = `Next stop: <b>${SAY(w.next)}</b>`;
         if (first) say = 'Please hold on and move to the middle of the car.';
