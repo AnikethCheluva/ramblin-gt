@@ -1,6 +1,6 @@
 // Flying the hangar's aircraft (a later chunk: ui.js loads it on the first pick, multiplayer.js on the first one it sees).
-// Picked from the hotbar, the aircraft stands on the ground facing the view when the 300 m ahead is clear, else it starts in
-// the air, 150 m up at 70 kt (1.3 times its stall speed if more). W / S pitch, A / D bank (the rudder follows), Shift (POWER +
+// Picked from the hotbar, the aircraft stands on the ground facing the view when the runway ahead is clear (300 m; the SR22 and
+// the Baron more: runway()), else it starts in the air, 150 m up at 70 kt (1.3 times its stall speed if more). W / S pitch, A / D bank (the rudder follows), Shift (POWER +
 // on a phone) more power, X less, Space brakes, G flaps (the Cub has none: no FLAPS button). The Baron's gear goes up and down
 // by itself (flight.js gearAuto); a touchdown with it not down stops it there. The SR22's parachute (CAPS) brings the whole
 // aircraft down. The keys and the stick go through assist.js first: let go holds the climb and levels the wings.
@@ -79,12 +79,15 @@ function init(ctx) {
   leave({ pos: root.position, home: HANGAR, out: () => !!D && D.parked && !aboard(), back: home });
 
   // ---------------------------------------------------------------- picking, getting out
-  function clearAhead(x, y, z, yaw) {   // 300 m of runway: no walls for the fuselage and the wing tips, ground no higher than the wheels
+  // The runway it needs: the Skyhawk and the Cub lift off within 300 m; the SR22 and the Baron get 1.3 times their POH ground
+  // roll (out/planes4/sim4.mjs rolls 1.09 times it at sea level, about 5% more at campus height): 429 and 544 m.
+  const runway = (T) => (T.to > 1000 ? 0.3048 * 1.3 * T.to : 300);
+  function clearAhead(x, y, z, yaw, L) {   // L m of runway: no walls for the fuselage and the wing tips, ground no higher than the wheels
     const fx = Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = Math.sin(yaw);
     for (const o of [0, -5.6, 5.6]) for (const h of o ? [2.0] : [0.6, 1.6]) {
-      if (collide.segmentHit(x + rx * o, y + h, z + rz * o, x + rx * o + fx * 300, y + h, z + rz * o + fz * 300) < 1) return false;
+      if (collide.segmentHit(x + rx * o, y + h, z + rz * o, x + rx * o + fx * L, y + h, z + rz * o + fz * L) < 1) return false;
     }
-    for (let d = 20; d <= 300; d += 20) if (ctx.heightAt(x + fx * d, z + fz * d) > y + 3) return false;
+    for (let d = 20; d <= L; d += 20) if (ctx.heightAt(x + fx * d, z + fz * d) > y + 3) return false;
     return !collide.shapesAt(x, z).some((q) => q.bottom > y + 0.05 && q.bottom < y + 3.2);
   }
   function pick(id, here = false) {
@@ -98,7 +101,7 @@ function init(ctx) {
       const R = show(id), s = R.s, yaw = A.camYaw, g = collide.groundAt(A.pos.x, A.pos.z, A.pos.y + 0.3);
       Object.assign(s, state({ x: A.pos.x, y: g, z: A.pos.z, yaw, pitch: R.P.T.td || 0 }));
       R.gearWant = 1;
-      if (clearAhead(A.pos.x, g, A.pos.z, yaw)) ctx.ui.toast(`${R.p.tail} lined up · ${touch() ? 'POWER +' : 'Shift'} for power, ${touch() ? 'stick down' : 'S'} at ${R.P.T.vr} kt to lift off`, 3200);
+      if (clearAhead(A.pos.x, g, A.pos.z, yaw, runway(R.P.T))) ctx.ui.toast(`${R.p.tail} lined up · ${touch() ? 'POWER +' : 'Shift'} for power, ${touch() ? 'stick down' : 'S'} at ${R.P.T.vr} kt to lift off`, 3200);
       else {   // no runway here: an air start
         const v = Math.max(70, 1.3 * R.P.T.vs[0]) * KT;
         Object.assign(s, { y: Math.max(g, ctx.heightAt(A.pos.x, A.pos.z)) + 150, ground: false, vx: Math.sin(yaw) * v, vz: -Math.cos(yaw) * v, thr: 0.75, pitch: 0.03, gear: R.P.dCDg ? 0 : 1 });
