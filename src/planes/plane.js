@@ -372,7 +372,7 @@ function init(ctx) {
       o.userData.animate = (dt, r) => {
         prop.spin((ang = (ang + (30 + 3 * Math.abs(r.speed)) * dt) % (2 * Math.PI)));
         o.getWorldPosition(w);
-        const k = Math.min(1, 3 * dt), agl = w.y - hgt(w.x, w.z), air = agl > 0.5 || Math.abs(r.vy) > 0.5;
+        const k = Math.min(1, 3 * dt), agl = w.y - groundBelow(w.x, w.z, w.y), air = agl > 0.5 || Math.abs(r.vy) > 0.5;   // over roofs and decks too
         const rest = T.td ? T.td * (1 - clamp((Math.abs(r.speed) / KT - 0.6 * T.tailV) / (0.4 * T.tailV), 0, 1)) : 0;
         const caps = T.caps && air && r.vy < -6 && Math.abs(r.speed) < 30;
         if (caps && !cap) { cap = chute(); cap.scale.setScalar(2.4); o.add(cap); }
