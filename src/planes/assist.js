@@ -1,6 +1,7 @@
 // The assisted yoke (pure: no three.js, no ctx; test/plane_assist.test.js). flight.js flies the stick as a pilot would; this
 // turns what a player does with keys or a thumb into that stick, so the aircraft does what a player expects:
-//   keys ramp in at 3/s and out at 6/s; a touch stick has a dead zone of 0.12 and a squared curve;
+//   keys ramp in at 3/s and out at 6/s; a touch stick has a dead zone of 0.12 on each axis and a squared curve on its distance
+//   from the centre (at the rim diagonally it gives what two keys give: 0.71 each);
 //   A / D ask for a bank (40 degrees at full), let go is wings level;
 //   W / S let go hold the climb you had (a descent: at most 600 ft/min), fading to level over 8 s with the power on, with an
 //   auto-trim and the back-pressure a bank needs;
@@ -18,11 +19,18 @@ import { G, KT, lift, sigma } from './flight.js';
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const BANK = (40 * Math.PI) / 180, TURN = (30 * Math.PI) / 180;
 const ramp = (cur, want, dt) => { const r = (Math.abs(want) < Math.abs(cur) ? 6 : 3) * dt; return cur + clamp(want - cur, -r, r); };
-const shape = (v) => (Math.abs(v) <= 0.12 ? 0 : Math.sign(v) * ((Math.abs(v) - 0.12) / 0.88) ** 2);
+const dz = (v) => Math.sign(v) * Math.max(0, Math.abs(v) - 0.12) / 0.88;
+// the thumb: each axis has the dead zone (a thumb pulling straight back that drifts a little sideways does not bank), and the
+// squared curve goes on the thumb's distance from the centre, not on each axis: the stick is round, so at its rim diagonally
+// each axis is 0.71, and squared on its own that was 0.45 (a pull in a turn 63% of what two keys give)
+function thumb(mem, x, y) {
+  const a = dz(x), b = dz(y), l = Math.hypot(a, b), k = l && ((Math.max(0, Math.hypot(x, y) - 0.12) / 0.88) ** 2) / l;
+  mem.r = a * k; mem.p = b * k;
+}
 
 export function assist(inp, s, P, dt, mem) {
   const o = Object.assign((mem.o ??= {}), inp);
-  if (mem.touch) { mem.p = shape(inp.pitch); mem.r = shape(inp.roll); }
+  if (mem.touch) thumb(mem, inp.roll, inp.pitch);
   else { mem.p = ramp(mem.p ?? 0, inp.pitch, dt); mem.r = ramp(mem.r ?? 0, inp.roll, dt); }
   // how fast the ground under the plane rises (m/s, 0 to 3, over about 0.5 s): a climb-out up a slope climbs away from the road,
   // and plane.js gives the plane this climb as it lifts off (flight.js rolls up a slope with vy 0)
