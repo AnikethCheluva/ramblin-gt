@@ -14,8 +14,10 @@
 // morning and more arrivals in the evening keep the parked share near 70 % by day and 85 % at night. Movements are made in order
 // from the day's start, each one later (up to 3 min; an arrival may instead hold short of a runway it crosses) until no
 // other mover is within reach of it on the ground and none lands or takes off on a runway where it is ahead; one that still meets
-// traffic is left out. Departures queue (70 m apart) at the holding point and line up while the one ahead rolls. The day's first and last 25 minutes have no movements, so none is
-// under way at the turn of the day, when the parked fleet is dealt anew (the one moment planes change in place).
+// traffic is left out. Departures queue (70 m apart) at the holding point and line up while the one ahead rolls. Every track lies within its day: the first
+// 25 minutes have only arrivals (a push would start in the day before) and the last 20 only departures (a taxi in would end
+// in the next), so none is under way at the turn of the day, when the parked fleet is dealt anew (the one moment planes change
+// in place), and the night never stops.
 // On the ground they move as airliners do: pushed straight back by a tug with the tail swung onto the taxilane; every corner is a
 // turn of up to 35 m radius (up to 105 m for a gentle bend) at no more than 1 m/s2 sideways or 11.5 degrees a second; 10 m/s on
 // the straights, 5 m/s near the stand and 2 m/s for the last 30 m in; speeding up at 0.5 m/s2 and braking at 0.8, never at once;
@@ -396,14 +398,15 @@ export function createSim(P) {
       return { id: `p${d}_${s.k}`, cls: c };
     });
     let count = occ.filter(Boolean).length, i = 0;
-    D = { list: [], at: stands.map(() => []), first: occ.slice(), t: begin + PRE + 45 * r(), done: false };
+    D = { list: [], at: stands.map(() => []), first: occ.slice(), t: begin + 200 + 45 * r(), done: false };
     D.next = () => {
       const t = D.t, h = atlHour(t * 1000);
       D.t += (3600 / RATE[h]) * (0.5 + r());
-      if (t >= begin + DAY - PRE) { D.done = true; return; }
+      if (t >= begin + DAY - 300) { D.done = true; return; }
       // ponytail: count holds the planes landed or parked as made so far; RATE * 0.15 stands for those still taxiing in and those
       // whose push (some 15 min before the departure is made) has already emptied a stand, so the parked share comes out right
-      const target = share(t * 1000) * stands.length + RATE[h] * 0.15, arr = count < target - 0.5 || (count <= target + 0.5 && i % 2 === 0);
+      const target = share(t * 1000) * stands.length + RATE[h] * 0.15, late = t > begin + DAY - 1200;
+      const arr = t < begin + PRE + 120 || (!late && (count < target - 0.5 || (count <= target + 0.5 && i % 2 === 0)));
       const rw = arr ? [0, 3, 4][turn[0]++ % 3] : [1, 2][turn[1]++ % 2], id = `${arr ? 'a' : 'd'}${d}_${i++}`;
       // a stand: empty for an arrival, with a plane for a departure; first one of the class drawn (an arrival: one of its size, else
       // one that takes it and is not for wide bodies, else any that takes it), else any

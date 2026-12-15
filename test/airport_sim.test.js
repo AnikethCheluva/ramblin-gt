@@ -50,18 +50,16 @@ for (const d of DAYS) {
     assert.deepEqual(bad.jump.slice(0, 5), [], `${bad.jump.length} jumps in speed over 2 m/s2 (worst ${hard.toFixed(1)})`);
   });
 
-  test(`day ${d}: 100-140 movements an hour from 07:00 to 22:00, 12-20 from 00:00 to 05:00, 1,900-2,400 a day`, () => {
+  test(`day ${d}: 100-140 movements an hour from 07:00 to 22:00, 12-20 from 00:00 to 05:00, never 15 minutes without one, 1,900-2,400 a day`, () => {
     assert.ok(list.length >= 1900 && list.length <= 2400, `${list.length} movements`);
-    // an hour's rate over the part of it that has movements (none in the day's first and last 25 minutes)
-    const n = new Array(24).fill(0), open = new Array(24).fill(0);
+    // the movements in each Atlanta hour, the one where the day turns (09:00 UTC) too
+    const n = new Array(24).fill(0);
     for (const e of list) n[atlHour(e.t * 1000)]++;
-    for (let t = begin + 1500; t < begin + 86400 - 1500; t += 60) open[atlHour(t * 1000)] += 60;
-    const rate = n.map((k, h) => (open[h] ? (k * 3600) / open[h] : 0));
-    for (let h = 7; h < 22; h++) assert.ok(rate[h] >= 100 && rate[h] <= 140, `${h}:00 ${rate[h].toFixed(0)} an hour`);
-    // 00:00-05:00: each whole hour, and the block (04:00 has only its last 35 minutes, too few movements to judge alone)
-    for (let h = 0; h < 4; h++) assert.ok(rate[h] >= 12 && rate[h] <= 20, `${h}:00 ${rate[h].toFixed(0)} an hour`);
-    const night = (n.slice(0, 5).reduce((a, b) => a + b) * 3600) / open.slice(0, 5).reduce((a, b) => a + b);
-    assert.ok(night >= 12 && night <= 20, `00:00-05:00 ${night.toFixed(0)} an hour`);
+    for (let h = 7; h < 22; h++) assert.ok(n[h] >= 100 && n[h] <= 140, `${h}:00 ${n[h]} an hour`);
+    for (let h = 0; h < 5; h++) assert.ok(n[h] >= 12 && n[h] <= 20, `${h}:00 ${n[h]} an hour`);
+    // and never 15 minutes without one, also across the turn of the day (taking the first gap as the next day's)
+    const gaps = list.slice(1).map((e, i) => e.t - list[i].t);
+    assert.ok(Math.max(...gaps, list[0].t - begin + (begin + 86400 - list.at(-1).t)) < 900, `a gap of ${Math.max(...gaps).toFixed(0)} s`);
   });
 
   test(`day ${d}: the class mix within 3 points, the flow turns at most once`, () => {
