@@ -251,6 +251,29 @@ const M_FWD = 1, M_BACK = 2, M_NEAR = 4, M_NOL = 8, M_NOR = 16, M_BARE = 32, M_F
 const ASPHALT = '#55565A', CONCRETE = '#B9B4A8';
 // Where the centre line runs and how wide a lane is.
 const centre = (st) => { const e0 = -st.hw + (st.inL || 0), e1 = st.hw - (st.inR || 0), lw = (e1 - e0) / Math.max(st.lanes || 1, 1); return { e0, e1, lw, uc: st.lb ? e0 + lw * st.lb : (e0 + e1) / 2 }; };
+const FIT = [0.1, 0.37, 0.63, 0.9];   // where a street's piece is tried against the ground (ribbon fit)
+// The ribbon fit of one piece of a street, rows A and B, raising U and V (ground.js init: a function of its own, so
+// that it is compiled to plain numbers; init is too big for that). K: how much a turned piece counts at this row.
+function fitPiece(A, B, U, V, G, lift, cap, WEST, K) {
+  for (let q = 0; q + 1 < A.length; q++) {
+    const a0 = A[q], a1 = A[q + 1], b0 = B[q], b1 = B[q + 1];
+    // (written out, not with closures and arrays: the order of every sum is kept, so are the numbers to the last bit)
+    for (let fi = 0; fi < 4; fi++) for (let gi = 0; gi < 4; gi++) {
+      const f = FIT[fi], g = FIT[gi];
+      const at0 = (a0[0] * (1 - g) + a1[0] * g) * (1 - f) + (b0[0] * (1 - g) + b1[0] * g) * f;
+      const at1 = (a0[1] * (1 - g) + a1[1] * g) * (1 - f) + (b0[1] * (1 - g) + b1[1] * g) * f;
+      const at2 = (a0[2] * (1 - g) + a1[2] * g) * (1 - f) + (b0[2] * (1 - g) + b1[2] * g) * f;
+      const w0 = (1 - f) * (1 - g), w1 = (1 - f) * g, w2 = f * (1 - g), w3 = f * g;   // the corners' shares
+      const turn = WEST ? Math.abs(a0[1] + b1[1] - a1[1] - b0[1]) * Math.max(Math.min(f * (1 - g), g * (1 - f)), Math.min(f * g, (1 - f) * (1 - g))) * K : 0;   // a turned piece is two triangles, as much as this below what at() says (not at the edge: the campus' piece does not go up with it)
+      const e = G(at0, at2) + lift + turn - ((((at1 + w0 * U[q]) + w1 * U[q + 1]) + w2 * V[q]) + w3 * V[q + 1]);   // what is still missing here
+      if (e > 0 && e < 2) {   // each corner by its share
+        const d = (1 - 2 * f * (1 - f)) * (1 - 2 * g * (1 - g));
+        U[q] = Math.min(cap, U[q] + (e * w0) / d); U[q + 1] = Math.min(cap, U[q + 1] + (e * w1) / d);
+        V[q] = Math.min(cap, V[q] + (e * w2) / d); V[q + 1] = Math.min(cap, V[q + 1] + (e * w3) / d);
+      }
+    }
+  }
+}
 export function roadStyle(r, H, nearSignal) {
   const k = r.kind, rank = RANK[k], s = r.surface;
   if (rank !== undefined) {
@@ -3240,15 +3263,8 @@ export async function init(ctx) {
       const A = rows[k].v, B = rows[k + 1].v;
       if (!rows[k].inside || !rows[k + 1].inside || !(tight || (!r.bridge && nearArea(S[k].x, S[k].z)))) continue;
       if (DK && Math.max(S[k].x, S[k + 1].x) > RECT[2]) continue;   // (past downtown's grid, where the first run's deck is drawn, the rows lie on the cut's floor)
-      for (let q = 0; q + 1 < A.length; q++) {
-        for (const f of [0.1, 0.37, 0.63, 0.9]) for (const g of [0.1, 0.37, 0.63, 0.9]) {
-          const at = (j) => (A[q][j] * (1 - g) + A[q + 1][j] * g) * (1 - f) + (B[q][j] * (1 - g) + B[q + 1][j] * g) * f;
-          const C = [[k, q, (1 - f) * (1 - g)], [k, q + 1, (1 - f) * g], [k + 1, q, f * (1 - g)], [k + 1, q + 1, f * g]];
-          const turn = WEST ? Math.abs(A[q][1] + B[q + 1][1] - A[q + 1][1] - B[q][1]) * Math.max(Math.min(f * (1 - g), g * (1 - f)), Math.min(f * g, (1 - f) * (1 - g))) * Math.max(0, Math.min(1, (S[k].x - RECT[0]) / 4)) : 0;   // a turned piece is two triangles, as much as this below what at() says (not at the edge: the campus' piece does not go up with it)
-          const e = G(at(0), at(2)) + (tight ? 0.02 : 0.06) + turn - C.reduce((t, [a, b, w]) => t + w * up[a][b], at(1));   // what is still missing here
-          if (e > 0 && e < 2) for (const [a, b, w] of C) up[a][b] = Math.min(tight ? 9 : 0.25, up[a][b] + (e * w) / ((1 - 2 * f * (1 - f)) * (1 - 2 * g * (1 - g))));   // each corner by its share
-        }
-      }
+      const U = up[k], V = up[k + 1], cap = tight ? 9 : 0.25, lift = tight ? 0.02 : 0.06;
+      fitPiece(A, B, U, V, G, lift, cap, WEST, WEST ? Math.max(0, Math.min(1, (S[k].x - RECT[0]) / 4)) : 0);
     }
     // (it comes and goes by 1 in 12)
     if (up) for (const d of [1, -1]) for (let k = d > 0 ? 1 : up.length - 2; k >= 0 && k < up.length; k += d) up[k].forEach((e, q) => { up[k][q] = Math.max(e, up[k - d][q] - Math.abs(S[k].s - S[k - d].s) / 12); });
