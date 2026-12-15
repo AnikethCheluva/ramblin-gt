@@ -2196,7 +2196,7 @@ export async function init(ctx) {
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.generateMipmaps = true;
     tex.anisotropy = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
-    if (REG) await upInStrips(tex, c, w, h);
+    if (REG && Math.max(w, h) <= ctx.renderer.capabilities.maxTextureSize) await upInStrips(tex, c, w, h);   // (bigger: three.js scales it down)
     else ctx.renderer.initTexture(tex);
     c.width = c.height = 1;  // uploaded; free the pixels
     return tex;
