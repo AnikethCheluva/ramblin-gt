@@ -72,7 +72,7 @@ test('every field is checked', () => {
 
 test('type to class on the server, the category as a fallback, light aircraft and helicopters left out', () => {
   const cls = (o) => row(plane(o))?.[6];
-  assert.deepEqual(['B738', 'A21N', 'B763', 'CRJ9', 'B712', 'E75L', 'A359'].map((t) => cls({ t })), [0, 1, 2, 3, 0, 3, 2]);
+  assert.deepEqual(['B738', 'A21N', 'B763', 'CRJ9', 'B712', 'E75L', 'A359', 'B739', 'B39M'].map((t) => cls({ t })), [0, 1, 2, 3, 0, 3, 2, 1, 1]);
   assert.equal(cls({ t: 'XXXX', category: 'A4' }), 1);
   assert.equal(cls({ t: 'XXXX', category: 'A5' }), 2);
   assert.equal(cls({ t: 'XXXX', category: 'A2' }), 3);
