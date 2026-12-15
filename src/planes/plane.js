@@ -380,7 +380,7 @@ function init(ctx) {
         const rest = T.td ? T.td * (1 - clamp((Math.abs(r.speed) / KT - 0.6 * T.tailV) / (0.4 * T.tailV), 0, 1)) : 0;
         const caps = T.caps && air && r.vy < -6 && Math.abs(r.speed) < 30;
         if (caps && !cap) { cap = chute(); cap.scale.setScalar(2.4); o.add(cap); }
-        if (cap) cap.visible = caps;
+        if (cap) { cap.visible = caps; cap.layers.mask = body.layers.mask; }   // the layer multiplayer.js gave the rest (the airport's, a room's)
         pitch += ((air && !caps ? Math.atan2(r.vy, Math.max(8, Math.abs(r.speed))) : rest) - pitch) * k;
         bank += ((air && !caps ? clamp(Math.atan2(r.turn * Math.abs(r.speed), 9.81), -1, 1) : 0) - bank) * k;
         tilt.rotation.set(pitch, 0, -bank);
