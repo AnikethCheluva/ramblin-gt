@@ -134,7 +134,7 @@ export function createSim(P) {
   for (const s of stands) s.big = Math.max(...[0, 1, 2, 3].filter((c) => fits(s, c)).map((c) => SIZE[c]));   // the biggest class it takes
   const runways = P.rw.map((r) => { const len = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]); return { ...r, len, ux: (r.b[0] - r.a[0]) / len, uz: (r.b[1] - r.a[1]) / len }; });
 
-  // Shortest paths from one node to every other (Dijkstra with a binary heap) -> prev. A runway crossing costs CROSS more, so the
+  // Shortest paths from one node to every other (Dijkstra with a binary heap) -> prev (and prev.dist). A runway crossing costs CROSS more, so the
   // taxi goes round the runway ends where it can. Few sources are used (holding points, runway exits), so the trees are kept.
   const trees = new Map();
   function tree(from) {
@@ -154,6 +154,7 @@ export function createSim(P) {
         for (let i = heap.length - 1; i > 0;) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[i], heap[p]] = [heap[p], heap[i]]; i = p; }
       }
     }
+    prev.dist = dist;   // (by the taxiways, with the crossings' cost)
     trees.set(from, prev);
     if (trees.size > 24) trees.delete(trees.keys().next().value);
     return prev;
@@ -177,11 +178,12 @@ export function createSim(P) {
       onIt: (x, z) => Math.abs(-(x - start[0]) * uz + (z - start[1]) * ux) < 45 && along(x, z) > -60 && along(x, z) < R.len + 60,
     };
   }
+  const centre = new Map();
   const outCap = (done) => (done < 150 ? LANE : FAST), inCap = (done, left) => (left < 30 ? SLOW : left < 150 ? LANE : FAST);
   // A departure's ways, by its stand, runway, flow and class (no times): the push back (straight back, the tail swung onto the
   // taxilane so that the nose points the way out), and the taxi to the holding point within 600 m of the runway's start end (and
-  // 300 m short of where the class's roll would end) that is nearest the stand (its side of the runway) and on in one turn to
-  // the centre line. ih: the holding point's index in it;
+  // 300 m short of where the class's roll would end) that is nearest the stand (its side of the runway) and on along the taxiway
+  // to the centre line. ih: the holding point's index in it;
   // seconds: pushT (from the start, with 20 s before and 15 s after the push), toHold, lineup. null when there is no way.
   function ways(ev) {
     const R = runways[ev.rw], s = stands[ev.stand], half = LEN[ev.cls] / 2, F = frame(R, ev.west);
@@ -194,8 +196,17 @@ export function createSim(P) {
     const hd = s.yaw + (Math.abs(h0) > 2.5 ? Math.sign(h0) * Math.PI / 2 : h0);
     const push = round([[cx, cz], [s.fx, s.fz], [s.fx - Math.sin(hd) * 80, s.fz + Math.cos(hd) * 80]], 25);
     push.pop(); capped(push, () => PUSH);
-    const p0 = push.at(-1), dE = Math.max(0, F.along(nx(holdNode), nz(holdNode)));
-    const taxi = round([[p0[0], p0[1]], ...out.map((n) => [nx(n), nz(n)]), F.at(dE), F.at(dE + 400)]);
+    // on from the holding point along the taxiway to the centre line, at its node nearest by the taxiways (not straight across)
+    const ck = holdNode * 16 + ev.rw * 2 + (ev.west ? 1 : 0);
+    let cl = centre.get(ck);
+    if (cl === undefined) {
+      const dist = tree(holdNode).dist;
+      cl = holdNode;
+      for (let n = 0, best = Infinity; n < nodes; n++) if (onRw[n] && F.side(nx(n), nz(n)) < 3 && dist[n] < best) { best = dist[n]; cl = n; }
+      centre.set(ck, cl);
+    }
+    const p0 = push.at(-1), dE = Math.max(0, F.along(nx(cl), nz(cl))), on = [...out, ...route(holdNode, cl).slice(1, -1)];
+    const taxi = round([[p0[0], p0[1]], ...on.map((n) => [nx(n), nz(n)]), F.at(dE), F.at(dE + 400)]);
     taxi.pop(); capped(taxi, outCap);
     let ih = 0, dh = 0;
     taxi.forEach((q, i) => { if (Math.hypot(q[0] - nx(holdNode), q[1] - nz(holdNode)) < Math.hypot(taxi[ih][0] - nx(holdNode), taxi[ih][1] - nz(holdNode))) ih = i; });

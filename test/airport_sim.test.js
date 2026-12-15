@@ -110,3 +110,31 @@ test('every departure lifts off at least 100 m before its runway ends', () => {
     }
   }
 });
+
+// Corners are rounded (up to 35 m radius, more for a gentle bend), so a path keeps near the graph, never across the grass.
+test('on the ground, away from its stand, every movement stays within 30 m of the taxi graph', () => {
+  const N = P.nodes, E = P.edges, G = 100, grid = new Map(), cell = (i, j) => grid.get(i * 100000 + j) || [];
+  for (let k = 0; k < E.length; k += 3) {
+    const s = [N[2 * E[k]], N[2 * E[k] + 1], N[2 * E[k + 1]], N[2 * E[k + 1] + 1]];
+    for (let i = Math.floor(Math.min(s[0], s[2]) / G) - 1; i <= Math.floor(Math.max(s[0], s[2]) / G) + 1; i++) {
+      for (let j = Math.floor(Math.min(s[1], s[3]) / G) - 1; j <= Math.floor(Math.max(s[1], s[3]) / G) + 1; j++) grid.set(i * 100000 + j, [...cell(i, j), s]);
+    }
+  }
+  const off = (x, z) => {
+    let b = Infinity;
+    for (const [ax, az, bx, bz] of cell(Math.floor(x / G), Math.floor(z / G))) {
+      const dx = bx - ax, dz = bz - az, f = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      b = Math.min(b, Math.hypot(ax + dx * f - x, az + dz * f - z));
+    }
+    return b;
+  };
+  for (const d of DAYS.slice(1)) {   // (the days with east flow, where a line-up once cut across)
+    for (const e of sim.events(d)) {
+      const K = sim.track(e), s = sim.stands[e.stand];
+      for (const k of K) {
+        if (k[6] || Math.hypot(k[1] - s.x, k[3] - s.z) < 120 || (!e.arr && k[0] >= K.roll)) continue;
+        assert.ok(off(k[1], k[3]) < 30, `${e.id} at ${k[1].toFixed(0)},${k[3].toFixed(0)}: ${off(k[1], k[3]).toFixed(0)} m off`);
+      }
+    }
+  }
+});
