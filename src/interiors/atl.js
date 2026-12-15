@@ -214,7 +214,7 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
     for (const D of list) {
       D.w = null;
       for (const w of W) if (w.kind === 'dwell' && w.stop === shown && w.dir === D.dir) D.w = w;
-      D.open = !!D.w && D.w.open;
+      D.open = !!D.w && D.w.open && !!FLIGHT[D.key];   // T and B to F have no way up yet: there the doors stay shut
       local(D);
       const x = Math.abs(L.x), near = Math.abs(L.z) < HALF && L.y > -1.5 && L.y < 2;
       if (D.open) {
@@ -243,7 +243,7 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
       cars.setMatrixAt(k++, mtx.compose(v.set(x, y, z), q.setFromAxisAngle(up, -FRAME[w.stop].yaw), s3.set(1, 1, 1)));
       q.identity();
       for (const s of [1, -1]) for (const dz of DOORS_Z) {
-        const d = s === -w.dir ? w.door : 0;
+        const d = s === -w.dir && FLIGHT[w.stop] ? w.door : 0;
         for (const e of [-1, 1]) panel(x - dz - (0.4 + d * 0.75) * e, y + 0.02, z + s * 1.4, 0.8, 1.95, 0.05, '#D3D8D8');
       }
       if (w.kind === 'dwell' && w.left < CLOSE + 1.6) flash = Math.max(flash, (Math.floor(t * 3) % 2));
@@ -258,7 +258,7 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
     if (shown) {                                   // the screen doors and lamps of the stop on show, and the tunnel mouths but my own
       const F = FRAME[shown];
       for (const D of list) {
-        const d = D.w ? D.w.door : 0, ez = F.z + D.dir * (H - EDGE);
+        const d = D.w && FLIGHT[shown] ? D.w.door : 0, ez = F.z + D.dir * (H - EDGE);
         for (const dz of DOORS_Z) {
           for (const e of [-1, 1]) panel(F.x - dz - (0.4 + d * 0.78) * e + off.x, Y, ez + off.z, 0.8, 2.12, 0.04, '#A9C9CC');
           panel(F.x - dz + off.x, Y + 2.3, ez - D.dir * 0.13 + off.z, 0.5, 0.1, 0.03, '#FF0000');
