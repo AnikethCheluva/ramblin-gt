@@ -181,7 +181,7 @@ function init(ctx) {
   // ---------------------------------------------------------------- flight
   const BTN = [{ action: 'power', label: 'POWER +' }, { action: 'down', label: 'POWER −' }, { action: 'jump', label: 'BRAKE' }, { action: 'ability', label: 'FLAPS' }];
   const inp = { pitch: 0, roll: 0, thr: 0, flaps: 0, brake: 0 }, _o = new THREE.Vector3();
-  let idle = 0, panelT = 0, toastT = 0, camRoll = 0;
+  let idle = 0, looked = 0, panelT = 0, toastT = 0, camRoll = 0;
   const sky = ctx.scene.getObjectByName('sky'), far0 = ctx.camera.far, near0 = ctx.camera.near;
   function seeFar(y) {   // high up the far plane and the sky move out, so the city stays in sight below
     const k = clamp((y - 300) / 1200, 0, 1), far = far0 + 1.5 * y * k;
@@ -245,9 +245,11 @@ function init(ctx) {
     }
     pose();
     A.pos.set(s.x, s.y, s.z); A.yaw = s.yaw; A.vel.set(s.vx, s.vy, s.vz); A.grounded = s.ground;
-    // chase camera: behind and above, the view banked by 30% of the bank, unless the player looks around (more than 4 px)
+    // chase camera: behind and above, the view banked by 30% of the bank, unless the player looks around (more than 4 px in
+    // about a quarter of a second: a slow look counts, a stray pixel does not)
     const L = input.look;
-    idle = Math.abs(L.dx) + Math.abs(L.dy) > 4 ? 0 : idle + dt;
+    looked = looked * Math.exp(-dt / 0.25) + Math.abs(L.dx) + Math.abs(L.dy);
+    idle = looked > 4 ? 0 : idle + dt;
     if (idle > 1.5) {
       const k = 1 - Math.exp(-2.2 * dt), climb = Math.atan2(s.vy, Math.max(5, Math.hypot(s.vx, s.vz)));
       A.camYaw = wrap(A.camYaw + wrap(s.yaw - A.camYaw) * k);
