@@ -100,22 +100,22 @@ export function capped(path, cap) {
   }
   return path;
 }
-// Along a capped path from v0 (m/s) to standing, speeding up at UP and braking at DOWN -> [[point, m past the one before, s from
-// the start], ...]: at the end of every leg, and about every 0.5 s while the speed changes.
+// Along a capped path from v0 (m/s) to standing, speeding up at UP and braking at DOWN -> [[point, share of the way there from the one
+// before, s from the start], ...]: at the end of every leg, and about every 0.5 s while the speed changes.
 export function drive(path, v0 = 0) {
-  const n = path.length, v = [v0];
-  for (let i = 1; i < n; i++) v.push(i + 1 < n ? Math.min(path[i][4], path[i + 1][4]) : 0);
-  for (let i = 1; i < n; i++) v[i] = Math.min(v[i], Math.sqrt(v[i - 1] ** 2 + 2 * UP * len(path[i - 1], path[i])));
-  for (let i = n - 1; i > 0; i--) v[i - 1] = Math.min(v[i - 1], Math.sqrt(v[i] ** 2 + 2 * DOWN * len(path[i - 1], path[i])));
+  const n = path.length, v = [v0], L = [0];
+  for (let i = 1; i < n; i++) { v.push(i + 1 < n ? Math.min(path[i][4], path[i + 1][4]) : 0); L.push(len(path[i - 1], path[i])); }
+  for (let i = 1; i < n; i++) v[i] = Math.min(v[i], Math.sqrt(v[i - 1] ** 2 + 2 * UP * L[i]));
+  for (let i = n - 1; i > 0; i--) v[i - 1] = Math.min(v[i - 1], Math.sqrt(v[i] ** 2 + 2 * DOWN * L[i]));
   const out = [];
   let t = 0;
   for (let i = 1; i < n; i++) {
-    const l = len(path[i - 1], path[i]), c = Math.max(path[i][4], v[i - 1]), u = v[i - 1], w = v[i], brake = l - (c * c - w * w) / (2 * DOWN);
+    const l = L[i], c = Math.max(path[i][4], v[i - 1]), u = v[i - 1], w = v[i], brake = l - (c * c - w * w) / (2 * DOWN);
     const f = (s) => Math.min(c, Math.sqrt(u * u + 2 * UP * s), Math.sqrt(w * w + 2 * DOWN * Math.max(0, l - s)));
     for (let s = 0; s < l;) {
       const a = f(s), s1 = Math.min(l, a >= c - 1e-6 && brake > s + 1 ? brake : s + Math.max(0.15, 0.5 * a));   // (a cruise in one; else about every 0.5 s)
       t += (2 * (s1 - s)) / Math.max(a + f(s1), 1e-3); s = s1;
-      out.push([i, s, t]);
+      out.push([i, l > 0 ? s / l : 1, t]);
     }
   }
   return out;
@@ -181,14 +181,20 @@ export function createSim(P) {
       onIt: (x, z) => Math.abs(-(x - start[0]) * uz + (z - start[1]) * ux) < 45 && along(x, z) > -60 && along(x, z) < R.len + 60,
     };
   }
-  const centre = new Map();
+  const centre = new Map(), wayCache = new Map(), inPaths = new Map();
   const outCap = (done) => (done < 150 ? LANE : FAST), inCap = (done, left) => (left < 30 ? SLOW : left < 150 ? LANE : FAST);
   // A departure's ways, by its stand, runway, flow and class (no times): the push back (straight back, the tail swung onto the
   // taxilane so that the nose points the way out), and the taxi to the holding point within 600 m of the runway's start end (and
   // 300 m short of where the class's roll would end) that is nearest the stand (its side of the runway) and on along the taxiway
   // to the centre line. ih: the holding point's index in it;
-  // seconds: pushT (from the start, with 20 s before and 15 s after the push), toHold, lineup. null when there is no way.
+  // seconds: pushT (from the start, with 20 s before and 15 s after the push), toHold, lineup. null when there is no way. Kept for
+  // the last 64 asked (a movement tries up to 9 times; nothing in them is changed later).
   function ways(ev) {
+    const wk = ((ev.stand * 8 + ev.rw) * 2 + (ev.west ? 1 : 0)) * 4 + ev.cls;
+    if (!wayCache.has(wk)) { wayCache.set(wk, makeWays(ev)); if (wayCache.size > 64) wayCache.delete(wayCache.keys().next().value); }
+    return wayCache.get(wk);
+  }
+  function makeWays(ev) {
     const R = runways[ev.rw], s = stands[ev.stand], half = LEN[ev.cls] / 2, F = frame(R, ev.west);
     const hold = P.holds.filter((h) => h[2] === ev.rw && h[3] === (ev.west ? 1 : 0) && F.along(h[0], h[1]) < Math.min(600, R.len - VR[ev.cls] ** 2 / (2 * ACC[ev.cls]) - 300)).sort((p, q) => Math.hypot(p[0] - s.fx, p[1] - s.fz) - Math.hypot(q[0] - s.fx, q[1] - s.fz))[0];
     const holdNode = hold ? hold[4] : ev.west ? R.nb : R.na, out = route(holdNode, s.node).reverse();
@@ -243,8 +249,8 @@ export function createSim(P) {
       for (let k = 0, b0 = 0, v = v0; k <= at.length; k++) {
         const b1 = k < at.length ? at[k] : pts.length - 1, S = stops[k], part = pts.slice(b0, b1 + 1), D = drive(part, v), t0 = T;
         if (S?.pass && t0 + (D.at(-1)?.[2] || 0) >= S.until + 8) continue;
-        for (const [i, s, t] of D) {
-          const A = part[i - 1], B = part[i], l = len(A, B), f = l > 0 ? s / l : 1;
+        for (const [i, f, t] of D) {
+          const A = part[i - 1], B = part[i];
           T = t0 + t; key(A[0] + (B[0] - A[0]) * f, A[1] + (B[1] - A[1]) * f, A[2] + wrap(B[2] - A[2]) * f + turn, o);
         }
         if (S) { const L = K.at(-1); T = Math.max(T + (S.wait || 0), S.until ?? -Infinity); key(L[1], L[3], L[4], o); }
@@ -270,7 +276,9 @@ export function createSim(P) {
         exits.set(ek, exit);
       }
       // in to the stand; where it first comes onto another runway's strip it holds short for ev.w s (for a gap in the traffic)
-      const path = capped(round([[K.at(-1)[1], K.at(-1)[3]], ...route(exit, s.node).map((n) => [nx(n), nz(n)]), [cx, cz]]), inCap), stops = [];
+      const pk = ev.stand * 64 + ek;   // (the way in is the same for every try: kept for the last 64)
+      if (!inPaths.has(pk)) { inPaths.set(pk, capped(round([[K.at(-1)[1], K.at(-1)[3]], ...route(exit, s.node).map((n) => [nx(n), nz(n)]), [cx, cz]]), inCap)); if (inPaths.size > 64) inPaths.delete(inPaths.keys().next().value); }
+      const path = inPaths.get(pk), stops = [];
       if (ev.w) {
         const dd = [0];
         for (let i = 1; i < path.length; i++) dd.push(dd[i - 1] + len(path[i - 1], path[i]));
@@ -436,17 +444,22 @@ export function createSim(P) {
       }
       // Until the way is clear: an arrival lands 20 s later, or holds short 20 s longer where it meets another runway on the
       // ground; a departure goes all of it 20 s later.
-      let ta = t, w = 0;
+      // (An arrival only landing later is the same track later: its times and samples are moved on, not made again.)
+      let ta = t, w = 0, K = null, A = null;
       for (let k = 0; k < 9 && !S; k++) {
-        if (arr) { ev.t = ta; ev.w = w; }
+        if (arr && A && ev.w === w) { ev.t = ta; for (const q of K) q[0] += 20; A.i0 += 20 / STEP; }
         else {
-          ev.p = t + 20 * k - 12 - W.lineup - 30 - W.toHold - W.pushT; ev.t = L + 20 * k + W.lineup + 12;
-          ev.q = Q.filter((x) => x.L > ev.p + W.pushT + W.toHold - 20).map((x) => x.L);
+          if (arr) { ev.t = ta; ev.w = w; }
+          else {
+            ev.p = t + 20 * k - 12 - W.lineup - 30 - W.toHold - W.pushT; ev.t = L + 20 * k + W.lineup + 12;
+            ev.q = Q.filter((x) => x.L > ev.p + W.pushT + W.toHold - 20).map((x) => x.L);
+          }
+          tracks.delete(id);
+          K = !arr && ev.t - ev.p > PRE ? null : track(ev);
+          if (!K) break;
+          A = samples(K, cls);
         }
-        tracks.delete(id);
-        const K = !arr && ev.t - ev.p > PRE ? null : track(ev);
-        if (!K || K.at(-1)[0] > begin + DAY) break;
-        const A = samples(K, cls);
+        if (K.at(-1)[0] > begin + DAY) break;
         why = 0; for (const B of active) if ((why = clash(A, B))) break;
         if (!why) { S = A; ev.t0 = K[0][0]; ev.t1 = K.at(-1)[0]; free = K.free; } else if (why & 1 && why > 1 && !(why & (2 << rw))) w += 20; else ta += 20;
       }
