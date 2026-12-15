@@ -38,11 +38,13 @@ test('take-off: let go 0, 0.5 or 1 s after lift-off (keys or thumb, every type):
     assert.ok(!back && s.y > 30 && s.vy > 0, `${type} ${touch ? 'thumb' : 'keys'} +${rel} s: ${back} touchdowns, ${s.y.toFixed(1)} m, ${Math.round(s.vy / FPM)} ft/min`);
   }
 });
-// (a road steeper than 63% of the type's best climb gradient is left out: the Cub's 6%, which it climbs away from only slowly)
-test('take-off up a road that rises 2-6%: let go 0 or 1 s after lift-off, 15 m over the road 45 s on', () => {
+// The Cub on the 6% road (steeper than 63% of its best climb gradient) only needs 5 m: it gets 5.4. Its 450 ft/min leaves 0.8 m/s
+// over that road even at Vy, and the roll and the speed up take about 10 s of the 45; no climb-away tried did better than 12.3 m
+// (speed floors from Vr up to Vy, tried offline in December 2026), and each cost the 172S its own 15 m.
+test('take-off up a road that rises 2-6%: let go 0 or 1 s after lift-off, 15 m over the road 45 s on (the Cub on 6%: 5 m)', () => {
   for (const type of Object.keys(TYPES)) for (const k of [0.02, 0.04, 0.06]) for (const rel of [0, 1]) {
     const Q = fit(type), s = state({ pitch: Q.T.td || 0 }), mem = {}; let tl = null;
-    if (k > (0.63 * Q.T.roc * FPM) / (Q.T.vy * KT)) continue;
+    const need = k > (0.63 * Q.T.roc * FPM) / (Q.T.vy * KT) ? 5 : 15;
     for (let t = 0; t < 45; t += DT) {
       const gy = -s.z * k, g = s.ground;
       if (!s.ground && tl === null) tl = t;
@@ -50,7 +52,7 @@ test('take-off up a road that rises 2-6%: let go 0 or 1 s after lift-off, 15 m o
       step(s, Q, assist({ pitch: HS(s) >= Q.T.vr * KT && (tl === null || t < tl + rel) ? 1 : 0, roll: 0, thr: 1, flaps: 0, brake: 0 }, s, Q, DT, mem), DT, gy);
       if (g && !s.ground) { s.y += mem.rise * DT; s.vy += mem.rise; }   // as plane.js does at the lift-off
     }
-    assert.ok(!s.ground && s.y + s.z * k > 15, `${type} ${k * 100}% +${rel} s: ${(s.y + s.z * k).toFixed(1)} m over the road`);
+    assert.ok(!s.ground && s.vy > 0 && s.y + s.z * k > need, `${type} ${k * 100}% +${rel} s: ${(s.y + s.z * k).toFixed(1)} m over the road (${need} needed)`);
   }
 });
 test('climbing out with S held, a 0.3 s tap of W at 50 m levels it off below 80 m', () => {

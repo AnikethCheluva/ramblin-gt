@@ -7,7 +7,9 @@
 //   S let go after the take-off (under 100 m, power on): it climbs on at 400 ft/min by Vy (half that at Vr), the stick holding
 //   1 g at that low speed, not the 85 kt trim;
 //   full S asks for an angle of attack just short of the stall, but held, the speed bleeds off until it stalls (the warning
-//   comes 1.5-2 s before); hands off it never pulls past the stall warning (just after the take-off, not past full S);
+//   comes 1.5-2 s before; the light, draggy Cub slows fastest, its angle of attack rising 0.1 rad/s against the 172S's 0.03:
+//   0.5 s, and an earlier warning would come before 3.5 s); hands off it never pulls past the stall warning (just after the
+//   take-off, not past full S);
 //   on the wheels the turn rate is at most 30 degrees a second and 0.25 g sideways.
 // assist(inp, s, P, dt, mem) -> the inp for step(). inp.pitch and inp.roll are the player's stick (-1..1); mem is {} for each
 // flight (mem.touch: a touch stick; mem.agl: the height over what is below, m). The returned object is mem's own, reused every call.
