@@ -340,7 +340,9 @@ async function raiseOver(batches, quads, lo, hi, [FX0, FZ0, FX1, FZ1], { due = (
   // tris: the triangles under the quads, [ax, ay, az, bx, by, bz, cx, cy, cz, det] end to end; lists: where each cell's start
   const CS = 3, tris = [], lists = [null], cellOf = (v) => Math.floor(v / CS);
   const MX = cellOf(FX0) - 9, MZ = cellOf(FZ0) - 9, MW = cellOf(FX1) - MX + 9, cells = new Uint32Array(MW * (cellOf(FZ1) - MZ + 9));   // a cell's place in lists, 0: none
+  let nq = 0;
   for (const Q of quads) {   // (no arrays, closures or iterators per quad or sample: these loops run millions of times)
+    if (!(++nq & 255) && due()) await rest();
     const P = Q[0].pos;
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let n = 1; n < Q.length; n++) { const i = Q[n], x = P[i * 3], z = P[i * 3 + 2]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
@@ -349,7 +351,7 @@ async function raiseOver(batches, quads, lo, hi, [FX0, FZ0, FX1, FZ1], { due = (
   for (const { pos: P, road, misc, idx } of batches) {
     const kerb = (i) => misc[i * 2] > 0 && Math.abs(road[i * 4]) > road[i * 4 + 2] + 0.01;   // (flush in a junction)
     for (let i = 0; i < idx.length; i += 3) {
-      if (i % 6144 === 0 && due()) await rest();
+      if (i % 1536 === 0 && due()) await rest();   // (every 512 triangles: one can go into many cells)
       const a = idx[i], b = idx[i + 1], c = idx[i + 2], layer = misc[a * 2 + 1];
       if (layer < lo || layer > hi || kerb(a) || kerb(b) || kerb(c)) continue;
       const ax = P[a * 3], az = P[a * 3 + 2], bx = P[b * 3], bz = P[b * 3 + 2], cx = P[c * 3], cz = P[c * 3 + 2], det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
@@ -3514,7 +3516,7 @@ export async function init(ctx) {
     P.forEach((_, i) => { const [a, c] = [hem + i * 2, hem + ((i + 1) % P.length) * 2]; b.idx.push(a, a + 1, c, a + 1, c + 1, c); roadTris += 2; });
   };
   const dense = (h) => h.flatMap(([x, z], i) => { const [a, b] = h[(i + 1) % h.length], n = Math.max(1, Math.ceil(Math.hypot(a - x, b - z) / 3)); return Array.from({ length: n }, (_, k) => [x + ((a - x) * k) / n, z + ((b - z) * k) / n]); });   // a point every 3 m round it
-  for (const h of shape.holes) if (h.paint) pave(h); else fill(h, ground0, T_ASPHALT, kerbCol, 2);   // blocks too small to stand
+  for (const h of shape.holes) { if (due()) await rest(); if (h.paint) pave(h); else fill(h, ground0, T_ASPHALT, kerbCol, 2); }   // blocks too small to stand
   const capCol = linCol('#BDB7AA');   // medians and islands too narrow for grass: concrete between the kerbs
   for (const h of shape.isles) {
     if (due()) await rest();
@@ -3708,6 +3710,7 @@ export async function init(ctx) {
   await raiseOver(batches.values(), onShow(topQuads), 1, 3.15, wideB, { due, rest });     // and symbols over green paint
   const toMesh = async (b, name) => {
     const g = await roadGeometry([b], { due, rest });
+    if (due()) await rest();
     g.setIndex(new THREE.BufferAttribute(b.n < 65536 ? new Uint16Array(b.idx) : new Uint32Array(b.idx), 1));
     g.computeBoundingSphere();
     freeAfterUpload(g, ctx.shelf?.keep);
