@@ -1,32 +1,49 @@
-// Flight model of a light single (pure: no three.js, no ctx), tested by test/flight.test.js against the POH numbers of
-// club.md. Point mass with an attitude: the pilot sets the angle of attack (elevator) and the bank (ailerons); lift, drag,
-// thrust, gravity and the wheels do the rest. Turns are coordinated (the nose follows the flight path).
+// Flight model of a light aircraft (pure: no three.js, no ctx), tested by test/flight.test.js against the POH numbers of
+// club.md and research/planes4.md. Point mass with an attitude: the pilot sets the angle of attack (elevator) and the bank
+// (ailerons); lift, drag, thrust, gravity and the wheels do the rest. Turns are coordinated (the nose follows the flight path).
 //   Lift   CL = CL0 + a * alpha (+ flaps), up to CL max (from the stall speeds), then it falls away.
-//   Drag   CD = CD0 + flaps * dCD0 + k * CL^2, CD0 fitted to the POH cruise (a fixed-pitch propeller cannot turn full
-//          power at top speed, so the top speed only checks it); the idling propeller adds (1 - throttle) * dCDp, fitted to
-//          the best glide speed.
+//   Drag   CD = CD0 + flaps * dCD0 + k * CL^2 (+ the gear while it is down, where it retracts), CD0 fitted to the POH cruise (a
+//          fixed-pitch propeller cannot turn full power at top speed, so the top speed only checks it); the idling propeller
+//          adds (1 - throttle) * dCDp, fitted to the best glide speed.
 //   Thrust min(static cap, eta(V) * P / V) * throttle, eta(V) = etaT * (1 - exp(-V / Vc)) fitted to cruise and climb;
 //          power falls with density as (sigma - c) / (1 - c), c fitted to the service ceiling; the cap to the take-off roll.
-//   Wheels rolling friction 0.02, brakes fitted to the landing roll, nose-wheel steering.
+//   Wheels rolling friction 0.02, brakes fitted to the landing roll, the steered wheel (nose or tail) turns it. A tail wheel
+//          aircraft stands nose up on all three and lifts its tail as the speed comes; a castering nose wheel (the SR22)
+//          steers by braking one side, so a turn costs a little speed.
 // Units SI; speeds in m/s, angles in radians, y in game metres (sea level is y = -H0).
 export const G = 9.81, H0 = 284.1, KT = 0.514444, FT = 0.3048, FPM = 0.00508;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 
-// club.md: POH at maximum weight, standard day. cr: cruise [% power, ft, KTAS] (172P: the 172Q's, its proxy); bg: best
-// glide KIAS (182T: its POH, 76). vc: the speed scale of the propeller's efficiency (lower for the 182T's constant-speed
-// propeller, which holds its static thrust further into the roll).
+// POH at maximum weight, standard day (club.md; research/planes4.md for the other three). cr: cruise [% power, ft, KTAS]; bg:
+// best glide KIAS; vc: the speed scale of the propeller's efficiency (lower for a constant-speed propeller, which holds its
+// static thrust further into the roll, and for the slow Cub). fl: the flap settings by name (none on the Cub); app: the approach
+// speed shown with full flaps (kt); eng, cyl, rpm: the engines, their cylinders and full-power rpm (the sound).
+//   J3: no flaps; td the three-point attitude on the ground (rad), inc the wing's incidence (rad), tailV the speed (kt) by which
+//       the tail is up; vr is the published take-off speed (39 mph). The ground rolls are Jane's (secondary); the cruise is 65 kt
+//       at 2150 rpm (75 mph; the owner's manual has 73), which also gives the published 87 mph top speed within 5%; trim: hands off
+//       it flies at 1.9 Vs (63 kt, the manual's cruise), not 1.6 (53 kt).
+//   SR22: POH 13772 (3600 lb); caster: the nose wheel casters; caps: the whole-aircraft parachute (plane.js).  G58: Textron's specification sheet and AOPA; retract: the gear
+//       comes up (gearAuto), bg is estimated (none published).
 export const TYPES = {
-  '172S': { m: 1157, hp: 180, S: 16.2, b: 11.0, base: 1.65, vs: [53, 48], cr: [75, 8500, 124], bg: 68, vy: 74, roc: 730, ceil: 14000, to: 960, ldg: 575, vr: 55, flap: 30 },
-  '172P': { m: 1157, hp: 180, S: 16.2, b: 10.97, base: 1.65, vs: [53, 48], cr: [75, 8500, 122], bg: 68, vy: 76, roc: 680, ceil: 17000, to: 960, ldg: 575, vr: 55, flap: 30 },
-  '182T': { m: 1406, hp: 230, S: 16.2, b: 10.97, base: 1.69, vs: [54, 49], cr: [80, 7000, 145], bg: 76, vy: 80, roc: 924, ceil: 18100, to: 795, ldg: 590, vr: 52, flap: 38, vc: 20 },
+  '172S': { m: 1157, hp: 180, S: 16.2, b: 11.0, base: 1.65, vs: [53, 48], cr: [75, 8500, 124], bg: 68, vy: 74, roc: 730, ceil: 14000, to: 960, ldg: 575, vr: 55, flap: 30, fl: ['up', '10°', '20°', 'full'], app: 65, eng: 1, cyl: 4, rpm: 2700 },
+  J3: { m: 553, hp: 65, S: 16.58, b: 10.74, base: 4.9, vs: [33, 33], cr: [77, 1000, 65], bg: 48, vy: 48, roc: 450, ceil: 11500, to: 370, ldg: 290, vr: 34, flap: 0, vc: 20, td: 0.21, inc: 0.035, tailV: 18, trim: 1.9, fl: null, app: 45, eng: 1, cyl: 4, rpm: 2350 },
+  SR22: { m: 1633, hp: 310, S: 13.46, b: 11.65, base: 2.21, vs: [73, 61], cr: [75, 8000, 180], bg: 88, vy: 108, roc: 1251, ceil: 17500, to: 1082, ldg: 1178, vr: 73, flap: 32, vc: 20, caster: true, caps: true, fl: ['up', '50%', 'full'], app: 78, eng: 1, cyl: 6, rpm: 2700 },
+  G58: { m: 2495, hp: 600, S: 18.51, b: 11.53, base: 2.72, vs: [84, 73], cr: [75, 6000, 202], bg: 105, vy: 105, roc: 1700, ceil: 20688, to: 1373, ldg: 1440, vr: 85, flap: 30, vc: 20, retract: true, fl: ['up', 'approach', 'full'], app: 100, eng: 2, cyl: 6, rpm: 2700 },
 };
+
+// The retractable gear, by itself (the player's own and what others see of theirs): up once climbing away (30 m up, climbing
+// 1 m/s or more), down below 120 m when not climbing, with full flaps or under 10 m. want: the gear asked for now (1 down).
+export function gearAuto(want, agl, vy, flaps = 0) {
+  if ((agl < 120 && vy < 0.5) || flaps > 0.9 || agl < 10) return 1;
+  return agl > 30 && vy > 1 ? 0 : want;
+}
 
 export function sigma(y) {   // ISA density ratio at game height y
   const h = Math.max(-500, y + H0), t = 1 - 2.2558e-5 * h;
   return Math.pow(t, 4.2559);
 }
-const RHO = 1.225, CL0 = 0.3, E = 0.75, ROT = 0.21, MUR = 0.02;   // ROT: 12 degrees nose up on the mains (tail strike)
+const RHO = 1.225, CL0 = 0.3, E = 0.75, ROT = 0.21, MUR = 0.02, GEAR = 6;   // ROT: 12 degrees nose up on the mains (tail strike); GEAR s up or down
 
 // Forces along the path for a speed V, angle of attack al, flaps f (0..1), throttle thr, at density ratio sg.
 export function lift(P, al, f) {
@@ -49,7 +66,11 @@ export function fit(type) {
   P.CLmax0 = W / (q(T.vs[0] * KT) * T.S);
   P.dCL = W / (q(T.vs[1] * KT) * T.S) - P.CLmax0;
   P.alS = (P.CLmax0 - CL0) / P.a;
+  P.alTrim = (P.CLmax0 / (T.trim || 1.6) ** 2 - CL0) / P.a;   // hands off: trimmed for trim x Vs (1.6 unless the type says)
   P.dCD = 0.045 * (T.flap / 30);
+  P.dCDg = T.retract ? 0.018 : 0;   // the gear down (with it up for the cruise, climb and glide it is fitted to)
+  // the most nose-up on the wheels: the tail wheel's three-point attitude, else the tail strike, kept 0.03 short of the stall
+  P.rot = T.td ?? Math.min(ROT, P.alS - 0.03);
   // the cruise and the climb at Vy (full power, sea level): two linear equations in etaT and CD0
   const row = (V, extra, sg = 1, pw = 1) => {
     const cl = W / (sg * q(V) * T.S), qs = sg * q(V) * T.S * V;
@@ -76,25 +97,27 @@ export function fit(type) {
 }
 
 export function state(o = {}) {
-  return { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, roll: 0, thr: 0, flaps: 0, ground: true, alpha: 0, stall: false, ...o };
+  return { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, roll: 0, thr: 0, flaps: 0, gear: 1, ground: true, alpha: 0, stall: false, ...o };
 }
 
-// One step. inp: { pitch -1..1 (pull up +), roll -1..1 (right +; nose wheel on the ground), thr 0..1, flaps 0..1, brake 0..1 }.
+// One step. inp: { pitch -1..1 (pull up +), roll -1..1 (right +; nose wheel on the ground), thr 0..1, flaps 0..1, brake 0..1,
+// gear 0..1 (1 down; where it retracts, it moves there in GEAR s, and is down on the ground) }.
 // gy: the ground height under the aircraft. Returns null, or { touch: vertical speed } on the step it touches down.
 const f = [0, 0, 0], u = [0, 0, 0];
 export function step(s, P, inp, dt, gy) {
   s.thr = clamp(inp.thr, 0, 1);
   s.flaps += clamp((inp.flaps ?? s.flaps) - s.flaps, -0.15 * dt, 0.15 * dt);
+  if (P.dCDg) s.gear += clamp((s.ground ? 1 : inp.gear ?? s.gear) - s.gear, -dt / GEAR, dt / GEAR);
   const sg = sigma(s.y), rho = RHO * sg, V = Math.hypot(s.vx, s.vy, s.vz), vs1 = P.T.vs[0] * KT;
   const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw), cp = Math.cos(s.pitch), sp = Math.sin(s.pitch), cr = Math.cos(s.roll), sr = Math.sin(s.roll);
   f[0] = cp * sy; f[1] = sp; f[2] = -cp * cy;
   // up without roll = right0 x forward, right0 = (cos yaw, 0, sin yaw); then turned by the bank
   u[0] = -sy * f[1] * cr + cy * sr; u[1] = (sy * f[0] - cy * f[2]) * cr; u[2] = cy * f[1] * cr + sy * sr;
   const vf = s.vx * f[0] + s.vy * f[1] + s.vz * f[2], vu = s.vx * u[0] + s.vy * u[1] + s.vz * u[2];
-  const al = s.ground ? s.pitch : V > 1 ? Math.atan2(-vu, vf) : 0;
+  const al = (s.ground ? s.pitch : V > 1 ? Math.atan2(-vu, vf) : 0) + (P.T.inc || 0);
   s.alpha = al;
   s.stall = !s.ground && al > P.alS;
-  const cl = lift(P, al, s.flaps), cd = drag(P, cl, s.flaps), qS = 0.5 * rho * V * V * P.S;
+  const cl = lift(P, al, s.flaps), cd = drag(P, cl, s.flaps) + P.dCDg * s.gear, qS = 0.5 * rho * V * V * P.S;
   const Th = thrust(P, V, sg, s.thr);
   let ax = (Th * f[0]) / P.m, ay = (Th * f[1]) / P.m - G, az = (Th * f[2]) / P.m;
   if (V > 0.3) {
@@ -109,24 +132,27 @@ export function step(s, P, inp, dt, gy) {
     // On the wheels: the path is the heading, the nose wheel steers, the brakes and the tyres hold back.
     const vh = s.vx * sy - s.vz * cy;   // along the heading
     const up = ay + G, N = Math.max(0, G - up) * P.m, along = ax * sy - az * cy;
-    let a = along, fr = (MUR + clamp(inp.brake || 0, 0, 1) * P.mub) * N / P.m;
+    let a = along, fr = (MUR + (clamp(inp.brake || 0, 0, 1) + (P.T.caster ? 0.15 * Math.abs(inp.roll) : 0)) * P.mub) * N / P.m;
     let v1 = vh + a * dt;
     if (Math.abs(v1) <= fr * dt) v1 = 0; else v1 -= Math.sign(v1) * fr * dt;
     const steer = clamp(inp.roll, -1, 1) * (0.05 + 0.45 / (1 + Math.abs(v1) / 8));
     s.yaw = wrap(s.yaw + (v1 * Math.tan(steer) / P.base) * dt);
     s.vx = v1 * Math.sin(s.yaw); s.vz = -v1 * Math.cos(s.yaw); s.vy = 0;
-    // rotation: the elevator lifts the nose once there is air enough over it
-    const auth = Math.min(1, (v1 / (P.T.vr * KT)) ** 2), want = Math.max(0, inp.pitch) * ROT * auth;
+    // rotation: the elevator lifts the nose once there is air enough over it; a tail wheel aircraft rests at its three-point
+    // attitude and its tail comes up between 60% and all of tailV (held down by S, and rotating back to it at Vr)
+    const tail = P.T.td ? P.T.td * (1 - clamp((v1 / KT - 0.6 * P.T.tailV) / (0.4 * P.T.tailV), 0, 1)) : 0;
+    const auth = Math.min(1, (v1 / (P.T.vr * KT)) ** 2), want = tail + Math.max(0, inp.pitch) * (P.rot - tail) * (P.T.td ? 1 : auth);
     s.pitch += clamp(want - s.pitch, -0.35 * dt, 0.35 * dt);
     s.roll += -s.roll * Math.min(1, 6 * dt);
     s.x += s.vx * dt; s.z += s.vz * dt; s.y = gy;
-    if (up > G + 0.02 && v1 > 0.8 * vs1) { s.ground = false; s.vy = (up - G) * dt; }
+    // off the ground once the wing carries it, but not in the 0.3 s after a touchdown (the oleos and tyres take the landing)
+    if ((s.settle = Math.max(0, (s.settle || 0) - dt)) === 0 && up > G + 0.02 && v1 > 0.8 * vs1) { s.ground = false; s.vy = (up - G) * dt; }
     return ev;
   }
   s.vx += ax * dt; s.vy += ay * dt; s.vz += az * dt;
   s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
-  // attitude: the elevator sets the angle of attack (hands off: trimmed for about 1.6 Vs), ailerons the bank
-  const auth = Math.min(1, (V / vs1) ** 2), trim = P.alTrim ?? (P.alTrim = (P.CLmax0 / 2.56 - CL0) / P.a);
+  // attitude: the elevator sets the angle of attack (hands off: trimmed for about 1.6 Vs, P.alTrim), ailerons the bank
+  const auth = Math.min(1, (V / vs1) ** 2), trim = P.alTrim;
   const want = inp.pitch >= 0 ? trim + inp.pitch * (P.alS + 0.06 - trim) : trim + inp.pitch * (trim + 0.12);
   s.pitch += clamp(3 * (want - al), -0.6, 0.6) * auth * dt - (s.stall ? 0.3 * dt : 0);
   s.pitch = clamp(s.pitch, -1.3, 1.3);
@@ -134,7 +160,7 @@ export function step(s, P, inp, dt, gy) {
   s.roll = clamp(s.roll, -1.2, 1.2);
   const hs = Math.hypot(s.vx, s.vz);
   if (hs > 3) s.yaw = wrap(s.yaw + wrap(Math.atan2(s.vx, -s.vz) - s.yaw) * Math.min(1, 4 * dt));
-  if (s.y <= gy) { ev = { touch: s.vy }; s.y = gy; s.vy = 0; s.ground = true; s.pitch = Math.max(0, Math.min(s.pitch, ROT)); }
+  if (s.y <= gy) { ev = { touch: s.vy }; s.y = gy; s.vy = 0; s.ground = true; s.settle = 0.3; s.pitch = Math.max(0, Math.min(s.pitch, P.rot)); }
   return ev;
 }
 

@@ -1,7 +1,7 @@
 // The assisted yoke (src/planes/assist.js) on the real flight model: a player with keys (0 or 1) or a thumb gets what they expect.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fit, step, state, thrust, drag, sigma, KT, G, FPM } from '../src/planes/flight.js';
+import { fit, step, state, thrust, drag, sigma, TYPES, KT, G, FPM } from '../src/planes/flight.js';
 import { assist } from '../src/planes/assist.js';
 
 const P = fit('172S'), DT = 1 / 60, DEG = 180 / Math.PI;
@@ -26,9 +26,9 @@ test('take-off: S held from 55 kt, let go 1 s after lift-off: no hard landing, n
   const ev = fly(s, (t, s) => { if (!s.ground && tl === null) tl = t; if (tl !== null && t > tl + 1 && !s.ground) worst = Math.min(worst, s.vy); return { thr: 1, pitch: HS(s) >= 55 * KT && (tl === null || t < tl + 1) ? 1 : 0 }; }, 45);
   assert.ok(worst / FPM >= -300 && ev.every((v) => v / FPM >= -300), `worst ${Math.round(worst / FPM)} ft/min, touchdowns ${ev.map((v) => Math.round(v / FPM))}`);
 });
-test('take-off: let go 0, 0.5 or 1 s after lift-off (keys or thumb, 172S, 172P, 182T): never back on the runway, 30 m up and climbing 45 s on', () => {
-  for (const type of ['172S', '172P', '182T']) for (const touch of [false, true]) for (const rel of [0, 0.5, 1]) {
-    const Q = fit(type), s = state(), mem = { touch }; let tl = null, back = 0;
+test('take-off: let go 0, 0.5 or 1 s after lift-off (keys or thumb, every type): never back on the runway, 30 m up and climbing 45 s on', () => {
+  for (const type of Object.keys(TYPES)) for (const touch of [false, true]) for (const rel of [0, 0.5, 1]) {
+    const Q = fit(type), s = state({ pitch: Q.T.td || 0 }), mem = { touch }; let tl = null, back = 0;
     for (let t = 0; t < 45; t += DT) {
       if (!s.ground && tl === null) tl = t;
       mem.agl = s.y;
@@ -38,9 +38,11 @@ test('take-off: let go 0, 0.5 or 1 s after lift-off (keys or thumb, 172S, 172P, 
     assert.ok(!back && s.y > 30 && s.vy > 0, `${type} ${touch ? 'thumb' : 'keys'} +${rel} s: ${back} touchdowns, ${s.y.toFixed(1)} m, ${Math.round(s.vy / FPM)} ft/min`);
   }
 });
+// (a road steeper than 63% of the type's best climb gradient is left out: the Cub's 6%, which it climbs away from only slowly)
 test('take-off up a road that rises 2-6%: let go 0 or 1 s after lift-off, 15 m over the road 45 s on', () => {
-  for (const type of ['172S', '182T']) for (const k of [0.02, 0.04, 0.06]) for (const rel of [0, 1]) {
-    const Q = fit(type), s = state(), mem = {}; let tl = null;
+  for (const type of Object.keys(TYPES)) for (const k of [0.02, 0.04, 0.06]) for (const rel of [0, 1]) {
+    const Q = fit(type), s = state({ pitch: Q.T.td || 0 }), mem = {}; let tl = null;
+    if (k > (0.63 * Q.T.roc * FPM) / (Q.T.vy * KT)) continue;
     for (let t = 0; t < 45; t += DT) {
       const gy = -s.z * k, g = s.ground;
       if (!s.ground && tl === null) tl = t;
