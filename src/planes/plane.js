@@ -206,8 +206,9 @@ function init(ctx) {
     const s = D.s, P = D.P, m = input.move;
     toastT -= dt;
     inp.pitch = -m.y; inp.roll = m.x; inp.brake = input.held('jump') ? 1 : 0;
-    // POWER + is its own button on a phone: the stick pushed past its rim (sprint) moves no throttle
-    D.thr = clamp(D.thr + (((touch() ? input.held('power') : input.held('sprint')) ? 0.6 : 0) - (input.held('down') ? 0.6 : 0)) * dt, 0, 1);
+    // POWER + is its own button on a phone; Shift works on any device (a touch screen laptop too), but the stick pushed past its
+    // rim (sprint) moves no throttle
+    D.thr = clamp(D.thr + ((input.held('power') || input.heldKey('sprint') ? 0.6 : 0) - (input.held('down') ? 0.6 : 0)) * dt, 0, 1);
     inp.thr = D.thr;
     if (input.pressed('ability')) { D.flapSet = (D.flapSet + 1) % 4; ctx.ui.toast(`Flaps ${FLAPS[D.flapSet]}`, 900); }
     inp.flaps = D.flapSet / 3;

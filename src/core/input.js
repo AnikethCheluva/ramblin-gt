@@ -244,6 +244,7 @@ export function createInput(canvas) {
   return {
     state, move, look, KEYMAP, HANDS, CARDS, setButtons, showButton, labelButton, letGo, update, endFrame,
     held: (a) => state.enabled && (taken(a) ? a === 'jump' && auto.hold : held.has(a) || (a === 'sprint' && (stick.sprint || (stick.lock && state.runLock)))),
+    heldKey: (a) => state.enabled && !taken(a) && held.has(a),   // a key or a touch button: not the stick pushed past its rim (sprint)
     pressed: (a) => now.has(a) && !taken(a),
     press: (a) => queued.add(a),   // as if its key had been tapped (the UI's Walk slot lands Buzz)
     get zoom() { return zoom; },
