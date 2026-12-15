@@ -38,6 +38,11 @@ test('take-off: let go 0, 0.5 or 1 s after lift-off (keys or thumb, 172S, 172P, 
     assert.ok(!back && s.y > 30 && s.vy > 0, `${type} ${touch ? 'thumb' : 'keys'} +${rel} s: ${back} touchdowns, ${s.y.toFixed(1)} m, ${Math.round(s.vy / FPM)} ft/min`);
   }
 });
+test('climbing out with S held, a 0.3 s tap of W at 50 m levels it off below 80 m', () => {
+  const s = state(); let tw = null;
+  const ev = fly(s, (t, s) => { if (tw === null && s.y > 50) tw = t; return { thr: 1, pitch: tw === null ? (HS(s) >= 55 * KT ? 1 : 0) : t < tw + 0.3 ? -1 : 0 }; }, 90);
+  assert.ok(!ev.length && s.y < 80 && Math.abs(s.vy) < 0.5, `${s.y.toFixed(1)} m, ${Math.round(s.vy / FPM)} ft/min`);
+});
 test('take-off: let go 3 s after lift-off, still climbing 45 s on', () => {
   const s = state(); let tl = null;
   const ev = fly(s, (t, s) => { if (!s.ground && tl === null) tl = t; return { thr: 1, pitch: HS(s) >= 55 * KT && (tl === null || t < tl + 3) ? 1 : 0 }; }, 45);
