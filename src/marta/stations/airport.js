@@ -11,6 +11,10 @@ const HX0 = -4, HX1 = 11.7, HZ0 = -28, HZ1 = -8, FOOT = -24, RUN = 16;  // the h
 const HOLE = [-2.1, -17, 2.1, HZ1];                                     // where they come up through the island
 const CONC = '#B7B2A6', WALL = '#A8A397', FLOOR = '#9E9A90', ROOFC = '#E2E1DB', STEEL = '#C9CBC8', LAMP = '#FFF7E8';
 
+// The way east into the terminal (src/interiors/atl.js): an opening in the hall's east wall, under the east track, through a row of
+// gates to the terminal's atrium at the station's outer wall (x = -W).
+export const PASSAGE = { x0: -W, z0: -27.6, x1: HX0, z1: -21.6, y: M };
+
 // Where you stand after coming in from the street, in the order of doors.js; yaw = the way you face. The door is in the
 // wall 2.3 m behind that point.
 export const hall = [{ x: 9.4, y: M, z: -10, yaw: L }];
@@ -51,7 +55,7 @@ export default async function build({ p, kit, pause, ...S }) {
   p.wall(HOLE[0], HOLE[1], HOLE[2], HOLE[1], SOFF, 0, CONC, undefined, shaft);
   // the hall: a floor, four walls (the street door is in the west one), a plain ceiling with the escalators' hole and lamps
   p.flat(HX0, HZ0, HX1, HZ1, M, true, FLOOR, 'stone'); kit.collider.floor(HX0, HZ0, HX1, HZ1, M, 1);
-  p.wall(HX0, HZ1, HX0, HZ0, M, SOFF, WALL); p.wall(HX1, HZ0, HX1, HZ1, M, SOFF, WALL);
+  p.wall(HX0, HZ1, HX0, HZ0, M, SOFF, WALL, undefined, { open: [[HZ1 - PASSAGE.z1, HZ1 - PASSAGE.z0, M, SOFF]] }); p.wall(HX1, HZ0, HX1, HZ1, M, SOFF, WALL);
   p.wall(HX0, HZ0, HX1, HZ0, M, SOFF, WALL); p.wall(HX1, HZ1, HX0, HZ1, M, SOFF, WALL);
   p.soffit(HX0, HZ0, HX1, HZ1, SOFF, '#CFCBC1', undefined, [HOLE]);
   for (const x of [-2.8, 4, 9]) p.flat(x - 0.1, HZ0 + 1, x + 0.1, HZ1 - 1, SOFF - 0.01, false, LAMP, 'light');
@@ -60,5 +64,13 @@ export default async function build({ p, kit, pause, ...S }) {
   p.fence(6, -18 - g, 6, HZ0, M); p.fence(6, -18 + g, 6, HZ1, M);
   p.tickets(9.4, HZ0 + 0.02, PI, M, 2); p.maps(9.6, HZ1 - 0.02, 0, M);
   p.hang('Trains to Downtown', 2.5, M + 3.1, -22, L, 2.4, 0.45, SOFF, DOTS.ns);
-  p.hang('EXIT   Domestic Terminal', 6, M + 3.1, -13, -L, 2.4, 0.45, SOFF);
+  p.hang('EXIT   Street', 6, M + 3.1, -13, -L, 2.4, 0.45, SOFF);
+  // the way into the terminal: floor, walls and ceiling under the east track, gates across it, a sign over it on the hall's side
+  const { x0, z0, x1, z1 } = PASSAGE, mid = (z0 + z1) / 2;
+  p.flat(x0, z0, x1, z1, M, true, FLOOR, 'stone'); kit.collider.floor(x0, z0, x1, z1, M, 1);
+  p.wall(x1, z1, x0, z1, M, SOFF, WALL); p.wall(x0, z0, x1, z0, M, SOFF, WALL);
+  p.soffit(x0, z0, x1, z1, SOFF, '#CFCBC1');
+  p.flat(-7.9, z0 + 0.6, -7.7, z1 - 0.6, SOFF - 0.01, false, LAMP, 'light');
+  p.gates(-6.2, mid, 4, 0, M);
+  p.hang('Domestic Terminal  ·  Trains to All Gates', HX0 + 1, M + 3.1, mid, L, 4.2, 0.45, SOFF);
 }

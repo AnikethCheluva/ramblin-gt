@@ -7,6 +7,7 @@ import { createCollide } from '../src/core/collide.js';
 import { HALL, buildStation } from '../src/marta/stations.js';
 import { STOPS } from '../src/marta/doors.js';
 import { FRAMES, EDGE, PLATFORM, out, into } from '../src/marta/time.js';
+import { PASSAGE } from '../src/marta/stations/airport.js';
 
 const R = 0.35, H = 1.75, STEP = 0.5, JUMP = 0.99, G = 0.3, O = 0.0137;        // the player's size, step and jump; grid of the search
 globalThis.document ??= { createElement: () => ({ getContext: () => new Proxy({}, { get: (o, k) => (k === 'measureText' ? () => ({ width: 50 }) : k in o ? o[k] : () => {}), set: (o, k, v) => ((o[k] = v), true) }) }) };
@@ -17,6 +18,10 @@ async function load(key) {
   const over = [];                                      // camera ceilings
   kit.ceiling = (x0, z0, x1, z1, y) => over.push([Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1), y]);
   const { boards } = await buildStation({}, kit, key, async () => {});
+  if (key === 'airport') {   // the passage east goes on into the terminal (src/interiors/atl.js), which is not built here: shut it
+    const { x0, z0, z1, y } = PASSAGE;
+    col.addPolygon(new Float32Array([x0 - 0.5, z0, x0, z0, x0, z1, x0 - 0.5, z1]), { top: y + 3, bottom: y - 1, walkable: false });
+  }
   const k = kit.finish(), pos = k.group.children[0].geometry.attributes.position;
   // the tracks in the station's axes, each with the wall the ride puts along its platform edges
   const base = FRAMES.ns[key] || FRAMES.ew[key], docks = [], hits = new Set();
