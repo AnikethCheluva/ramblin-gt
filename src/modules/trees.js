@@ -425,9 +425,14 @@ export async function place(ctx) {
   const tx = [], tz = [], tsp = [], tsc = [], ty = [], th = [];   // th: the stretch in height, where it was measured
   const lids = (ctx.ground?.decks || []).filter((d) => d.kind === 'lid');
   const deckY = (x, z) => (region?.decks?.on(x, z) ? region.decks.over(x, z) : NaN);   // downtown's plazas and viaducts
-  const lidY = (x, z) => { for (const d of lids) if (inRing(d.ring, x, z)) return d.heightAt(x, z); return NaN; };
+  // (a ring's box first, 1 cm wider: a point outside it is never in the ring, so the answers are the same, only sooner)
+  const boxOf = (r, m) => { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (let i = 0; i < r.length; i += 2) { a = Math.min(a, r[i]); c = Math.max(c, r[i]); b = Math.min(b, r[i + 1]); d = Math.max(d, r[i + 1]); } return [a - m, b - m, c + m, d + m]; };
+  const inBox = (q, x, z) => x > q[0] && x < q[2] && z > q[1] && z < q[3];
+  const lidBox = lids.map((d) => boxOf(d.ring, 0.01));
+  const lidY = (x, z) => { for (let i = 0; i < lids.length; i++) if (inBox(lidBox[i], x, z) && inRing(lids[i].ring, x, z)) return lids[i].heightAt(x, z); return NaN; };
   // Beside a bridge of the east side a trunk stands in its abutment.
-  const bridges = region && !region.urban ? (ctx.ground?.decks || []).filter((d) => d.kind === 'bridge' && !d.plank) : [], atBridge = (x, z) => bridges.some((d) => [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].some(([a, b]) => inRing(d.ring, x + a, z + b)));
+  const bridges = region && !region.urban ? (ctx.ground?.decks || []).filter((d) => d.kind === 'bridge' && !d.plank) : [], bridgeBox = bridges.map((d) => boxOf(d.ring, 3.01)), NEAR = [0, 0, 3, 0, -3, 0, 0, 3, 0, -3];
+  const atBridge = (x, z) => { for (let i = 0; i < bridges.length; i++) if (inBox(bridgeBox[i], x, z)) for (let k = 0; k < NEAR.length; k += 2) if (inRing(bridges[i].ring, x + NEAR[k], z + NEAR[k + 1])) return true; return false; };
   // A tree of the lidar, h metres tall with a crown of radius r: the species whose shape is nearest, stretched to fit.
   const SHAPE = [[7.5, 16.5], [4.6, 14], [3, 6.8], [4, 25]];   // crown radius and height at scale 1, as SPEC
   function grow(x, z, h, r) {
