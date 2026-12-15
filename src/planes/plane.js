@@ -5,7 +5,7 @@
 // by itself (flight.js gearAuto); a touchdown with it not down stops it there. The SR22's parachute (CAPS) brings the whole
 // aircraft down. The keys and the stick go through assist.js first: let go holds the climb and levels the wings.
 // The walk slot gets out once stopped on the ground; in the air below CHUTE_MAX you bail out under a parachute you steer
-// (chute.js: A / D turn, W faster, S brakes) while the aircraft goes home; the SR22's CAPS drifts with A / D. A wall, or a
+// (chute.js: A / D turn, W faster, S brakes) while the aircraft goes home; the SR22's CAPS drifts with W A S D. A wall, or a
 // touchdown sinking faster than 3 m/s or banked, stops it there and you step out. Below HIGH it meets walls; near the edge of the map (at the airport: of its rectangle, ctx.area), unless the
 // player banks, it turns back by itself in a held-up turn. The flight model is flight.js (per type, from club.md).
 //   ctx.planes = { list, got (Set of ids), pick(id), getOut() -> true once on foot, makeVisual(id), state() }
@@ -134,7 +134,7 @@ function init(ctx) {
     if (!canopy) { canopy = chute(); canopy.name = 'planes:chute'; ctx.addLayer('planes:chute', canopy); }
     canopy.visible = true; canopy.position.copy(A.pos); canopy.scale.setScalar(caps ? 2.4 : 1); ctx.camera.up.set(0, 1, 0);
     ctx.emit('ui:buttons', { owner: 'plane', buttons: [] }); ctx.ui.panel('plane', null); soundStop();
-    ctx.ui.toast(caps ? `You pull the parachute: the whole aircraft floats down · ${touch() ? 'the stick' : 'A / D'} drifts it` : `You bail out: the parachute opens · ${touch() ? 'the stick steers' : 'A / D steer, W faster, S brakes'}`, 3000);
+    ctx.ui.toast(caps ? `You pull the parachute: the whole aircraft floats down · ${touch() ? 'the stick' : 'W A S D'} drifts it` : `You bail out: the parachute opens · ${touch() ? 'the stick steers' : 'A / D steer, W faster, S brakes'}`, 3000);
     return false;
   }
   let canopy = null, chuteGeo = null, chuteMat = null;

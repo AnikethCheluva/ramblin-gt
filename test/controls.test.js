@@ -83,5 +83,5 @@ test('the line at the bottom shows the parachute keys', () => {
   assert.equal(now('plane:n922gt', { planes: { state: () => ({ chute: false, caps: false }) } }), 'plane');
   assert.equal(now('rocket:vespula', { rockets: { state: () => ({ phase: 'chute', agl: 300 }) } }), 'chute');
   assert.deepEqual(caps('chute').slice(0, 4), ['AD', 'W', 'S', 'C']);
-  assert.deepEqual(caps('caps').slice(0, 2), ['AD', 'C']);
+  assert.deepEqual(caps('caps').slice(0, 2), ['WASD', 'C']);
 });

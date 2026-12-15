@@ -83,14 +83,15 @@ test('steered to a spot 300 m away from 500 m up, it lands on it', () => {
   assert.ok(-r.V.y <= 5, `down ${(-r.V.y).toFixed(2)} m/s`);
 });
 
-test('a round canopy (CAPS): about 9.5 m/s down, drifts a few m/s sideways, turns slowly', () => {
+test('a round canopy (CAPS): about 9.5 m/s down, drifts a few m/s where the keys push, never in a circle', () => {
   assert.ok(ROUND >= 9 && ROUND <= 10 && ROUND * 196.85 < 2000, `${ROUND} m/s, ${Math.round(ROUND * 196.85)} ft/min`);
-  const r = fly(600, { x: 0, y: 0, z: -40 }, () => [0, 1], true);   // W does nothing under a round canopy
+  const r = fly(600, { x: 0, y: 0, z: -40 }, () => [0, 0], true);
   assert.ok(Math.abs(-r.V.y - ROUND) < 0.01 && r.h < 0.01, `straight down at ${(-r.V.y).toFixed(2)} m/s`);
   assert.ok(r.t > 60 && r.t < 70, `${r.t.toFixed(1)} s from 600 m`);
-  const c = { yaw: 0, roll: 0 }, V = { x: 0, y: -9.5, z: 0 };
-  for (let i = 0; i < 300; i++) glide(c, V, 1, 0, 300, DT, true);
-  const right = V.x * Math.cos(c.yaw) + V.z * Math.sin(c.yaw), fwd = V.x * Math.sin(c.yaw) - V.z * Math.cos(c.yaw);
-  assert.ok(Math.abs(right - DRIFT) < 0.1 && Math.abs(fwd) < 0.5 && DRIFT <= 4, `drift ${right.toFixed(2)} m/s right, ${fwd.toFixed(2)} forward`);
-  assert.ok(Math.abs(c.yaw - (5 * TURN) / 4) < 1e-6 && c.roll < 0.06, 'a gentle turn, hardly a bank');
+  // D held all the way down: a straight drift to the right (east, heading north), the heading kept
+  const d = fly(600, { x: 0, y: -9.5, z: 0 }, () => [1, 0], true);
+  assert.ok(d.c.yaw === 0 && d.c.roll > 0 && d.c.roll < 0.06, 'heading kept, hardly a bank');
+  assert.ok(d.p.x > 0.9 * DRIFT * d.t && Math.abs(d.p.z) < 1 && DRIFT <= 4, `drifted ${d.p.x.toFixed(0)} m right, ${d.p.z.toFixed(1)} m along`);
+  const w = fly(600, { x: 0, y: -9.5, z: 0 }, () => [0, 1], true);   // W: forward (north, -z)
+  assert.ok(-w.p.z > 0.9 * DRIFT * w.t && Math.abs(w.p.x) < 1, `W: ${(-w.p.z).toFixed(0)} m forward`);
 });

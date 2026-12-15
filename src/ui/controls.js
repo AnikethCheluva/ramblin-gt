@@ -33,7 +33,7 @@ export const CONTROLS = {
   flight: ['', [[['jump'], 'burn', 'Burn'], [WASD, 'steer', 'W noses over, S pulls up'], [['down'], 'parachute', 'Parachute. It also opens by itself near the ground'], CHAT]],
   high: ['', [[['jump'], 'burn', 'Burn'], [WASD, 'steer', 'W noses over, S pulls up'], CHAT, PAUSE]],   // too high for the parachute
   chute: ['', [[['left', 'right'], 'turn', 'Parachute: turn'], [['forward'], 'faster', 'Parachute: glide faster'], [['back'], 'brake', 'Parachute: brake, and flare near the ground'], CHAT, LOOK, MAP]],
-  caps: ['', [[['left', 'right'], 'drift', 'SR22 parachute: drift'], CHAT, LOOK, MAP]],
+  caps: ['', [[WASD, 'drift', 'SR22 parachute: drift'], CHAT, LOOK, MAP]],
   plane: ['Flying club', [[['forward', 'back'], 'pitch', 'W nose down, S nose up'], [['left', 'right'], 'roll', 'Bank: the rudder follows'], [['sprint'], 'power', 'More power'], CHAT,
     [['down'], 'less power', 'Less power'], [['jump'], 'brakes', 'Wheel brakes'], [['ability'], 'flaps', 'Flaps, a notch at a time (the Cub has none; the Baron\'s gear is automatic)'], [SLOT, 'get out', 'Get out, stopped on the ground']]],   // ui.js shows it on the sheet once one is owned
   // minigames where a key means something else
