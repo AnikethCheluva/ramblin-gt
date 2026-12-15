@@ -17,8 +17,9 @@
 // traffic is left out. Departures queue (70 m apart) at the holding point and line up while the one ahead rolls. The day's first and last 25 minutes have no movements, so none is
 // under way at the turn of the day, when the parked fleet is dealt anew (the one moment planes change in place).
 // On the ground they move as airliners do: pushed straight back by a tug with the tail swung onto the taxilane; every corner is a
-// turn of up to 35 m radius at 5 m/s or less (never faster than 11.5 degrees a second); 10 m/s on the straights, 5 m/s near the
-// stand and 2 m/s for the last 30 m in; a departure lines up in one turn from its holding point.
+// turn of up to 35 m radius (up to 105 m for a gentle bend) at no more than 1 m/s2 sideways or 11.5 degrees a second; 10 m/s on
+// the straights, 5 m/s near the stand and 2 m/s for the last 30 m in; speeding up at 0.5 m/s2 and braking at 0.8, never at once;
+// a departure lines up from its holding point along the taxiways to the centre line.
 export const LEN = [38.0, 46.0, 62.0, 36.2];   // m, airliners.js builds the classes to these lengths
 export const MIX = [0.50, 0.28, 0.07, 0.15];   // narrow, long narrow, wide, regional
 export const GLIDE = (3 * Math.PI) / 180;
@@ -31,8 +32,9 @@ const VREF = [140, 145, 150, 135].map((k) => k * KT), ACC = [1.7, 1.6, 1.4, 1.9]
 // its middle on the ground; test/airport_sim.test.js), and PITCH in the climb, reached 6 s after lift-off
 export const ROT = [0.14, 0.13, 0.125, 0.1];
 const PITCH = 0.27;
-// On the ground, m/s: straights, the most in a turn, near the stand (the first and last 150 m), the last 30 m in, the push; m: turns
-const FAST = 10, TURN = 5, LANE = 5, SLOW = 2, PUSH = 1.2, RAD = 35, SP = 70;   // SP: m between places in a queue
+// On the ground, m/s: straights, near the stand (the first and last 150 m), the last 30 m in, the push; m: turns; m/s2: speeding
+// up and braking
+const FAST = 10, LANE = 5, SLOW = 2, PUSH = 1.2, RAD = 35, SP = 70, UP = 0.5, DOWN = 0.8;   // SP: m between places in a queue
 // ponytail: a hand curve of movements an hour by the Atlanta hour (about 2,150 a day; 796,224 in 2024 is 2,180), not a timetable
 const RATE = [16, 15, 15, 15, 15, 45, 100, 140, 140, 140, 140, 140, 140, 140, 140, 140, 140, 140, 140, 140, 140, 140, 80, 35];
 
@@ -56,8 +58,9 @@ export function westAt(d, begin, t) {
   return (hash(d * 31 + 7) >= 0.3) !== (t >= turn);
 }
 
-// A ground path through the points [x, z]: back-and-forths dropped, every corner rounded into an arc of at most `rad` m (less where
-// the legs are short) -> [[x, z, heading of the way there, radius of the arc that ends there or 0], ...]
+// A ground path through the points [x, z]: back-and-forths dropped, every corner rounded into an arc of at most `rad` m (a gentle
+// bend up to 3 rad, keeping within 3 m of the corner; less where the legs are short) -> [[x, z, heading of the way there, radius
+// of the arc that ends there or 0], ...]
 export function round(pts, rad = RAD) {
   const p = [];
   for (const q of pts) {
@@ -71,7 +74,7 @@ export function round(pts, rad = RAD) {
     const [ax, az] = p[i - 1], [bx, bz] = p[i], h1 = head(ax, az, bx, bz), c = p[i + 1];
     const turn = c ? wrap(head(bx, bz, c[0], c[1]) - h1) : 0;
     if (Math.abs(turn) < 0.05) { out.push([bx, bz, h1, 0]); continue; }
-    const t = Math.tan(Math.abs(turn) / 2), r = Math.min(rad, Math.min(Math.hypot(bx - ax, bz - az), Math.hypot(c[0] - bx, c[1] - bz)) / 2 / t), tl = r * t;
+    const t = Math.tan(Math.abs(turn) / 2), r = Math.min(Math.max(rad, Math.min(3 * rad, 3 / (1 / Math.cos(turn / 2) - 1))), Math.min(Math.hypot(bx - ax, bz - az), Math.hypot(c[0] - bx, c[1] - bz)) / 2 / t), tl = r * t;
     const sg = Math.sign(turn), x0 = bx - Math.sin(h1) * tl, z0 = bz + Math.cos(h1) * tl;
     const cx = x0 + sg * Math.cos(h1) * r, cz = z0 + sg * Math.sin(h1) * r;   // the centre: to the right of the way for a right turn
     out.push([x0, z0, h1, 0]);
@@ -82,6 +85,40 @@ export function round(pts, rad = RAD) {
   }
   return out;
 }
+const len = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1]);
+// Into each point of a rounded path its 5th entry, the most speed on the way there (m/s): FAST, less in a turn (1 m/s2 sideways,
+// 11.5 degrees a second), and no more than cap(m done before it, m to go after it). -> path
+export function capped(path, cap) {
+  let all = 0;
+  for (let i = 1; i < path.length; i++) all += len(path[i - 1], path[i]);
+  for (let i = 1, d = 0; i < path.length; i++) {
+    const l = len(path[i - 1], path[i]), r = path[i][3];
+    path[i][4] = Math.min(r ? Math.min(FAST, Math.sqrt(r), r * 0.2) : FAST, cap(d, all - d - l));
+    d += l;
+  }
+  return path;
+}
+// Along a capped path from v0 (m/s) to standing, speeding up at UP and braking at DOWN -> [[point, m past the one before, s from
+// the start], ...]: at the end of every leg, and about every 0.5 s while the speed changes.
+export function drive(path, v0 = 0) {
+  const n = path.length, v = [v0];
+  for (let i = 1; i < n; i++) v.push(i + 1 < n ? Math.min(path[i][4], path[i + 1][4]) : 0);
+  for (let i = 1; i < n; i++) v[i] = Math.min(v[i], Math.sqrt(v[i - 1] ** 2 + 2 * UP * len(path[i - 1], path[i])));
+  for (let i = n - 1; i > 0; i--) v[i - 1] = Math.min(v[i - 1], Math.sqrt(v[i] ** 2 + 2 * DOWN * len(path[i - 1], path[i])));
+  const out = [];
+  let t = 0;
+  for (let i = 1; i < n; i++) {
+    const l = len(path[i - 1], path[i]), c = Math.max(path[i][4], v[i - 1]), u = v[i - 1], w = v[i], brake = l - (c * c - w * w) / (2 * DOWN);
+    const f = (s) => Math.min(c, Math.sqrt(u * u + 2 * UP * s), Math.sqrt(w * w + 2 * DOWN * Math.max(0, l - s)));
+    for (let s = 0; s < l;) {
+      const a = f(s), s1 = Math.min(l, a >= c - 1e-6 && brake > s + 1 ? brake : s + Math.max(0.15, 0.5 * a));   // (a cruise in one; else about every 0.5 s)
+      t += (2 * (s1 - s)) / Math.max(a + f(s1), 1e-3); s = s1;
+      out.push([i, s, t]);
+    }
+  }
+  return out;
+}
+const ends = (path, v0) => drive(path, v0).at(-1)?.[2] || 0;   // s along it all
 
 export function createSim(P) {
   const N = P.nodes, nx = (i) => N[2 * i], nz = (i) => N[2 * i + 1], nodes = N.length / 2;
@@ -140,13 +177,6 @@ export function createSim(P) {
       onIt: (x, z) => Math.abs(-(x - start[0]) * uz + (z - start[1]) * ux) < 45 && along(x, z) > -60 && along(x, z) < R.len + 60,
     };
   }
-  // The legs of a rounded path: cumulative metres dd and seconds tt of each leg; cap(metres done, metres to go) -> the most speed.
-  function legs(path, cap) {
-    const dd = [0], tt = [0];
-    for (let i = 1; i < path.length; i++) dd.push(dd[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
-    for (let i = 1, r; i < path.length; i++) tt.push((dd[i] - dd[i - 1]) / Math.min((r = path[i][3]) ? Math.min(TURN, r * 0.2) : FAST, cap(dd[i - 1], dd.at(-1) - dd[i])));
-    return { dd, tt };
-  }
   const outCap = (done) => (done < 150 ? LANE : FAST), inCap = (done, left) => (left < 30 ? SLOW : left < 150 ? LANE : FAST);
   // A departure's ways, by its stand, runway, flow and class (no times): the push back (straight back, the tail swung onto the
   // taxilane so that the nose points the way out), and the taxi to the holding point within 600 m of the runway's start end that
@@ -162,14 +192,14 @@ export function createSim(P) {
     // (the way on runs straight back past the foot: the tail swings a quarter turn, or round() would drop the swing)
     const hd = s.yaw + (Math.abs(h0) > 2.5 ? Math.sign(h0) * Math.PI / 2 : h0);
     const push = round([[cx, cz], [s.fx, s.fz], [s.fx - Math.sin(hd) * 80, s.fz + Math.cos(hd) * 80]], 25);
-    push.pop();
+    push.pop(); capped(push, () => PUSH);
     const p0 = push.at(-1), dE = Math.max(0, F.along(nx(holdNode), nz(holdNode)));
     const taxi = round([[p0[0], p0[1]], ...out.map((n) => [nx(n), nz(n)]), F.at(dE), F.at(dE + 400)]);
-    taxi.pop();
-    let ih = 0;
+    taxi.pop(); capped(taxi, outCap);
+    let ih = 0, dh = 0;
     taxi.forEach((q, i) => { if (Math.hypot(q[0] - nx(holdNode), q[1] - nz(holdNode)) < Math.hypot(taxi[ih][0] - nx(holdNode), taxi[ih][1] - nz(holdNode))) ih = i; });
-    const T = legs(taxi, outCap), sum = (a, b) => T.tt.slice(a, b).reduce((x, y) => x + y, 0);
-    return { cx, cz, push, taxi, ih, dh: T.dd[ih], pushT: 35 + legs(push, () => PUSH).dd.at(-1) / PUSH, toHold: sum(1, ih + 1), lineup: sum(ih + 1) };
+    for (let i = 1; i <= ih; i++) dh += len(taxi[i - 1], taxi[i]);
+    return { cx, cz, push, taxi, ih, dh, pushT: 35 + ends(push), toHold: ends(taxi.slice(0, ih + 1)), lineup: ends(taxi.slice(ih)) };
   }
 
   // A movement's path in time: keyframes [s, x, y, z, yaw, pitch, air, gear, back (pushed), on its runway, roll, pow]. Built when
@@ -183,17 +213,27 @@ export function createSim(P) {
     const c = ev.cls, R = runways[ev.rw], s = stands[ev.stand], F = frame(R, ev.west), { at, yAt, along, ryaw } = F;
     let T = 0;
     const key = (x, z, yaw, o = {}) => K.push([T, x, o.y || 0, z, yaw, o.pitch || 0, o.air ? 1 : 0, o.gear === false ? 0 : 1, o.back ? 1 : 0, !o.air && (o.rwy ?? F.onIt(x, z)) ? 1 : 0, o.roll || 0, o.pow || 0]);
-    // along a rounded path (o.back: pushed, the nose the other way); stops [{ d (m along it), until (s) or wait (s) }], in order
-    const go = (path, cap, o = {}, stops = []) => {
-      const { dd, tt } = legs(path, cap), turn = o.back ? Math.PI : 0;
-      for (let i = 1, j = 0, cur = 0; i < path.length; i++) {
-        const [x, z, h] = path[i], [ax, az, h0] = path[i - 1], len = dd[i] - dd[i - 1], v = len > 0 && tt[i] > 0 ? len / tt[i] : Infinity;
-        for (; j < stops.length && stops[j].d <= dd[i]; j++) {
-          const d = Math.max(cur, stops[j].d), f = len > 0 ? (d - dd[i - 1]) / len : 1, yaw = h0 + wrap(h - h0) * f + turn;
-          T += (d - cur) / v; key(ax + (x - ax) * f, az + (z - az) * f, yaw, o); cur = d;
-          T = Math.max(T + (stops[j].wait || 0), stops[j].until ?? -Infinity); key(K.at(-1)[1], K.at(-1)[3], yaw, o);
+    // along a capped path from v0 (m/s) to standing (o.back: pushed, the nose the other way); stops [{ d (m along it), until (s)
+    // or wait (s), pass: on through if it would come 8 s or more after until }], in order: it brakes to stand at each
+    const go = (path, o = {}, stops = [], v0 = 0) => {
+      const turn = o.back ? Math.PI : 0, pts = [path[0]], at = [];
+      for (let i = 1, d = 0, j = 0; i < path.length; i++) {
+        const A = path[i - 1], B = path[i], l = len(A, B);
+        for (; j < stops.length && stops[j].d <= d + l; j++) {
+          const f = l > 0 ? Math.max(0, stops[j].d - d) / l : 1;
+          pts.push([A[0] + (B[0] - A[0]) * f, A[1] + (B[1] - A[1]) * f, A[2] + wrap(B[2] - A[2]) * f, B[3], B[4]]); at.push(pts.length - 1);
         }
-        T += (dd[i] - cur) / v; key(x, z, h + turn, o); cur = dd[i];
+        pts.push(B); d += l;
+      }
+      for (let k = 0, b0 = 0, v = v0; k <= at.length; k++) {
+        const b1 = k < at.length ? at[k] : pts.length - 1, S = stops[k], part = pts.slice(b0, b1 + 1), D = drive(part, v), t0 = T;
+        if (S?.pass && t0 + (D.at(-1)?.[2] || 0) >= S.until + 8) continue;
+        for (const [i, s, t] of D) {
+          const A = part[i - 1], B = part[i], l = len(A, B), f = l > 0 ? s / l : 1;
+          T = t0 + t; key(A[0] + (B[0] - A[0]) * f, A[1] + (B[1] - A[1]) * f, A[2] + wrap(B[2] - A[2]) * f + turn, o);
+        }
+        if (S) { const L = K.at(-1); T = Math.max(T + (S.wait || 0), S.until ?? -Infinity); key(L[1], L[3], L[4], o); }
+        b0 = b1; v = 0;
       }
     };
     if (ev.arr) {
@@ -202,8 +242,8 @@ export function createSim(P) {
       T = ev.t - far / vref; key(...at(td - far), ryaw, { y: up(far), pitch: 0.05, air: 1 });
       T = ev.t - 5; key(...at(td - 5 * vref), ryaw, { y: up(5 * vref), pitch: 0.05, air: 1 });   // the flare
       T = ev.t; key(...at(td), ryaw, { y: ytd, pitch: 0.1 });
-      // landing roll: 1.7 m/s2 down to 12 m/s (reversers for the first 10 s), then on to the first junction off the runway
-      const a = 1.7, v1 = 12, tr = (vref - v1) / a;
+      // landing roll: 1.7 m/s2 down to 10 m/s (reversers for the first 10 s), then on to the first junction off the runway
+      const a = 1.7, v1 = 10, tr = (vref - v1) / a;
       for (let k = 2; k <= tr + 1.99; k += 2) { const q = Math.min(k, tr); T = ev.t + q; const d = td + vref * q - a * q * q / 2; key(...at(d), ryaw, { y: yAt(d), pitch: k === 2 ? 0.04 : 0, pow: q <= 10 ? 0.5 : 0 }); }
       const ek = (ev.rw * 2 + (ev.west ? 1 : 0)) * 4 + c;
       let exit = exits.get(ek);
@@ -211,13 +251,14 @@ export function createSim(P) {
         const dStop = td + (vref * vref - v1 * v1) / (2 * a);
         let best = Infinity;
         exit = ev.west ? R.na : R.nb;
-        for (let n = 0; n < nodes; n++) { const d = along(nx(n), nz(n)); if (F.side(nx(n), nz(n)) < 3 && d >= dStop && d < best && adj[n].length >= 6) { best = d; exit = n; } }
+        for (let n = 0; n < nodes; n++) { const d = along(nx(n), nz(n)); if (F.side(nx(n), nz(n)) < 3 && d >= dStop + 80 && d < best && adj[n].length >= 6) { best = d; exit = n; } }
         exits.set(ek, exit);
       }
       // in to the stand; where it first comes onto another runway's strip it holds short for ev.w s (for a gap in the traffic)
-      const path = round([[K.at(-1)[1], K.at(-1)[3]], ...route(exit, s.node).map((n) => [nx(n), nz(n)]), [cx, cz]]), stops = [];
+      const path = capped(round([[K.at(-1)[1], K.at(-1)[3]], ...route(exit, s.node).map((n) => [nx(n), nz(n)]), [cx, cz]]), inCap), stops = [];
       if (ev.w) {
-        const { dd } = legs(path, inCap);
+        const dd = [0];
+        for (let i = 1; i < path.length; i++) dd.push(dd[i - 1] + len(path[i - 1], path[i]));
         find: for (let i = 1; i < path.length; i++) {
           for (let d = dd[i - 1]; d < dd[i]; d += 5) {
             const f = (d - dd[i - 1]) / (dd[i] - dd[i - 1]), x = path[i - 1][0] + (path[i][0] - path[i - 1][0]) * f, z = path[i - 1][1] + (path[i][1] - path[i - 1][1]) * f;
@@ -225,7 +266,7 @@ export function createSim(P) {
           }
         }
       }
-      go(path, inCap, {}, stops);
+      go(path, {}, stops, v1);
       K.roll = -Infinity; K.lu = Infinity; K.free = Infinity;
     } else {
       // from the push at ev.p; in the queue behind the holding point (SP m a place, one place up each time a plane ahead leaves
@@ -234,11 +275,11 @@ export function createSim(P) {
       if (!W) return null;
       T = ev.p;
       key(W.cx, W.cz, s.yaw); T += 20; key(W.cx, W.cz, s.yaw, { back: 1 });
-      go(W.push, () => PUSH, { back: 1 });
+      go(W.push, { back: 1 });
       const p0 = K.at(-1);
       T += 15; key(p0[1], p0[3], p0[4]);
-      const q = ev.q || [], stops = q.map((tq, k) => ({ d: Math.max(0, W.dh - (q.length - k) * SP), until: tq }));
-      go(W.taxi, outCap, { rwy: false }, [...stops, { d: W.dh, until: ev.t - 12 - W.lineup }]);
+      const q = ev.q || [], stops = q.map((tq, k) => ({ d: Math.max(0, W.dh - (q.length - k) * SP), until: tq, pass: 1 }));
+      go(W.taxi, { rwy: false }, [...stops, { d: W.dh, until: ev.t - 12 - W.lineup }]);
       if (T > ev.t - 11) return null;
       const L = K.at(-1), dS = along(L[1], L[3]);
       T = ev.t; key(L[1], L[3], ryaw);

@@ -17,15 +17,19 @@ const deg = (a) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) * 180 / Math.P
 for (const d of DAYS) {
   const list = sim.events(d), begin = d * 86400 + 9 * 3600;
 
-  test(`day ${d}: on the ground no flips, no turns on the spot, no turn faster than 15 degrees a second`, () => {
-    const o = {}, p = {}, bad = { flip: [], spot: [], rate: [], node: [] };
-    let worst = 0;
+  test(`day ${d}: on the ground no flips, no turns on the spot, no turn faster than 15 degrees a second, no jumps in speed`, () => {
+    const o = {}, p = {}, bad = { flip: [], spot: [], rate: [], node: [], jump: [] };
+    let worst = 0, hard = 0;
     for (const e of list) {
       const K = sim.track(e);
-      for (let s = K[0][0]; s < K.at(-1)[0]; s += 0.5) {
+      for (let s = K[0][0], pv = -1; s < K.at(-1)[0]; s += 0.5) {
         sim.at(K, s, o); sim.at(K, s + 0.5, p);
-        if (o.air || p.air) continue;
+        if (o.air || p.air) { pv = -1; continue; }
         const turn = deg(p.yaw - o.yaw), v = Math.hypot(p.x - o.x, p.z - o.z) / 0.5;
+        // speed every 0.5 s changes by no more than 1 m/s (2 m/s2), away from the take-off and landing rolls (keys 2 s apart)
+        const roll = v > 10.5 || o.pow > 0 || p.pow > 0;
+        if (pv >= 0 && !roll) { const a = Math.abs(v - pv) / 0.5; hard = Math.max(hard, a); if (a > 2) bad.jump.push(`${e.id} ${(s - K[0][0]).toFixed(1)} ${pv.toFixed(1)}->${v.toFixed(1)}`); }
+        pv = roll ? -1 : v;
         if (turn > 45 && v < 0.3) bad.flip.push(e.id);
         if (turn / 0.5 > 20 && v < 0.5) bad.spot.push(e.id);
         if (turn / 0.5 > 15) bad.rate.push(`${e.id} ${(turn / 0.5).toFixed(1)}`);
@@ -43,6 +47,7 @@ for (const d of DAYS) {
     assert.deepEqual(bad.spot, [], 'turns faster than 20 degrees a second below 0.5 m/s');
     assert.deepEqual(bad.rate.slice(0, 5), [], `turns faster than 15 degrees a second (worst ${worst.toFixed(1)})`);
     assert.deepEqual(bad.node, [], 'turns of more than 120 degrees at one point');
+    assert.deepEqual(bad.jump.slice(0, 5), [], `${bad.jump.length} jumps in speed over 2 m/s2 (worst ${hard.toFixed(1)})`);
   });
 
   test(`day ${d}: 100-140 movements an hour from 07:00 to 22:00, 12-20 from 00:00 to 05:00, 1,900-2,400 a day`, () => {
