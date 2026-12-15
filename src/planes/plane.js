@@ -379,7 +379,19 @@ function init(ctx) {
     // tail wheel aircraft sits on its tail while slow on the ground; the Baron's gear as its own gearAuto would have it (by the
     // height and the climb: poses carry no gear or flaps). An SR22 in the air sinking 6 m/s or more under 30 m/s (58 kt, below
     // its 61 kt stall, so it cannot be flying) is under its parachute: level, with the canopy over it.
+    // 'chute' is a player who bailed out (multiplayer sends 'veh:gtfc_chute'): the canopy, the player hanging under it (seat),
+    // both banked by the turn they make.
     makeVisual(id) {
+      if (id === 'chute') {
+        const o = new THREE.Group();
+        let bank = 0;
+        o.add(chute());
+        Object.assign(o.userData, { seat: [0.9, 0], tagY: 7.6, animate(dt, r) {
+          bank += (clamp(Math.atan2(r.turn * r.speed, 9.81), -0.35, 0.35) - bank) * Math.min(1, 3 * dt);
+          if (o.parent) o.parent.rotation.z = -bank;   // the tilt group multiplayer.js holds the player and the form in
+        } });
+        return o;
+      }
       if (!byId.has(id)) return null;
       const m = model(id), T = TYPES[byId.get(id).type], o = new THREE.Group(), lod = new THREE.LOD(), near = new THREE.Group(), tilt = new THREE.Group();
       const geo = m.gear ? m.body.clone() : m.body, body = new THREE.Mesh(geo, mat), prop = propMesh(m, mat), far = new THREE.Mesh(m.far, mat), w = new THREE.Vector3();
