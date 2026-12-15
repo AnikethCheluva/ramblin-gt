@@ -446,7 +446,7 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
       return;
     }
     for (const u of [-25, -11]) p.bench(x + u, z, { w: 3.6, yaw: Math.PI / 2, y: Y });
-    p.rimWalls(...hole, SOFF, (key === 'a' ? YA : YT) - 0.5, WALL, undefined, { solid: false });
+    p.rimWalls(...hole, SOFF, (key === 'a' ? YA : YT) - 0.5, WALL);   // solid: the shaft keeps you on the landing between the flights
     if (key === 'a') flights(p, kit, 'a');
     board.place(kit, key, x - 18, Y + 3.1, z);
   }
