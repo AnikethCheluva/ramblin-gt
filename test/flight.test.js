@@ -117,13 +117,15 @@ test('the Cub: on all three wheels at rest, the tail up by its tail speed, off t
   assert.ok(q.ground && q.pitch <= TYPES.J3.td + 1e-9);
 });
 
-test('the Baron: its gear comes up climbing away and down below 120 m, takes 6 s, adds drag, and is down on the ground', () => {
-  assert.equal(gearAuto(1, 20, 3), 1);
-  assert.equal(gearAuto(1, 40, 3), 0);
+test('the Baron: its gear comes up climbing away and down coming down below 150 m, takes 6 s, adds drag, and is down on the ground', () => {
+  assert.equal(gearAuto(1, 40, 3), 1);
+  assert.equal(gearAuto(1, 70, 3), 0);
   assert.equal(gearAuto(0, 200, -3), 0);
-  assert.equal(gearAuto(0, 100, -1), 1);
+  assert.equal(gearAuto(0, 100, -2), 1);
   assert.equal(gearAuto(0, 400, 0, 1), 1);
-  assert.equal(gearAuto(0, 80, 2), 0);
+  assert.equal(gearAuto(0, 5, 0), 1);
+  // low level flight and a climb fading to level (vy -1..1) leave it as it is, up or down
+  for (const want of [0, 1]) for (const vy of [-1, 0, 0.5, 1]) for (const agl of [20, 80, 140]) assert.equal(gearAuto(want, agl, vy), want, `${want} ${agl} m ${vy} m/s`);
   const P = fit('G58'), s = state({ y: 300, vz: -60, ground: false }), inp = { pitch: 0, roll: 0, thr: 0.7, flaps: 0, brake: 0, gear: 0 };
   for (let t = 0; t < 3; t += dt) step(s, P, inp, dt, -1e4);
   assert.ok(Math.abs(s.gear - 0.5) < 0.02, `half way after 3 s: ${s.gear}`);

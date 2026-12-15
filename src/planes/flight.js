@@ -32,11 +32,14 @@ export const TYPES = {
   G58: { m: 2495, hp: 600, S: 18.51, b: 11.53, base: 2.72, vs: [84, 73], cr: [75, 6000, 202], bg: 105, vy: 105, roc: 1700, ceil: 20688, to: 1373, ldg: 1440, vr: 85, flap: 30, vc: 20, retract: true, fl: ['up', 'approach', 'full'], app: 100, eng: 2, cyl: 6, rpm: 2700 },
 };
 
-// The retractable gear, by itself (the player's own and what others see of theirs): up once climbing away (30 m up, climbing
-// 1 m/s or more), down below 120 m when not climbing, with full flaps or under 10 m. want: the gear asked for now (1 down).
+// The retractable gear, by itself (the player's own and what others see of theirs): up once climbing away (60 m up, climbing
+// 1 m/s or more), down when coming down (1.5 m/s or more) below 150 m, with full flaps or under 10 m; else it stays as it is,
+// so low level flight or a climb fading to level moves nothing. It goes up at 60 m or more and takes 6 s each way, so to
+// touch down before it is back down a player must come down 10 m/s on average (2,000 ft/min): a hard landing anyway.
+// want: the gear asked for now (1 down).
 export function gearAuto(want, agl, vy, flaps = 0) {
-  if ((agl < 120 && vy < 0.5) || flaps > 0.9 || agl < 10) return 1;
-  return agl > 30 && vy > 1 ? 0 : want;
+  if (agl < 10 || flaps > 0.9 || (agl < 150 && vy < -1.5)) return 1;
+  return agl > 60 && vy > 1 ? 0 : want;
 }
 
 export function sigma(y) {   // ISA density ratio at game height y
