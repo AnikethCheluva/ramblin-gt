@@ -81,6 +81,11 @@ test('hands off at 85 kt: holds 85 kt within 2 and the height; 45 s after a 0.5 
   fly(q, (t, q) => { if (t > 45) { lo = Math.min(lo, q.y); hi = Math.max(hi, q.y); } return { pitch: t >= 1 && t < 1.5 ? 1 : 0 }; }, 90);
   assert.ok(hi - lo <= 1, `swing ${(hi - lo).toFixed(2)} m`);
 });
+test('a dive: W held 2 s from 85 kt level at 100 m, then let go: it pulls out at least 40 m up', () => {
+  const s = level(); s.y = 100; let low = 100;
+  const ev = fly(s, (t, s) => { low = Math.min(low, s.y); return { pitch: t < 2 ? -1 : 0 }; }, 40);
+  assert.ok(!ev.length && low >= 40, `lowest ${low.toFixed(1)} m, touchdowns ${ev.length}`);
+});
 test('the flare by key taps: 85% or more of 42 land (3 degree path at 65 kt, full flaps, power to idle at the flare)', () => {
   const v = 65 * KT, g = (3 * Math.PI) / 180;
   let ok = 0, n = 0;
