@@ -139,9 +139,9 @@ test('on the ground, away from its stand, every movement stays within 30 m of th
 });
 
 // The ground crews in node: the vans and baggage trains of the service lanes, every 0.1 s for 2 minutes.
-const gseOf = () => {
+const gseOf = (S = sim) => {
   const meshes = {}, look = { litMaterial: () => new THREE.MeshBasicMaterial(), lin: (h) => new THREE.Color(h) };
-  const g = createGse({ look }, { add: (m) => (meshes[m.name.slice(4)] = m), heightAt: () => 0 }, sim);
+  const g = createGse({ look }, { add: (m) => (meshes[m.name.slice(4)] = m), heightAt: () => 0 }, S);
   const read = (k) => Array.from({ length: meshes[k].count }, (_, i) => { const a = meshes[k].instanceMatrix.array, o = 16 * i; return { x: a[o + 12], z: a[o + 14], yaw: Math.atan2(a[o], -a[o + 2]) }; });
   return { g, read };
 };
@@ -172,4 +172,26 @@ test('ground crews: the service lanes keep 4 m clear of every parked plane\'s fu
     }
   }
   assert.ok(m > 4000, `${g.lanes.length} lanes, ${m.toFixed(0)} m`);
+});
+test('ground crews: a kit\'s vehicles drive in one by one after the plane parks and out before its push, none popping in place', () => {
+  const s0 = sim.stands[0], { g, read } = gseOf({ stands: [s0], fits: sim.fits });   // (one stand: no service lanes)
+  const plane = { pose: { stand: 0, x: s0.x - Math.sin(s0.yaw) * 19, z: s0.z + Math.cos(s0.yaw) * 19, yaw: s0.yaw, since: 0, until: Infinity, tug: 0 }, cls: 0, y: 0, fade: 1 };
+  const kinds = ['belt', 'tractor', 'fuel', 'gpu'], track = (now) => { g.update([plane], now); return kinds.map((k) => read(k)); };
+  let was = null, came = [];
+  const step = (now) => {
+    const v = track(now);
+    v.forEach((list, k) => {
+      if (list.length > 1) assert.fail(`${kinds[k]}: ${list.length}`);
+      if (list.length && !was[k].length) came.push(kinds[k]);
+      if (list.length && was[k].length) assert.ok(Math.hypot(list[0].x - was[k][0].x, list[0].z - was[k][0].z) < 0.35, `${kinds[k]} jumps`);
+      if (list.length !== was[k].length) { const p = list[0] || was[k][0], d = Math.hypot(p.x - plane.pose.x, p.z - plane.pose.z); assert.ok(d > 40, `${kinds[k]} pops ${list.length ? 'in' : 'out'} ${d.toFixed(0)} m from the plane`); }
+    });
+    was = v;
+  };
+  was = track(0);
+  for (let t = 0.1; t < 700; t += 0.1) { plane.pose.since = t; step(t * 1000); }
+  assert.deepEqual(came, kinds, 'in one by one');
+  came = [];
+  for (let t = 900; t > 0; t -= 0.1) { plane.pose.until = t; step(1e6 + (900 - t) * 1000); }
+  assert.ok(was.every((l) => !l.length), 'all gone before the push');
 });

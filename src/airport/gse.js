@@ -1,11 +1,11 @@
 // Ground crews' vehicles at the airport, started by traffic.js: at every parked airliner a tug, a belt loader at the forward
 // hold, a baggage tractor with three carts, a fuel truck under the right wing, a ground power unit by the nose and four cones;
-// none in the 10 min before its push (only the push tug, waiting at the nose) or the 5 min after it parks. A tug 5 m ahead of
-// the nose of each push back. Vans and baggage trains drive round the service lanes behind the stands (U-turns at the ends),
-// as a pure function of the time (every page sees the same). One InstancedMesh per kind (7 calls), boxes in plain white, grey,
-// yellow and dark red.
-// update(shown, now): shown = traffic.js's poses, each { pose: sim.poses fields, y, cls }. The kits are made again only when
-// the set of worked stands changes; the movers are written each frame.
+// they drive in one by one from 5 min after it parks and out one by one up to 10 min before its push (then only the push tug,
+// waiting at the nose). A tug 5 m ahead of the nose of each push back. Vans and baggage trains drive round the service lanes
+// behind the stands (U-turns at the ends), as a pure function of the time (every page sees the same). One InstancedMesh per kind
+// (7 calls), boxes in plain white, grey, yellow and dark red.
+// update(shown, now): shown = traffic.js's poses, each { pose: sim.poses fields, y, cls }. The still kits are made again only
+// when the set of stands holding them changes; those driving in or out, and the movers, are written each frame.
 import * as THREE from 'three';
 import { DIMS } from './airliners.js';
 import { LEN } from './sim.js';
@@ -67,20 +67,39 @@ export function createGse(ctx, air, sim) {
     count[k] = i + 1;
   };
 
-  // A stand's kit, about the parked plane's middle (x, z), facing yaw, class c
-  function kit(x, z, yaw, c, y) {
+  // A stand's kit, about the parked plane's middle (x, z), facing yaw, class c. back(i): how far vehicle i (0 tug, 1 belt loader,
+  // 2 baggage train, 3 fuel truck, 4 power unit; the cones with the tug) stands back along its own heading, driving in or out, or
+  // -1 when it is not there.
+  function kit(x, z, yaw, c, y, back = () => 0) {
     const fx = Math.sin(yaw), fz = -Math.cos(yaw), rx = -fz, rz = fx, L = LEN[c], R = DIMS[c].D / 2, S = DIMS[c].S;
     const at = (f, r) => [x + fx * f + rx * r, z + fz * f + rz * r];
-    const P = (k, f, r, dy) => { const [px, pz] = at(f, r); put(k, px, pz, yaw + dy, y); };
-    P('tug', L / 2 + 7, -5, Math.PI);
-    P('belt', L * 0.24, R + 4.4, -Math.PI / 2 - 0.35);
-    P('tractor', L * 0.24 - 3, R + 11, 0);   // its carts behind
-    for (let k = 0; k < 3; k++) P('cart', L * 0.24 - 6.2 - 3.5 * k, R + 11, 0);
-    P('fuel', -L * 0.03, R + 6 + S * 0.12, 0);
-    P('gpu', L * 0.36, -(R + 2.6), Math.PI / 2);
-    P('cone', L / 2 + 1.5, 0, 0); P('cone', -L / 2 - 1.5, 0, 0);
-    const tip = -L * 0.1; P('cone', tip, S / 2 + 0.6, 0); P('cone', tip, -S / 2 - 0.6, 0);
+    const P = (k, i, f, r, dy) => {
+      const b = back(i), h = yaw + dy;
+      if (b < 0) return;
+      const [px, pz] = at(f, r);
+      if (b) put(k, px - Math.sin(h) * b, pz + Math.cos(h) * b, h); else put(k, px, pz, h, y);
+    };
+    P('tug', 0, L / 2 + 7, -5, Math.PI);
+    P('belt', 1, L * 0.24, R + 4.4, -Math.PI / 2 - 0.35);
+    P('tractor', 2, L * 0.24 - 3, R + 11, 0);   // its carts behind
+    for (let k = 0; k < 3; k++) P('cart', 2, L * 0.24 - 6.2 - 3.5 * k, R + 11, 0);
+    P('fuel', 3, -L * 0.03, R + 6 + S * 0.12, 0);
+    P('gpu', 4, L * 0.36, -(R + 2.6), Math.PI / 2);
+    if (back(0) === 0) {
+      P('cone', 0, L / 2 + 1.5, 0, 0); P('cone', 0, -L / 2 - 1.5, 0, 0);
+      const tip = -L * 0.1; P('cone', 0, tip, S / 2 + 0.6, 0); P('cone', 0, tip, -S / 2 - 0.6, 0);
+    }
   }
+  // The vehicles of a kit come one by one, GAP s apart from WORK.after after it parks, each driving the last IN s in at 3 m/s,
+  // and leave the same way, the last WORK.before before its push. A stand is still (drawn with the fixed ones,
+  // made again every 2 s) between: IN s of margin before the first leaves.
+  const GAP = 25, IN = 15, N = 5;
+  const still = (o) => o.since > WORK.after + GAP * (N - 1) && o.until > WORK.before + GAP * (N - 1) + IN;
+  const worked = (o) => o.since > WORK.after - IN && o.until > WORK.before - IN;
+  const backOf = (o) => (i) => {
+    const a = WORK.after + GAP * i - o.since, b = WORK.before + GAP * i - o.until;   // (s still to come in; s since it set off)
+    return a >= IN || b >= IN ? -1 : 3 * Math.max(0, a, b);
+  };
 
   // The service lanes: behind each row of stands, 8 m past the tail of the longest plane it takes; rows split at gaps of 120 m
   // and where a lane would come within 6.5 m of a parked plane's fuselage line (another row's stand), its points there dropped.
@@ -162,24 +181,25 @@ export function createGse(ctx, air, sim) {
   };
   const q = { x: 0, z: 0, h: 0 };
 
-  let worked = '', since = 0;
+  let fixedKey = '', since = 0, fixedAt = new Set();
   return {
     lanes, movers,
     update(shown, now) {
-      // the kits, again when the stands worked change (looked at every 2 s)
+      // the still kits, again when the stands that hold them change (looked at every 2 s); then those coming or going
       if (now - since > 2000) {
         since = now;
         const list = [];
-        for (const s of shown) { const o = s.pose; if (o.stand >= 0 && o.since > WORK.after && o.until > WORK.before && s.fade > 0.99) list.push(s); }
+        for (const s of shown) if (s.pose.stand >= 0 && still(s.pose) && s.fade > 0.99) list.push(s);
         const key = list.map((s) => s.pose.stand).join(',');
-        if (key !== worked) {
-          worked = key;
+        if (key !== fixedKey) {
+          fixedKey = key; fixedAt = new Set(list.map((s) => s.pose.stand));
           for (const k in count) count[k] = 0;
           for (const s of list) kit(s.pose.x, s.pose.z, s.pose.yaw, s.cls, s.y);
           for (const k in count) fixed[k] = count[k];
         }
       }
       for (const k in count) count[k] = fixed[k];
+      for (const s of shown) { const o = s.pose; if (o.stand >= 0 && s.fade > 0.99 && worked(o) && !fixedAt.has(o.stand)) kit(o.x, o.z, o.yaw, s.cls, s.y, backOf(o)); }
       // push tugs, and those hooked up before the push
       for (const s of shown) {
         const o = s.pose;
