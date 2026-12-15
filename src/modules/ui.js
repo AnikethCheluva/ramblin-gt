@@ -8,7 +8,7 @@ import { capOf, CONTROLS, controlsNow, keysOf } from '../ui/controls.js';
 import { RECTS, inside } from '../regions/rects.js';
 import CSS from '../ui/style.js';
 import { STOPS, MAP_LINES, COLORS as LINE_COLORS } from '../marta/doors.js';
-import { FLEET } from '../planes/fleet.js';
+import { FLEET, owned as planesOwned } from '../planes/fleet.js';
 
 const ELEV0 = 284;   // metres above sea level at the origin (Tech Green), from the terrain bake (world.json h0)
 const DATE = '10 OCT';
@@ -641,8 +641,8 @@ export async function init(ctx) {
       m.set(`rocket:${r.id}`, { name: `YJSP ${r.name}`, icon: RKT_ICON(RKT[r.id] || RKT.darcy2), group: 2, owned: rk.got.has(r.id),
         info: `Lift-off at ${r.g.toFixed(1)} g · Burns ${Math.round(r.burn)} s`, hint: 'Collect it at its plaque outside Montgomery Knight' });
     }
-    const pl = ctx.save.get('planes', null)?.got;   // listed only once owned (the save: this runs before plane.js hears of it)
-    if (Array.isArray(pl)) for (const p of FLEET) if (pl.includes(p.id)) m.set(`plane:${p.id}`, { name: p.tail, icon: AC_ICON, group: 3, owned: true, info: `Cessna ${p.type} · ${p.tail}` });
+    const pl = planesOwned(ctx.save);   // listed only once owned (the save: this runs before plane.js hears of it)
+    for (const p of FLEET) if (pl.includes(p.id)) m.set(`plane:${p.id}`, { name: p.tail, icon: AC_ICON, group: 3, owned: true, info: `${p.name} · ${p.tail}` });
     return m;
   }
   let bar = Array(10).fill(null), itemsNow = items();

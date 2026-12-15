@@ -34,7 +34,7 @@ export const CONTROLS = {
   high: ['', [[['jump'], 'burn', 'Burn'], [WASD, 'steer', 'W noses over, S pulls up'], CHAT, PAUSE]],   // too high for the parachute
   chute: ['', [LOOK, CHAT, MAP]],
   plane: ['Flying club', [[['forward', 'back'], 'pitch', 'W nose down, S nose up'], [['left', 'right'], 'roll', 'Bank: the rudder follows'], [['sprint'], 'power', 'More power'], CHAT,
-    [['down'], 'less power', 'Less power'], [['jump'], 'brakes', 'Wheel brakes'], [['ability'], 'flaps', 'Flaps: up, 10, 20, full'], [SLOT, 'get out', 'Get out, stopped on the ground']]],   // ui.js shows it on the sheet once one is owned
+    [['down'], 'less power', 'Less power'], [['jump'], 'brakes', 'Wheel brakes'], [['ability'], 'flaps', 'Flaps, a notch at a time (the Cub has none; the Baron\'s gear is automatic)'], [SLOT, 'get out', 'Get out, stopped on the ground']]],   // ui.js shows it on the sheet once one is owned
   // minigames where a key means something else
   race: ['Minigames', [MOVE, [['sprint'], 'sprint', 'Races on foot: sprint'], JUMP, CHAT, PAUSE]],
   food: ['', [MOVE, RUN, [['fire'], 'throw', 'Dining Wars: throw food'], USE, CHAT, PAUSE, JUMP]],
