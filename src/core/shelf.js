@@ -14,8 +14,8 @@ async function through(stream, data, step, rest, turn = (u) => u) {
   return new Uint8Array(await out);
 }
 // A buffer of numbers of `size` bytes, `stride` of them a vertex, deflates twice as well as the steps from vertex to vertex, all
-// first bytes before all second ones. Piece by piece, each for itself.
-const words = (u, size) => new ({ 1: Uint8Array, 2: Uint16Array, 4: Uint32Array })[size](u.buffer);
+// first bytes before all second ones. Piece by piece, each for itself (read back through one scratch piece).
+const words = (u, size) => new ({ 1: Uint8Array, 2: Uint16Array, 4: Uint32Array })[size](u.buffer, u.byteOffset, u.length / size);
 const piece = (size, stride) => Math.floor(PIECE / (size * stride)) * size * stride;
 export function deflate(data, size, stride, rest = () => {}) {
   const row = size * stride;
@@ -28,8 +28,9 @@ export function deflate(data, size, stride, rest = () => {}) {
 }
 export async function inflate(data, size, stride, rest = () => {}) {
   const all = await through(new DecompressionStream('deflate'), data, PIECE, rest), row = size * stride, step = piece(size, stride);
+  const U = new Uint8Array(Math.min(step, all.length));   // (a piece is read whole before it is written back: it is read in place)
   for (let at = 0; at < all.length; at += step) {
-    const o = all.slice(at, at + step), u = new Uint8Array(o.length), a = words(u, size), n = o.length / row;
+    const o = all.subarray(at, at + step), u = U.subarray(0, o.length), a = words(u, size), n = o.length / row;
     for (let k = 0, j = 0; k < row; k++) for (let i = k; j < (k + 1) * n; i += row) u[i] = o[j++];
     for (let i = stride; i < a.length; i++) a[i] += a[i - stride];
     all.set(u, at);

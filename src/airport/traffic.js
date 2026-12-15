@@ -130,14 +130,14 @@ export async function start(ctx, air) {
         want(hex, p.cls, p.tail, o);
       }
       // the near models to the nearest ones (64 a class), the far ones to the rest
-      const cam = ctx.camera.position;
+      const cam = ctx.camera.position, lift = air.root?.position.y || 0;   // (the root is lifted while a concourse room looks out on it)
       order.length = 0;
       for (const [id, s] of shown) {
         s.fade += (s.frame === frame ? dt : -dt) / FADE;
         if (s.fade <= 0) { shown.delete(id); continue; }
         if (s.fade > 1) s.fade = 1;
         const o = s.pose, h = air.heightAt(o.x, o.z);
-        s.y = o.air ? Math.max(o.y, h) : h; s.d = Math.hypot(o.x - cam.x, s.y - cam.y, o.z - cam.z);
+        s.y = o.air ? Math.max(o.y, h) : h; s.d = Math.hypot(o.x - cam.x, s.y + lift - cam.y, o.z - cam.z);
         order.push(s);
       }
       order.sort((a, b) => a.d - b.d);

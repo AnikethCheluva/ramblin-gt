@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { inRing } from '../ui/places.js';
 import { inside, regionOf } from '../regions/rects.js';
 import { createView } from '../core/view.js';
+import { wait } from '../core/breathe.js';
 
 const TAU = Math.PI * 2;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -188,7 +189,10 @@ const F_CAMPUS = 16, F_HOME = 32, F_URBAN = 64, F_OPEN = 128;   // F_OPEN: sport
 // Where every tree and piece of street furniture stands, and what lies on the ground there. Run once for the campus and
 // the city, and again for each region (ctx.region) on its own world, in small steps: `if (due()) await ctx.rest()`.
 export async function place(ctx) {
-  const { world, region, due = () => false } = ctx;
+  const { world, region } = ctx;
+  // (at boot, behind the loading screen, it gives way every 50 ms too, as ground.js does; never outside a page: the tests)
+  let rested = performance.now();
+  const due = ctx.due || (typeof document === 'undefined' ? () => false : () => performance.now() - rested > 50), rest = ctx.rest || (async () => { await wait(); rested = performance.now(); });
   // ================================================================ cover rasters and distance fields
   // Two rasters on the terrain's grid lines from (X0, Z0): 2.5 m over world.core plus FM metres (FIN), 5 m over the
   // whole terrain. Lookups inside FIN use the fine one, which reaches 70 m further so its distance fields (which stop
@@ -254,12 +258,12 @@ export async function place(ctx) {
   const AREA_F = { campus: region?.urban ? F_URBAN : F_CAMPUS, lu_residential: F_HOME, lu_commercial: F_URBAN, lu_retail: F_URBAN, lu_industrial: F_URBAN, lu_railway: F_URBAN, lu_garages: F_URBAN };
   for (const r of world.campus) fillPoly([r], setF(F_CAMPUS));
   for (const a of world.areas) {
-    if (due()) await ctx.rest();
+    if (due()) await rest();
     const rings = a.holes ? [a.ring, ...a.holes] : [a.ring];
     if (AREA_F[a.kind]) fillPoly(rings, setF(AREA_F[a.kind]));
   }
   for (const a of world.areas) {
-    if (due()) await ctx.rest();
+    if (due()) await rest();
     const rings = a.holes ? [a.ring, ...a.holes] : [a.ring];
     const k = a.kind === 'grass' && (a.tag === 'turf' || a.tag === 'golf_course') ? K_PAVED : AREA_K[a.kind];
     if (k) fillPoly(rings, setK(k));
@@ -267,7 +271,7 @@ export async function place(ctx) {
   }
   const PATHS = new Set(['footway', 'path', 'cycleway', 'steps', 'pedestrian', 'bridleway', 'track', 'corridor']);
   for (const r of world.roads) {
-    if (due()) await ctx.rest();
+    if (due()) await rest();
     if (r.tunnel) continue;
     const fn = setK(PATHS.has(r.kind) ? K_PATH : K_ROAD), hw = r.width / 2 + 0.6, p = r.pts;
     for (let i = 0; i + 3 < p.length; i += 2) fillSeg(p[i], p[i + 1], p[i + 2], p[i + 3], hw, fn);
@@ -276,11 +280,12 @@ export async function place(ctx) {
   for (const r of ctx.treeless || []) fillPoly([r], setK(K_BLDG));   // landmark plazas and structures
 
   // Chamfer distance (units of 0.25 m, 255 = 63.75 m or more) to the nearest cell passing `test`.
-  function distField(G, test) {
+  async function distField(G, test) {   // (a pause between rows now and then: the same numbers)
     const { nx: NX, nz: NZ, cls } = G, A = 4 * G.c, B = Math.round(5.6 * G.c), d = new Uint8Array(NX * NZ);
     const lut = new Uint8Array(16).map((_, c) => (test(c) ? 0 : 255));
     for (let k = 0; k < d.length; k++) d[k] = lut[cls[k] & 15];
     for (let j = 0; j < NZ; j++) for (let i = 0, k = j * NX; i < NX; i++, k++) {
+      if (!i && !(j & 63) && due()) await rest();
       let v = d[k];
       if (!v) continue;
       if (i > 0 && d[k - 1] + A < v) v = d[k - 1] + A;
@@ -292,6 +297,7 @@ export async function place(ctx) {
       d[k] = v;
     }
     for (let j = NZ - 1; j >= 0; j--) for (let i = NX - 1, k = j * NX + NX - 1; i >= 0; i--, k--) {
+      if (i === NX - 1 && !(j & 63) && due()) await rest();
       let v = d[k];
       if (!v) continue;
       if (i < NX - 1 && d[k + 1] + A < v) v = d[k + 1] + A;
@@ -305,10 +311,10 @@ export async function place(ctx) {
     return d;
   }
   for (const G of GRIDS) {
-    if (due()) await ctx.rest();
-    G.hard = distField(G, (c) => c >= K_PATH);
-    if (due()) await ctx.rest();
-    G.bld = distField(G, (c) => c === K_BLDG);
+    if (due()) await rest();
+    G.hard = await distField(G, (c) => c >= K_PATH);
+    if (due()) await rest();
+    G.bld = await distField(G, (c) => c === K_BLDG);
   }
   const hardAt = (x, z) => { const G = gridAt(x, z), k = cellOf(G, x, z); return k < 0 || !G.hard ? 0 : G.hard[k] * 0.25; };
   const bldAt = (x, z) => { const G = gridAt(x, z), k = cellOf(G, x, z); return k < 0 ? 0 : G.bld[k] * 0.25; };
@@ -320,7 +326,7 @@ export async function place(ctx) {
   // Exact distance to road and path ribbons, for trunks and tufts at walk edges (the 2.5 m raster is too coarse there).
   const SG = 32, segs = new Map();
   for (const r of world.roads) {
-    if (due()) await ctx.rest();
+    if (due()) await rest();
     if (r.tunnel) continue;
     const p = r.pts, hw = r.width / 2, m = hw + 2, car = !PATHS.has(r.kind);
     for (let i = 0; i + 3 < p.length; i += 2) {
@@ -425,9 +431,14 @@ export async function place(ctx) {
   const tx = [], tz = [], tsp = [], tsc = [], ty = [], th = [];   // th: the stretch in height, where it was measured
   const lids = (ctx.ground?.decks || []).filter((d) => d.kind === 'lid');
   const deckY = (x, z) => (region?.decks?.on(x, z) ? region.decks.over(x, z) : NaN);   // downtown's plazas and viaducts
-  const lidY = (x, z) => { for (const d of lids) if (inRing(d.ring, x, z)) return d.heightAt(x, z); return NaN; };
+  // (a ring's box first, 1 cm wider: a point outside it is never in the ring, so the answers are the same, only sooner)
+  const boxOf = (r, m) => { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (let i = 0; i < r.length; i += 2) { a = Math.min(a, r[i]); c = Math.max(c, r[i]); b = Math.min(b, r[i + 1]); d = Math.max(d, r[i + 1]); } return [a - m, b - m, c + m, d + m]; };
+  const inBox = (q, x, z) => x > q[0] && x < q[2] && z > q[1] && z < q[3];
+  const lidBox = lids.map((d) => boxOf(d.ring, 0.01));
+  const lidY = (x, z) => { for (let i = 0; i < lids.length; i++) if (inBox(lidBox[i], x, z) && inRing(lids[i].ring, x, z)) return lids[i].heightAt(x, z); return NaN; };
   // Beside a bridge of the east side a trunk stands in its abutment.
-  const bridges = region && !region.urban ? (ctx.ground?.decks || []).filter((d) => d.kind === 'bridge' && !d.plank) : [], atBridge = (x, z) => bridges.some((d) => [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].some(([a, b]) => inRing(d.ring, x + a, z + b)));
+  const bridges = region && !region.urban ? (ctx.ground?.decks || []).filter((d) => d.kind === 'bridge' && !d.plank) : [], bridgeBox = bridges.map((d) => boxOf(d.ring, 3.01)), NEAR = [0, 0, 3, 0, -3, 0, 0, 3, 0, -3];
+  const atBridge = (x, z) => { for (let i = 0; i < bridges.length; i++) if (inBox(bridgeBox[i], x, z)) for (let k = 0; k < NEAR.length; k += 2) if (inRing(bridges[i].ring, x + NEAR[k], z + NEAR[k + 1])) return true; return false; };
   // A tree of the lidar, h metres tall with a crown of radius r: the species whose shape is nearest, stretched to fit.
   const SHAPE = [[7.5, 16.5], [4.6, 14], [3, 6.8], [4, 25]];   // crown radius and height at scale 1, as SPEC
   function grow(x, z, h, r) {
@@ -497,7 +508,7 @@ export async function place(ctx) {
     return hash(x, z, 52) * TAU;
   }
   for (const p of world.props) {
-    if (due()) await ctx.rest();
+    if (due()) await rest();
     if (p.k === 'kiosk') putProp('kiosk', p.x, p.z, faceWalk(p.x, p.z));
     if (p.k === 'lamp' && treeless(p.x, p.z)) continue;   // the landmark there places its own
     if (p.k === 'lamp') putProp('lamp', p.x, p.z, 0);
@@ -521,7 +532,7 @@ export async function place(ctx) {
     }
   }
   for (const r of world.roads) {
-    if (due()) await ctx.rest();
+    if (due()) await rest();
     if (r.tunnel || r.bridge) continue;
     const p = r.pts, mid = Math.floor(p.length / 4) * 2, campus = clsAt(p[mid], p[mid + 1]) & F_CAMPUS, hw = r.width / 2;
     if (!campus) continue;
@@ -567,7 +578,7 @@ export async function place(ctx) {
     return false;
   }
   for (const r of world.roads) {
-    if (due()) await ctx.rest();
+    if (due()) await rest();
     if (r.tunnel || r.bridge || !((region ? /^(primary|secondary|tertiary)$/ : /^(secondary|tertiary)$/).test(r.kind) || /^Northside Drive/.test(r.name) && /^(trunk|primary)$/.test(r.kind))) continue;
     const p = r.pts, hw = r.width / 2;
     for (const s of [1, -1]) {
@@ -584,7 +595,7 @@ export async function place(ctx) {
   // Trees: mapped first, then streets, campus walks and the area scatter.
   const T = world.trees, G0 = world.grown || [];
   for (let q = 0; q < T.length; q += 2) {
-    if (due()) await ctx.rest();
+    if (due()) await rest();
     if (q < G0.length) { grow(T[q], T[q + 1], G0[q] / 2, G0[q + 1] / 5); continue; }
     const c = clsAt(T[q], T[q + 1]) & 15;
     if (c === K_ROAD || c === K_WATER || c === K_BLDG) continue;
@@ -602,7 +613,7 @@ export async function place(ctx) {
     if (roomFor(x, z, 3)) { occupy(x, z, 3); tx.push(x); tz.push(z); tsp.push(LT[q + 2]); tsc.push(LT[q + 3]); ty.push(Number.isNaN(ly) ? deckY(x, z) : ly); }
   }
   for (const r of world.roads) {
-    if (due()) await ctx.rest();
+    if (due()) await rest();
     if (r.tunnel || r.bridge) continue;
     const street = STREET.has(r.kind), walk = WALK.has(r.kind) && !SIDEWALK.has(r.footway);
     if (!street && !walk) continue;
@@ -650,7 +661,7 @@ export async function place(ctx) {
   for (const G of GRIDS) {
     const { nx, nz, oi, oj, io, jo, cls, hard: hardD } = G, a = (G.c / C) ** 2;
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-      if (!i && due()) await ctx.rest();
+      if (!i && due()) await rest();
       const k = j * nx + i, c = cls[k], kk = c & 15;
       if (kk >= K_PATH || hardD[k] < (kk === K_WOOD ? 6 : 8)) continue;
       const gi = i + oi, gj = j + oj, hi = gi + io, hj = gj + jo, r = hash(hi, hj, 33) / a;
