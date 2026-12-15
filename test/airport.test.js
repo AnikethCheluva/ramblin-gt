@@ -133,9 +133,16 @@ test('the ramp: a lead-in, stop bars and a nose box at every stand; holding sign
   assert.ok(lead.length >= 150 && red.length === lead.length, `${lead.length} lead-ins, ${red.length} nose boxes`);
   assert.ok(D.paint.filter((p) => p[0] === 1).length > lead.length, 'stop bars and service lanes');
   const hold = D.signs.filter((s) => s[3] === 0), loc = D.signs.filter((s) => s[3] === 1);
-  assert.ok(hold.length >= 60 && loc.length >= 25, `${hold.length} holding, ${loc.length} location signs`);
+  assert.ok(hold.length >= 60 && loc.length >= 20, `${hold.length} holding, ${loc.length} location signs`);
   for (const s of hold) assert.match(s[4], /^\d+[LR]?-\d+[LR]?$/);
   for (const s of D.signs) assert.ok(/^[A-Z0-9-]+$/.test(s[4]) && inside(s[0], s[1]), `plain text inside the airport: ${s[4]}`);
+  // every sign on the grass: clear of the runways and the taxiways' paved width, where aircraft would run through it
+  const segd = (x, z, ax, az, bx, bz) => { const dx = bx - ax, dz = bz - az, u = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(ax + u * dx - x, az + u * dz - z); };
+  for (const [x, z, , , text] of D.signs) {
+    for (const r of D.runways) assert.ok(!(x > r.s0 - 30 && x < r.s1 + 30 && Math.abs(z - r.z) < r.w / 2 + 15), `sign ${text} at ${x} ${z} on ${r.ref}`);
+    for (const [ref, w, p] of D.taxi) for (let i = 0; i + 3 < p.length; i += 2) assert.ok(segd(x, z, p[i], p[i + 1], p[i + 2], p[i + 3]) > w / 2 + 3, `sign ${text} at ${x} ${z} on taxiway ${ref}`);
+  }
+  for (const s of hold) { const r = D.runways.reduce((a, b) => (Math.abs(b.z - s[1]) < Math.abs(a.z - s[1]) ? b : a)); assert.ok(Math.abs(s[1] - r.z) < 200, `holding sign ${s[4]} ${Math.abs(s[1] - r.z).toFixed(0)} m off ${r.ref}`); }
 });
 
 test('the building forms: the Domestic Terminal precast, cambered roofs on Concourse F and the International Terminal', () => {

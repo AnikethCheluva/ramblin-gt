@@ -543,21 +543,48 @@ def ramp(runways, taxi, holds, blds, aprons):
                     run = []
                 if len(run) >= 4:
                     paint.append([1, 0.15, run])
-    # signs: a red holding sign on the pilot's left before each runway holding position (the runway's ends, the left one first)
+    # signs: a red holding sign on the pilot's left at each runway holding position (75-130 m off the centre line; OSM's other
+    # holds are apron and ILS holds, which carry no runway sign), and taxiway location signs where lettered taxiways meet. Each
+    # stands on the grass: the first spot along the hold line (or across the taxiway) clear of every runway, taxiway and apron.
+    tsegs = [(w / 2, p[i], p[i + 1], p[i + 2], p[i + 3]) for _, w, p in taxi for i in range(0, len(p) - 2, 2)]
+
+    def segd(x, z, ax, az, bx, bz):
+        dx, dz = bx - ax, bz - az
+        l2 = dx * dx + dz * dz or 1
+        u = min(1, max(0, ((x - ax) * dx + (z - az) * dz) / l2))
+        return math.hypot(ax + u * dx - x, az + u * dz - z)
+
+    def clear(x, z):
+        return (inside(x, z)
+                and not any(r['s0'] - 30 < x < r['s1'] + 30 and abs(z - r['z']) < r['w'] / 2 + 30 for r in runways)
+                and not any(segd(x, z, ax, az, bx, bz) < hw + 5 for hw, ax, az, bx, bz in tsegs)
+                and not any(pip(x, z, ap) for ap in aprons))
+
+    def spot(x, z, lx, lz, offs):   # the first clear spot at these offsets to the left, else to the right
+        for side in (1, -1):
+            for o in offs:
+                if clear(x + lx * o * side, z + lz * o * side):
+                    return x + lx * o * side, z + lz * o * side
+        return None
     signs = []
     for x, z, a in holds:
         r = min(runways, key=lambda q: abs(q['z'] - z))
-        if abs(r['z'] - z) > 400:
+        if not (75 <= abs(r['z'] - z) <= 130 and r['s0'] - 60 < x < r['s1'] + 60):
             continue
-        mx, mz = 0, (1 if r['z'] > z else -1)            # the way toward the runway (they all run east-west)
+        mx, mz = math.cos(a), math.sin(a)                # along the taxiway, turned toward the runway
+        if mz * (r['z'] - z) < 0:
+            mx, mz = -mx, -mz
+        if abs(mz) < 0.3:                                # a hold on a bend along the runway: face straight at it
+            mx, mz = 0, (1 if r['z'] > z else -1)
         lx, lz = mz, -mx                                 # the pilot's left
         w, e = r['ref'].split('/')
-        text = f'{w}-{e}' if mz < 0 else f'{e}-{w}'      # heading north the west end is on the left
-        sx, sz = x - mx * 3 + lx * 20, z - mz * 3 + lz * 20
-        if any(s[4] == text and math.hypot(s[0] - sx, s[1] - sz) < 40 for s in signs):   # holds mapped twice, or side by side
+        text = f'{w}-{e}' if r['z'] < z else f'{e}-{w}'  # heading north the west end is on the left
+        if any(s[4] == text and math.hypot(s[0] - x, s[1] - z) < 60 for s in signs):   # holds mapped twice, or side by side
             continue
-        signs.append([r1(sx), r1(sz), round(math.atan2(-mx, mz), 3), 0, text])
-    # location signs on the lettered taxiways, 40 m from where another one meets them, at most one per letter in 250 m
+        at = spot(x - mx * 3, z - mz * 3, lx, lz, range(18, 65, 4))
+        if at:
+            signs.append([r1(at[0]), r1(at[1]), round(math.atan2(-mx, mz), 3), 0, text])
+    # location signs on the lettered taxiways, 40-120 m from where another one meets them, at most one per letter in 250 m
     C = 60
     grid = {}
     for ref, w, p in taxi:
@@ -578,10 +605,13 @@ def ramp(runways, taxi, holds, blds, aprons):
                 continue
             mx, mz = (nx2 - x) / l, (nz2 - z) / l
             lx, lz = mz, -mx
-            sx, sz = x + mx * min(40, l - 5) + lx * (w / 2 + 8), z + mz * min(40, l - 5) + lz * (w / 2 + 8)
-            if not inside(sx, sz) or any((s[4] == ref and math.hypot(s[0] - sx, s[1] - sz) < 250) or math.hypot(s[0] - sx, s[1] - sz) < 20 for s in signs):
+            at = None
+            for d in sorted({min(v, l - 5) for v in (40, 80, 120)}):
+                if not at:
+                    at = spot(x + mx * d, z + mz * d, lx, lz, range(int(w / 2 + 8), int(w / 2 + 40), 4))
+            if not at or any((s[4] == ref and math.hypot(s[0] - at[0], s[1] - at[1]) < 250) or math.hypot(s[0] - at[0], s[1] - at[1]) < 20 for s in signs):
                 continue
-            signs.append([r1(sx), r1(sz), round(math.atan2(-mx, mz), 3), 1, ref])
+            signs.append([r1(at[0]), r1(at[1]), round(math.atan2(-mx, mz), 3), 1, ref])
     print(f'ramp: {len(paint)} painted lines, {sum(1 for s in signs if s[3] == 0)} holding signs, {sum(1 for s in signs if s[3] == 1)} location signs')
     return paint, signs
 
