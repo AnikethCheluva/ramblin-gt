@@ -354,7 +354,7 @@ export function createSim(P) {
       const rw = arr ? [0, 3, 4][turn[0]++ % 3] : [1, 2][turn[1]++ % 2], id = `${arr ? 'a' : 'd'}${d}_${i++}`;
       // a stand: empty for an arrival, with a plane for a departure; first one of the class drawn (an arrival: one of its size, else
       // one that takes it and is not for wide bodies, else any that takes it), else any
-      let cls = pick(r(), MIX), stand = -1;
+      let cls = pick((turn[arr ? 0 : 1] * 0.6180339887 + hash(d)) % 1, MIX), stand = -1;   // (a golden-ratio stream: the mix holds day by day)
       const k0 = Math.floor(r() * stands.length);
       const ok = arr ? [(s) => fits(s, cls) && s.big === SIZE[cls], (s) => fits(s, cls) && (cls === 2 || !fits(s, 2)), (s) => fits(s, cls), () => true] : [(s) => occ[s.k].cls === cls, () => true];
       for (let pass = 0; pass < ok.length && stand < 0; pass++) {
