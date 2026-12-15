@@ -221,7 +221,7 @@ function init(ctx) {
       if (Math.abs(d) > 0.2) inp.roll = touch() ? Math.sign(r) * (0.12 + 0.88 * Math.sqrt(Math.abs(r))) : r;
     }
     D.am.touch = touch();
-    if (s.ground && !D.told && inp.pitch <= 0 && D.thr > 0.5 && Math.hypot(s.vx, s.vz) > D.P.T.vr * KT) {   // taking off, fast enough: say how to lift off
+    if (s.ground && !D.told && inp.pitch <= 0 && !D.am.up && D.thr > 0.5 && Math.hypot(s.vx, s.vz) > D.P.T.vr * KT) {   // taking off, fast enough: say how to lift off
       D.told = true;
       ctx.ui.toast(`Rotate: ${touch() ? 'pull the stick down' : 'hold S'} to lift off`, 2400);
     }
@@ -230,7 +230,8 @@ function init(ctx) {
       const x0 = s.x, y0 = s.y, z0 = s.z;
       D.gy = groundBelow(s.x, s.z, s.ground ? s.y + 0.6 : Math.max(s.y, y0));
       D.am.agl = s.y - D.gy;
-      const ev = step(s, P, assist(inp, s, P, h, D.am), h, D.gy);
+      const g = s.ground, ev = step(s, P, assist(inp, s, P, h, D.am), h, D.gy);
+      if (g && !s.ground) { s.y += D.am.rise * h; s.vy += D.am.rise; }   // lifting off up a slope (flight.js rolls a step behind on it, level): the road's climb comes along
       if (T) { s.x = clamp(s.x, T.x0 + 30, T.xMax - 30); s.z = clamp(s.z, T.z0 + 30, T.zMax - 30); }
       if (Math.min(y0, s.y) < HIGH) {   // walls: the fuselage and both wing tips, along this step
         const rx = Math.cos(s.yaw) * 5.4, rz = Math.sin(s.yaw) * 5.4, yl = s.ground ? 1.3 : HC;

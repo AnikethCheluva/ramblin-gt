@@ -38,6 +38,19 @@ test('take-off: let go 0, 0.5 or 1 s after lift-off (keys or thumb, 172S, 172P, 
     assert.ok(!back && s.y > 30 && s.vy > 0, `${type} ${touch ? 'thumb' : 'keys'} +${rel} s: ${back} touchdowns, ${s.y.toFixed(1)} m, ${Math.round(s.vy / FPM)} ft/min`);
   }
 });
+test('take-off up a road that rises 2-6%: let go 0 or 1 s after lift-off, 15 m over the road 45 s on', () => {
+  for (const type of ['172S', '182T']) for (const k of [0.02, 0.04, 0.06]) for (const rel of [0, 1]) {
+    const Q = fit(type), s = state(), mem = {}; let tl = null;
+    for (let t = 0; t < 45; t += DT) {
+      const gy = -s.z * k, g = s.ground;
+      if (!s.ground && tl === null) tl = t;
+      mem.agl = s.y - gy;
+      step(s, Q, assist({ pitch: HS(s) >= Q.T.vr * KT && (tl === null || t < tl + rel) ? 1 : 0, roll: 0, thr: 1, flaps: 0, brake: 0 }, s, Q, DT, mem), DT, gy);
+      if (g && !s.ground) { s.y += mem.rise * DT; s.vy += mem.rise; }   // as plane.js does at the lift-off
+    }
+    assert.ok(!s.ground && s.y + s.z * k > 15, `${type} ${k * 100}% +${rel} s: ${(s.y + s.z * k).toFixed(1)} m over the road`);
+  }
+});
 test('climbing out with S held, a 0.3 s tap of W at 50 m levels it off below 80 m', () => {
   const s = state(); let tw = null;
   const ev = fly(s, (t, s) => { if (tw === null && s.y > 50) tw = t; return { thr: 1, pitch: tw === null ? (HS(s) >= 55 * KT ? 1 : 0) : t < tw + 0.3 ? -1 : 0 }; }, 90);

@@ -22,12 +22,20 @@ export function assist(inp, s, P, dt, mem) {
   const o = Object.assign((mem.o ??= {}), inp);
   if (mem.touch) { mem.p = shape(inp.pitch); mem.r = shape(inp.roll); }
   else { mem.p = ramp(mem.p ?? 0, inp.pitch, dt); mem.r = ramp(mem.r ?? 0, inp.roll, dt); }
+  // how fast the ground under the plane rises (m/s, 0 to 3, over about 0.5 s): a climb-out up a slope climbs away from the road,
+  // and plane.js gives the plane this climb as it lifts off (flight.js rolls up a slope with vy 0)
+  const gy = s.y - (mem.agl ?? s.y), up = clamp((gy - (mem.gy ?? gy)) / dt, 0, 3);
+  mem.gy = gy; mem.rise = (mem.rise ?? 0) + (up - (mem.rise ?? 0)) * Math.min(1, 2 * dt);
   if (s.ground) {   // the nose wheel: a turn rate, turned back into the steering flight.js expects
     const v = Math.hypot(s.vx, s.vz), rate = mem.r * Math.min(TURN, (0.25 * G) / Math.max(v, 1));
     o.roll = clamp(Math.atan((rate * P.base) / Math.max(v, 0.5)) / (0.05 + 0.45 / (1 + v / 8)), -1, 1);
-    o.pitch = mem.p; mem.vyT = 0; mem.trim = 0; mem.up = mem.p > 0;
+    // S let go just after lift-off and back on the wheels (never 5 m up, power on, at Vr or more): it rotates again by itself
+    if (mem.p > 0) mem.hi = 0;
+    mem.up = mem.p > 0 || (mem.up && mem.hi < 5 && inp.thr > 0.5 && v >= P.T.vr * KT);
+    o.pitch = mem.up && !mem.p ? 1 : mem.p; mem.vyT = 0; mem.trim = 0;
     return o;
   }
+  mem.hi = Math.max(mem.hi ?? 0, mem.agl ?? Infinity);
   o.roll = clamp(2.5 * (mem.r * BANK - s.roll), -1, 1);
   // flight.js: stick 0 is the trimmed angle of attack, +1 the stall + 0.06; full S here stops 0.02 short of the stall
   const al0 = P.alTrim ?? (P.CLmax0 / 2.56 - 0.3) / P.a, span = P.alS + 0.06 - al0, full = (P.alS - 0.02 - al0) / span;
@@ -43,7 +51,7 @@ export function assist(inp, s, P, dt, mem) {
     // climb is not; near the ground the sink eases off (4 s to the ground at most): let go on final and it lands
     mem.vyT ??= s.vy;
     mem.vyT = inp.thr > 0.3 ? mem.vyT * Math.exp(-dt / 8) : Math.min(mem.vyT, 0);
-    if (climb) mem.vyT = Math.max(mem.vyT, 2 * clamp((V / KT - P.T.vr) / (P.T.vy - P.T.vr), 0.5, 1));
+    if (climb) mem.vyT = Math.max(mem.vyT, mem.rise + 2 * clamp((V / KT - P.T.vr) / (P.T.vy - P.T.vr), 0.5, 1));
     mem.vyT = Math.max(mem.vyT, -0.5 - (mem.agl ?? Infinity) / 4);
     const e = mem.vyT - s.vy;
     mem.trim = clamp(mem.trim + 0.12 * e * dt, -0.6, 0.6);
