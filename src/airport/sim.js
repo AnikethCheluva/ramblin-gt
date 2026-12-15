@@ -356,9 +356,12 @@ export function createSim(P) {
   function samples(K, cls) {
     const i0 = Math.ceil(K[0][0] / STEP), n = Math.max(0, Math.floor(K.at(-1)[0] / STEP) - i0 + 1);
     const xz = new Float32Array(2 * n), f = new Uint8Array(n), al = new Float32Array(n), mv = new Uint8Array(n), o = {};
-    for (let i = 0, was = 0, off = 0; i < n; i++) {
+    for (let i = 0, j = 0, was = 0, off = 0; i < n; i++) {
+      // (at() for x, z and air alone, walking on through the keys: the samples are most of the time it takes to make a day)
       const t = (i0 + i) * STEP;
-      at(K, t, o);
+      while (j + 2 < K.length && K[j + 1][0] <= t) j++;
+      const A = K[j], B = K[j + 1] || A, span = B[0] - A[0], q = span > 0 ? Math.min(1, Math.max(0, (t - A[0]) / span)) : 1;
+      o.x = A[1] + (B[1] - A[1]) * q; o.z = A[3] + (B[3] - A[3]) * q; o.air = q < 1 ? A[6] | B[6] : B[6];
       let b = o.air ? 0 : 1;
       if (!o.air || t < K.free) {
         for (let r = 0; r < runways.length; r++) {

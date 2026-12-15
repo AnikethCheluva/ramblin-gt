@@ -27,8 +27,9 @@ export async function start(ctx, air) {
   const sim = createSim(P);
   const fleet = createFleet(ctx, (o) => air.add(o)), gse = createGse(ctx, air, sim);
   const lights = ctx.U ? createLights(ctx, (o) => air.add(o)) : null, jets = ctx.audio && ctx.host ? createJets(ctx) : null;   // (not in the node tests)
-  // the day so far is made now, in slices, not in the first frames
-  while (!sim.warm(Date.now() + 60000, 4)) await air.rest();
+  // the day so far is made now, in slices of 10 ms, one a frame, not in the first frames (at 4 ms the frame rate, not the work,
+  // set how long it took)
+  while (!sim.warm(Date.now() + 60000, 10)) await air.rest();
 
   // The server, found as multiplayer.js finds it: none under ?snap (unless named) or where the page has none.
   const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
