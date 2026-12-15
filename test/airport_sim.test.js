@@ -99,3 +99,14 @@ test('no tail strikes: on the runway the nose stays short of it, and in the clim
   }
   worst.forEach((p, c) => assert.ok(lowest(c, p) > -0.05, `class ${c}: ${(lowest(c, p)).toFixed(2)} m at ${(p * 180 / Math.PI).toFixed(1)} degrees`));
 });
+
+test('every departure lifts off at least 100 m before its runway ends', () => {
+  for (const d of DAYS) {
+    for (const e of sim.events(d)) {
+      if (e.arr) continue;
+      const K = sim.track(e), k = K.find((q) => q[0] === K.lift), R = sim.runways[e.rw], [sx, sz] = e.west ? R.b : R.a;
+      const along = ((k[1] - sx) * R.ux + (k[3] - sz) * R.uz) * (e.west ? -1 : 1);
+      assert.ok(along < R.len - 100, `${e.id} (class ${e.cls}) lifts off ${(R.len - along).toFixed(0)} m before the end`);
+    }
+  }
+});

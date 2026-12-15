@@ -179,12 +179,13 @@ export function createSim(P) {
   }
   const outCap = (done) => (done < 150 ? LANE : FAST), inCap = (done, left) => (left < 30 ? SLOW : left < 150 ? LANE : FAST);
   // A departure's ways, by its stand, runway, flow and class (no times): the push back (straight back, the tail swung onto the
-  // taxilane so that the nose points the way out), and the taxi to the holding point within 600 m of the runway's start end that
-  // is nearest the stand (its side of the runway) and on in one turn to the centre line. ih: the holding point's index in it;
+  // taxilane so that the nose points the way out), and the taxi to the holding point within 600 m of the runway's start end (and
+  // 300 m short of where the class's roll would end) that is nearest the stand (its side of the runway) and on in one turn to
+  // the centre line. ih: the holding point's index in it;
   // seconds: pushT (from the start, with 20 s before and 15 s after the push), toHold, lineup. null when there is no way.
   function ways(ev) {
     const R = runways[ev.rw], s = stands[ev.stand], half = LEN[ev.cls] / 2, F = frame(R, ev.west);
-    const hold = P.holds.filter((h) => h[2] === ev.rw && h[3] === (ev.west ? 1 : 0) && F.along(h[0], h[1]) < 600).sort((p, q) => Math.hypot(p[0] - s.fx, p[1] - s.fz) - Math.hypot(q[0] - s.fx, q[1] - s.fz))[0];
+    const hold = P.holds.filter((h) => h[2] === ev.rw && h[3] === (ev.west ? 1 : 0) && F.along(h[0], h[1]) < Math.min(600, R.len - VR[ev.cls] ** 2 / (2 * ACC[ev.cls]) - 300)).sort((p, q) => Math.hypot(p[0] - s.fx, p[1] - s.fz) - Math.hypot(q[0] - s.fx, q[1] - s.fz))[0];
     const holdNode = hold ? hold[4] : ev.west ? R.nb : R.na, out = route(holdNode, s.node).reverse();
     const next = out.find((n) => Math.hypot(nx(n) - s.fx, nz(n) - s.fz) > 5);
     if (next === undefined || out.at(-1) !== holdNode) return null;
