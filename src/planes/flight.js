@@ -38,10 +38,11 @@ export const TYPES = {
 // fading to level and the little climb of levelling off in the circuit (up to about 1 m/s, the power still back) move nothing.
 // It goes up at 60 m or more and takes 6 s each way, so to touch down before it is back down a player must come down 10 m/s on
 // average (2,000 ft/min): a hard landing anyway. want: the gear asked for now (1 down); thr: the throttle (others' aircraft:
-// not known, 1).
+// not known, 1). With flaps out (approach) it takes a clear climb-away (3 m/s or more) to raise it, so holding height in the base turn
+// with power on and approach flaps, where the climb rate wanders up to about 2 m/s, moves nothing.
 export function gearAuto(want, agl, vy, flaps = 0, thr = 1) {
   if (agl < 10 || flaps > 0.9 || (agl < 150 && vy < -1.5)) return 1;
-  return agl > 60 && vy > 1.5 && thr >= 0.7 ? 0 : want;
+  return agl > 60 && vy > (flaps > 0.05 ? 3 : 1.5) && thr >= 0.7 ? 0 : want;
 }
 
 export function sigma(y) {   // ISA density ratio at game height y
