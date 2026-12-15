@@ -75,14 +75,24 @@ export async function buildAirport(ctx, D, due, rest) {
   for (const r of D.runways) g.fillRect(r.s0, r.z - r.w / 2, r.s1 - r.s0, r.w);
   { const [x0, z0, x1, z1] = D.club.rect; g.fillRect(x0 - 8, z0 - 4, x1 - x0 + 16, z1 - z0 + 40); }   // the club's hangar and its apron
   g.fillRect(D.door[0] - 30, D.door[1] - 40, 31, 80);   // the plaza before the station door
-  // Warm floodlight on the ramps, about 120 m round the concourses and softened: blue up to 0.45 ('lighten' keeps a car park's 1
-  // and leaves red and green alone).
-  g.globalCompositeOperation = 'lighten'; g.filter = `blur(${Math.max(2, Math.round(35 * k))}px)`;
-  g.strokeStyle = g.fillStyle = 'rgb(0,0,115)'; g.lineWidth = 170;
-  g.beginPath();   // (one path: a blurred draw is a whole pass)
-  for (const b of D.buildings) if (b.k === 1 || b.k === 2) { const r = b.r; g.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) g.lineTo(r[i], r[i + 1]); g.closePath(); }
-  g.fill(); g.stroke();
-  g.filter = 'none'; g.globalCompositeOperation = 'source-over';
+  // Warm floodlight on the ramps, about 120 m round the concourses: blue up to 0.45 ('lighten' keeps a car park's 1 and leaves red
+  // and green alone). Softened by drawing it at 70 m a pixel and scaling it up twice with smoothing, which every browser does
+  // alike (Safari before 18 has no canvas filter).
+  {
+    const n = S / 32, fc = document.createElement('canvas'), f = fc.getContext('2d'), mc = document.createElement('canvas'), m = mc.getContext('2d');
+    fc.width = fc.height = n; mc.width = mc.height = S / 8;
+    f.fillStyle = '#000'; f.fillRect(0, 0, n, n);
+    f.setTransform(n / W, 0, 0, n / W, -RECT[0] * n / W, -RECT[1] * n / W);
+    f.lineJoin = 'round'; f.strokeStyle = f.fillStyle = 'rgb(0,0,115)'; f.lineWidth = 170;
+    f.beginPath();
+    for (const b of D.buildings) if (b.k === 1 || b.k === 2) { const r = b.r; f.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) f.lineTo(r[i], r[i + 1]); f.closePath(); }
+    f.fill(); f.stroke();
+    m.imageSmoothingQuality = g.imageSmoothingQuality = 'high';
+    m.drawImage(fc, 0, 0, S / 8, S / 8);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'lighten';
+    g.drawImage(mc, 0, 0, S, S);
+    g.globalCompositeOperation = 'source-over'; g.setTransform(k, 0, 0, k, -RECT[0] * k, -RECT[1] * k);
+  }
   const mask = new THREE.CanvasTexture(cv);
   mask.flipY = false; mask.anisotropy = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
   textures.push(mask);
