@@ -2,7 +2,7 @@
 // round canopy's drift. Flown at 60 steps a second over flat ground.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { glide, sink, speed, SINK, LAND, TURN, ROUND, DRIFT } from '../src/planes/chute.js';
+import { glide, rocket, sink, speed, SINK, LAND, TURN, ROUND, DRIFT } from '../src/planes/chute.js';
 
 const DT = 1 / 60, wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 // from h m up with velocity V0; keys(c, p) -> [mx, my]; until the ground. -> { t, V (at touchdown), c, p (x, z), maxRoll }
@@ -94,4 +94,18 @@ test('a round canopy (CAPS): about 9.5 m/s down, drifts a few m/s where the keys
   assert.ok(d.p.x > 0.9 * DRIFT * d.t && Math.abs(d.p.z) < 1 && DRIFT <= 4, `drifted ${d.p.x.toFixed(0)} m right, ${d.p.z.toFixed(1)} m along`);
   const w = fly(600, { x: 0, y: -9.5, z: 0 }, () => [0, 1], true);   // W: forward (north, -z)
   assert.ok(-w.p.z > 0.9 * DRIFT * w.t && Math.abs(w.p.x) < 1, `W: ${(-w.p.z).toFixed(0)} m forward`);
+});
+
+test('a rocket gliding onto a roof edge flares for it, and is held clear of a wall', () => {
+  // a roof 20 m up from x = 10 on (its wall the line x = 10), the street at 0; the rocket's low end 3 m over the roof's height, 9 m short
+  const collide = {
+    groundAt: (x, z, y) => (x >= 10 && y >= 19.5 ? 20 : 0),
+    resolve(p, r, h) { if (p.y < 20 && p.x > 10 - r) { p.x = 10 - r; return 1; } return 0; },
+  };
+  const R = { C: { x: 1, y: 23 + 2, z: 0 }, V: { x: 12, y: -14.4, z: 0 }, len: 4, reach: 0.3, agl: 23, yaw: Math.PI / 2, roll: 0 };
+  for (let i = 0; i < 30; i++) rocket(R, 0, 1, DT, collide);   // half a second, W held
+  assert.ok(-R.V.y < 8, `sinking ${(-R.V.y).toFixed(2)} m/s half a second before the roof edge`);
+  const L = { C: { x: 9.9, y: 10, z: 0 }, V: { x: 12, y: -12, z: 0 }, len: 4, reach: 0.3, agl: 8, yaw: Math.PI / 2, roll: 0 };
+  rocket(L, 0, 0, DT, collide);
+  assert.ok(Math.abs(L.C.x - (10 - 0.65)) < 1e-9, `held ${(10 - L.C.x).toFixed(2)} m off the wall`);
 });

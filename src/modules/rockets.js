@@ -471,12 +471,9 @@ export async function init(ctx) {
       R.burning = false;
       R.chute = Math.min(1, R.chute + dt * 2.5);
       const k = 1 - Math.exp(-4 * R.chute * dt);
-      const lo = C.y - R.len / 2;   // flare for the ground 1.5 s ahead too: a roof edge it glides onto
-      if (K) K.glide(R, V, m.x, m.y, Math.min(R.agl, lo - collide.groundAt(C.x + V.x * 1.5, C.z + V.z * 1.5, lo)), dt);
+      if (K) K.rocket(R, m.x, m.y, dt, collide);
       else { V.x *= 1 - k * 0.6; V.z *= 1 - k * 0.6; V.y += (CHUTE_VY - V.y) * k; }
       R.elev += (HALF_PI - R.elev) * (1 - Math.exp(-2 * dt));   // it hangs nose-up under the canopy
-      // gliding on against a wall: held clear of it (so it does not bump it again and again), sliding down
-      if (lo < HIGH && collide.resolve(_p.set(C.x, lo, C.z), R.reach + 0.35, R.len, 0.3)) { C.x = _p.x; C.z = _p.z; }
       const g = move(R, dt);
       if (R.agl <= 0) return touchdown(R, g, (K ? -V.y : V.length()) > 16);   // gliding in is no crash: only the sink counts
     }

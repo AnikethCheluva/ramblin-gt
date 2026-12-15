@@ -27,3 +27,13 @@ export function glide(c, V, mx, my, agl, dt, round = false) {
   V.z += (-cy * f + sy * s - V.z) * kh;
   V.y += (-(round ? ROUND : sink(agl, w, b)) - V.y) * kv;
 }
+
+// A rocket's step under its canopy (rockets.js moves it after, and stops it at a wall): the flare is also for the ground 1.5 s
+// ahead (a roof edge it glides onto), and gliding on against a wall it is held clear of it, sliding down without bumping it again.
+const P = { x: 0, y: 0, z: 0 };
+export function rocket(R, mx, my, dt, collide) {
+  const C = R.C, V = R.V, lo = C.y - R.len / 2;
+  glide(R, V, mx, my, Math.min(R.agl, lo - collide.groundAt(C.x + V.x * 1.5, C.z + V.z * 1.5, lo)), dt);
+  P.x = C.x; P.y = lo; P.z = C.z;
+  if (collide.resolve(P, R.reach + 0.35, R.len, 0.3)) { C.x = P.x; C.z = P.z; }
+}
