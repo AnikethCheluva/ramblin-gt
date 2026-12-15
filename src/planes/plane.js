@@ -68,12 +68,17 @@ function init(ctx) {
   const aboard = () => !!D && A.mode === `plane:${D.p.id}`;
   const walking = () => A.mode === 'walk';
   const boardPos = new THREE.Vector3();
+  // The door, k m left of the centre line: a high wing's under the wing, beside the cabin; a low wing (the SR22, the Baron:
+  // wing at 0.7-1.2 m, out to 5.8 m) is stepped off at its trailing edge, so the spot is 2.2 m further aft, behind it.
+  const low = () => D.m.dims.tie[1] < 1.2;
+  const door = (out, k) => { const s = D.s, aft = low() ? 2.2 : 0; return out.set(s.x - Math.cos(s.yaw) * k - Math.sin(s.yaw) * aft, s.y, s.z - Math.sin(s.yaw) * k + Math.cos(s.yaw) * aft); };
   function park() {
     const s = D.s, fx = Math.sin(s.yaw), fz = -Math.cos(s.yaw);
     D.parked = true;
     collide.remove(PARK);
     collide.addBox(s.x + fx * 0.6, s.z + fz * 0.6, 0.62, 4.2, -s.yaw, { top: s.y + 2.1, bottom: s.y - 1, id: PARK, walkable: false });
-    boardPos.set(s.x - Math.cos(s.yaw) * 1.6, s.y, s.z - Math.sin(s.yaw) * 1.6);
+    if (low()) collide.addBox(s.x - fx * 0.3, s.z - fz * 0.3, D.m.dims.span / 2, 1.3, -s.yaw, { top: s.y + 1.3, bottom: s.y + 0.4, id: PARK, walkable: false });   // the wing
+    door(boardPos, 1.6);
     ctx.interact.add({ id: 'pl:board', pos: boardPos, r: 2.6, label: `Board ${D.p.tail}`, when: walking, use: () => pick(D.p.id, true) });
   }
   leave({ pos: root.position, home: HANGAR, out: () => !!D && D.parked && !aboard(), back: home });
@@ -322,8 +327,7 @@ function init(ctx) {
           out.set(s.x, groundBelow(s.x, s.z, Math.min(s.y, HIGH)), s.z);
         } else {
           s.vx = s.vy = s.vz = 0; s.thr = 0; D.thr = 0; pose(); park();
-          const k = D.hit ? 4 : 1.7;   // out of the left door, clear of the strut (after a stop, clear of the wing)
-          out.set(s.x - Math.cos(s.yaw) * k, s.y, s.z - Math.sin(s.yaw) * k);
+          door(out, D.hit ? 4 : 1.7);   // out of the left door, clear of the strut (after a stop, clear of the wing)
           out.y = collide.groundAt(out.x, out.z, s.y + 0.6);
         }
         collide.resolve(out, 0.36, 1.7);
