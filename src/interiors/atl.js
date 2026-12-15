@@ -22,7 +22,7 @@ const AIR_LAYER = 6, LIFT = 3050;
 const XW = -4513.9, XE = -4270, ZN = 14763, ZS = 14841, YT = 26.2, HT = 16;   // the atrium: the station's outer wall to the east wall; floor and height
 const PZ0 = 14822.6, PZ1 = 14828.6, PH = 6.2;                                    // the passage from the station's hall (stations/airport.js PASSAGE)
 const CHECK = -4340, LANES = [14787, 3.8, 6];                                     // the checkpoint's line, its lanes: first z, width, how many
-const YA = 29.9, SW = -3885.3, SE = -3860.3, SN = 14492, SS = 15162, HW = -3919, HE = -3825, HN = 14782, HS = 14805;   // Concourse A
+const YA = 29.9, SW = -3885.3, SE = -3860.3, SN = 14469, SS = 15170, HW = -3919, HE = -3825, HN = 14782, HS = 14805;   // Concourse A
 const FLIGHT = { domestic: [-4284, YT], a: [-3848, YA] };                         // escalators: foot on the island (x), top floor
 const SOFF = Y + 4.5, BAND = 4.5, OUTER = H + 1.55;                              // platform ceiling, half the island, the track walls
 const STONE = '#BDB7AA', WALL = '#D9D4C8', DARK = '#2A2D31', STEEL = '#9A9D9C', GLASS = '#B9D3D8';
@@ -485,13 +485,14 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
     pane(HW, HN, HW, HS, YA + 9); pane(HE, HN, HE, HS, YA + 9);
     p.wall(SW, SN, SE, SN, YA, YA + 5, WALL); p.wall(SE, SS, SW, SS, YA, YA + 5, WALL);
     // signs in the centre
-    p.hang('Gates A1 – A17', (SW + SE) / 2, YA + 3.6, HS - 1, 0, 3.2, 0.5, YA + 9, [], { bg: '#1F5E96' });
+    p.hang('Gates A1 – A18', (SW + SE) / 2, YA + 3.6, HS - 1, 0, 3.2, 0.5, YA + 9, [], { bg: '#1F5E96' });
     p.hang('Gates A19 – A34', (SW + SE) / 2, YA + 3.6, HN + 1, 0, 3.2, 0.5, YA + 9, [], { bg: '#1F5E96' });
     p.hang('Trains to All Gates  ·  Baggage Claim', hole[0] - 3, YA + 3.8, FRAME.a.z, Math.PI / 2, 5, 0.5, YA + 9, [], { bg: '#1F5E96' });
     p.hang('Concourse A', HW + 14, YA + 5, (HN + HS) / 2, Math.PI / 2, 3.2, 0.6, YA + 9);
     // the gates: seats facing the glass, a desk, the bridge door and the number
-    for (const [ref, gx, gz] of gates) {
-      if (!/^A\d+$/.test(ref) || gz < SN + 8 || gz > SS - 8 || (gz > HN - 3 && gz < HS + 3)) continue;
+    for (const [ref, gx, at] of gates) {   // (the spine ends inside the building's outline, A34 at its north end)
+      if (!/^A\d+$/.test(ref) || at < SN - 3 || at > SS + 3 || (at > HN - 3 && at < HS + 3)) continue;
+      const gz = Math.min(Math.max(at, SN + 11), SS - 11), door = Math.min(Math.max(at, SN + 1.5), SS - 1.5);   // the holdroom inside the room, the bridge door where it is
       const s = gx < (SW + SE) / 2 ? -1 : 1, wx = s < 0 ? SW : SE, inn = -s;
       p.flat(wx + inn * 0.2, gz - 11, wx + inn * 8, gz + 11, YA + 0.012, true, '#4C5868', 'carpet');
       for (const r of [3.2, 5.6]) {
@@ -499,7 +500,7 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
         kit.box(wx + inn * (r + 0.27), YA + 0.45, gz - 1, 0.08, 0.45, 12, '#3A3F46', { shade: false });
       }
       kit.box(wx + inn * 1.6, YA, gz + 7, 0.7, 1.05, 1.8, '#5A5F66', { solid: true, walk: false });
-      kit.box(wx + inn * 0.12, YA, gz, 0.1, 2.5, 2.4, DARK, { shade: false });
+      kit.box(wx + inn * 0.12, YA, door, 0.1, 2.5, 2.4, DARK, { shade: false });
       p.hang(ref, wx + inn * 2.2, YA + 3.3, gz + 7, 0, 0.8, 0.5, YA + 5, [], { bg: '#14161A', fg: '#FFD23F' });
     }
   }
