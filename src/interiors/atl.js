@@ -285,6 +285,8 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
     // where you are, and the panel
     const z = cur ? 'Train to the gates' : !here ? '' : A.pos.x > -4000 || shown === 'a' ? 'Concourse A' : A.pos.y < Y0 + Y + 6 && shown !== 'domestic' ? PLACE(shown) : 'Domestic Terminal';
     if (z !== zone && ctx.inside) { zone = z; ctx.inside.name = z || 'Airport Station'; }
+    if (here && ctx.area) ctx.mapPos = A.pos;   // (ui.js: the place panel names a MARTA room's places 'MARTA' unless the maps follow a pose; they follow me)
+    else if (ctx.mapPos === A.pos) ctx.mapPos = null;
     if (here) { quiet = false; sound.update(cur, W, shown); hud(cur, shown, t); }
     else if (!quiet) { quiet = true; sound.update(null, W, null); ctx.ui.panel('atl', null); lastHud = ''; }
   }
@@ -340,6 +342,7 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
     lift(false, true);
     if (cur) alight();
     here = stats.here = open = false; zone = '';
+    if (ctx.mapPos === A.pos) ctx.mapPos = null;
     sound.stop(); ctx.ui.panel('atl', null); lastHud = ''; quiet = true;
     item.D = null;
   }
