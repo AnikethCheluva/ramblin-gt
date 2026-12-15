@@ -2171,9 +2171,29 @@ export async function init(ctx) {
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.generateMipmaps = true;
     tex.anisotropy = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
-    ctx.renderer.initTexture(tex);
+    if (REG) await upInStrips(tex, c, w, h);
+    else ctx.renderer.initTexture(tex);
     c.width = c.height = 1;  // uploaded; free the pixels
     return tex;
+  }
+  // A region's cover in one upload stalls a frame for 100 ms and more (an sRGB canvas this size is slow to copy): the same
+  // bytes go up in row strips, a frame apart. The canvas is drawn first off the main thread, the storage made on its own.
+  async function upInStrips(tex, c, w, h) {
+    const r = ctx.renderer, gl = r.getContext(), st = r.state, N = 8;
+    (await createImageBitmap(c, 0, 0, 1, 1)).close(); await rest();
+    tex.source.dataReady = false; r.initTexture(tex); tex.source.dataReady = true;   // storage, filters and levels as three.js makes them
+    const wt = r.properties.get(tex).__webglTexture;
+    const strip = (y0, rows, wide) => {   // the unpack state three.js uploads this texture with
+      st.bindTexture(gl.TEXTURE_2D, wt);
+      st.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); st.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      st.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); st.pixelStorei(gl.UNPACK_ALIGNMENT, tex.unpackAlignment);
+      st.pixelStorei(gl.UNPACK_SKIP_ROWS, y0);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y0, wide, rows, gl.RGBA, gl.UNSIGNED_BYTE, c);
+      st.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    };
+    strip(0, 1, 1); await rest();   // (the first write also clears the storage)
+    for (let i = 0, s = Math.ceil(h / N); i * s < h; i++) { strip(i * s, Math.min(s, h - i * s), w); await rest(); }
+    st.bindTexture(gl.TEXTURE_2D, wt); gl.generateMipmap(gl.TEXTURE_2D);
   }
   async function classRaster(bounds, ppm) {
     const [x0, z0, x1, z1] = bounds, w = Math.ceil((x1 - x0) * ppm), h = Math.ceil((z1 - z0) * ppm);
