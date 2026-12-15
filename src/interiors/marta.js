@@ -41,7 +41,7 @@ const halls = DOORS.map((d) => ({ d, f: frameOf(d.stop), h: HALL[d.stop][d.k] })
 export const meta = {
   key: 'marta', name: 'MARTA', landmark: 'marta', doors: DOORS,
   spawns: halls.map(({ f, h }) => ({ ...out(f, h.x, h.y, h.z), yaw: h.yaw + f.yaw })),
-  exits: halls.map(({ d, f, h }, i) => ({ ...out(f, h.x - Math.sin(h.yaw) * 1.6, h.y, h.z + Math.cos(h.yaw) * 1.6), r: 1.8, door: i, label: `Exit to ${d.to}` })),
+  exits: halls.map(({ d, f, h }, i) => ({ ...out(f, h.x - Math.sin(h.yaw) * 1.6, h.y, h.z + Math.cos(h.yaw) * 1.6), r: 1.8, door: i, label: d.stop === 'airport' ? 'Exit to the curb' : `Exit to ${d.to}` })),
   bounds: { y0: -4, y1: 45 }, camDist: 4.2,   // the Airport's platform is 35 m up
 };
 
@@ -65,6 +65,17 @@ export function build(ctx, _, hooks) {
   });
 
   const boards = makeBoards(ctx), hud = makeHud(ctx), sound = makeSound(ctx);
+
+  // The Domestic Terminal, the train to the gates and Concourse A (atl.js): east of the Airport's hall, started while that station
+  // is on show, freed when the train you ride leaves it.
+  let atl = null, atlP = null, quiet = false;
+  function terminal() {
+    if (atlP) return;
+    const p = atlP = import('./atl.js').then((m) => { if (atlP === p) atl = m.start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }); })
+      .catch((e) => { if (atlP === p) atlP = null; ctx.report('terminal', e); });
+  }
+  function unterminal() { atl?.free(); atl = atlP = null; }
+  ctx.on('marta:toward', (d) => { if (d?.stop === 'airport') import('./atl.js').catch(() => {}); });
 
   const pinned = ctx.params.get('martat');
   const M = ctx.marta = { train: null, clock: pinned === null ? null : +pinned, place, onMap };
@@ -246,6 +257,8 @@ export function build(ctx, _, hooks) {
 
     if (cur && !dock.open) stock();
     shown = cur ? (ready(dock.key) ? dock.key : null) : shown;
+    if (shown === 'airport' && !cur) terminal();
+    else if (atl && cur?.kind === 'run' && cur.next !== 'airport') unterminal();
     off.x = off.z = 0;
     if (cur) {
       const f = FRAMES[cur.net][cur.stop];
@@ -254,7 +267,7 @@ export function build(ctx, _, hooks) {
     }
     for (const s of stations.values()) {
       if (!s.group) continue;
-      s.group.visible = s.key === shown && (!cur || Math.abs(cur.z) < 270);
+      s.group.visible = s.key === shown && (!cur || Math.abs(cur.z) < 270) && !atl?.far;
       if (!s.group.visible) continue;
       const f = frameOf(s.key), mine = cur ? list.indexOf(dock) : -1;
       s.group.position.set(f.x + off.x, f.y, f.z + off.z);
@@ -290,8 +303,9 @@ export function build(ctx, _, hooks) {
     }
     prompt(list);
     if (shown) boards.update(shown, t);
-    hud.update(cur, dock, here, list, W, t);
-    sound.update(cur, W, shown);
+    atl?.update(dt);
+    if (atl?.here) { if (!quiet) { quiet = true; hud.stop(); } sound.update(cur, W, null); }   // in the terminal: its own panel and sounds
+    else { quiet = false; hud.update(cur, dock, here, list, W, t); sound.update(cur, W, shown); }
   }
   const v0 = new THREE.Vector3(0, 0, 0), v1 = new THREE.Vector3(1, 1, 1);
   const onShow = (w) => !!shown && w.stop === shown && Math.abs(w.z) < PLATFORM + HALF;   // any of it beside the platform
@@ -338,9 +352,11 @@ export function build(ctx, _, hooks) {
   let compiled = null;
   const R = {
     group: root, update, lightRot: 0,
-    sees: (o) => o.userData.marta === true,
+    sees: (o) => atl?.sees(o) ?? o.userData.marta === true,
     ceilingAt(x, z, feet) {                          // the camera stays in my car, or under the station's ceilings
       if (cur) { into(dock.f, x, 0, z, C); return Math.abs(C.x) < 1.5 && Math.abs(C.z) < HALF ? dock.f.y + 2.15 : Infinity; }
+      const a = atl?.ceilingAt(x, z, feet);
+      if (a != null) return a;
       const s = stations.get(shown);
       if (!s?.group) return Infinity;
       const f = frameOf(shown);
@@ -351,13 +367,14 @@ export function build(ctx, _, hooks) {
     async onEnter(door) {
       const key = DOORS[door].stop;
       for (const s of [...stations.values()]) if (s.key !== key) free(s);
+      if (key !== 'airport') unterminal();
       compiled ||= ctx.renderer.compileAsync(root, ctx.camera, ctx.scene).catch(() => {});   // the train's and the tunnel's programs
       await Promise.all([need(key, noWait), compiled]);
       docksOf(key);
       alight();
       shown = key; leaving = false; R.lightRot = -frameOf(key).yaw;
     },
-    onLeave() { live = false; item.D = null; alight(); hud.stop(); sound.stop(); },
+    onLeave() { live = false; item.D = null; alight(); hud.stop(); sound.stop(); atl?.stop(); },
   };
   return R;
 }
@@ -367,8 +384,8 @@ export function build(ctx, _, hooks) {
 // Five Points (src/marta/open.js) to the Airport, and round the Airport's tail tracks.
 const DAY = { ew: { five_points: [-232, -89], sec_district: [400, 543], vine_city: [-194, -92] }, ns: { five_points: [-1e4, -650], airport: [-1e4, 1e4] } };
 
-// The tube round my track, 400 m long. It stands still with the car: lamps and ribs scroll in the shader.
-function makeTunnel(ctx) {
+// The tube round my track, 400 m long. It stands still with the car: lamps and ribs scroll in the shader. (atl.js uses it too.)
+export function makeTunnel(ctx) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(4.6, 5, 400).translate(0, 1.2, 0), ctx.look.unlitMaterial({
     side: THREE.BackSide,
     uniforms: { uZ: { value: 0 }, uPitch: { value: 12 }, uLeg: { value: 0 }, uHole: { value: 0 }, uDay: { value: new THREE.Vector2(1e4, 1e4) } },
@@ -504,7 +521,7 @@ function makeHud(ctx) {
 }
 
 // ---------------------------------------------------------------- sound
-function makeSound(ctx) {
+export function makeSound(ctx, vmax = VMAX) {   // vmax: the top speed of the trains it hears (atl.js: the gates train)
   const au = ctx.audio, doors = {};
   let roll = null, hum = null, rg, hg;
   return {
@@ -519,8 +536,8 @@ function makeSound(ctx) {
       const on = ctx.state === 'play';
       for (const w of W) {
         if (w !== cur && (w.stop !== shown || cur && cur.kind !== 'dwell')) { doors[w.id] = 0; continue; }
-        const k = (w.v / VMAX) * (w === cur ? 1 : Math.max(0, 1 - Math.abs(w.z) / 220));
-        if (k > level) { level = k; v = w.v; pull = w.v < VMAX - 0.01 ? k : 0; }
+        const k = (w.v / vmax) * (w === cur ? 1 : Math.max(0, 1 - Math.abs(w.z) / 220));
+        if (k > level) { level = k; v = w.v; pull = w.v < vmax - 0.01 ? k : 0; }
         const p = w.kind !== 'dwell' ? 1 : w.left < CLOSE ? 4 : w.left < CLOSE + 1.6 ? 3 : 2;   // moving, open, about to shut, shutting
         if (on && doors[w.id] && doors[w.id] !== p && p > 1) {
           if (p === 3) { au.tone({ type: 'sine', f: 784, dur: 0.5, gain: 0.05 }); au.tone({ type: 'sine', f: 587, dur: 0.8, gain: 0.05, at: 0.38 }); }
@@ -529,7 +546,7 @@ function makeSound(ctx) {
         doors[w.id] = p;
       }
       rg.gain.value = on ? 0.16 * level : 0;
-      roll.playbackRate.value = 0.6 + (0.5 * v) / VMAX;
+      roll.playbackRate.value = 0.6 + (0.5 * v) / vmax;
       hg.gain.value = on ? 0.022 * pull : 0;
       hum.frequency.value = 50 + v * 21;
     },
