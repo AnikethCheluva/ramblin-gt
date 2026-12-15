@@ -162,7 +162,7 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
   const OFF = ['airport:trees', 'airport:boxes'];
   let hid = [], cast = null;
   const sun = { dir: [0, 1, 0], tint: [1, 1, 1], shade: [1, 1, 1], bounce: [0, 0, 0] };
-  function lift(on) {
+  function lift(on, leaving = false) {   // leaving: the room is being left, and the camera's layers are interiors.js's to set
     const r = ctx.area?.root || null;
     if (on && r) {
       if (lifted !== r) {
@@ -182,7 +182,7 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
       for (const o of hid) o.visible = true;
       if (cast && ctx.area?.root === lifted) ctx.castShadow(cast);   // (area.js casts it; a freed airport is not cast again)
       hid = []; cast = null; lifted = null;
-      if (ctx.inside) cam.layers.disable(AIR_LAYER);
+      if (ctx.inside && !leaving) cam.layers.disable(AIR_LAYER);
       delete meta.light; R.lightRot = keep ?? -Math.PI;
     }
     stats.lifted = !!lifted;
@@ -334,7 +334,7 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
   }
 
   function stop() {
-    lift(false);
+    lift(false, true);
     if (cur) alight();
     here = stats.here = open = false; zone = '';
     sound.stop(); ctx.ui.panel('atl', null); lastHud = ''; quiet = true;
