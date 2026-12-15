@@ -125,18 +125,18 @@ function init(ctx) {
     // bail out: the aircraft goes home, you float down (update -> drop) and are on foot on landing
     D.bail = true; D.caps = caps; s.thr = D.thr = 0;
     if (!caps) { root.visible = false; A.object.visible = true; }
-    if (!canopy) {   // a gold canopy over the player: one draw call while it is out
-      canopy = new THREE.Mesh(new THREE.SphereGeometry(3, 12, 4, 0, Math.PI * 2, 0, Math.PI / 2.6).translate(0, 4.2, 0),
-        look.litMaterial({ side: THREE.DoubleSide, uniforms: { uC: { value: look.linV('#EAAA00') } }, fragmentPars: 'uniform vec3 uC;', fragmentMain: 'albedo = uC;' }));
-      canopy.name = 'planes:chute';
-      ctx.addLayer('planes:chute', canopy);
-    }
+    if (!canopy) { canopy = chute(); canopy.name = 'planes:chute'; ctx.addLayer('planes:chute', canopy); }
     canopy.visible = true; canopy.position.copy(A.pos); canopy.scale.setScalar(caps ? 2.4 : 1); ctx.camera.up.set(0, 1, 0);
     ctx.emit('ui:buttons', { owner: 'plane', buttons: [] }); ctx.ui.panel('plane', null); soundStop();
     ctx.ui.toast(caps ? 'You pull the parachute: the whole aircraft floats down' : 'You bail out: the parachute opens', 2000);
     return false;
   }
-  let canopy = null;
+  let canopy = null, chuteGeo = null, chuteMat = null;
+  function chute() {   // a gold canopy (over the player, over the SR22, over another player's SR22): one draw call while it is out
+    chuteGeo ??= new THREE.SphereGeometry(3, 12, 4, 0, Math.PI * 2, 0, Math.PI / 2.6).translate(0, 4.2, 0);
+    chuteMat ??= look.litMaterial({ side: THREE.DoubleSide, uniforms: { uC: { value: look.linV('#EAAA00') } }, fragmentPars: 'uniform vec3 uC;', fragmentMain: 'albedo = uC;' });
+    return new THREE.Mesh(chuteGeo, chuteMat);
+  }
   function drop(dt) {   // under the parachute: the way on dies away, down at CHUTE_VY, on foot on the ground
     const s = D.s, k = Math.exp(-0.8 * dt);
     s.vx *= k; s.vz *= k; s.vy = D.caps ? -8.5 : CHUTE_VY;   // CAPS: about 1,700 ft/min
@@ -357,7 +357,8 @@ function init(ctx) {
       warn: stalling(), cue: cue(), chute: !!D.bail && !D.caps && aboard(), caps: !!D.caps, parked: D.parked, shown: root.visible },
     // Other players' aircraft (multiplayer): a far version past 250 m; the caller turns it; pitch and bank from how it moves; a
     // tail wheel aircraft sits on its tail while slow on the ground; the Baron's gear as its own gearAuto would have it (by the
-    // height and the climb: poses carry no gear or flaps).
+    // height and the climb: poses carry no gear or flaps). An SR22 in the air sinking 6 m/s or more under 30 m/s (58 kt, below
+    // its 61 kt stall, so it cannot be flying) is under its parachute: level, with the canopy over it.
     makeVisual(id) {
       if (!byId.has(id)) return null;
       const m = model(id), T = TYPES[byId.get(id).type], o = new THREE.Group(), lod = new THREE.LOD(), near = new THREE.Group(), tilt = new THREE.Group();
@@ -367,14 +368,17 @@ function init(ctx) {
       tilt.position.y = HC; lod.position.y = -HC; tilt.rotation.order = 'YXZ';
       tilt.add(lod); o.add(tilt);
       o.userData.tagY = 3.4;
-      let pitch = T.td || 0, bank = 0, ang = 0, want = 1, gear = 1, gk = 1;
+      let pitch = T.td || 0, bank = 0, ang = 0, want = 1, gear = 1, gk = 1, cap = null;
       o.userData.animate = (dt, r) => {
         prop.spin((ang = (ang + (30 + 3 * Math.abs(r.speed)) * dt) % (2 * Math.PI)));
         o.getWorldPosition(w);
         const k = Math.min(1, 3 * dt), agl = w.y - hgt(w.x, w.z), air = agl > 0.5 || Math.abs(r.vy) > 0.5;
         const rest = T.td ? T.td * (1 - clamp((Math.abs(r.speed) / KT - 0.6 * T.tailV) / (0.4 * T.tailV), 0, 1)) : 0;
-        pitch += ((air ? Math.atan2(r.vy, Math.max(8, Math.abs(r.speed))) : rest) - pitch) * k;
-        bank += ((air ? clamp(Math.atan2(r.turn * Math.abs(r.speed), 9.81), -1, 1) : 0) - bank) * k;
+        const caps = T.caps && air && r.vy < -6 && Math.abs(r.speed) < 30;
+        if (caps && !cap) { cap = chute(); cap.scale.setScalar(2.4); o.add(cap); }
+        if (cap) cap.visible = caps;
+        pitch += ((air && !caps ? Math.atan2(r.vy, Math.max(8, Math.abs(r.speed))) : rest) - pitch) * k;
+        bank += ((air && !caps ? clamp(Math.atan2(r.turn * Math.abs(r.speed), 9.81), -1, 1) : 0) - bank) * k;
         tilt.rotation.set(pitch, 0, -bank);
         if (T.td) { const [up, aft] = sit(clamp(pitch, -0.3, 0.3), m.dims.wheelZ); tilt.position.set(0, HC + up, aft); }
         if (m.gear) {
