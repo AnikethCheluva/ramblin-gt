@@ -3,12 +3,13 @@
 //   keys ramp in at 3/s and out at 6/s; a touch stick has a dead zone of 0.12 and a squared curve;
 //   A / D ask for a bank (40 degrees at full), let go is wings level;
 //   W / S let go hold the climb you had, fading to level over 8 s, with an auto-trim and the back-pressure a bank needs
-//   (under 100 m with power on, a climb of up to 3 m/s is held, not faded: let go after the take-off and it climbs on);
+//   S let go after the take-off (under 100 m, power on): it climbs on at 400 ft/min by Vy (half that at Vr), the stick holding
+//   1 g at that low speed, not the 85 kt trim;
 //   full S stops short of the stall, and hands off it never pulls past the stall warning;
 //   on the wheels the turn rate is at most 30 degrees a second and 0.25 g sideways.
 // assist(inp, s, P, dt, mem) -> the inp for step(). inp.pitch and inp.roll are the player's stick (-1..1); mem is {} for each
 // flight (mem.touch: a touch stick; mem.agl: the height over what is below, m). The returned object is mem's own, reused every call.
-import { G } from './flight.js';
+import { G, KT, lift, sigma } from './flight.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const BANK = (40 * Math.PI) / 180, TURN = (30 * Math.PI) / 180;
@@ -22,21 +23,25 @@ export function assist(inp, s, P, dt, mem) {
   if (s.ground) {   // the nose wheel: a turn rate, turned back into the steering flight.js expects
     const v = Math.hypot(s.vx, s.vz), rate = mem.r * Math.min(TURN, (0.25 * G) / Math.max(v, 1));
     o.roll = clamp(Math.atan((rate * P.base) / Math.max(v, 0.5)) / (0.05 + 0.45 / (1 + v / 8)), -1, 1);
-    o.pitch = mem.p; mem.vyT = 0; mem.trim = 0;
+    o.pitch = mem.p; mem.vyT = 0; mem.trim = 0; mem.up = mem.p > 0;
     return o;
   }
   o.roll = clamp(2.5 * (mem.r * BANK - s.roll), -1, 1);
   // flight.js: stick 0 is the trimmed angle of attack, +1 the stall + 0.06; full S here stops 0.02 short of the stall
   const al0 = P.alTrim ?? (P.CLmax0 / 2.56 - 0.3) / P.a, span = P.alS + 0.06 - al0, full = (P.alS - 0.02 - al0) / span;
-  mem.trim ??= 0;
+  // just off the runway, S let go with the power on: the stick holds 1 g at this low speed (on top of the trim), up to full S
+  const climb = mem.up && mem.agl < 100 && inp.thr > 0.5, V = Math.max(Math.hypot(s.vx, s.vy, s.vz), 1);
+  const al1 = climb ? al0 + (P.W / (0.6125 * sigma(s.y) * V * V * P.S) - lift(P, al0, s.flaps)) / P.a : al0;
+  const base = (mem.trim ??= 0) + (al1 - al0) / (al1 > al0 ? span : al0 + 0.12);
   if (Math.abs(mem.p) > 0.02) {   // on top of the trim, so a tap never first drops the nose
-    mem.vyT = s.vy;
-    o.pitch = clamp(mem.trim + mem.p * (mem.p > 0 ? full : 1), -1, full);
+    mem.vyT = s.vy; mem.up = mem.p > 0;
+    o.pitch = clamp(base + mem.p * (mem.p > 0 ? full : 1), -1, full);
   } else {
-    if (!(mem.vyT > 0 && mem.vyT < 3 && mem.agl < 100 && inp.thr > 0.5)) mem.vyT = (mem.vyT ?? 0) * Math.exp(-dt / 8);
+    mem.vyT = (mem.vyT ?? 0) * Math.exp(-dt / 8);
+    if (climb) mem.vyT = Math.max(mem.vyT, 2 * clamp((V / KT - P.T.vr) / (P.T.vy - P.T.vr), 0.5, 1));
     const e = mem.vyT - s.vy;
     mem.trim = clamp(mem.trim + 0.12 * e * dt, -0.6, 0.6);
-    o.pitch = clamp(mem.trim + 0.35 * e + 0.9 * (1 / Math.max(0.5, Math.cos(s.roll)) - 1), -1, (P.alS - 0.05 - al0) / span);
+    o.pitch = clamp(base + 0.35 * e + 0.9 * (1 / Math.max(0.5, Math.cos(s.roll)) - 1), -1, climb ? full : (P.alS - 0.05 - al0) / span);
   }
   return o;
 }

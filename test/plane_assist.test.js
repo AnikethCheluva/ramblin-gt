@@ -26,6 +26,18 @@ test('take-off: S held from 55 kt, let go 1 s after lift-off: no hard landing, n
   const ev = fly(s, (t, s) => { if (!s.ground && tl === null) tl = t; if (tl !== null && t > tl + 1 && !s.ground) worst = Math.min(worst, s.vy); return { thr: 1, pitch: HS(s) >= 55 * KT && (tl === null || t < tl + 1) ? 1 : 0 }; }, 45);
   assert.ok(worst / FPM >= -300 && ev.every((v) => v / FPM >= -300), `worst ${Math.round(worst / FPM)} ft/min, touchdowns ${ev.map((v) => Math.round(v / FPM))}`);
 });
+test('take-off: let go 0, 0.5 or 1 s after lift-off (keys or thumb, 172S, 172P, 182T): never back on the runway, 30 m up and climbing 45 s on', () => {
+  for (const type of ['172S', '172P', '182T']) for (const touch of [false, true]) for (const rel of [0, 0.5, 1]) {
+    const Q = fit(type), s = state(), mem = { touch }; let tl = null, back = 0;
+    for (let t = 0; t < 45; t += DT) {
+      if (!s.ground && tl === null) tl = t;
+      mem.agl = s.y;
+      const pitch = HS(s) >= Q.T.vr * KT && (tl === null || t < tl + rel) ? 1 : 0;
+      if (step(s, Q, assist({ pitch, roll: 0, thr: 1, flaps: 0, brake: 0 }, s, Q, DT, mem), DT, 0)) back++;
+    }
+    assert.ok(!back && s.y > 30 && s.vy > 0, `${type} ${touch ? 'thumb' : 'keys'} +${rel} s: ${back} touchdowns, ${s.y.toFixed(1)} m, ${Math.round(s.vy / FPM)} ft/min`);
+  }
+});
 test('take-off: let go 3 s after lift-off, still climbing 45 s on', () => {
   const s = state(); let tl = null;
   const ev = fly(s, (t, s) => { if (!s.ground && tl === null) tl = t; return { thr: 1, pitch: HS(s) >= 55 * KT && (tl === null || t < tl + 3) ? 1 : 0 }; }, 45);
