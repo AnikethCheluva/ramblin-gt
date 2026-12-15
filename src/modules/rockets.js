@@ -56,7 +56,7 @@ export async function init(ctx) {
       reach: mesh.geometry.boundingBox.max.x,   // fin tips at 45 degrees: half the width across, and the height lying down
       puff: a.propellant === 'kerolox' ? 1 : 0.55, plume: PLUME[a.propellant] || PLUME.kerolox, smoke: SMOKE[a.propellant] || SMOKE.kerolox,
       C: new THREE.Vector3(), V: new THREE.Vector3(), yaw: 0, elev: HALF_PI, phase: 'home', fuel: st.burn, top: 0, refuel: false,
-      offT: 0, agl: 0, gy: 0, chute: 0, chuteGone: 0, smokeAcc: 0, burning: false,
+      offT: 0, agl: 0, gy: 0, roll: 0, chute: 0, chuteGone: 0, smokeAcc: 0, burning: false,
     };
   });
   if (!list.length) return;
@@ -202,7 +202,7 @@ export async function init(ctx) {
   const _f = [0, 0], _d = new THREE.Vector3(), _p = new THREE.Vector3(), _q = new THREE.Vector3();
   function pose(R) {
     R.mesh.position.copy(R.C);
-    R.mesh.rotation.set(R.elev - HALF_PI, -R.yaw, 0);
+    R.mesh.rotation.set(R.elev - HALF_PI, -R.yaw, R.phase === 'chute' ? -R.roll : 0);   // under the canopy: swung out in a turn (chute.js)
   }
   function home(R) {
     R.phase = 'home'; R.mesh.visible = false; R.a.setShown(true);
@@ -302,7 +302,7 @@ export async function init(ctx) {
 
   function openChute(R) {
     if (R.phase !== 'fly') return;
-    setPhase(R, 'chute'); R.burning = false; R.chute = 0;
+    setPhase(R, 'chute'); R.burning = false; R.chute = R.roll = 0;
     pop();
     ctx.ui.toast(`Parachute out · ${touch() ? 'the stick steers' : 'A / D steer'}`, 1800);
   }
@@ -631,8 +631,9 @@ export async function init(ctx) {
         if (R.chute <= 0) R.chuteGone = Math.max(0, R.chuteGone - dt * 1.2);
         const open = R.chute > 0 ? R.chute : R.chuteGone, S = 1.2 + 0.25 * R.len;
         const d = dir(R, _d), h = R.len / 2, wx = S * (0.25 + 0.75 * open), wy = S * (R.chute > 0 ? 1 : open);
-        ax[0] = wx; ax[1] = 0; ax[2] = 0; ay[0] = 0; ay[1] = wy; ay[2] = 0; az[0] = 0; az[1] = 0; az[2] = wx;
-        tv[0] = R.C.x + d.x * h; tv[1] = R.C.y + d.y * h; tv[2] = R.C.z + d.z * h;
+        const r = R.phase === 'chute' ? R.roll : 0, sr = Math.sin(r), cr = Math.cos(r), cy = Math.cos(R.yaw), sy = Math.sin(R.yaw);   // banked as the rocket (pose)
+        ax[0] = wx * cr * cy; ax[1] = -wx * sr; ax[2] = wx * cr * sy; ay[0] = wy * sr * cy; ay[1] = wy * cr; ay[2] = wy * sr * sy; az[0] = -wx * sy; az[1] = 0; az[2] = wx * cy;
+        tv[0] = R.C.x + (cr * d.x + sr * cy) * h; tv[1] = R.C.y + cr * d.y * h; tv[2] = R.C.z + (cr * d.z + sr * sy) * h;
         setM(CH, ax, ay, az, tv);
         on = true;
       } else zero16(CH);
