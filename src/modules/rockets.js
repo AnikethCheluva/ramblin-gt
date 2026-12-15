@@ -468,11 +468,12 @@ export async function init(ctx) {
       R.burning = false;
       R.chute = Math.min(1, R.chute + dt * 2.5);
       const k = 1 - Math.exp(-4 * R.chute * dt);
-      if (K) K.glide(R, V, m.x, m.y, R.agl, dt);
+      const lo = C.y - R.len / 2;   // flare for the ground 1.5 s ahead too: a roof edge it glides onto
+      if (K) K.glide(R, V, m.x, m.y, Math.min(R.agl, lo - collide.groundAt(C.x + V.x * 1.5, C.z + V.z * 1.5, lo)), dt);
       else { V.x *= 1 - k * 0.6; V.z *= 1 - k * 0.6; V.y += (CHUTE_VY - V.y) * k; }
       R.elev += (HALF_PI - R.elev) * (1 - Math.exp(-2 * dt));   // it hangs nose-up under the canopy
       const g = move(R, dt);
-      if (R.agl <= 0) return touchdown(R, g, V.length() > 16);
+      if (R.agl <= 0) return touchdown(R, g, (K ? -V.y : V.length()) > 16);   // gliding in is no crash: only the sink counts
     }
     pose(R);
     A.pos.copy(C); A.yaw = R.yaw; A.vel.copy(V); A.grounded = R.phase === 'pad';
