@@ -278,7 +278,8 @@ def building(b, H):
 SCEN = [RECT[0] - 3000, RECT[1] - 3000, RECT[2] + 3000, RECT[3] + 3000]   # trees and boxes stay in here: 3 km round the rectangle
 TREES = 8000                                       # at most this many trees, thinning out to 3 km from the fence
 SKY_N = 40                                         # towers in the skyline
-SKY_AT = (-2750, 14000, 14800)                     # within the camera's 15 km of the north airfield: downtown, not Midtown
+SKY_AT = (-2750, 14000, 17000)                     # downtown and Midtown, 12.6-16 km from the north airfield (scenery.js
+                                                   # draws the ones past 14 km closer, inside the camera's 15 km)
 
 
 def dp(p, eps):

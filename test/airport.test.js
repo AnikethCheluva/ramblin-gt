@@ -92,7 +92,7 @@ test('the curbs: roads at both terminals, decks at their layer\'s height over th
   for (const [x, z0, z1, y] of D.foot) assert.ok(y - T.heightAt(x, (z0 + z1) / 2) > 6.5 && z1 - z0 > 30, 'a footbridge clears the lanes');
 });
 
-test('the surroundings: trees off the roads and the aerodrome, boxes outside the rectangle, a skyline 10 to 15 km north', () => {
+test('the surroundings: trees off the roads and the aerodrome, boxes outside the rectangle, a skyline of downtown and Midtown 10 to 17 km north', () => {
   const S = D.scenery, T = ground();
   assert.ok(S.trees.length / 3 >= 3000 && S.trees.length / 3 <= 8000, `${S.trees.length / 3} trees`);
   for (let i = 0; i < S.trees.length; i += 3) {
@@ -106,10 +106,13 @@ test('the surroundings: trees off the roads and the aerodrome, boxes outside the
   assert.ok(S.boxes.length / 8 > 1000, 'the buildings outside');
   for (let i = 0; i < S.boxes.length; i += 8) assert.ok(!inside(S.boxes[i], S.boxes[i + 1]), 'boxes are outside the rectangle');
   assert.ok(S.sky.length / 7 >= 30 && S.sky.length / 7 <= 40);
+  let mid = 0;
   for (let i = 0; i < S.sky.length; i += 7) {
     const d = Math.hypot(S.sky[i] + 2750, S.sky[i + 1] - 14000);
-    assert.ok(d > 10000 && d < 14800 && S.sky[i + 6] > 90, `tower ${i / 7} at ${d.toFixed(0)} m, ${S.sky[i + 6]} m tall`);
+    assert.ok(d > 10000 && d < 17000 && S.sky[i + 6] > 90, `tower ${i / 7} at ${d.toFixed(0)} m, ${S.sky[i + 6]} m tall`);
+    if (S.sky[i + 1] < -500) mid++;   // Midtown, north of Tech Green
   }
+  assert.ok(mid >= 5, `${mid} Midtown towers`);
 });
 
 test('the field lights: one approach-light system per end of its AirNav length, one PAPI per runway end, the masts on the ramps', () => {

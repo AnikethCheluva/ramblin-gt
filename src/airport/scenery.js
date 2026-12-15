@@ -3,8 +3,9 @@
 // - land(ctx, S, due, rest): a canvas over the woods and towns 3 km round the fence (red woods, green towns, blue the motorways and main
 //   roads) that the ground shader paints with; { tex, box: Vector4(x0, z0, 1 / width, 1 / depth) }.
 // - build(ctx, S, hAt): three instanced meshes: low trees (8 triangles each) in the woods and yards, the buildings outside the
-//   airport as boxes, and the 40 tallest towers of downtown and Midtown at their true places 13-16 km north. The skyline draws its
-//   own haze (a lighter one than the fog's, as on a clear day from the airport), so it reads at that distance.
+//   airport as boxes, and the 40 tallest towers of downtown and Midtown at their true places 13-19 km north (drawn no further than
+//   14 km, inside the far plane, see below). The skyline draws its own haze (a lighter one than the fog's, as on a clear day
+//   from the airport), so it reads at that distance.
 import * as THREE from 'three';
 
 export async function land(ctx, S, due, rest) {
@@ -102,19 +103,27 @@ export async function build(ctx, S, hAt, due, rest) {
   }
   {
     const K = S.sky, n = K.length / 7, glass = ['#7D8E9C', '#8A97A0', '#6F7F8C', '#A3A9AA', '#93A0A6'].map((h) => look.lin(h));
+    // Towers beyond the camera's 15 km far plane are drawn scaled about the eye to 14 km: the same picture, but not clipped
+    // (from the south runways downtown is 15.1-15.5 km off, Midtown 17-19 km). Windows read the true place, so they hold still.
     const mesh = new THREE.InstancedMesh(box(), look.unlitMaterial({
       fog: false,
+      vertexPars: 'varying vec3 vTrue;',
+      vertexWorld: `vTrue = wp.xyz;
+  { vec3 o = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    wp.xyz = cameraPosition + (wp.xyz - cameraPosition) * min(1.0, 14000.0 / max(length(o.xz - cameraPosition.xz), 1.0)); }`,
+      fragmentPars: 'varying vec3 vTrue;',
       fragmentMain: `{
   float sun = n.y > 0.6 ? 1.0 : 0.62 + 0.38 * max(dot(n, uSunDir), 0.0);
   vec3 lit = albedo * sun * mix(uSunTint * 0.85, vec3(0.06, 0.08, 0.14), uNight);
-  float win = step(0.6, hash2(floor(vWorld.xz / 6.0) + floor(vWorld.y / 4.0))) * (n.y > 0.6 ? 0.0 : 1.0);
+  float win = step(0.6, hash2(floor(vTrue.xz / 6.0) + floor(vTrue.y / 4.0))) * (n.y > 0.6 ? 0.0 : 1.0);
   albedo = mix(lit, uHorizon, 0.56) + vec3(1.0, 0.78, 0.5) * win * 0.35 * uNight;
   }`,
     }), n);
     for (let i = 0; i < n; i++) { place(mesh, K, i, 7 * i); mesh.setColorAt(i, glass[i % glass.length]); }
     mesh.name = 'airport:skyline';
+    mesh.userData.unculled = true;
     meshes.push(mesh);
   }
-  for (const m of meshes) { m.computeBoundingSphere(); m.frustumCulled = true; }
+  for (const m of meshes) { m.computeBoundingSphere(); m.frustumCulled = !m.userData.unculled; }   // the skyline's true sphere lies past the far plane
   return meshes;
 }
