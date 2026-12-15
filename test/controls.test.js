@@ -76,3 +76,12 @@ test('every minigame is known by its name', () => {
   for (const n of names) assert.ok(CONTROLS[all[n]], n);
   for (const n of Object.keys(all)) assert.ok(src.includes(`'${n}'`), n);
 });
+
+test('the line at the bottom shows the parachute keys', () => {
+  assert.equal(now('plane:n885gt', { planes: { state: () => ({ chute: true, caps: false }) } }), 'chute');
+  assert.equal(now('plane:n922gt', { planes: { state: () => ({ chute: false, caps: true }) } }), 'caps');
+  assert.equal(now('plane:n922gt', { planes: { state: () => ({ chute: false, caps: false }) } }), 'plane');
+  assert.equal(now('rocket:vespula', { rockets: { state: () => ({ phase: 'chute', agl: 300 }) } }), 'chute');
+  assert.deepEqual(caps('chute').slice(0, 4), ['AD', 'W', 'S', 'C']);
+  assert.deepEqual(caps('caps').slice(0, 2), ['AD', 'C']);
+});
