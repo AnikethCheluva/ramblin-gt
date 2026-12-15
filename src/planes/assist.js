@@ -2,10 +2,12 @@
 // turns what a player does with keys or a thumb into that stick, so the aircraft does what a player expects:
 //   keys ramp in at 3/s and out at 6/s; a touch stick has a dead zone of 0.12 and a squared curve;
 //   A / D ask for a bank (40 degrees at full), let go is wings level;
-//   W / S let go hold the climb you had (a descent: at most 600 ft/min), fading to level over 8 s with the power on, with an auto-trim and the back-pressure a bank needs
+//   W / S let go hold the climb you had (a descent: at most 600 ft/min), fading to level over 8 s with the power on, with an
+//   auto-trim and the back-pressure a bank needs;
 //   S let go after the take-off (under 100 m, power on): it climbs on at 400 ft/min by Vy (half that at Vr), the stick holding
 //   1 g at that low speed, not the 85 kt trim;
-//   full S stops short of the stall, and hands off it never pulls past the stall warning;
+//   full S asks for an angle of attack just short of the stall, but held, the speed bleeds off until it stalls (the warning
+//   comes 1.5-2 s before); hands off it never pulls past the stall warning (just after the take-off, not past full S);
 //   on the wheels the turn rate is at most 30 degrees a second and 0.25 g sideways.
 // assist(inp, s, P, dt, mem) -> the inp for step(). inp.pitch and inp.roll are the player's stick (-1..1); mem is {} for each
 // flight (mem.touch: a touch stick; mem.agl: the height over what is below, m). The returned object is mem's own, reused every call.
