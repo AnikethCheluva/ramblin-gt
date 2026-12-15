@@ -423,7 +423,9 @@ export function createTrains(ctx, { trains, inside }) {
   if (aC) geo.setAttribute('aC', aC);
   const at = new THREE.CanvasTexture(paint());
   at.colorSpace = THREE.NoColorSpace; at.anisotropy = 4;
-  at.onUpdate = () => { at.image.width = at.image.height = 1; };   // painted once: after its upload the canvas only holds memory
+  // painted once: after its upload the canvas only holds memory. Not inside: leaving a room disposes its canvas textures
+  // (landmarks/interiors.js finish), and the next visit uploads the canvas again.
+  if (!inside) at.onUpdate = () => { at.image.width = at.image.height = 1; };
   const mesh = new THREE.InstancedMesh(geo, ctx.look.litMaterial({
     vertexColors: true, defines: inside ? { INSIDE: 1 } : {}, uniforms: { uAt: { value: at }, uLine: { value: COLOURS.map(lin) } }, ...VERTEX, ...FRAGMENT,
   }), trains * 2);
