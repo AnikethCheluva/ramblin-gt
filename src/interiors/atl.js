@@ -344,7 +344,7 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
     stop();
     dead = true;
     ctx.interact.remove(item.id);
-    root.remove(group, tunnel);
+    root.remove(group, tunnel, cars, panels);   // (left in the room they were drawn, and so uploaded, again)
     tunnel.geometry.dispose(); tunnel.material.dispose();
     car.geometry.dispose(); car.material.dispose(); panels.geometry.dispose(); pmat.dispose(); panels.dispose(); cars.dispose();
     board.dispose();
