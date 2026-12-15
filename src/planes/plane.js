@@ -154,10 +154,9 @@ function init(ctx) {
     if (T) { s.x = clamp(s.x, T.x0 + 30, T.xMax - 30); s.z = clamp(s.z, T.z0 + 30, T.zMax - 30); }
     if (Math.min(y0, s.y) < HIGH) {   // a wall: stopped against it, the way on gone (it slides down). 0.9 m up: lower tops are stepped onto (groundBelow)
       const h = D.caps ? HC : 0.9, t = collide.segmentHit(x0, y0 + h, z0, s.x, s.y + h, s.z);
-      if (t < 1) {
-        s.x = x0 + (s.x - x0) * Math.max(0, t - 0.05); s.z = z0 + (s.z - z0) * Math.max(0, t - 0.05); s.vx = s.vz = 0;
-        collide.resolve(_v.set(s.x, s.y, s.z), D.caps ? 5.5 : 0.4, D.caps ? 2.5 : 1.7); s.x = _v.x; s.z = _v.z;   // and clear of it by a body's width
-      }
+      if (t < 1) { s.x = x0 + (s.x - x0) * Math.max(0, t - 0.05); s.z = z0 + (s.z - z0) * Math.max(0, t - 0.05); }
+      // and every frame clear of it by the wings (CAPS) or the player and the risers, up to the canopy: no clipping, no jump
+      if (collide.resolve(_v.set(s.x, s.y, s.z), D.caps ? 5.5 : 1, D.caps ? 2.5 : 7, h) || t < 1) { s.x = _v.x; s.z = _v.z; s.vx = s.vz = 0; }
     }
     const g = (D.gy = groundBelow(s.x, s.z, s.y));
     if (s.y <= g) s.y = g;
