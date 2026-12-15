@@ -130,8 +130,9 @@ export function createSim(P) {
     adj[a].push(b, w); adj[b].push(a, w);
     if (P.edges[k + 2]) onRw[a] = onRw[b] = 1;
   }
-  // (cargo: north of 8L/26R and south of 9R/27L, away from the passenger concourses)
-  const stands = P.stands.map(([x, z, yaw, room, node, fx, fz, fit], k) => ({ k, x, z, yaw, room, node, fx, fz, fit, cargo: z < P.rw[0].a[1] || z > P.rw[3].a[1] }));
+  // (cargo: the North Cargo Ramp, x -2130..-1321 north of 8L/26R, and all south of 9R/27L; not Ramps 19 and 20 west of it,
+  // the hangars and the FBO)
+  const stands = P.stands.map(([x, z, yaw, room, node, fx, fz, fit], k) => ({ k, x, z, yaw, room, node, fx, fz, fit, cargo: (z < P.rw[0].a[1] && x > -2130 && x < -1321) || z > P.rw[3].a[1] }));
   const fits = (s, c) => ((s.fit >> c) & 1) === 1;   // (the bake: wings clear of the neighbours, tail of the taxilane, all of buildings)
   for (const s of stands) s.big = Math.max(...[0, 1, 2, 3].filter((c) => fits(s, c)).map((c) => SIZE[c]));   // the biggest class it takes
   const runways = P.rw.map((r) => { const len = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]); return { ...r, len, ux: (r.b[0] - r.a[0]) / len, uz: (r.b[1] - r.a[1]) / len }; });
