@@ -34,7 +34,7 @@ export async function start(ctx, air) {
   const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
   const endpoint = (local && ctx.params.get('multiplayerServer')) || (!ctx.params.has('snap') &&
     (document.querySelector('meta[name="multiplayer-server"]')?.content || (local ? 'http://localhost:2567' : ''))) || '';
-  const planes = new Map();   // hex -> { buf, cls, tail, yaw, x, z, gs, missed, at, y, vs, turn }
+  const planes = new Map();   // hex -> { buf, cls, tail, yaw, x, z, gs, missed, pitch, roll }
   const empty = new Set();    // stands within 30 m of a live aircraft
   let stopped = false, timer = 0, credited = false, lastTake = 0, lastFrame = Date.now(), lastMove = Date.now(), liveSince = 0;
   const seen = new THREE.Matrix4();   // the camera, as last seen
@@ -51,10 +51,10 @@ export async function start(ctx, air) {
       const x = ARP[0] + xd / 10, z = ARP[1] + zd / 10, wy = y < 0 ? air.heightAt(x, z) : FIELD_Y + y;   // game height
       let p = planes.get(hex);
       const fresh = !p;
-      if (fresh) planes.set(hex, (p = { buf: new PoseBuffer(DELAY), seq: 0, cls: cls | 0, tail: tailOf(hex), yaw: 0, x, z, gs: 0, missed: 0, pose: {} }));
+      if (fresh) planes.set(hex, (p = { buf: new PoseBuffer(DELAY), seq: 0, cls: cls | 0, tail: tailOf(hex), yaw: 0, x, z, gs: 0, missed: 0, pose: {}, pitch: 0, roll: 0 }));
       // heading: parked ones their stand's (a parked one may send a stale or zero heading), else the track, else from the way it
       // moved, else as it was
-      const stand = y < 0 && gs < 1 ? standNear(x, z, 30) : null, yaw0 = p.yaw;
+      const stand = y < 0 && gs < 1 ? standNear(x, z, 30) : null;
       if (stand) p.yaw = stand.yaw;
       else if (Number.isFinite(hdg)) p.yaw = (hdg * Math.PI) / 180;
       else if (Math.hypot(x - p.x, z - p.z) > 3) p.yaw = Math.atan2(x - p.x, -(z - p.z));
@@ -63,10 +63,7 @@ export async function start(ctx, air) {
         p.buf.add({ seq: ++p.seq, x: x - Math.sin(p.yaw) * k, y: wy, z: z + Math.cos(p.yaw) * k, yaw: p.yaw, mode: 'air' }, now - DELAY);
       }
       p.buf.add({ seq: ++p.seq, x, y: wy, z, yaw: p.yaw, mode: 'air' }, now);
-      // climb or descent (m/s) and turn rate (rad/s) between fixes, for pitch and bank
-      const dts = (now - (p.at || now)) / 1000;
-      if (!fresh && dts > 1) { p.vs = (wy - p.y) / dts; p.turn = Math.atan2(Math.sin(p.yaw - yaw0), Math.cos(p.yaw - yaw0)) / dts; }
-      Object.assign(p, { x, z, gs, missed: 0, cls: cls | 0, at: now, y: wy });
+      Object.assign(p, { x, z, gs, missed: 0, cls: cls | 0 });
     }
     for (const [hex, p] of planes) if (p.missed >= 2) planes.delete(hex);   // gone for two polls (or two failed ones): it fades out
     empty.clear();
@@ -122,10 +119,13 @@ export async function start(ctx, air) {
         const back = LEN[p.cls] / 2 - FIX, agl = o.y - air.heightAt(o.x, o.z);   // the model's origin is its middle, behind the fix
         o.x -= Math.sin(o.yaw) * back; o.z += Math.cos(o.yaw) * back;
         o.air = agl > 2 ? 1 : 0; o.gear = agl < 450; o.v = p.gs * KT; o.pow = 0; o.tug = 0; o.stand = -1; o.frt = false;
-        // pitch from the climb or descent, bank from the turn (a coordinated turn: tan(bank) = v * turn rate / g)
-        const v = Math.max(30, o.v);
-        o.pitch = o.air ? Math.min(0.3, Math.max(-0.08, 0.04 + Math.atan2(p.vs || 0, v))) : 0;
-        o.roll = o.air ? Math.min(0.45, Math.max(-0.45, Math.atan((v * (p.turn || 0)) / 9.81))) : 0;
+        // pitch from the climb or descent, bank from the turn (a coordinated turn: tan(bank) = v * turn rate / g), both of the two
+        // fixes the pose shown lies between (not the newest, a delay ahead), eased over about a second
+        const [a, b = a] = p.buf.samples, span = (b.time - a.time) / 1000, v = Math.max(30, o.v), k = Math.min(1, dt);
+        const vs = span > 1 ? (b.y - a.y) / span : 0, turn = span > 1 ? Math.atan2(Math.sin(b.yaw - a.yaw), Math.cos(b.yaw - a.yaw)) / span : 0;
+        p.pitch += ((o.air ? Math.min(0.3, Math.max(-0.08, 0.04 + Math.atan2(vs, v))) : 0) - p.pitch) * k;
+        p.roll += ((o.air ? Math.min(0.45, Math.max(-0.45, Math.atan((v * turn) / 9.81))) : 0) - p.roll) * k;
+        o.pitch = p.pitch; o.roll = p.roll;
         want(hex, p.cls, p.tail, o);
       }
       // the near models to the nearest ones (64 a class), the far ones to the rest
