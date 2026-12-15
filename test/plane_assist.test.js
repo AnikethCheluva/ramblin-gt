@@ -91,11 +91,12 @@ test('a dive: W held 2 s from 85 kt level at 100 m, then let go: it pulls out at
   const ev = fly(s, (t, s) => { low = Math.min(low, s.y); return { pitch: t < 2 ? -1 : 0 }; }, 40);
   assert.ok(!ev.length && low >= 40, `lowest ${low.toFixed(1)} m, touchdowns ${ev.length}`);
 });
-test('the flare by key taps: 85% or more of 42 land (3 degree path at 65 kt, full flaps, power to idle at the flare)', () => {
-  const v = 65 * KT, g = (3 * Math.PI) / 180;
+// the flare by key taps: a 3 degree path at kt, power to idle at the flare height hf, S held d s; a touchdown no harder than 3 m/s, no bounce
+function flares(flaps, kt, thr) {
+  const v = kt * KT, g = (3 * Math.PI) / 180;
   let ok = 0, n = 0;
   for (const hf of [1, 2, 3, 4, 6, 8, 10]) for (const d of [0.1, 0.2, 0.3, 0.5, 0.8, 1.2]) {
-    const s = state({ y: 30, vz: -v * Math.cos(g), vy: -v * Math.sin(g), ground: false, flaps: 1, thr: 0.25 });
+    const s = state({ y: 30, vz: -v * Math.cos(g), vy: -v * Math.sin(g), ground: false, flaps, thr });
     let tf = null, td = null, again = 0, was = false;
     const ev = fly(s, (t, s) => {
       if (tf === null && s.y <= hf) tf = t;
@@ -103,10 +104,18 @@ test('the flare by key taps: 85% or more of 42 land (3 degree path at 65 kt, ful
       if (!s.ground && was) again++;
       was = s.ground;
       const pitch = tf === null ? Math.max(-1, Math.min(1, 0.35 * (-v * Math.sin(g) - s.vy))) : t < tf + d ? 1 : 0;
-      return { thr: tf === null ? Math.max(0, Math.min(1, 0.25 + 0.05 * (65 - V(s) / KT))) : 0, flaps: 1, pitch, brake: td !== null ? 1 : 0 };
+      return { thr: tf === null ? Math.max(0, Math.min(1, thr + 0.05 * (kt - V(s) / KT))) : 0, flaps, pitch, brake: td !== null ? 1 : 0 };
     }, 40);
     n++; if (ev.length && ev[0] >= -3 && !again) ok++;
   }
+  return [ok, n];
+}
+test('the flare by key taps: 85% or more of 42 land (3 degree path at 65 kt, full flaps, power to idle at the flare)', () => {
+  const [ok, n] = flares(1, 65, 0.25);
+  assert.ok(ok / n >= 0.85, `${ok} of ${n}`);
+});
+test('the flare by key taps without flaps: 85% or more of 42 land (3 degree path at 75 kt, power 0.3, to idle at the flare)', () => {
+  const [ok, n] = flares(0, 75, 0.3);
   assert.ok(ok / n >= 0.85, `${ok} of ${n}`);
 });
 test('hands off on short final (3 degree path at 65 kt, full flaps, power 0.25, from 30 m): it lands, not hard', () => {
