@@ -111,7 +111,8 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
         D.bar[s] = put(Math.min(s * 1.45, s * 1.57), -HALF, Math.max(s * 1.45, s * 1.57), HALF, 2.4);   // shuts the gaps
       }
       for (const s of [1, -1]) D.shell[s] = put(Math.min(s * 1.3, s * 1.44), -HALF, Math.max(s * 1.3, s * 1.44), HALF, 2.2);   // the car's sides
-      D.ends = [-1, 1].map((s) => put(-1.5, Math.min(s * HALF, s * (HALF + 0.3)), 1.5, Math.max(s * HALF, s * (HALF + 0.3)), 2.2));
+      D.ends = [-1, 1].map((s) => put(-1.5, Math.min(s * HALF, s * (HALF + 0.3)), 1.5, Math.max(s * HALF, s * (HALF + 0.3)), 2.2))
+        .concat([-12.75, 0, 12.75].map((e) => put(-1.5, e - 0.15, 1.5, e + 0.15, 2.2)));   // and the ends between its four cars (makeCar)
       list.push(D);
     }
     return list;
