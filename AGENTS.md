@@ -401,8 +401,13 @@ Shared named things. The owner sets them; readers must cope with them missing.
   The hangar room `flying_club` (`src/interiors/flying_club.js`, door on Ramp 20 at the airport) unlocks one with Q: save
   `planes` = `{ got: [ids] }`, event `planes:collect { id }`. Read it only through `fleet.js` `owned(save)`: it moves the ids of
   the four aircraft the club had before (n161gt, n314gt, n98714, n2247t) onto the new ones in order, hotbar slots too.
-  `plane.js` (later chunk) sets `ctx.planes = { list, got, pick, getOut, makeVisual, state }`; modes `plane:<id>`, sent as `veh:gtfc_<id>`. Owned planes join the hotbar (group "Flying club"); they stay over the terrain box, or
+  `plane.js` (later chunk) sets `ctx.planes = { list, got, pick, getOut, makeVisual, state }`; modes `plane:<id>`, sent as `veh:gtfc_<id>`; a player who bailed
+  out is sent as `veh:gtfc_chute` (a page from before draws a walker). Owned planes join the hotbar (group "Flying club"); they stay over the terrain box, or
   the airport rect when there.
+- Parachutes (`src/planes/chute.js`, not in the boot: `plane.js` imports it, `rockets.js` fetches it on boarding): the bail-out and
+  the rocket's canopy glide and steer (A / D turn, W faster, S brakes and flares; the stick on a phone) and sink about 12.5 m/s,
+  easing to 4.5 m/s in the last 25 m below or 1.5 s ahead. The SR22's CAPS is a round canopy: 9.5 m/s, W A S D drift it. Controls
+  rows `chute` and `caps`; the toasts' text is `chute.js` `hint`.
 - Chat and names pass `server/moderation.js`. Keep it mild: strong swearing becomes stars, slurs are refused.
 - Save keys in use: look, hour, graphics, graphicsFails, quality (the preset for the next run only, after the graphics were lost), settings, hotbar, pin, log, pos, guide, hints, games, dining, traditions, rockets,
   teamVehicles, welcome, news, planes.
