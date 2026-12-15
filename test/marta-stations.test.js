@@ -18,7 +18,7 @@ async function load(key) {
   const over = [];                                      // camera ceilings
   kit.ceiling = (x0, z0, x1, z1, y) => over.push([Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1), y]);
   const { boards } = await buildStation({}, kit, key, async () => {});
-  if (key === 'airport') {   // the passage east goes on into the terminal (src/interiors/atl.js), which is not built here: shut it
+  if (key === 'airport') {   // the passage east goes on into the terminal (src/interiors/atl.js), not built here: shut, as marta.js's bar does till it stands
     const { x0, z0, z1, y } = PASSAGE;
     col.addPolygon(new Float32Array([x0 - 0.5, z0, x0, z0, x0, z1, x0 - 0.5, z1]), { top: y + 3, bottom: y - 1, walkable: false });
   }

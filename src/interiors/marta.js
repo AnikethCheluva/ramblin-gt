@@ -18,6 +18,7 @@ import { DOORS, STOPS, COLORS } from '../marta/doors.js';
 import { where, next, out, into, mapPos, run, FRAMES, TRAINS, DEST, DOORS_Z, DOOR_W, EDGE, PLATFORM, CLOSE, VMAX } from '../marta/time.js';
 import { createTrains, SOLIDS } from '../marta/train.js';
 import { buildStation, HALL } from '../marta/stations.js';
+import { PASSAGE } from '../marta/stations/airport.js';
 import { LAYER } from '../landmarks/interiors.js';
 
 const Y0 = 3050, HALF = 47.1;                        // the room's floor; half a train
@@ -68,11 +69,26 @@ export function build(ctx, _, hooks) {
 
   // The Domestic Terminal, the train to the gates and Concourse A (atl.js): east of the Airport's hall, started while that station
   // is on show, freed when the train you ride leaves it.
-  let atl = null, atlP = null, quiet = false;
+  let atl = null, atlP = null, quiet = false, retry = 0, bar = null, warned = false;
   function terminal() {
-    if (atlP) return;
+    if (atlP || performance.now() < retry) return;
     const p = atlP = import('./atl.js').then((m) => { if (atlP === p) atl = m.start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }); })
-      .catch((e) => { if (atlP === p) atlP = null; ctx.report('terminal', e); });
+      .catch((e) => { if (atlP === p) { atlP = null; retry = performance.now() + 5000; } ctx.report('terminal', e); });
+  }
+  // The passage east is shut until the terminal stands (atl.open): a slow or failed load must not leave a walker on nothing.
+  function passage() {
+    const f = frameOf('airport'), { x0, z0, z1, y } = PASSAGE;
+    if (!bar) {
+      const ring = new Float32Array(8);
+      [[x0 - 0.1, z0], [x0 + 0.3, z0], [x0 + 0.3, z1], [x0 - 0.1, z1]].forEach(([x, z], i) => { out(f, x, 0, z, P); ring[i * 2] = P.x; ring[i * 2 + 1] = P.z; });
+      ctx.collide.addPolygon(ring, { top: Y0 + f.y + y + 3, bottom: Y0 + f.y + y - 1, id: 'marta:passage', walkable: false });
+      out(f, x0 + 0.1, 0, (z0 + z1) / 2, P);
+      bar = ctx.collide.shapesAt(P.x, P.z).findLast((q) => q.id === 'marta:passage');
+    }
+    bar.alive = !atl?.open;
+    if (!bar.alive || warned) return;
+    into(f, A.pos.x, A.pos.y - Y0, A.pos.z, L);
+    if (L.x > x0 && L.x < x0 + 3 && L.z > z0 && L.z < z1 && Math.abs(L.y - y) < 2) { warned = true; ctx.ui.toast('The terminal is closed for now', 2500); }
   }
   function unterminal() { atl?.free(); atl = atlP = null; }
   ctx.on('marta:toward', (d) => { if (d?.stop === 'airport') import('./atl.js').catch(() => {}); });
@@ -258,6 +274,7 @@ export function build(ctx, _, hooks) {
     if (cur && !dock.open) stock();
     shown = cur ? (ready(dock.key) ? dock.key : null) : shown;
     if (shown === 'airport' && !cur) terminal();
+    if (shown === 'airport') passage();
     else if (atl && cur?.kind === 'run' && cur.next !== 'airport') unterminal();
     off.x = off.z = 0;
     if (cur) {

@@ -5,7 +5,7 @@
 // - East of the station's street hall, through the gates in its east wall: the atrium (outside security), the checkpoint, the
 //   escalators down to the Domestic platform at y 14.2. Walking through is walking in the same room: no fade, no events.
 // - The airport arrives when you step into the passage (src/airport/area.js arrive() with the campus mask 1, as from the curb).
-//   Until it stands a bar shuts the passage.
+//   Until it stands (and this file has loaded and built) marta.js keeps a bar across the passage: `open` says it may go.
 // - The train (src/airport/apm.js, a function of the clock) works as the city's: the car you ride stands still at its dock, the
 //   stops slide past, the tunnel scrolls (marta.js makeTunnel), and half way you are moved unseen to the same place at the next
 //   stop's dock ('marta:shift', so other pages snap you there). Board by walking in, get off by walking out or with Q.
@@ -33,7 +33,6 @@ const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart
 
 // What stays for the page's life: colliders (collide.remove leaves its arrays behind), the docks' shapes.
 const docks = new Map(), made = new Set();
-let bar = null;
 
 export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
   const A = ctx.avatar, cam = ctx.camera, U = ctx.U;
@@ -69,11 +68,6 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
     timed(() => { for (const s of STOPS) band(p, kit, s); });
     await tick(); if (dead) return;
     main = timed(() => finishKit(kit, 'main'));
-    if (!bar) {   // shut until the airport stands
-      const ring = new Float32Array([XW - 0.3, PZ0, XW + 0.1, PZ0, XW + 0.1, PZ1, XW - 0.3, PZ1]);
-      ctx.collide.addPolygon(ring, { top: Y0 + YT + 3, bottom: Y0 + YT - 1, id: 'atl:bar', walkable: false });
-      bar = ctx.collide.shapesAt(XW - 0.1, (PZ0 + PZ1) / 2).findLast((q) => q.id === 'atl:bar');
-    }
     for (const s of STOPS) docksOf(s.key);
     stats.ms = +stats.ms.toFixed(1);
   })().catch((e) => ctx.report('terminal', e));
@@ -155,7 +149,7 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
   }
 
   // ---------------------------------------------------------------- the airport: it arrives at the passage; the ramp in the windows
-  let loading = null, warned = false, retry = 0;
+  let loading = null, retry = 0, open = false;
   function airport() {
     if (ctx.area?.key === 'airport') return true;
     if (!loading && performance.now() > retry) loading = import('../airport/area.js').then((m) => m.load(ctx).then(() => m)).catch((e) => { if (!e.abort) ctx.report('airport', e); loading = null; retry = performance.now() + 5000; return null; });
@@ -211,9 +205,7 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
     if (!main || dead) { here = stats.here = false; return; }
     const t = stats.clock ?? Date.now() / 1000;
     for (let i = 0; i < W.length; i++) where(TRAINS[i], t, W[i]);
-    const ok = airport();
-    bar.alive = !ok;
-    if (!ok && inPassage() && A.pos.x > XW - 3 && !warned) { warned = true; ctx.ui.toast('The terminal is closed for now', 2500); }
+    const ok = open = airport();
     if (ok && !conc && ctx.area.gates) concourse(ctx.area.gates);
     here = stats.here = !!cur || A.pos.x > XW + 0.2;
     if (cur && (cur.stop !== dock.key || cur.dir !== dock.dir)) shift();
@@ -344,7 +336,7 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
   function stop() {
     lift(false);
     if (cur) alight();
-    here = stats.here = false; zone = '';
+    here = stats.here = open = false; zone = '';
     sound.stop(); ctx.ui.panel('atl', null); lastHud = ''; quiet = true;
     item.D = null;
   }
@@ -361,10 +353,9 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
       if (tex) { tex.dispose(); tex.image.width = tex.image.height = 0; }
       if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); }
     });
-    if (bar) bar.alive = false;
     if (window.rb?.atl && window.rb.atl.api === api) delete window.rb.atl;
   }
-  const api = { update, ceilingAt, sees, stop, free, built, get here() { return here; }, get far() { return here && A.pos.x > XW + 50; } };
+  const api = { update, ceilingAt, sees, stop, free, built, get here() { return here; }, get open() { return open; }, get far() { return here && A.pos.x > XW + 50; } };
   if (window.rb) { window.rb.atl = () => stats; window.rb.atl.api = api; }
   return api;
 
