@@ -256,7 +256,7 @@ function init(ctx) {
       A.camYaw = wrap(A.camYaw + wrap(s.yaw - A.camYaw) * k);
       A.camPitch += (clamp(-0.06 + 0.5 * climb, -0.6, 0.25) - A.camPitch) * k;
     }
-    camRoll += (0.3 * s.roll - camRoll) * Math.min(1, 4 * dt);
+    camRoll += (0.3 * s.roll * Math.cos(s.yaw - A.camYaw) - camRoll) * Math.min(1, 4 * dt);   // the bank as seen along the view
     ctx.camera.up.set(Math.cos(A.camYaw) * Math.sin(camRoll), Math.cos(camRoll), Math.sin(A.camYaw) * Math.sin(camRoll));
     seeFar(s.y - D.gy);
   }

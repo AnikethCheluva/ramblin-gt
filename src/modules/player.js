@@ -804,7 +804,7 @@ bool chOn(float code, vec4 s0, float s4) {
     rig.snap = false;
   }
   ctx.cameraDrivers.play = (dt) => { drive(dt, false); sync(); };
-  ctx.cameraDrivers.pause = (dt) => { drive(dt, true); sync(); };
+  ctx.cameraDrivers.pause = (dt) => { camera.up.set(0, 1, 0); drive(dt, true); sync(); };   // the orbit: level (a plane banks the view in play)
   // Character editor fallback (the UI may own it): a close-up in front of the student.
   ctx.cameraDrivers.editor ??= () => {
     const s = Math.sin(A.yaw), c = Math.cos(A.yaw);
