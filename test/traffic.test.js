@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import zlib from 'node:zlib';
-import { GLIDE, LEN, MIX, atlHour, createSim, share } from '../src/airport/sim.js';
+import { GLIDE, LEN, MIX, atlHour, createSim, share, westAt } from '../src/airport/sim.js';
 
 const P = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('../assets/airport/paths.json.gz', import.meta.url))));
 const sim = createSim(P);
@@ -41,23 +41,26 @@ test('the parked share: 70 % of the stands by day, 85 % at night', () => {
   assert.equal(share(NOON + 14 * 3600e3), 0.85);
 });
 
-test('a movement every 45 to 90 s, the class mix, east flow only in the hours 10 and 22', () => {
+test('a movement every 25 to 45 s by day, the class mix, the day\'s flow', () => {
   const list = sim.events(DAY);
-  assert.ok(list.length > 900 && list.length < 1950, String(list.length));
+  assert.ok(list.length > 1900 && list.length < 2400, String(list.length));
   const mix = [0, 0, 0, 0];
   for (const e of list) mix[e.cls]++;
   mix.forEach((m, c) => assert.ok(Math.abs(m / list.length - MIX[c]) < 0.06, `class ${c}: ${m / list.length}`));
-  for (const e of list) if (atlHour(e.t * 1000) === atlHour((e.t - 210) * 1000)) assert.equal(e.west, ![10, 22].includes(atlHour(e.t * 1000)));   // (a movement may wait 3.5 min)
-  const gaps = list.slice(1).map((e, i) => e.t - list[i].t).sort((a, b) => a - b);
-  assert.ok(gaps[gaps.length >> 1] >= 45 && gaps[gaps.length >> 1] <= 90, String(gaps[gaps.length >> 1]));
+  for (const e of list) assert.equal(e.west, westAt(DAY, DAY * 86400 + 9 * 3600, e.g));
+  const day = list.filter((e) => atlHour(e.g * 1000) >= 7 && atlHour(e.g * 1000) < 22);
+  const gaps = day.slice(1).map((e, i) => e.g - day[i].g).sort((a, b) => a - b);
+  assert.ok(gaps[gaps.length >> 1] >= 25 && gaps[gaps.length >> 1] <= 45, String(gaps[gaps.length >> 1]));
   assert.ok(list.every((e) => (e.arr ? [0, 3, 4] : [1, 2]).includes(e.rw)));
 });
 
-test('one movement on a runway at a time', () => {
+// A landing from touchdown to its last key on the runway, a take-off from its roll to lift-off (the next one lines up while it
+// rolls, and others cross behind it)
+test('one landing or take-off on a runway at a time', () => {
   const use = new Map();
   for (const e of sim.events(DAY)) {
-    const K = sim.track(e).filter((k) => k[9]);
-    const [a, b] = [K[0][0], K.at(-1)[0]];
+    const K = sim.track(e);
+    const [a, b] = e.arr ? [e.t, K.find((k) => !k[9] && k[0] > e.t)[0]] : [K.roll, K.lift];   // (an arrival: until it is off the runway)
     for (const [c, d, id] of use.get(e.rw) || []) assert.ok(b < c || a > d, `${e.id} and ${id} on runway ${e.rw}`);
     use.set(e.rw, (use.get(e.rw) || []).concat([[a, b, e.id]]));
   }
@@ -78,7 +81,7 @@ test('arrivals come down a 3 degree glide slope', () => {
 
 test('departures climb out with the gear up, and the taxi paths stay on the graph', () => {
   const e = sim.events(DAY).find((v) => !v.arr && v.t * 1000 > NOON), K = sim.track(e), o = {};
-  sim.at(K, e.t + 39 + 30, o);
+  sim.at(K, K.lift + 30, o);
   assert.ok(o.air && !o.gear && o.y > 100 && o.pitch > 0.1);
   for (const v of sim.events(DAY).slice(0, 80)) {
     const s = sim.stands[v.stand], hold = P.holds.find((h) => h[2] === v.rw);
@@ -88,10 +91,18 @@ test('departures climb out with the gear up, and the taxi paths stay on the grap
       for (let i = 1; i < path.length; i++) assert.ok(edges.has(path[i - 1] + ',' + path[i]), `${path[i - 1]}-${path[i]}`);
     }
   }
-  const nodes = new Set();
-  for (let i = 0; i < P.nodes.length; i += 2) nodes.add(P.nodes[i] + ',' + P.nodes[i + 1]);
-  const ground = K.filter((k) => !k[6] && !k[9]), at = ground.filter((k) => nodes.has(k[1] + ',' + k[3]));
-  assert.ok(at.length >= ground.length - 6, `${at.length} of ${ground.length} taxi points are graph nodes`);   // (stand, foot and pauses are not)
+  // the taxi keys (after the push) stay within 30 m of an edge of the graph (corners are rounded off)
+  const N = P.nodes, near = (x, z) => {
+    let d = Infinity;
+    for (let k = 0; k < P.edges.length; k += 3) {
+      const ax = N[2 * P.edges[k]], az = N[2 * P.edges[k] + 1], dx = N[2 * P.edges[k + 1]] - ax, dz = N[2 * P.edges[k + 1] + 1] - az;
+      const f = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      d = Math.min(d, Math.hypot(ax + dx * f - x, az + dz * f - z));
+    }
+    return d;
+  };
+  const pushed = K.findLast((q) => q[8])[0];
+  for (const k of K.filter((q) => !q[6] && q[0] > pushed && q[0] < K.roll)) assert.ok(near(k[1], k[3]) < 30, `${k[1]},${k[3]}`);
 });
 
 // Positions every 4 s over two hours around noon: movers keep apart from each other, from the parked planes and on the runways.
@@ -102,9 +113,16 @@ test('no mover meets another, a parked plane, or another on a runway', () => {
       for (const b of mov) if (a.id < b.id && !a.air && !b.air) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 30, `${a.id} ${b.id}`);
       if (!a.air) for (const b of park) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > (LEN[a.cls] + LEN[b.cls]) / 4, `${a.id} at ${b.id}`);
     }
+    // on a runway: at most one landing or taking off (fast, or low in the air), and none crossing or lined up ahead of it
     for (const r of P.rw) {
-      const on = mov.filter((o) => o.x > Math.min(r.a[0], r.b[0]) - 100 && o.x < Math.max(r.a[0], r.b[0]) + 100 && Math.abs(o.z - (r.a[1] + r.b[1]) / 2) < 30 && (!o.air || o.y < 60 + r.a[2]));
-      assert.ok(on.length < 2, `${r.ref}: ${on.map((o) => o.id)}`);
+      const ux = r.b[0] - r.a[0], uz = r.b[1] - r.a[1], len = Math.hypot(ux, uz), al = (o) => ((o.x - r.a[0]) * ux + (o.z - r.a[1]) * uz) / len;
+      const on = mov.filter((o) => al(o) > -100 && al(o) < len + 100 && Math.abs(o.z - (r.a[1] + r.b[1]) / 2) < 30 && (!o.air || o.y < 60 + r.a[2]));
+      const fast = on.filter((o) => o.air || o.v > 15), slow = on.filter((o) => !o.air && o.v <= 15);
+      assert.ok(fast.length < 2, `${r.ref}: ${fast.map((o) => o.id)}`);
+      for (const f of fast) {
+        const dir = Math.sign(Math.sin(f.yaw) * ux - Math.cos(f.yaw) * uz);
+        for (const s of slow) assert.ok((al(s) - al(f)) * dir < 0, `${r.ref}: ${s.id} ahead of ${f.id}`);
+      }
     }
   }
 });
@@ -154,7 +172,7 @@ test('live planes: real heights, moving from the first frame, parked on their st
     await new Promise((r) => setImmediate(r));
     assert.equal(asked, 1); assert.equal(t.planes.size, 3); assert.equal(panels.at(-1), 'Aircraft positions: adsb.lol (ODbL 1.0)');
     const v = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), m = new THREE.Matrix4();
-    const all = () => meshes.flatMap((mesh) => Array.from({ length: mesh.count }, (_, i) => { m.fromArray(mesh.instanceMatrix.array, i * 16).decompose(v, q, sc); return { x: v.x, y: v.y, z: v.z, far: mesh.name.endsWith('far'), cls: +mesh.name.split(':')[1][0] }; }));
+    const all = () => meshes.filter((mesh) => /^airliners:/.test(mesh.name)).flatMap((mesh) => Array.from({ length: mesh.count }, (_, i) => { m.fromArray(mesh.instanceMatrix.array, i * 16).decompose(v, q, sc); return { x: v.x, y: v.y, z: v.z, far: mesh.name.endsWith('far'), cls: +mesh.name.split(':')[1][0] }; }));
     const nearest = (x, z) => all().sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0];
     t.update(0.5);
     const up = (y) => all().filter((p) => Math.abs(p.y - y) < 0.5);   // field y 28.7 + height

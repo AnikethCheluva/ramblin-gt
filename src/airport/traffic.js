@@ -4,12 +4,15 @@
 // air: { root, add(obj), layer, rect, heightAt(x, z), rest() }. Everything drawn goes through air.add.
 // Live aircraft are shown 22 s late through PoseBuffer (a poll every 20 s), so there is always a newer fix to move towards;
 // a late one is dead-reckoned for one interval more, and a new one starts one delay back along its track, so it moves at once.
-// Parked sim airliners fill the stands that no live aircraft stands near. Polls only while somebody watches: frames come (not
-// hidden, not in a room) and the camera moved in the last 5 minutes.
+// Parked sim airliners fill the stands that no live aircraft stands near, and sim ones in the air when the live data came fly
+// on to the end of their tracks. Polls only while somebody watches: frames come (not hidden, not in a room) and the camera moved
+// in the last 5 minutes. With them: the ground crews (gse.js), the jet sound (jets.js) and the aircraft lights (airliners.js).
 import * as THREE from 'three';
 import { proj } from '../core/geo.js';
 import { PoseBuffer } from '../modules/pose-buffer.js';
-import { createFleet, tailOf } from './airliners.js';
+import { createFleet, createLights, schemeOf, tailOf } from './airliners.js';
+import { createGse } from './gse.js';
+import { createJets } from './jets.js';
 import { createSim, LEN } from './sim.js';
 
 const POLL = 20000, DELAY = 22000, IDLE = 300000, FADE = 2, NEAR = 650, FIELD_Y = 28.7, KT = 0.514444, FIX = 5;   // ms, ms, ms, s, m, game y of the field, m/s, m from the nose to the ADS-B fix
@@ -22,17 +25,19 @@ export async function start(ctx, air) {
   const P = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).json();
   await air.rest();
   const sim = createSim(P);
-  const fleet = createFleet(ctx, (o) => air.add(o));
-  // the day so far is made now, in slices, not in the first frames
-  while (!sim.warm(Date.now() + 60000, 4)) await air.rest();
+  const fleet = createFleet(ctx, (o) => air.add(o)), gse = createGse(ctx, air, sim);
+  const lights = ctx.U ? createLights(ctx, (o) => air.add(o)) : null, jets = ctx.audio && ctx.host ? createJets(ctx) : null;   // (not in the node tests)
+  // the day so far is made now, in slices of 10 ms, one a frame, not in the first frames (at 4 ms the frame rate, not the work,
+  // set how long it took)
+  while (!sim.warm(Date.now() + 60000, 10)) await air.rest();
 
   // The server, found as multiplayer.js finds it: none under ?snap (unless named) or where the page has none.
   const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
   const endpoint = (local && ctx.params.get('multiplayerServer')) || (!ctx.params.has('snap') &&
     (document.querySelector('meta[name="multiplayer-server"]')?.content || (local ? 'http://localhost:2567' : ''))) || '';
-  const planes = new Map();   // hex -> { buf, cls, tail, yaw, x, z, gs, missed }
+  const planes = new Map();   // hex -> { buf, cls, tail, yaw, x, z, gs, missed, pitch, roll }
   const empty = new Set();    // stands within 30 m of a live aircraft
-  let stopped = false, timer = 0, credited = false, lastTake = 0, lastFrame = Date.now(), lastMove = Date.now();
+  let stopped = false, timer = 0, credited = false, lastTake = 0, lastFrame = Date.now(), lastMove = Date.now(), liveSince = 0;
   const seen = new THREE.Matrix4();   // the camera, as last seen
 
   function take(answer) {
@@ -47,7 +52,7 @@ export async function start(ctx, air) {
       const x = ARP[0] + xd / 10, z = ARP[1] + zd / 10, wy = y < 0 ? air.heightAt(x, z) : FIELD_Y + y;   // game height
       let p = planes.get(hex);
       const fresh = !p;
-      if (fresh) planes.set(hex, (p = { buf: new PoseBuffer(DELAY), seq: 0, cls: cls | 0, tail: tailOf(hex), yaw: 0, x, z, gs: 0, missed: 0, pose: {} }));
+      if (fresh) planes.set(hex, (p = { buf: new PoseBuffer(DELAY), seq: 0, cls: cls | 0, tail: tailOf(hex), yaw: 0, x, z, gs: 0, missed: 0, pose: {}, pitch: 0, roll: 0 }));
       // heading: parked ones their stand's (a parked one may send a stale or zero heading), else the track, else from the way it
       // moved, else as it was
       const stand = y < 0 && gs < 1 ? standNear(x, z, 30) : null;
@@ -65,6 +70,7 @@ export async function start(ctx, air) {
     empty.clear();
     for (const p of planes.values()) for (const s of sim.stands) if (Math.hypot(s.x - Math.sin(s.yaw) * 20 - p.x, s.z + Math.cos(s.yaw) * 20 - p.z) < 30) empty.add(s.k);   // (20 m behind the nose: about the middle)
     const live = planes.size > 0;
+    if (live && !credited) liveSince = now;
     if (live !== credited) { credited = live; ctx.ui.panel('air:credit', live ? CREDIT : null); }
   }
   const standNear = (x, z, r) => { let best = null, d0 = r; for (const s of sim.stands) { const d = Math.hypot(s.x - x, s.z - z); if (d < d0) { d0 = d; best = s; } } return best; };
@@ -94,17 +100,17 @@ export async function start(ctx, air) {
   let frame = 0;
   function want(id, cls, tail, src) {
     let s = shown.get(id);
-    if (!s) shown.set(id, (s = { id, pose: {}, cls, tail, fade: 0, frame: 0, y: 0, d: 0 }));
+    if (!s) shown.set(id, (s = { id, pose: {}, cls, tail, fade: 0, frame: 0, y: 0, d: 0, code: schemeOf(id), phase: (schemeOf(id + 'l') * 0.29) % 1.2 }));
     Object.assign(s.pose, src); s.cls = cls; s.frame = frame;
   }
 
   return {
-    sim, planes,
+    sim, planes, gse, jets, lights,
     update(dt) {
       const now = Date.now();
       frame++; lastFrame = now;
       if (!seen.equals(ctx.camera.matrixWorld)) { seen.copy(ctx.camera.matrixWorld); lastMove = now; }
-      const n = sim.poses(now, out, planes.size ? empty : null);
+      const n = sim.poses(now, out, planes.size ? empty : null, liveSince);
       for (let i = 0; i < n; i++) { const o = out[i]; want(o.id, o.cls, null, o); }
       for (const [hex, p] of planes) {
         const o = p.pose;
@@ -113,7 +119,14 @@ export async function start(ctx, air) {
         if (late > 0 && p.gs > 1) { const k = Math.min(late, POLL) / 1000 * p.gs * KT; o.x += Math.sin(last.yaw) * k; o.z -= Math.cos(last.yaw) * k; }   // dead reckoning
         const back = LEN[p.cls] / 2 - FIX, agl = o.y - air.heightAt(o.x, o.z);   // the model's origin is its middle, behind the fix
         o.x -= Math.sin(o.yaw) * back; o.z += Math.cos(o.yaw) * back;
-        o.air = agl > 2 ? 1 : 0; o.gear = agl < 450; o.pitch = o.air ? 0.04 : 0; o.roll = 0;
+        o.air = agl > 2 ? 1 : 0; o.gear = agl < 450; o.v = p.gs * KT; o.pow = 0; o.tug = 0; o.stand = -1; o.frt = false;
+        // pitch from the climb or descent, bank from the turn (a coordinated turn: tan(bank) = v * turn rate / g), both of the two
+        // fixes the pose shown lies between (not the newest, a delay ahead), eased over about a second
+        const [a, b = a] = p.buf.samples, span = (b.time - a.time) / 1000, v = Math.max(30, o.v), k = Math.min(1, dt);
+        const vs = span > 1 ? (b.y - a.y) / span : 0, turn = span > 1 ? Math.atan2(Math.sin(b.yaw - a.yaw), Math.cos(b.yaw - a.yaw)) / span : 0;
+        p.pitch += ((o.air ? Math.min(0.3, Math.max(-0.08, 0.04 + Math.atan2(vs, v))) : 0) - p.pitch) * k;
+        p.roll += ((o.air ? Math.min(0.45, Math.max(-0.45, Math.atan((v * turn) / 9.81))) : 0) - p.roll) * k;
+        o.pitch = p.pitch; o.roll = p.roll;
         want(hex, p.cls, p.tail, o);
       }
       // the near models to the nearest ones (64 a class), the far ones to the rest
@@ -129,18 +142,25 @@ export async function start(ctx, air) {
       }
       order.sort((a, b) => a.d - b.d);
       fleet.begin();
+      const night = lights?.on;
+      if (night) lights.begin();
       for (const s of order) {
         const o = s.pose, tail = s.tail || (s.tail = tailOf(s.id));
         e.set(o.roll || 0, Math.PI / 2 - o.yaw, o.pitch || 0);
         m.compose(v.set(o.x, s.y, o.z), q.setFromEuler(e), one);
-        if (!(s.d < NEAR && fleet.put(s.cls, true, m, tail, s.fade, o.gear))) fleet.put(s.cls, false, m, tail, s.fade, o.gear);
+        const code = s.code + (o.frt && s.cls !== 3 ? 4 : 0);
+        if (!(s.d < NEAR && fleet.put(s.cls, true, m, tail, s.fade, o.gear, code))) fleet.put(s.cls, false, m, tail, s.fade, o.gear, code);
+        if (night) lights.put(m, s.cls, o, s.phase);
       }
       fleet.end();
+      if (lights) { if (night) lights.end(); else lights.points.visible = false; }
+      gse.update(order, now);
+      jets?.feed(order);
     },
     dispose() {
       stopped = true; clearTimeout(timer);
       if (credited) ctx.ui.panel('air:credit', null);
-      fleet.dispose(); shown.clear(); planes.clear();
+      fleet.dispose(); gse.dispose(); lights?.dispose(); jets?.dispose(); shown.clear(); planes.clear();
     },
   };
 }

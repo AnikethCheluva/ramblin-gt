@@ -72,7 +72,7 @@ test('every field is checked', () => {
 
 test('type to class on the server, the category as a fallback, light aircraft and helicopters left out', () => {
   const cls = (o) => row(plane(o))?.[6];
-  assert.deepEqual(['B738', 'A21N', 'B763', 'CRJ9', 'B712', 'E75L', 'A359'].map((t) => cls({ t })), [0, 1, 2, 3, 0, 3, 2]);
+  assert.deepEqual(['B738', 'A21N', 'B763', 'CRJ9', 'B712', 'E75L', 'A359', 'B739', 'B39M'].map((t) => cls({ t })), [0, 1, 2, 3, 0, 3, 2, 1, 1]);
   assert.equal(cls({ t: 'XXXX', category: 'A4' }), 1);
   assert.equal(cls({ t: 'XXXX', category: 'A5' }), 2);
   assert.equal(cls({ t: 'XXXX', category: 'A2' }), 3);
@@ -140,12 +140,14 @@ test('the day count and a 429 wait outlast a restart (the state file)', async ()
   let t = Date.parse('2026-12-14T15:00:00Z'), asked = 0;
   const make = (status) => createFlights({ fetch: async () => { asked++; return status === 429 ? reply('', 429, { 'Retry-After': '600' }) : reply({ ac: [plane()] }); }, now: () => t, log: () => {}, upstream: 'http://upstream.test/x', state });
   const a = make(200);
+  // the file is written in the background: wait until it says what the next server should read (a fixed 50 ms lost the race on CI)
+  const saved = async (ok) => { for (let i = 0; i < 150; i++) { try { if (ok(JSON.parse(fs.readFileSync(state, 'utf8')))) return; } catch { /* not yet */ } await new Promise((r) => setTimeout(r, 20)); } };
   for (let i = 0; i < 3; i++) { await a.answer(); t += 20000; }
-  await new Promise((r) => setTimeout(r, 50));
+  await saved((s) => s.polls === 3);
   const b = make(429);
   await b.answer(); t += 20000;
   assert.equal(b.polls, 4, 'counted on from 3');
-  await new Promise((r) => setTimeout(r, 50));
+  await saved((s) => s.polls === 4 && s.until > 0);
   const c = make(200);
   assert.equal(open(await c.answer()).src, 'sim', 'still waiting out the 429 after the restart');
   assert.equal(asked, 4);

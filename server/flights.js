@@ -18,10 +18,11 @@ export const ARP = proj(33.6367, -84.4281);
 export const CAP = 400, FRESH = 20000, MAX_BYTES = 1 << 20;
 const FIELD_FT = 1026, GEOID_M = 283;   // ground at the field: 1,026 ft barometric, 283 m above the ellipsoid (alt_geom)
 
-// Model class by ICAO type: 0 narrow (A320 / 737), 1 long narrow (A321 / 757), 2 wide, 3 regional. B712 rides as class 0.
+// Model class by ICAO type: 0 narrow (A320 / 737), 1 long narrow (A321 / 757, and the 42 m 737-900 / MAX 9), 2 wide, 3 regional.
+// B712 rides as class 0.
 const TYPES = [
-  [0, 'A318 A319 A320 A19N A20N B736 B737 B738 B739 B37M B38M B39M B3XM B712 BCS1 BCS3 MD88 MD90'],
-  [1, 'A321 A21N B752 B753'],
+  [0, 'A318 A319 A320 A19N A20N B736 B737 B738 B37M B38M B712 BCS1 BCS3 MD88 MD90'],
+  [1, 'A321 A21N B752 B753 B739 B39M B3XM'],
   [2, 'B762 B763 B764 A332 A333 A338 A339 B772 B773 B77L B77W B778 B779 B788 B789 B78X A359 A35K A306 MD11 B744 B748 A388'],
   [3, 'CRJ2 CRJ7 CRJ9 CRJX E135 E145 E45X E170 E75L E75S E190 E195 E290 E295 DH8D AT72 AT76'],
 ];

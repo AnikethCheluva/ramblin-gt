@@ -45,7 +45,7 @@ const ROOMS = [['tech_tower', 'Tech Tower'], ['culc', 'Clough Commons'], ['stude
 const PIN = { collect: '#56B4E9', game: '#CC79A7', station: '#009E73', streetcar: '#A6DCFF' };
 const PIN_KIND = { collect: 'Collectible', game: 'Minigame', station: 'MARTA station', streetcar: 'Streetcar' };
 const BASE_BUTTONS = [{ action: 'jump', label: 'JUMP' }, { action: 'interact', label: 'USE' }, { action: 'scan', label: 'SCAN' }, { action: 'menu', label: 'II', name: 'Pause' }, { action: 'exit', label: 'EXIT' }];
-const THUMB = ['forward', 'back', 'jump', 'down', 'fire', 'sprint', 'ability', 'horn', 'reset'];   // the first one shown is the big button under the thumb, the others go round it
+const THUMB = ['forward', 'back', 'jump', 'down', 'fire', 'sprint', 'power', 'ability', 'horn', 'reset'];   // the first one shown is the big button under the thumb, the others go round it
 
 // Hotbar icons: 32x32 side views, flat fills. Team vehicles take their livery (body, accent) from VEH below.
 const SV = (body) => `<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
@@ -1081,6 +1081,7 @@ export async function init(ctx) {
       const t = toastsBox.getBoundingClientRect();
       if (t.height && r.height && t.left < r.right && t.right > r.left && t.top < r.bottom + 6 && t.bottom > r.top) toastsBox.style.cssText = `top: ${(r.bottom + 6) / uiK}px; bottom: auto`;
     };
+    if (!touch() && /^plane:/.test(ctx.avatar.mode)) toastsBox.style.cssText = 'top: 16%; bottom: auto';   // off the aircraft
     if (touch()) under(panelsBox.getBoundingClientRect());
     if (performance.now() < (bn.until || 0)) under(bn.box);
   }
@@ -1636,6 +1637,8 @@ export async function init(ctx) {
   }
 
   // ---------------------------------------------------------------- HUD: readout, place banners
+  const hintEl = $('.rb-hint');
+  hintEl.style.transition = 'opacity .6s';
   const ro = { em: $('.rb-ro-place em'), name: $('.rb-ro-place span'), sub: $('.rb-ro-sub'), clock: $('.rb-ro-clock'), mode: $('.rb-ro-mode'), coords: $('.rb-ro-coords'), tele: $('.rb-ro-tele') };
   const pw = { a: $('.rb-pw-a'), b: $('.rb-pw-b') };
   function clockStr() { const h = ((ctx.clock.hour % 24) + 24) % 24, hh = Math.floor(h); return `${pad2(hh)}:${pad2(Math.floor((h - hh) * 60))}`; }
@@ -1676,6 +1679,8 @@ export async function init(ctx) {
     setText(ro.clock, clockStr());
     setText(ro.mode, String((m && m.label) || A.mode || 'walk').toUpperCase());
     setText(ro.coords, coordStr(P.x, P.z));
+    const fly = A.mode.startsWith('plane:');
+    hintEl.style.opacity = fly ? '0' : '';
     const deg = Math.round((((hdg * 180) / Math.PI) % 360 + 360) % 360) % 360;
     setText(cmp.hdg, `${String(deg).padStart(3, '0')}°`);
     const on = ctx.activity, may = on?.allow;
@@ -1683,8 +1688,8 @@ export async function init(ctx) {
     root.classList.toggle('rb-noexit', !!on && !may?.includes('walk'));
     if (touch()) {   // riding: the speed, and the height where it matters
       const up = A.mode === 'buzz' || /^(rocket|plane):/.test(A.mode), h = up ? Math.max(0, A.pos.y - ctx.heightAt(A.pos.x, A.pos.z)) : 0, R = A.mode.startsWith('rocket:') && ctx.rockets?.state(A.mode.slice(7)), fuel = R && (100 * R.fuel) / R.st.burn;
-      const Q = A.mode.startsWith('plane:') && ctx.planes?.state(), pw = Q && !Q.chute ? Math.round(100 * Q.thr) : -1;   // a plane: its power bar, flaps and stall warning (its own panel is desktop only)
-      ctx.ui.panel('speed', up || /^(rocket-bike|wreck|trike|veh:(?!skyview))/.test(A.mode) ? `<b>${Math.round(A.vel.length() * 2.237)}</b> mph${up ? ` · ${h < 2000 ? `${Math.round(h)} m` : `${(h / 1000).toFixed(1)} km`}` : ''}${R ? `<div class="rb-fuel" role="img" aria-label="Fuel ${Math.round(fuel)}%"><i style="width:${fuel.toFixed(1)}%${fuel < 25 ? ';background:#E0573A' : ''}"></i></div>` : ''}${pw >= 0 ? `<div class="rb-fuel" role="img" aria-label="Power ${pw}%"><i style="width:${pw}%"></i></div>Power ${pw}% · flaps ${Q.flapsName}${Q.warn ? ' · <span style="color:#E0573A;font-weight:700">STALL</span>' : ''}` : ''}` : null, 'rb-spd');
+      const Q = fly && ctx.planes?.state(), pw = Q && !Q.chute ? Math.round(100 * Q.thr) : -1;   // a plane: kt and ft, its power bar, flaps and cue (its own panel is desktop only)
+      ctx.ui.panel('speed', up || /^(rocket-bike|wreck|trike|veh:(?!skyview))/.test(A.mode) ? `${pw >= 0 ? `<b>${Math.round(A.vel.length() / 0.514444)}</b> kt · ${Math.round(Q.agl * 3.281)} ft` : `<b>${Math.round(A.vel.length() * 2.237)}</b> mph${up ? ` · ${h < 2000 ? `${Math.round(h)} m` : `${(h / 1000).toFixed(1)} km`}` : ''}`}${R ? `<div class="rb-fuel" role="img" aria-label="Fuel ${Math.round(fuel)}%"><i style="width:${fuel.toFixed(1)}%${fuel < 25 ? ';background:#E0573A' : ''}"></i></div>` : ''}${pw >= 0 ? `<div class="rb-fuel" role="img" aria-label="Power ${pw}%"><i style="width:${pw}%"></i></div>Power ${pw}% · flaps ${Q.flapsName}${Q.cue ? ` · <span style="color:${/STALL/.test(Q.cue) ? '#E0573A' : '#EAAA00'};font-weight:700">${Q.cue}</span>` : ''}` : ''}` : null, 'rb-spd');
     }
     setText(ro.tele,`ELEV ${Math.round(ELEV0 + (ctx.inside ? ctx.heightAt(P.x, P.z) : A.pos.y))} m · ${A.vel.length().toFixed(1)} m/s · ${CARD[Math.round(deg / 45) % 8]}`);
   }
