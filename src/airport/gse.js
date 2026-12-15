@@ -82,12 +82,21 @@ export function createGse(ctx, air, sim) {
     const tip = -L * 0.1; P('cone', tip, S / 2 + 0.6, 0); P('cone', tip, -S / 2 - 0.6, 0);
   }
 
-  // The service lanes: behind each row of stands, 8 m past the tail of the longest plane it takes; rows split at gaps of 120 m.
-  const lanes = [];
+  // The service lanes: behind each row of stands, 8 m past the tail of the longest plane it takes; rows split at gaps of 120 m
+  // and where a lane would come within 6.5 m of a parked plane's fuselage line (another row's stand), its points there dropped.
+  const lanes = [], body = (s) => Math.max(...[0, 1, 2, 3].filter((c) => sim.fits(s, c)).map((c) => LEN[c]), 36);
   {
+    const lines = sim.stands.map((s) => [s.x, s.z, s.x - Math.sin(s.yaw) * body(s), s.z + Math.cos(s.yaw) * body(s)]);
+    let some = lines;   // (those near the row at hand)
+    const near = (x, z) => some.some(([ax, az, bx, bz]) => {
+      if (Math.abs(x - ax) > 80 || Math.abs(z - az) > 80) return false;
+      const dx = bx - ax, dz = bz - az, f = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+      return Math.hypot(ax + dx * f - x, az + dz * f - z) < 6.5;
+    });
+    const cuts = (a, b) => { for (let k = 1, n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 2); k < n; k++) if (near(a.x + ((b.x - a.x) * k) / n, a.z + ((b.z - a.z) * k) / n)) return true; return false; };
     const rows = new Map();
     for (const s of sim.stands) {
-      const Lmax = Math.max(...[0, 1, 2, 3].filter((c) => sim.fits(s, c)).map((c) => LEN[c]), 36);
+      const Lmax = body(s);
       const fx = Math.sin(s.yaw), fz = -Math.cos(s.yaw), x = s.x - fx * (Lmax + 8), z = s.z - fz * (Lmax + 8);
       const key = Math.round(s.yaw / 0.17) % 37 + ':' + Math.round((x * fx + z * fz) / 40);
       if (!rows.has(key)) rows.set(key, []);
@@ -95,9 +104,15 @@ export function createGse(ctx, air, sim) {
     }
     for (const row of rows.values()) {
       row.sort((a, b) => a.side - b.side);
-      let run = [row[0]];
-      const close = () => { if (run.length >= 4) lanes.push(run); };
-      for (let i = 1; i < row.length; i++) { if (row[i].side - row[i - 1].side > 120) { close(); run = []; } run.push(row[i]); }
+      const xs = row.map((p) => p.x), zs = row.map((p) => p.z);
+      some = lines.filter(([ax, az]) => ax > Math.min(...xs) - 80 && ax < Math.max(...xs) + 80 && az > Math.min(...zs) - 80 && az < Math.max(...zs) + 80);
+      let run = [];
+      const close = () => { if (run.length >= 4) lanes.push(run); run = []; };
+      for (const p of row) {
+        if (near(p.x, p.z)) { close(); continue; }
+        if (run.length && (p.side - run.at(-1).side > 120 || cuts(run.at(-1), p))) close();
+        run.push(p);
+      }
       close();
     }
     const measure = (L) => { L.d = [0]; for (let i = 1; i < L.length; i++) L.d.push(L.d[i - 1] + Math.hypot(L[i].x - L[i - 1].x, L[i].z - L[i - 1].z)); L.len = L.d.at(-1); return L; };

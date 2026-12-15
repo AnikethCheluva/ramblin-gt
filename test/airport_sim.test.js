@@ -8,7 +8,7 @@ import zlib from 'node:zlib';
 import * as THREE from 'three';
 import { build, schemeOf } from '../src/airport/airliners.js';
 import { createGse } from '../src/airport/gse.js';
-import { MIX, atlHour, createSim, dayOf } from '../src/airport/sim.js';
+import { LEN, MIX, atlHour, createSim, dayOf } from '../src/airport/sim.js';
 
 const P = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('../assets/airport/paths.json.gz', import.meta.url))));
 const sim = createSim(P);
@@ -155,4 +155,21 @@ test('ground crews: lane vans and trains turn round the lane ends (no turns on t
     tr.forEach((p, i) => { let q = p; for (const c of carts.slice(3 * i, 3 * i + 3)) { const d = Math.hypot(c.x - q.x, c.z - q.z); assert.ok(d > 2.4 && d < 3.7, `train ${i}: ${d.toFixed(1)} m`); q = c; } });
     was = v;
   }
+});
+test('ground crews: the service lanes keep 4 m clear of every parked plane\'s fuselage line', () => {
+  const { g } = gseOf(), body = (s) => LEN[[2, 1, 0, 3].find((c) => sim.fits(s, c))];
+  let m = 0;
+  for (const L of g.lanes) {
+    m += L.len;
+    for (let i = 1; i < L.length; i++) {
+      for (let k = 0, n = Math.ceil(Math.hypot(L[i].x - L[i - 1].x, L[i].z - L[i - 1].z) / 2); k <= n; k++) {
+        const x = L[i - 1].x + ((L[i].x - L[i - 1].x) * k) / n, z = L[i - 1].z + ((L[i].z - L[i - 1].z) * k) / n;
+        for (const s of sim.stands) {
+          const dx = -Math.sin(s.yaw) * body(s), dz = Math.cos(s.yaw) * body(s), f = Math.max(0, Math.min(1, ((x - s.x) * dx + (z - s.z) * dz) / (dx * dx + dz * dz)));
+          assert.ok(Math.hypot(s.x + dx * f - x, s.z + dz * f - z) >= 4, `lane at ${x.toFixed(0)},${z.toFixed(0)} through stand ${s.k}`);
+        }
+      }
+    }
+  }
+  assert.ok(m > 4000, `${g.lanes.length} lanes, ${m.toFixed(0)} m`);
 });
