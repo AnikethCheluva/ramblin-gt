@@ -1,8 +1,9 @@
 // Ground crews' vehicles at the airport, started by traffic.js: at every parked airliner a tug, a belt loader at the forward
 // hold, a baggage tractor with three carts, a fuel truck under the right wing, a ground power unit by the nose and four cones;
 // none in the 10 min before its push (only the push tug, waiting at the nose) or the 5 min after it parks. A tug 5 m ahead of
-// the nose of each push back. Vans and baggage trains drive the service lanes behind the stands, as a pure function of the
-// time (every page sees the same). One InstancedMesh per kind (7 calls), boxes in plain white, grey, yellow and dark red.
+// the nose of each push back. Vans and baggage trains drive round the service lanes behind the stands (U-turns at the ends),
+// as a pure function of the time (every page sees the same). One InstancedMesh per kind (7 calls), boxes in plain white, grey,
+// yellow and dark red.
 // update(shown, now): shown = traffic.js's poses, each { pose: sim.poses fields, y, cls }. The kits are made again only when
 // the set of worked stands changes; the movers are written each frame.
 import * as THREE from 'three';
@@ -24,7 +25,7 @@ const KINDS = {
 };
 const CAP = { tug: 280, belt: 240, cart: 820, fuel: 280, gpu: 280, tractor: 280, cone: 960 };
 const WORK = { after: 300, before: 600, hook: 600 };   // s: bare after it parks and before its push; the push tug waits at the nose
-const LANES = 30, LANE_V = [5.5, 8.5];               // movers on the service lanes; their speeds, m/s
+const LANES = 30, LANE_V = [5.5, 8.5], KEEP = 2.5;   // movers on the service lanes; their speeds, m/s; m right of the lane
 
 function boxes(list, lin) {
   const P = [], N = [], C = [];
@@ -99,20 +100,50 @@ export function createGse(ctx, air, sim) {
       for (let i = 1; i < row.length; i++) { if (row[i].side - row[i - 1].side > 120) { close(); run = []; } run.push(row[i]); }
       close();
     }
-    for (const L of lanes) { L.d = [0]; for (let i = 1; i < L.length; i++) L.d.push(L.d[i - 1] + Math.hypot(L[i].x - L[i - 1].x, L[i].z - L[i - 1].z)); L.len = L.d.at(-1); }
+    const measure = (L) => { L.d = [0]; for (let i = 1; i < L.length; i++) L.d.push(L.d[i - 1] + Math.hypot(L[i].x - L[i - 1].x, L[i].z - L[i - 1].z)); L.len = L.d.at(-1); return L; };
+    // each lane's two ways, KEEP m right of it out and back (mitred at its bends, so a mover never jumps there)
+    const hd = (a, b) => Math.atan2(b.x - a.x, -(b.z - a.z));
+    const way = (L) => measure(L.map((p, i) => {
+      const n = L.length, h1 = hd(L[Math.max(0, i - 1)], L[Math.max(1, i)]), h2 = hd(L[Math.min(i, n - 2)], L[Math.min(i + 1, n - 1)]);
+      const t = Math.atan2(Math.sin(h2 - h1), Math.cos(h2 - h1)) / 2, h = h1 + t, k = KEEP / Math.max(0.5, Math.cos(t));
+      return { x: p.x + Math.cos(h) * k, z: p.z + Math.sin(h) * k };
+    }));
+    for (const L of lanes) { measure(L); L.out = way(L); L.back = way([...L].reverse()); }
   }
-  // The movers: [lane, speed, phase (m), train]
+  // The movers: [lane, speed, phase (m round the loop: out on one side, round the end, back on the other)], train]
+  const loop = (L) => L.out.len + L.back.len + 2 * Math.PI * KEEP;
   const movers = [], total = lanes.reduce((a, L) => a + L.len, 0);
   let seed = 1234567;
   const rnd = () => ((seed = Math.imul(seed ^ (seed >>> 15), 2246822519) + 0x9e3779b9 | 0) >>> 0) / 4294967296;
-  for (const L of lanes) for (let k = Math.max(1, Math.round((LANES * L.len) / total)); k > 0; k--) movers.push([L, LANE_V[0] + (LANE_V[1] - LANE_V[0]) * rnd(), rnd() * 2 * L.len, rnd() < 0.35]);
-  // where a mover is u m along its lane: x, z, compass heading
+  for (const L of lanes) for (let k = Math.max(1, Math.round((LANES * L.len) / total)); k > 0; k--) movers.push([L, LANE_V[0] + (LANE_V[1] - LANE_V[0]) * rnd(), rnd() * loop(L), rnd() < 0.35]);
+  // where a mover is u m along a polyline: x, z, compass heading (turned over the 3 m each side of a bend, not at once)
+  const hOf = (L, i) => Math.atan2(L[i].x - L[i - 1].x, -(L[i].z - L[i - 1].z));
   const along = (L, u, o) => {
     let i = 1;
     while (i < L.length - 1 && L.d[i] < u) i++;
-    const a = L[i - 1], b = L[i], f = (u - L.d[i - 1]) / (L.d[i] - L.d[i - 1] || 1);
-    o.x = a.x + (b.x - a.x) * f; o.z = a.z + (b.z - a.z) * f; o.h = Math.atan2(b.x - a.x, -(b.z - a.z));
+    const a = L[i - 1], b = L[i], l = L.d[i] - L.d[i - 1], f = (u - L.d[i - 1]) / (l || 1), B = Math.min(3, l / 2), h = hOf(L, i);
+    o.x = a.x + (b.x - a.x) * f; o.z = a.z + (b.z - a.z) * f; o.h = h;
+    const e = u - L.d[i - 1], g = L.d[i] - u, bend = (j, k) => Math.atan2(Math.sin(hOf(L, j) - h), Math.cos(hOf(L, j) - h)) * k;
+    if (e < B && i > 1) o.h += bend(i - 1, 0.5 - (0.5 * e) / B);
+    else if (g < B && i < L.length - 1) o.h += bend(i + 1, 0.5 - (0.5 * g) / B);
     return o;
+  };
+  // where a mover is s m round its lane's loop: out on the right of the lane, a U-turn to the left round its end (KEEP m from it
+  // each side), back on the other side, and round its start again -> o { x, z, h }
+  const round = (L, s, o) => {
+    s = ((s % loop(L)) + loop(L)) % loop(L);
+    for (const [w, c] of [[L.out, L.len], [L.back, 0]]) {
+      if (s < w.len) return along(w, s, o);
+      s -= w.len;
+      if (s < Math.PI * KEEP) {
+        along(L, c, o);
+        const a = s / KEEP, h = c ? o.h : o.h + Math.PI;
+        o.x += KEEP * (Math.cos(h) * Math.cos(a) + Math.sin(h) * Math.sin(a)); o.z += KEEP * (Math.sin(h) * Math.cos(a) - Math.cos(h) * Math.sin(a)); o.h = h - a;
+        return o;
+      }
+      s -= Math.PI * KEEP;
+    }
+    return along(L.out, 0, o);
   };
   const q = { x: 0, z: 0, h: 0 };
 
@@ -141,14 +172,12 @@ export function createGse(ctx, air, sim) {
         const half = LEN[s.cls] / 2 + 5;
         put('tug', o.x + Math.sin(o.yaw) * half, o.z - Math.cos(o.yaw) * half, o.yaw + Math.PI, s.y);
       }
-      // the service lanes, back and forth, keeping right
+      // the service lanes, round and round, keeping right; a train's carts follow the tractor's way 3.6 m apart
       const t = now / 1000;
       for (const [L, v, ph, train] of movers) {
-        const s = (t * v + ph) % (2 * L.len), back = s > L.len, u = back ? 2 * L.len - s : s;
-        along(L, u, q);
-        const h = q.h + (back ? Math.PI : 0), rx = Math.cos(h) * 2.5, rz = Math.sin(h) * 2.5;
-        put(train ? 'tractor' : 'fuel', q.x + rx, q.z + rz, h);
-        if (train) for (let k = 1; k <= 3; k++) { const w = Math.min(L.len, Math.max(0, u + (back ? 1 : -1) * 3.6 * k)); along(L, w, q); put('cart', q.x + rx, q.z + rz, h); }
+        const s = t * v + ph;
+        round(L, s, q); put(train ? 'tractor' : 'fuel', q.x, q.z, q.h);
+        if (train) for (let k = 1; k <= 3; k++) { round(L, s - 3.6 * k, q); put('cart', q.x, q.z, q.h); }
       }
       for (const k in mesh) {
         const m = mesh[k], n = count[k];

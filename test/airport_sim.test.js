@@ -7,6 +7,7 @@ import test from 'node:test';
 import zlib from 'node:zlib';
 import * as THREE from 'three';
 import { build, schemeOf } from '../src/airport/airliners.js';
+import { createGse } from '../src/airport/gse.js';
 import { MIX, atlHour, createSim, dayOf } from '../src/airport/sim.js';
 
 const P = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('../assets/airport/paths.json.gz', import.meta.url))));
@@ -134,5 +135,24 @@ test('on the ground, away from its stand, every movement stays within 30 m of th
         assert.ok(off(k[1], k[3]) < 30, `${e.id} at ${k[1].toFixed(0)},${k[3].toFixed(0)}: ${off(k[1], k[3]).toFixed(0)} m off`);
       }
     }
+  }
+});
+
+// The ground crews in node: the vans and baggage trains of the service lanes, every 0.1 s for 2 minutes.
+const gseOf = () => {
+  const meshes = {}, look = { litMaterial: () => new THREE.MeshBasicMaterial(), lin: (h) => new THREE.Color(h) };
+  const g = createGse({ look }, { add: (m) => (meshes[m.name.slice(4)] = m), heightAt: () => 0 }, sim);
+  const read = (k) => Array.from({ length: meshes[k].count }, (_, i) => { const a = meshes[k].instanceMatrix.array, o = 16 * i; return { x: a[o + 12], z: a[o + 14], yaw: Math.atan2(a[o], -a[o + 2]) }; });
+  return { g, read };
+};
+test('ground crews: lane vans and trains turn round the lane ends (no turns on the spot), and the carts keep 3.6 m apart', () => {
+  const { g, read } = gseOf();
+  let was = null;
+  for (let now = 1.8e12; now < 1.8e12 + 120000; now += 100) {
+    g.update([], now);
+    const v = [...read('tractor'), ...read('fuel')], carts = read('cart'), tr = read('tractor');
+    if (was) v.forEach((p, i) => assert.ok(deg(p.yaw - was[i].yaw) < 25, `mover ${i} turned ${deg(p.yaw - was[i].yaw).toFixed(0)} degrees in 0.1 s`));
+    tr.forEach((p, i) => { let q = p; for (const c of carts.slice(3 * i, 3 * i + 3)) { const d = Math.hypot(c.x - q.x, c.z - q.z); assert.ok(d > 2.4 && d < 3.7, `train ${i}: ${d.toFixed(1)} m`); q = c; } });
+    was = v;
   }
 });
