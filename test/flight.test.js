@@ -126,6 +126,14 @@ test('the Baron: its gear comes up climbing away and down coming down below 150 
   assert.equal(gearAuto(0, 5, 0), 1);
   // low level flight and a climb fading to level (vy -1..1) leave it as it is, up or down
   for (const want of [0, 1]) for (const vy of [-1, 0, 0.5, 1]) for (const agl of [20, 80, 140]) assert.equal(gearAuto(want, agl, vy), want, `${want} ${agl} m ${vy} m/s`);
+  // levelling off in the circuit after coming down to it (a bump of up to 1.5 m/s, the power still back) leaves it down; a
+  // go-around and the hands-off climb after the take-off (2 m/s), both at full power, bring it up
+  for (const [vy, thr] of [[1.2, 0.8], [1.5, 1], [2, 0.6], [3, 0.5]]) assert.equal(gearAuto(1, 100, vy, 0, thr), 1, `${vy} m/s at ${thr}`);
+  assert.equal(gearAuto(1, 100, 3, 0, 1), 0);
+  // approach flaps out, power on, holding height in the base turn: the climb rate wanders to 1.7 m/s, the gear stays down
+  for (const vy of [1.6, 1.7, 2, 2.9]) assert.equal(gearAuto(1, 110, vy, 0.5, 0.8), 1, `approach flaps, ${vy} m/s`);
+  assert.equal(gearAuto(1, 110, 4, 0.5, 1), 0);   // a go-around with approach flaps still raises it
+  assert.equal(gearAuto(1, 61, 2, 0, 1), 0);
   const P = fit('G58'), s = state({ y: 300, vz: -60, ground: false }), inp = { pitch: 0, roll: 0, thr: 0.7, flaps: 0, brake: 0, gear: 0 };
   for (let t = 0; t < 3; t += dt) step(s, P, inp, dt, -1e4);
   assert.ok(Math.abs(s.gear - 0.5) < 0.02, `half way after 3 s: ${s.gear}`);

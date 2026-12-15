@@ -147,3 +147,22 @@ test('a thumb resting 6 px off centre (0.12) does nothing; the curve is squared'
   assist({ pitch: 0, roll: 0.56 }, s, P, DT, mem);
   assert.ok(Math.abs(mem.r - 0.25) < 1e-9 && mem.p === 0);
 });
+test('a thumb at the stick\'s rim diagonally gets what two keys get (0.71 each), and a pull while banked holds the height as keys do', () => {
+  const mem = { touch: true }, keys = {}, s = level();
+  assist({ pitch: Math.SQRT1_2, roll: Math.SQRT1_2 }, s, P, DT, mem);
+  for (let t = 0; t < 1; t += DT) assist({ pitch: Math.SQRT1_2, roll: Math.SQRT1_2 }, s, P, DT, keys);
+  assert.ok(Math.abs(mem.p - Math.SQRT1_2) < 1e-9 && Math.abs(mem.r - Math.SQRT1_2) < 1e-9 && Math.abs(keys.p - mem.p) < 1e-9, `thumb ${mem.p}, keys ${keys.p}`);
+  assist({ pitch: 0.995, roll: 0.1 }, s, P, DT, mem);   // pulling straight back, drifting a little sideways: no bank asked
+  assert.ok(mem.r === 0 && mem.p > 0.98);
+  // every type, from level at 1.4 Vs: bank and pull at the rim for 12 s, on a thumb and on keys
+  for (const type of Object.keys(TYPES)) {
+    const Q = fit(type), v = 1.4 * Q.T.vs[0] * KT, sg = sigma(150), q = 0.5 * 1.225 * sg * v * v * Q.S, t0 = thrust(Q, v, sg, 0);
+    const thr = (q * (drag(Q, Q.W / q, 0) + Q.dCDg * 0) - t0) / (thrust(Q, v, sg, 1) - t0), end = [];
+    for (const touch of [true, false]) {
+      const p = state({ y: 150, vz: -v, ground: false, pitch: 0.03, thr, gear: 0 }), m = { touch };
+      for (let t = 0; t < 12; t += DT) { m.agl = p.y; step(p, Q, assist({ pitch: Math.SQRT1_2, roll: Math.SQRT1_2, thr, flaps: 0, brake: 0, gear: 0 }, p, Q, DT, m), DT, 0); }
+      end.push(p);
+    }
+    assert.ok(Math.abs(end[0].y - end[1].y) < 2 && Math.abs(end[0].roll - end[1].roll) < 2 / DEG, `${type}: thumb ${end[0].y.toFixed(1)} m ${(end[0].roll * DEG).toFixed(1)} deg, keys ${end[1].y.toFixed(1)} m ${(end[1].roll * DEG).toFixed(1)} deg`);
+  }
+});

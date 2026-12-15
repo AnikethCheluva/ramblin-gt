@@ -33,13 +33,16 @@ export const TYPES = {
 };
 
 // The retractable gear, by itself (the player's own and what others see of theirs): up once climbing away (60 m up, climbing
-// 1 m/s or more), down when coming down (1.5 m/s or more) below 150 m, with full flaps or under 10 m; else it stays as it is,
-// so low level flight or a climb fading to level moves nothing. It goes up at 60 m or more and takes 6 s each way, so to
-// touch down before it is back down a player must come down 10 m/s on average (2,000 ft/min): a hard landing anyway.
-// want: the gear asked for now (1 down).
-export function gearAuto(want, agl, vy, flaps = 0) {
+// 1.5 m/s or more with 70% power or more: the hands-off climb after the take-off is 2 m/s at full power), down when coming
+// down (1.5 m/s or more) below 150 m, with full flaps or under 10 m; else it stays as it is, so low level flight, a climb
+// fading to level and the little climb of levelling off in the circuit (up to about 1 m/s, the power still back) move nothing.
+// It goes up at 60 m or more and takes 6 s each way, so to touch down before it is back down a player must come down 10 m/s on
+// average (2,000 ft/min): a hard landing anyway. want: the gear asked for now (1 down); thr: the throttle (others' aircraft:
+// not known, 1). With flaps out (approach) it takes a clear climb-away (3 m/s or more) to raise it, so holding height in the base turn
+// with power on and approach flaps, where the climb rate wanders up to about 2 m/s, moves nothing.
+export function gearAuto(want, agl, vy, flaps = 0, thr = 1) {
   if (agl < 10 || flaps > 0.9 || (agl < 150 && vy < -1.5)) return 1;
-  return agl > 60 && vy > 1 ? 0 : want;
+  return agl > 60 && vy > (flaps > 0.05 ? 3 : 1.5) && thr >= 0.7 ? 0 : want;
 }
 
 export function sigma(y) {   // ISA density ratio at game height y

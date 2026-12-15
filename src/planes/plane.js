@@ -247,7 +247,7 @@ function init(ctx) {
     if (input.pressed('ability')) { if (FL) { D.flapSet = (D.flapSet + 1) % FL.length; ctx.ui.toast(`Flaps ${FL[D.flapSet]}`, 900); } else ctx.ui.toast(`The ${D.p.name} has no flaps`, 1200); }
     inp.flaps = FL ? D.flapSet / (FL.length - 1) : 0;
     if (P.dCDg) {   // the gear by itself
-      const w = gearAuto(D.gearWant, s.y - D.gy, s.vy, inp.flaps);
+      const w = gearAuto(D.gearWant, s.y - D.gy, s.vy, inp.flaps, inp.thr);
       if (w !== D.gearWant) ctx.ui.toast(w ? 'Gear down' : 'Gear up', 900);
       inp.gear = D.gearWant = w;
     }
