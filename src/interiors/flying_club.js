@@ -48,7 +48,7 @@ export function build(ctx, kit) {
   kit.table(24, -8, { w: 2.4, d: 1.0, yaw: Math.PI / 2 });
   for (const dz of [-0.7, 0.7]) { kit.chair(23.3, -8 + dz, { yaw: Math.PI / 2 }); kit.chair(24.7, -8 + dz, { yaw: -Math.PI / 2 }); }
   const board = [['Yellow Jacket Flying Club', 0.55], ['Founded in July 1945 as the Georgia Tech Flying Club', 0.34], ['Flew from Candler Field, today Hartsfield-Jackson, 1945-48', 0.34],
-    ['Today based at DeKalb-Peachtree Airport (PDK)', 0.34], ['Skyhawk N885GT  ·  Cub N365GT  ·  SR22 N922GT  ·  Baron N558GT', 0.34]];
+    ['Today based at DeKalb-Peachtree Airport (PDK)', 0.34], ["The club's own Skyhawk: N885GT", 0.34]];   // (the Cub, the SR22 and the Baron are the game's, not the real club's)
   kit.box(W - 0.06, 1.25, -8, 0.06, 2.75, 6.2, C.navy, { ao: [1, 1] });
   let y = 3.65;
   for (const [text, h] of board) { kit.sign(text, W - 0.1, y, -8, { yaw: -Math.PI / 2, w: 5.6, h, bg: C.navy }); y -= h + 0.13; }
