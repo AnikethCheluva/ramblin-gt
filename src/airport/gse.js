@@ -2,7 +2,7 @@
 // hold, a baggage tractor with three carts, a fuel truck under the right wing, a ground power unit by the nose and four cones;
 // none in the 10 min before its push (only the push tug, waiting at the nose) or the 5 min after it parks. A tug 5 m ahead of
 // the nose of each push back. Vans and baggage trains drive the service lanes behind the stands, as a pure function of the
-// time (every page sees the same). One InstancedMesh per kind (6 calls), boxes in plain white, grey, yellow and dark red.
+// time (every page sees the same). One InstancedMesh per kind (7 calls), boxes in plain white, grey, yellow and dark red.
 // update(shown, now): shown = traffic.js's poses, each { pose: sim.poses fields, y, cls }. The kits are made again only when
 // the set of worked stands changes; the movers are written each frame.
 import * as THREE from 'three';
@@ -17,9 +17,12 @@ const KINDS = {
   cart: [[0, 0.55, 0, 3.0, 0.4, 1.6, GREY], [0, 1.35, 0, 2.8, 1.2, 1.5, WHITE]],
   fuel: [[2.4, 1.3, 0, 2.0, 2.2, 2.4, WHITE], [-1.1, 1.25, 0, 4.6, 1.9, 2.4, WHITE], [-1.1, 0.4, 0, 6.8, 0.5, 2.2, GREY]],
   gpu: [[0, 0.8, 0, 2.6, 1.3, 1.5, GREY], [0.8, 1.6, 0, 0.9, 0.4, 1.3, DARK]],
+  // the baggage tractor: a low body, an open seat behind the bonnet and a roof on four thin posts
+  tractor: [[0, 0.55, 0, 2.9, 0.6, 1.4, YELLOW], [0.7, 1.0, 0, 1.1, 0.3, 1.3, YELLOW], [-0.5, 1.15, 0, 0.6, 0.6, 0.9, DARK], [-0.4, 2.0, 0, 1.6, 0.08, 1.4, DARK],
+    [0.3, 1.45, 0.6, 0.07, 1.0, 0.07, DARK], [0.3, 1.45, -0.6, 0.07, 1.0, 0.07, DARK], [-1.1, 1.45, 0.6, 0.07, 1.0, 0.07, DARK], [-1.1, 1.45, -0.6, 0.07, 1.0, 0.07, DARK]],
   cone: [[0, 0.38, 0, 0.45, 0.75, 0.45, RED]],
 };
-const CAP = { tug: 280, belt: 240, cart: 820, fuel: 280, gpu: 520, cone: 960 };
+const CAP = { tug: 280, belt: 240, cart: 820, fuel: 280, gpu: 280, tractor: 280, cone: 960 };
 const WORK = { after: 300, before: 600, hook: 600 };   // s: bare after it parks and before its push; the push tug waits at the nose
 const LANES = 30, LANE_V = [5.5, 8.5];               // movers on the service lanes; their speeds, m/s
 
@@ -70,7 +73,7 @@ export function createGse(ctx, air, sim) {
     const P = (k, f, r, dy) => { const [px, pz] = at(f, r); put(k, px, pz, yaw + dy, y); };
     P('tug', L / 2 + 7, -5, Math.PI);
     P('belt', L * 0.24, R + 4.4, -Math.PI / 2 - 0.35);
-    P('gpu', L * 0.24 - 3, R + 11, 0);   // the baggage tractor, its carts behind
+    P('tractor', L * 0.24 - 3, R + 11, 0);   // its carts behind
     for (let k = 0; k < 3; k++) P('cart', L * 0.24 - 6.2 - 3.5 * k, R + 11, 0);
     P('fuel', -L * 0.03, R + 6 + S * 0.12, 0);
     P('gpu', L * 0.36, -(R + 2.6), Math.PI / 2);
@@ -144,7 +147,7 @@ export function createGse(ctx, air, sim) {
         const s = (t * v + ph) % (2 * L.len), back = s > L.len, u = back ? 2 * L.len - s : s;
         along(L, u, q);
         const h = q.h + (back ? Math.PI : 0), rx = Math.cos(h) * 2.5, rz = Math.sin(h) * 2.5;
-        put(train ? 'gpu' : 'fuel', q.x + rx, q.z + rz, h);
+        put(train ? 'tractor' : 'fuel', q.x + rx, q.z + rz, h);
         if (train) for (let k = 1; k <= 3; k++) { const w = Math.min(L.len, Math.max(0, u + (back ? 1 : -1) * 3.6 * k)); along(L, w, q); put('cart', q.x + rx, q.z + rz, h); }
       }
       for (const k in mesh) {
