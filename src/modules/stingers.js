@@ -428,6 +428,7 @@ export async function init(ctx) {
   routes.forEach((R, i) => write(i + 1, R.sign, '#FFFFFF', 46));
   const atlas = new THREE.CanvasTexture(cv);
   atlas.generateMipmaps = false; atlas.minFilter = THREE.LinearFilter;   // no bleeding between rows
+  atlas.onUpdate = () => { cv.width = cv.height = 1; };   // painted once: after its upload the canvas only holds memory
 
   // ---------------------------------------------------------------- geometry
   const lin = (h) => ctx.look.linV(h);

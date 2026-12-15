@@ -50,6 +50,7 @@ async function run(ctx, s) {
   const res = await fetch('./assets/airport/airport.bin.gz');
   if (!res.ok) throw new Error(`airport data: ${res.status}`);
   const D = JSON.parse(await new Response((await res.blob()).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+  s.gates = D.gates;   // [ref, x, z, jet bridge] for the concourse rooms (src/interiors/atl.js); buildAirport drops them from D
   alive(); await rest();
   const B = await buildAirport(ctx, D, due, rest);
   Object.assign(s, B);
@@ -96,7 +97,7 @@ export function arrive(ctx, campus = ctx.camera.layers.mask) {
   s.state = 'in';
   s.campus = campus;
   ctx.area = { key: 'airport', rect: RECT, heightAt: s.heightAt, mask: 1 << LAYER, campus, x0: RECT[0] - 20, z0: RECT[1] - 20, xMax: RECT[2] + 20, zMax: RECT[3] + 20,
-    home: { x: -4547, z: 14811, yaw: 3 * Math.PI / 2 } };   // home: before the station door (visit()), where a vehicle with broken numbers goes
+    home: { x: -4547, z: 14811, yaw: 3 * Math.PI / 2 }, root: s.root, gates: s.gates };   // root: lifted to a concourse room's height while you look out of it (atl.js)   // home: before the station door (visit()), where a vehicle with broken numbers goes
   ctx.terrain.away = s.heightAt;
   if (!ctx.inside) ctx.camera.layers.mask = 1 << LAYER;
   for (const o of [...['sky', 'beams', 'rocket-bike'].map((n) => ctx.scene.getObjectByName(n)), ctx.layers.get('characters')]) o?.traverse((c) => c.layers.enable(LAYER));
@@ -112,7 +113,7 @@ export function arrive(ctx, campus = ctx.camera.layers.mask) {
   s.overlay0 = ctx.mapOverlay;
   ctx.mapOverlay = s.overlay;
   s.upd = { name: 'airport', fn: (dt) => {
-    if (ctx.inside) return;
+    if (ctx.inside && !s.root?.position.y) return;   // in a room the traffic waits, unless the ramp is lifted into a concourse's windows
     s.traffic?.update(dt);
     for (const n of MOVERS) ctx.layers.get(n)?.traverse(follow);   // (the aircraft's: a later chunk, there once one is picked)
     trike?.traverse(follow);

@@ -251,6 +251,29 @@ const M_FWD = 1, M_BACK = 2, M_NEAR = 4, M_NOL = 8, M_NOR = 16, M_BARE = 32, M_F
 const ASPHALT = '#55565A', CONCRETE = '#B9B4A8';
 // Where the centre line runs and how wide a lane is.
 const centre = (st) => { const e0 = -st.hw + (st.inL || 0), e1 = st.hw - (st.inR || 0), lw = (e1 - e0) / Math.max(st.lanes || 1, 1); return { e0, e1, lw, uc: st.lb ? e0 + lw * st.lb : (e0 + e1) / 2 }; };
+const FIT = [0.1, 0.37, 0.63, 0.9];   // where a street's piece is tried against the ground (ribbon fit)
+// The ribbon fit of one piece of a street, rows A and B, raising U and V (ground.js init: a function of its own, so
+// that it is compiled to plain numbers; init is too big for that). K: how much a turned piece counts at this row.
+function fitPiece(A, B, U, V, G, lift, cap, WEST, K) {
+  for (let q = 0; q + 1 < A.length; q++) {
+    const a0 = A[q], a1 = A[q + 1], b0 = B[q], b1 = B[q + 1];
+    // (written out, not with closures and arrays: the order of every sum is kept, so are the numbers to the last bit)
+    for (let fi = 0; fi < 4; fi++) for (let gi = 0; gi < 4; gi++) {
+      const f = FIT[fi], g = FIT[gi];
+      const at0 = (a0[0] * (1 - g) + a1[0] * g) * (1 - f) + (b0[0] * (1 - g) + b1[0] * g) * f;
+      const at1 = (a0[1] * (1 - g) + a1[1] * g) * (1 - f) + (b0[1] * (1 - g) + b1[1] * g) * f;
+      const at2 = (a0[2] * (1 - g) + a1[2] * g) * (1 - f) + (b0[2] * (1 - g) + b1[2] * g) * f;
+      const w0 = (1 - f) * (1 - g), w1 = (1 - f) * g, w2 = f * (1 - g), w3 = f * g;   // the corners' shares
+      const turn = WEST ? Math.abs(a0[1] + b1[1] - a1[1] - b0[1]) * Math.max(Math.min(f * (1 - g), g * (1 - f)), Math.min(f * g, (1 - f) * (1 - g))) * K : 0;   // a turned piece is two triangles, as much as this below what at() says (not at the edge: the campus' piece does not go up with it)
+      const e = G(at0, at2) + lift + turn - ((((at1 + w0 * U[q]) + w1 * U[q + 1]) + w2 * V[q]) + w3 * V[q + 1]);   // what is still missing here
+      if (e > 0 && e < 2) {   // each corner by its share
+        const d = (1 - 2 * f * (1 - f)) * (1 - 2 * g * (1 - g));
+        U[q] = Math.min(cap, U[q] + (e * w0) / d); U[q + 1] = Math.min(cap, U[q + 1] + (e * w1) / d);
+        V[q] = Math.min(cap, V[q] + (e * w2) / d); V[q + 1] = Math.min(cap, V[q + 1] + (e * w3) / d);
+      }
+    }
+  }
+}
 export function roadStyle(r, H, nearSignal) {
   const k = r.kind, rank = RANK[k], s = r.surface;
   if (rank !== undefined) {
@@ -317,7 +340,9 @@ async function raiseOver(batches, quads, lo, hi, [FX0, FZ0, FX1, FZ1], { due = (
   // tris: the triangles under the quads, [ax, ay, az, bx, by, bz, cx, cy, cz, det] end to end; lists: where each cell's start
   const CS = 3, tris = [], lists = [null], cellOf = (v) => Math.floor(v / CS);
   const MX = cellOf(FX0) - 9, MZ = cellOf(FZ0) - 9, MW = cellOf(FX1) - MX + 9, cells = new Uint32Array(MW * (cellOf(FZ1) - MZ + 9));   // a cell's place in lists, 0: none
+  let nq = 0;
   for (const Q of quads) {   // (no arrays, closures or iterators per quad or sample: these loops run millions of times)
+    if (!(++nq & 255) && due()) await rest();
     const P = Q[0].pos;
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let n = 1; n < Q.length; n++) { const i = Q[n], x = P[i * 3], z = P[i * 3 + 2]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
@@ -326,7 +351,7 @@ async function raiseOver(batches, quads, lo, hi, [FX0, FZ0, FX1, FZ1], { due = (
   for (const { pos: P, road, misc, idx } of batches) {
     const kerb = (i) => misc[i * 2] > 0 && Math.abs(road[i * 4]) > road[i * 4 + 2] + 0.01;   // (flush in a junction)
     for (let i = 0; i < idx.length; i += 3) {
-      if (i % 6144 === 0 && due()) await rest();
+      if (i % 1536 === 0 && due()) await rest();   // (every 512 triangles: one can go into many cells)
       const a = idx[i], b = idx[i + 1], c = idx[i + 2], layer = misc[a * 2 + 1];
       if (layer < lo || layer > hi || kerb(a) || kerb(b) || kerb(c)) continue;
       const ax = P[a * 3], az = P[a * 3 + 2], bx = P[b * 3], bz = P[b * 3 + 2], cx = P[c * 3], cz = P[c * 3 + 2], det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
@@ -2171,9 +2196,29 @@ export async function init(ctx) {
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.generateMipmaps = true;
     tex.anisotropy = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
-    ctx.renderer.initTexture(tex);
+    if (REG && Math.max(w, h) <= ctx.renderer.capabilities.maxTextureSize) await upInStrips(tex, c, w, h);   // (bigger: three.js scales it down)
+    else ctx.renderer.initTexture(tex);
     c.width = c.height = 1;  // uploaded; free the pixels
     return tex;
+  }
+  // A region's cover in one upload stalls a frame for 100 ms and more (an sRGB canvas this size is slow to copy): the same
+  // bytes go up in row strips, a frame apart. The canvas is drawn first off the main thread, the storage made on its own.
+  async function upInStrips(tex, c, w, h) {
+    const r = ctx.renderer, gl = r.getContext(), st = r.state, N = 8;
+    (await createImageBitmap(c, 0, 0, 1, 1)).close(); await rest();
+    tex.source.dataReady = false; r.initTexture(tex); tex.source.dataReady = true;   // storage, filters and levels as three.js makes them
+    const wt = r.properties.get(tex).__webglTexture;
+    const strip = (y0, rows, wide) => {   // the unpack state three.js uploads this texture with
+      st.bindTexture(gl.TEXTURE_2D, wt);
+      st.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); st.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      st.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); st.pixelStorei(gl.UNPACK_ALIGNMENT, tex.unpackAlignment);
+      st.pixelStorei(gl.UNPACK_SKIP_ROWS, y0);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y0, wide, rows, gl.RGBA, gl.UNSIGNED_BYTE, c);
+      st.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    };
+    strip(0, 1, 1); await rest();   // (the first write also clears the storage)
+    for (let i = 0, s = Math.ceil(h / N); i * s < h; i++) { strip(i * s, Math.min(s, h - i * s), w); await rest(); }
+    st.bindTexture(gl.TEXTURE_2D, wt); gl.generateMipmap(gl.TEXTURE_2D);
   }
   async function classRaster(bounds, ppm) {
     const [x0, z0, x1, z1] = bounds, w = Math.ceil((x1 - x0) * ppm), h = Math.ceil((z1 - z0) * ppm);
@@ -3220,15 +3265,8 @@ export async function init(ctx) {
       const A = rows[k].v, B = rows[k + 1].v;
       if (!rows[k].inside || !rows[k + 1].inside || !(tight || (!r.bridge && nearArea(S[k].x, S[k].z)))) continue;
       if (DK && Math.max(S[k].x, S[k + 1].x) > RECT[2]) continue;   // (past downtown's grid, where the first run's deck is drawn, the rows lie on the cut's floor)
-      for (let q = 0; q + 1 < A.length; q++) {
-        for (const f of [0.1, 0.37, 0.63, 0.9]) for (const g of [0.1, 0.37, 0.63, 0.9]) {
-          const at = (j) => (A[q][j] * (1 - g) + A[q + 1][j] * g) * (1 - f) + (B[q][j] * (1 - g) + B[q + 1][j] * g) * f;
-          const C = [[k, q, (1 - f) * (1 - g)], [k, q + 1, (1 - f) * g], [k + 1, q, f * (1 - g)], [k + 1, q + 1, f * g]];
-          const turn = WEST ? Math.abs(A[q][1] + B[q + 1][1] - A[q + 1][1] - B[q][1]) * Math.max(Math.min(f * (1 - g), g * (1 - f)), Math.min(f * g, (1 - f) * (1 - g))) * Math.max(0, Math.min(1, (S[k].x - RECT[0]) / 4)) : 0;   // a turned piece is two triangles, as much as this below what at() says (not at the edge: the campus' piece does not go up with it)
-          const e = G(at(0), at(2)) + (tight ? 0.02 : 0.06) + turn - C.reduce((t, [a, b, w]) => t + w * up[a][b], at(1));   // what is still missing here
-          if (e > 0 && e < 2) for (const [a, b, w] of C) up[a][b] = Math.min(tight ? 9 : 0.25, up[a][b] + (e * w) / ((1 - 2 * f * (1 - f)) * (1 - 2 * g * (1 - g))));   // each corner by its share
-        }
-      }
+      const U = up[k], V = up[k + 1], cap = tight ? 9 : 0.25, lift = tight ? 0.02 : 0.06;
+      fitPiece(A, B, U, V, G, lift, cap, WEST, WEST ? Math.max(0, Math.min(1, (S[k].x - RECT[0]) / 4)) : 0);
     }
     // (it comes and goes by 1 in 12)
     if (up) for (const d of [1, -1]) for (let k = d > 0 ? 1 : up.length - 2; k >= 0 && k < up.length; k += d) up[k].forEach((e, q) => { up[k][q] = Math.max(e, up[k - d][q] - Math.abs(S[k].s - S[k - d].s) / 12); });
@@ -3478,7 +3516,7 @@ export async function init(ctx) {
     P.forEach((_, i) => { const [a, c] = [hem + i * 2, hem + ((i + 1) % P.length) * 2]; b.idx.push(a, a + 1, c, a + 1, c + 1, c); roadTris += 2; });
   };
   const dense = (h) => h.flatMap(([x, z], i) => { const [a, b] = h[(i + 1) % h.length], n = Math.max(1, Math.ceil(Math.hypot(a - x, b - z) / 3)); return Array.from({ length: n }, (_, k) => [x + ((a - x) * k) / n, z + ((b - z) * k) / n]); });   // a point every 3 m round it
-  for (const h of shape.holes) if (h.paint) pave(h); else fill(h, ground0, T_ASPHALT, kerbCol, 2);   // blocks too small to stand
+  for (const h of shape.holes) { if (due()) await rest(); if (h.paint) pave(h); else fill(h, ground0, T_ASPHALT, kerbCol, 2); }   // blocks too small to stand
   const capCol = linCol('#BDB7AA');   // medians and islands too narrow for grass: concrete between the kerbs
   for (const h of shape.isles) {
     if (due()) await rest();
@@ -3672,6 +3710,7 @@ export async function init(ctx) {
   await raiseOver(batches.values(), onShow(topQuads), 1, 3.15, wideB, { due, rest });     // and symbols over green paint
   const toMesh = async (b, name) => {
     const g = await roadGeometry([b], { due, rest });
+    if (due()) await rest();
     g.setIndex(new THREE.BufferAttribute(b.n < 65536 ? new Uint16Array(b.idx) : new Uint32Array(b.idx), 1));
     g.computeBoundingSphere();
     freeAfterUpload(g, ctx.shelf?.keep);

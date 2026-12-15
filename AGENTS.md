@@ -380,6 +380,17 @@ Shared named things. The owner sets them; readers must cope with them missing.
   sound on `ctx.audio.amb`, its own updater in `ctx.host.updaters` so it falls silent in rooms) and the aircraft lights
   (`createLights` in `airliners.js`, drawn only while `uNight` > 0).
   `rb.airport()` loads it and stands you at the station door; `rb.air()` says how far it is.
+- The terminal (`src/interiors/atl.js`, lazy, none of it in the boot) is part of the `marta` room: marta.js starts it while the
+  Airport stop is on show and frees it when the train you ride leaves or on `airport:out`. East of the Airport hall, through gates
+  (`PASSAGE` in `stations/airport.js`; marta.js keeps a bar across it until `atl.open`): the Domestic Terminal atrium, the
+  checkpoint, escalators down to the train to the gates, Concourse A up top. The train is `src/airport/apm.js`, a pure function of the clock like `src/marta/time.js` (test/apm.test.js); riding works as
+  on MARTA (the car stands still, the stops slide, the tunnel scrolls) and the move half way reuses `marta:shift`, so other pages
+  snap you there and area.js keeps the airport. Stepping into the passage calls `arrive(ctx, 1)` while you are inside (the mask is
+  left to the room). In Concourse A the airport root is lifted by the room's 3050 (`ctx.area.root`, traffic.js measures with it)
+  and the camera draws layer 6, so the live ramp shows through the glass; then the room's light (`meta.light`, `lightRot` 0) follows
+  the outdoor sun, with a floor at night. Only Domestic and A open their doors (T and B to F are closed for now). In the terminal
+  `ctx.mapPos` is the avatar's own position, so the place panel does not call it MARTA.
+  `rb.atl()` = `{ ms, tris, clock, here, ride, lifted }`; set `clock` to pin the train clock.
 - `GET /flights` (`server/flights.js`): the aircraft at the airport from adsb.lol, polled upstream only when asked and the
   cached answer is older than 20 s, at most 400 polls a UTC day (the count is kept in the file `FLIGHTS_STATE`, default in the temp folder), 429 waits `Retry-After`;
   any failure answers `{"src":"sim"}`. Rows are `[hex, x dm, z dm, y, gs, hdg, class, tail]` with no callsign, type or owner.

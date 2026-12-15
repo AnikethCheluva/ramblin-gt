@@ -22,6 +22,7 @@ function letters() {
   }
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.NoColorSpace; tex.format = THREE.RedFormat; tex.anisotropy = 4;
+  tex.onUpdate = () => { cv.width = cv.height = 1; };   // painted once: after its upload the canvas only holds memory
   return tex;
 }
 

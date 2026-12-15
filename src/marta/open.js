@@ -290,7 +290,9 @@ function names(ctx) {
   const cv = document.createElement('canvas'), g = (cv.width = 512, cv.height = 64 * NAMES.length, cv.getContext('2d'));
   g.fillStyle = '#12386E'; g.fillRect(0, 0, 512, cv.height); g.fillStyle = '#fff'; g.font = '600 44px Arial, Helvetica, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'center';
   NAMES.forEach((n, i) => g.fillText(n, 256, i * 64 + 34));
-  const t = new ctx.THREE.CanvasTexture(cv); t.colorSpace = ctx.THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4; return t;
+  const t = new ctx.THREE.CanvasTexture(cv); t.colorSpace = ctx.THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = 4;
+  t.onUpdate = () => { cv.width = cv.height = 1; };   // painted once: after its upload the canvas only holds memory
+  return t;
 }
 const material = (ctx) => ctx.look.litMaterial({
   vertexColors: true, vertexPars: 'attribute vec3 aK; varying vec3 vK;', vertexMain: 'vK = aK;', uniforms: { uNames: { value: names(ctx) } },
