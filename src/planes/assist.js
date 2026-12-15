@@ -1,0 +1,42 @@
+// The assisted yoke (pure: no three.js, no ctx; test/plane_assist.test.js). flight.js flies the stick as a pilot would; this
+// turns what a player does with keys or a thumb into that stick, so the aircraft does what a player expects:
+//   keys ramp in at 3/s and out at 6/s; a touch stick has a dead zone of 0.12 and a squared curve;
+//   A / D ask for a bank (40 degrees at full), let go is wings level;
+//   W / S let go hold the climb you had, fading to level over 8 s, with an auto-trim and the back-pressure a bank needs
+//   (under 100 m with power on, a climb of up to 3 m/s is held, not faded: let go after the take-off and it climbs on);
+//   full S stops short of the stall, and hands off it never pulls past the stall warning;
+//   on the wheels the turn rate is at most 30 degrees a second and 0.25 g sideways.
+// assist(inp, s, P, dt, mem) -> the inp for step(). inp.pitch and inp.roll are the player's stick (-1..1); mem is {} for each
+// flight (mem.touch: a touch stick; mem.agl: the height over what is below, m). The returned object is mem's own, reused every call.
+import { G } from './flight.js';
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const BANK = (40 * Math.PI) / 180, TURN = (30 * Math.PI) / 180;
+const ramp = (cur, want, dt) => { const r = (Math.abs(want) < Math.abs(cur) ? 6 : 3) * dt; return cur + clamp(want - cur, -r, r); };
+const shape = (v) => (Math.abs(v) <= 0.12 ? 0 : Math.sign(v) * ((Math.abs(v) - 0.12) / 0.88) ** 2);
+
+export function assist(inp, s, P, dt, mem) {
+  const o = Object.assign((mem.o ??= {}), inp);
+  if (mem.touch) { mem.p = shape(inp.pitch); mem.r = shape(inp.roll); }
+  else { mem.p = ramp(mem.p ?? 0, inp.pitch, dt); mem.r = ramp(mem.r ?? 0, inp.roll, dt); }
+  if (s.ground) {   // the nose wheel: a turn rate, turned back into the steering flight.js expects
+    const v = Math.hypot(s.vx, s.vz), rate = mem.r * Math.min(TURN, (0.25 * G) / Math.max(v, 1));
+    o.roll = clamp(Math.atan((rate * P.base) / Math.max(v, 0.5)) / (0.05 + 0.45 / (1 + v / 8)), -1, 1);
+    o.pitch = mem.p; mem.vyT = 0; mem.trim = 0;
+    return o;
+  }
+  o.roll = clamp(2.5 * (mem.r * BANK - s.roll), -1, 1);
+  // flight.js: stick 0 is the trimmed angle of attack, +1 the stall + 0.06; full S here stops 0.02 short of the stall
+  const al0 = P.alTrim ?? (P.CLmax0 / 2.56 - 0.3) / P.a, span = P.alS + 0.06 - al0, full = (P.alS - 0.02 - al0) / span;
+  mem.trim ??= 0;
+  if (Math.abs(mem.p) > 0.02) {   // on top of the trim, so a tap never first drops the nose
+    mem.vyT = s.vy;
+    o.pitch = clamp(mem.trim + mem.p * (mem.p > 0 ? full : 1), -1, full);
+  } else {
+    if (!(mem.vyT > 0 && mem.vyT < 3 && mem.agl < 100 && inp.thr > 0.5)) mem.vyT = (mem.vyT ?? 0) * Math.exp(-dt / 8);
+    const e = mem.vyT - s.vy;
+    mem.trim = clamp(mem.trim + 0.12 * e * dt, -0.6, 0.6);
+    o.pitch = clamp(mem.trim + 0.35 * e + 0.9 * (1 / Math.max(0.5, Math.cos(s.roll)) - 1), -1, (P.alS - 0.05 - al0) / span);
+  }
+  return o;
+}

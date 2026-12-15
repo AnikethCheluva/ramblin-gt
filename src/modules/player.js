@@ -767,7 +767,8 @@ bool chOn(float code, vec4 s0, float s4) {
 
     // pivot: exact in x/z, softened in y (steps, jumps)
     if (rig.snap || piv.distanceToSquared(A.pos) > 400) piv.copy(A.pos);
-    piv.x = A.pos.x; piv.z = A.pos.z; piv.y = C.lockY ? A.pos.y : piv.y + (A.pos.y - piv.y) * ease(10);   // lockY: fast climbs (rockets)
+    if (C.spring) piv.lerp(A.pos, ease(1 / C.spring));   // spring (s): soft in x, y and z (the aircraft)
+    else { piv.x = A.pos.x; piv.z = A.pos.z; piv.y = C.lockY ? A.pos.y : piv.y + (A.pos.y - piv.y) * ease(10); }   // lockY: fast climbs (rockets)
     const yaw = A.camYaw, pit = A.camPitch, cp = Math.cos(pit);
     const fx = Math.sin(yaw) * cp, fy = Math.sin(pit), fz = -Math.cos(yaw) * cp, rx = Math.cos(yaw), rz = Math.sin(yaw);
     const hx = piv.x, hy = piv.y + rig.height, hz = piv.z;
