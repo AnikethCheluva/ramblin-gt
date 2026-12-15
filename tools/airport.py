@@ -559,7 +559,7 @@ def ramp(runways, taxi, holds, blds, aprons):
     def clear(x, z):
         return (inside(x, z)
                 and not any(r['s0'] - 30 < x < r['s1'] + 30 and abs(z - r['z']) < r['w'] / 2 + 30 for r in runways)
-                and not any(segd(x, z, ax, az, bx, bz) < hw + 5 for hw, ax, az, bx, bz in tsegs)
+                and not any(segd(x, z, ax, az, bx, bz) < hw + 11 for hw, ax, az, bx, bz in tsegs)   # off the 7.5 m shoulders
                 and not any(pip(x, z, ap) for ap in aprons))
 
     def spot(x, z, lx, lz, offs):   # the first clear spot at these offsets to the left, else to the right
@@ -610,7 +610,7 @@ def ramp(runways, taxi, holds, blds, aprons):
             at = None
             for d in sorted({min(v, l - 5) for v in (40, 80, 120)}):
                 if not at:
-                    at = spot(x + mx * d, z + mz * d, lx, lz, range(int(w / 2 + 8), int(w / 2 + 40), 4))
+                    at = spot(x + mx * d, z + mz * d, lx, lz, range(int(w / 2 + 12), int(w / 2 + 44), 4))
             if not at or any((s[4] == ref and math.hypot(s[0] - at[0], s[1] - at[1]) < 250) or math.hypot(s[0] - at[0], s[1] - at[1]) < 20 for s in signs):
                 continue
             signs.append([r1(at[0]), r1(at[1]), round(math.atan2(-mx, mz), 3), 1, ref])
