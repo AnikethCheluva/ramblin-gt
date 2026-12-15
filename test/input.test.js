@@ -112,3 +112,15 @@ test('a team sport lends the keys of the right hand, and gives them back without
   assert.ok(!input.held('jump'));
   assert.equal(tap('KeyJ'), 'logbook');
 });
+
+test('the stick pushed past its rim is sprint, but not a held key; Shift is both', () => {
+  const canvas = el(), input = createInput(canvas);
+  fire(canvas, 'pointerdown', { pointerId: 1, clientX: 50, clientY: 500 }); fire(canvas, 'pointermove', { pointerId: 1, clientX: 50, clientY: 420 });
+  input.update();
+  assert.ok(input.held('sprint') && !input.heldKey('sprint'));
+  fire(canvas, 'pointerup', { pointerId: 1 });
+  win.dispatchEvent(Object.assign(new Event('keydown'), { code: 'ShiftLeft' }));
+  assert.ok(input.held('sprint') && input.heldKey('sprint'));
+  win.dispatchEvent(Object.assign(new Event('keyup'), { code: 'ShiftLeft' }));
+  assert.ok(!input.heldKey('sprint'));
+});

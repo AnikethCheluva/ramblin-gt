@@ -1,6 +1,7 @@
 // Flying the club's aircraft (a later chunk: ui.js loads it on the first pick, multiplayer.js on the first one it sees).
 // Picked from the hotbar, the aircraft stands on the ground facing the view when the 300 m ahead is clear, else it starts in
-// the air, 150 m up at 70 kt. W / S pitch, A / D roll (the rudder follows), Shift more power, X less, Space brakes, G flaps.
+// the air, 150 m up at 70 kt. W / S pitch, A / D bank (the rudder follows), Shift (POWER + on a phone) more power, X less,
+// Space brakes, G flaps. The keys and the stick go through assist.js first: let go holds the climb and levels the wings.
 // The walk slot gets out once stopped on the ground; in the air below CHUTE_MAX you bail out and float down under a parachute
 // at the rockets' rate while the aircraft goes home. A wall, or a touchdown sinking faster than 3 m/s or banked, stops it
 // there and you step out. Below HIGH it meets walls; near the edge of the map (at the airport: of its rectangle, ctx.area), unless the
@@ -11,6 +12,7 @@ import * as THREE from 'three';
 import { FLEET } from './fleet.js';
 import { makePlane, makeFar, planeMaterial } from './models.js';
 import { fit, state, step, KT } from './flight.js';
+import { assist } from './assist.js';
 import { leave } from '../core/reap.js';
 import { CHUTE_MAX } from '../ui/controls.js';
 
@@ -116,7 +118,7 @@ function init(ctx) {
       canopy.name = 'planes:chute';
       ctx.addLayer('planes:chute', canopy);
     }
-    canopy.visible = true; canopy.position.copy(A.pos);
+    canopy.visible = true; canopy.position.copy(A.pos); ctx.camera.up.set(0, 1, 0);
     ctx.emit('ui:buttons', { owner: 'plane', buttons: [] }); ctx.ui.panel('plane', null); soundStop();
     ctx.ui.toast('You bail out: the parachute opens', 2000);
     return false;
@@ -136,6 +138,8 @@ function init(ctx) {
   }
 
   const stalling = () => !D.s.ground && D.s.alpha > D.P.alS - 0.05;   // the stall warning: 3 degrees early
+  const hgt = (x, z) => (ctx.area?.heightAt ?? ctx.heightAt)(x, z);   // the HUD's height: over the terrain, not over roofs
+  const cue = () => { const s = D.s; return s.stall ? 'STALL' : stalling() ? 'STALL WARNING' : s.ground ? (s.thr > 0.5 && Math.hypot(s.vx, s.vz) >= D.P.T.vr * KT ? 'ROTATE' : '') : D.flapSet === 3 ? 'APPROACH 65' : ''; };
   // ---------------------------------------------------------------- sound: the engine, the stall horn
   let snd = null, noiseBuf = null, hornT = 0;
   function soundStart() {
@@ -143,33 +147,41 @@ function init(ctx) {
     if (!ac || snd) return;
     if (!noiseBuf) { noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
     const src = ac.createBufferSource(), lp = ac.createBiquadFilter(), g = ac.createGain(), osc = ac.createOscillator(), olp = ac.createBiquadFilter();
-    src.buffer = noiseBuf; src.loop = true;
+    const osc2 = ac.createOscillator(), wsrc = ac.createBufferSource(), bp = ac.createBiquadFilter(), wg = ac.createGain();   // the second harmonic; the wind
+    src.buffer = wsrc.buffer = noiseBuf; src.loop = wsrc.loop = true;
     lp.type = 'lowpass'; lp.frequency.value = 300;
-    osc.type = 'sawtooth'; osc.frequency.value = 25; olp.type = 'lowpass'; olp.frequency.value = 240;
-    g.gain.value = 0;
-    src.connect(lp).connect(g); osc.connect(olp).connect(g); g.connect(au.out);
-    src.start(); osc.start();
-    snd = { src, osc, lp, g };
+    osc.type = osc2.type = 'sawtooth'; osc.frequency.value = 25; osc2.frequency.value = 50; olp.type = 'lowpass'; olp.frequency.value = 240;
+    bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 0.6;
+    g.gain.value = wg.gain.value = 0;
+    src.connect(lp).connect(g); osc.connect(olp).connect(g); osc2.connect(olp); g.connect(au.out);
+    wsrc.connect(bp).connect(wg).connect(au.out);
+    src.start(); osc.start(); osc2.start(); wsrc.start();
+    snd = { src, osc, osc2, wsrc, lp, bp, g, wg };
   }
   function soundStop() {
     if (!snd) return;
     const t = au.ac.currentTime;
-    snd.g.gain.setTargetAtTime(0, t, 0.1); snd.src.stop(t + 0.6); snd.osc.stop(t + 0.6);
+    snd.g.gain.setTargetAtTime(0, t, 0.1); snd.wg.gain.setTargetAtTime(0, t, 0.1);
+    for (const n of [snd.src, snd.osc, snd.osc2, snd.wsrc]) n.stop(t + 0.6);
     snd = null;
   }
   function soundTick(dt) {
     if (!au.ac || !snd) return;
     const s = D.s, t = au.ac.currentTime, rpm = 750 + 1950 * s.thr + 8 * Math.hypot(s.vx, s.vz), on = ctx.state === 'play';
     snd.osc.frequency.setTargetAtTime(rpm / 30, t, 0.15);   // four cylinders: two firings a turn
+    snd.osc2.frequency.setTargetAtTime(rpm / 15, t, 0.15);
+    const V = Math.hypot(s.vx, s.vy, s.vz);   // the wind: louder with V squared, and a little higher
+    snd.bp.frequency.setTargetAtTime(500 + 12 * V, t, 0.2);
+    snd.wg.gain.setTargetAtTime(on ? Math.min(0.12, 0.05 * (V / 60) ** 2) : 0, t, 0.2);
     snd.lp.frequency.setTargetAtTime(350 + 700 * s.thr, t, 0.15);
     snd.g.gain.setTargetAtTime(on ? 0.07 + 0.1 * s.thr : 0, t, 0.1);
     if (on && stalling() && (hornT -= dt) <= 0) { hornT = 0.3; au.tone({ type: 'square', f: 1250, dur: 0.22, gain: 0.025, attack: 0.01 }); }
   }
 
   // ---------------------------------------------------------------- flight
-  const BTN = [{ action: 'sprint', label: 'POWER +' }, { action: 'down', label: 'POWER −' }, { action: 'jump', label: 'BRAKE' }, { action: 'ability', label: 'FLAPS' }];
+  const BTN = [{ action: 'power', label: 'POWER +' }, { action: 'down', label: 'POWER −' }, { action: 'jump', label: 'BRAKE' }, { action: 'ability', label: 'FLAPS' }];
   const inp = { pitch: 0, roll: 0, thr: 0, flaps: 0, brake: 0 }, _o = new THREE.Vector3();
-  let idle = 0, panelT = 0, toastT = 0;
+  let idle = 0, looked = 0, panelT = 0, toastT = 0, camRoll = 0;
   const sky = ctx.scene.getObjectByName('sky'), far0 = ctx.camera.far, near0 = ctx.camera.near;
   function seeFar(y) {   // high up the far plane and the sky move out, so the city stays in sight below
     const k = clamp((y - 300) / 1200, 0, 1), far = far0 + 1.5 * y * k;
@@ -187,27 +199,29 @@ function init(ctx) {
     au.noise({ dur: 0.4, gain: 0.2, filter: 'lowpass', f: 500, q: 0.7, attack: 0.004 });
     ctx.ui.toast(why, 2600);
     pose();
+    D.hit = true;   // step out further: clear of the wing, so the camera is not inside it
     A.setMode('walk');
   }
   function flight(dt) {
     const s = D.s, P = D.P, m = input.move;
     toastT -= dt;
     inp.pitch = -m.y; inp.roll = m.x; inp.brake = input.held('jump') ? 1 : 0;
-    D.thr = clamp(D.thr + ((input.held('sprint') ? 0.6 : 0) - (input.held('down') ? 0.6 : 0)) * dt, 0, 1);
+    // POWER + is its own button on a phone; Shift works on any device (a touch screen laptop too), but the stick pushed past its
+    // rim (sprint) moves no throttle
+    D.thr = clamp(D.thr + ((input.held('power') || input.heldKey('sprint') ? 0.6 : 0) - (input.held('down') ? 0.6 : 0)) * dt, 0, 1);
     inp.thr = D.thr;
     if (input.pressed('ability')) { D.flapSet = (D.flapSet + 1) % 4; ctx.ui.toast(`Flaps ${FLAPS[D.flapSet]}`, 900); }
     inp.flaps = D.flapSet / 3;
-    // the edge of the map, the player not banking: a turn back toward the middle, at most 26 degrees of bank, the nose
-    // held up so it does not sink
+    // the edge of the map, the player not banking (a thumb resting on the stick is not): a turn back toward the middle, at
+    // most 26 degrees of bank (the assist holds the height in it)
     const T = ctx.area || ctx.terrain, edge = 500;
-    if (T && !s.ground && !m.x && (s.x < T.x0 + edge || s.x > T.xMax - edge || s.z < T.z0 + edge || s.z > T.zMax - edge)) {
+    if (T && !s.ground && Math.abs(m.x) <= 0.12 && (s.x < T.x0 + edge || s.x > T.xMax - edge || s.z < T.z0 + edge || s.z > T.zMax - edge)) {
       const want = Math.atan2((T.x0 + T.xMax) / 2 - s.x, -((T.z0 + T.zMax) / 2 - s.z)), d = wrap(want - s.yaw);
-      if (Math.abs(d) > 0.2) {
-        inp.roll = clamp((clamp(d, -0.45, 0.45) - s.roll) * 3, -1, 1);
-        inp.pitch = Math.max(inp.pitch, clamp(-0.4 * s.vy, 0, 0.5));
-      }
+      const r = clamp(1.4 * d, -0.65, 0.65);   // on a phone, the thumb's curve in assist.js undone
+      if (Math.abs(d) > 0.2) inp.roll = touch() ? Math.sign(r) * (0.12 + 0.88 * Math.sqrt(Math.abs(r))) : r;
     }
-    if (s.ground && !D.told && inp.pitch <= 0 && Math.hypot(s.vx, s.vz) > D.P.T.vr * KT) {   // fast enough: say how to lift off
+    D.am.touch = touch();
+    if (s.ground && !D.told && inp.pitch <= 0 && !D.am.up && D.thr > 0.5 && Math.hypot(s.vx, s.vz) > D.P.T.vr * KT) {   // taking off, fast enough: say how to lift off
       D.told = true;
       ctx.ui.toast(`Rotate: ${touch() ? 'pull the stick down' : 'hold S'} to lift off`, 2400);
     }
@@ -215,7 +229,9 @@ function init(ctx) {
     for (let i = 0; i < n; i++) {
       const x0 = s.x, y0 = s.y, z0 = s.z;
       D.gy = groundBelow(s.x, s.z, s.ground ? s.y + 0.6 : Math.max(s.y, y0));
-      const ev = step(s, P, inp, h, D.gy);
+      D.am.agl = s.y - D.gy;
+      const g = s.ground, ev = step(s, P, assist(inp, s, P, h, D.am), h, D.gy);
+      if (g && !s.ground) { s.y += D.am.rise * h; s.vy += D.am.rise; }   // lifting off up a slope (flight.js rolls a step behind on it, level): the road's climb comes along
       if (T) { s.x = clamp(s.x, T.x0 + 30, T.xMax - 30); s.z = clamp(s.z, T.z0 + 30, T.zMax - 30); }
       if (Math.min(y0, s.y) < HIGH) {   // walls: the fuselage and both wing tips, along this step
         const rx = Math.cos(s.yaw) * 5.4, rz = Math.sin(s.yaw) * 5.4, yl = s.ground ? 1.3 : HC;
@@ -231,22 +247,26 @@ function init(ctx) {
     }
     pose();
     A.pos.set(s.x, s.y, s.z); A.yaw = s.yaw; A.vel.set(s.vx, s.vy, s.vz); A.grounded = s.ground;
-    // chase camera: behind and a little above, unless the player looks around
+    // chase camera: behind and above, the view banked by 30% of the bank, unless the player looks around (more than 4 px in
+    // about a quarter of a second: a slow look counts, a stray pixel does not)
     const L = input.look;
-    idle = L.dx || L.dy ? 0 : idle + dt;
-    if (idle > 0.8) {
+    looked = looked * Math.exp(-dt / 0.25) + Math.abs(L.dx) + Math.abs(L.dy);
+    idle = looked > 4 ? 0 : idle + dt;
+    if (idle > 1.5) {
       const k = 1 - Math.exp(-2.2 * dt), climb = Math.atan2(s.vy, Math.max(5, Math.hypot(s.vx, s.vz)));
       A.camYaw = wrap(A.camYaw + wrap(s.yaw - A.camYaw) * k);
-      A.camPitch += (clamp(-0.12 + 0.5 * climb, -0.6, 0.25) - A.camPitch) * k;
+      A.camPitch += (clamp(-0.06 + 0.5 * climb, -0.6, 0.25) - A.camPitch) * k;
     }
+    camRoll += (0.3 * s.roll * Math.cos(s.yaw - A.camYaw) - camRoll) * Math.min(1, 4 * dt);   // the bank as seen along the view
+    ctx.camera.up.set(Math.cos(A.camYaw) * Math.sin(camRoll), Math.cos(camRoll), Math.sin(A.camYaw) * Math.sin(camRoll));
     seeFar(s.y - D.gy);
   }
   function hud(dt) {
     if ((panelT -= dt) > 0) return;
     panelT = 0.1;
-    const s = D.s, v = Math.hypot(s.vx, s.vy, s.vz), agl = Math.max(0, s.y - D.gy), fpm = Math.round((s.vy * 196.85) / 10) * 10;
-    const warn = stalling() ? '<b style="color:#E0573A"> STALL</b>' : '';
-    ctx.ui.panel('plane', `<div class="rb-k">${D.p.tail} · ${D.p.name}</div><b style="font-size:20px">${Math.round(v / KT)}</b> kt · ${Math.round(v * 2.237)} mph${warn}`
+    const s = D.s, v = Math.hypot(s.vx, s.vy, s.vz), agl = Math.max(0, s.y - hgt(s.x, s.z)), fpm = Math.round((s.vy * 196.85) / 10) * 10, c = cue();
+    const warn = c ? ` <b style="color:${/STALL/.test(c) ? '#E0573A' : '#EAAA00'}">${c}</b>` : '';
+    ctx.ui.panel('plane', `<div class="rb-k">${D.p.tail} · ${D.p.name}</div><b style="font-size:20px">${Math.round(v / KT)}</b> kt${warn}`
       + `<div class="rb-k" style="margin-top:4px">${s.ground ? 'On the ground' : `${Math.round(agl * 3.281)} ft up · ${fpm > 0 ? '+' : ''}${fpm} ft/min`} · flaps ${FLAPS[D.flapSet]}</div>`
       + `<div style="margin-top:6px;height:7px;width:180px;max-width:100%;background:rgba(255,255,255,.14)"><div style="height:100%;width:${(s.thr * 100).toFixed(0)}%;background:#EAAA00"></div></div>`
       + `<div class="rb-k" style="margin-top:4px">Power ${Math.round(s.thr * 100)}%</div>`, 'rb-veh');
@@ -258,11 +278,11 @@ function init(ctx) {
       enter() {
         show(p.id);
         collide.remove(PARK); ctx.interact.remove('pl:board');
-        D.parked = false; D.bail = false; D.told = false; root.visible = true;
+        D.parked = false; D.bail = false; D.told = false; D.hit = false; D.am = {}; root.visible = true;
         const s = D.s;
-        A.pos.set(s.x, s.y, s.z); A.yaw = s.yaw; A.camYaw = s.yaw; A.camPitch = -0.12; A.vel.set(s.vx, s.vy, s.vz); A.grounded = s.ground;
-        Object.assign(A.cam, { dist: 13.5, height: 1.6, fov: 60, shoulder: 0, follow: false, lockY: true });
-        idle = 1;
+        A.pos.set(s.x, s.y, s.z); A.yaw = s.yaw; A.camYaw = s.yaw; A.camPitch = -0.06; A.vel.set(s.vx, s.vy, s.vz); A.grounded = s.ground;
+        Object.assign(A.cam, { dist: 13.5, height: 3.2, fov: 60, shoulder: 0, follow: false, lockY: false, spring: 0.12 });
+        idle = 2; camRoll = 0;
         ctx.emit('ui:buttons', { owner: 'plane', buttons: BTN });
         soundStart();
       },
@@ -270,7 +290,7 @@ function init(ctx) {
         const s = D.s, gone = D.bail || !s.ground;   // bailed out, or taken out of it in the air (teleport, a room): it goes home
         ctx.emit('ui:buttons', { owner: 'plane', buttons: [] });
         ctx.ui.panel('plane', null);
-        A.cam.lockY = false; seeFar(0); soundStop();
+        A.cam.spring = 0; ctx.camera.up.set(0, 1, 0); seeFar(0); soundStop();
         const out = new THREE.Vector3();
         if (canopy) canopy.visible = false;
         if (gone) {
@@ -278,7 +298,8 @@ function init(ctx) {
           out.set(s.x, groundBelow(s.x, s.z, Math.min(s.y, HIGH)), s.z);
         } else {
           s.vx = s.vy = s.vz = 0; s.thr = 0; D.thr = 0; pose(); park();
-          out.set(s.x - Math.cos(s.yaw) * 1.7, s.y, s.z - Math.sin(s.yaw) * 1.7);   // out of the left door, clear of the strut
+          const k = D.hit ? 4 : 1.7;   // out of the left door, clear of the strut (after a stop, clear of the wing)
+          out.set(s.x - Math.cos(s.yaw) * k, s.y, s.z - Math.sin(s.yaw) * k);
           out.y = collide.groundAt(out.x, out.z, s.y + 0.6);
         }
         collide.resolve(out, 0.36, 1.7);
@@ -308,7 +329,7 @@ function init(ctx) {
 
   ctx.planes = {
     list: FLEET.map((p) => ({ id: p.id, tail: p.tail, type: p.type, name: p.name })),
-    got, pick, getOut, state: () => D && { id: D.p.id, ...D.s, gy: D.gy, flaps: D.flapSet, flapsName: FLAPS[D.flapSet], warn: stalling(), chute: !!D.bail && aboard(), parked: D.parked, shown: root.visible },
+    got, pick, getOut, state: () => D && { id: D.p.id, ...D.s, gy: D.gy, agl: Math.max(0, D.s.y - hgt(D.s.x, D.s.z)), flaps: D.flapSet, flapsName: FLAPS[D.flapSet], warn: stalling(), cue: cue(), chute: !!D.bail && aboard(), parked: D.parked, shown: root.visible },
     // Other players' aircraft (multiplayer): a far version past 250 m; the caller turns it; pitch and bank from how it moves.
     makeVisual(id) {
       if (!byId.has(id)) return null;
