@@ -395,10 +395,13 @@ Shared named things. The owner sets them; readers must cope with them missing.
   cached answer is older than 20 s, at most 400 polls a UTC day (the count is kept in the file `FLIGHTS_STATE`, default in the temp folder), 429 waits `Retry-After`;
   any failure answers `{"src":"sim"}`. Rows are `[hex, x dm, z dm, y, gs, hdg, class, tail]` with no callsign, type or owner.
   `FLIGHTS_UPSTREAM` overrides the upstream for tests. Never point tests at the real upstream.
-- The flying club (`src/planes/`): `fleet.js` (boot, data) lists the five aircraft; the hangar room `flying_club`
-  (`src/interiors/flying_club.js`, door on Ramp 20 at the airport) unlocks one with Q: save `planes` = `{ got: [ids] }`, event
-  `planes:collect { id }`. `plane.js` (later chunk) sets `ctx.planes = { list, got, pick, getOut, makeVisual, state }`; modes
-  `plane:<id>`, sent as `veh:gtfc_<id>`. Owned planes join the hotbar (group "Flying club"); they stay over the terrain box, or
+- The flying club (`src/planes/`): `fleet.js` (boot, data) lists the four aircraft, one of each kind: Skyhawk N885GT, J-3 Cub
+  N365GT (tailwheel, no flaps), SR22 N922GT (castering nose wheel, the parachute on bail-out), Baron G58 N558GT (two engines, gear
+  up and down by itself: `flight.js` `gearAuto`). Numbers: club.md and `research/planes4.md`; `flight.js` `TYPES`, `models.js` `DIMS`.
+  The hangar room `flying_club` (`src/interiors/flying_club.js`, door on Ramp 20 at the airport) unlocks one with Q: save
+  `planes` = `{ got: [ids] }`, event `planes:collect { id }`. Read it only through `fleet.js` `owned(save)`: it moves the ids of
+  the four aircraft the club had before (n161gt, n314gt, n98714, n2247t) onto the new ones in order, hotbar slots too.
+  `plane.js` (later chunk) sets `ctx.planes = { list, got, pick, getOut, makeVisual, state }`; modes `plane:<id>`, sent as `veh:gtfc_<id>`. Owned planes join the hotbar (group "Flying club"); they stay over the terrain box, or
   the airport rect when there.
 - Chat and names pass `server/moderation.js`. Keep it mild: strong swearing becomes stars, slurs are refused.
 - Save keys in use: look, hour, graphics, graphicsFails, quality (the preset for the next run only, after the graphics were lost), settings, hotbar, pin, log, pos, guide, hints, games, dining, traditions, rockets,

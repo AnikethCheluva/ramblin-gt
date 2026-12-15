@@ -1,11 +1,11 @@
 // The Yellow Jacket Flying Club hangar on Ramp 20 at Hartsfield-Jackson (the airport builds its outside). A steel hangar,
-// 60 x 36 m inside and 9 m to the eaves, with the club's five aircraft (src/planes) parked nose to the doors, staggered,
-// on tie-downs. A plain-text board tells the club's story (club.md). Q at an aircraft adds it to your garage: save
-// 'planes' = { got: [ids] }, event 'planes:collect' { id }, and a banner. Kit contract: src/interiors/README.md.
+// 60 x 36 m inside and 9 m to the eaves, with four aircraft of four kinds (src/planes) parked nose to the doors, staggered,
+// on tie-downs (the Cub on its tail wheel). A plain-text board tells the club's story (club.md). Q at an aircraft adds it to
+// your garage: save 'planes' = { got: [ids] }, event 'planes:collect' { id }, and a banner. Kit contract: src/interiors/README.md.
 // Local frame: origin = the door in the south face (world (-2979, 13454.4)), -z = north into the hangar.
 import * as THREE from 'three';
-import { FLEET } from '../planes/fleet.js';
-import { makePlane, planeMaterial } from '../planes/models.js';
+import { FLEET, owned as saved } from '../planes/fleet.js';
+import { makePlane, planeMaterial, propMesh } from '../planes/models.js';
 
 export const meta = {
   key: 'flying_club',
@@ -20,7 +20,7 @@ export const meta = {
 const W = 30, D = 36, H = 9;
 const C = { wall: '#D3D7D9', floor: '#B7B4AC', ceil: '#BFC3C5', steel: '#8E979E', door: '#A9B0B5', rib: '#979EA3', yellow: '#E2B33C', ring: '#7F858A', rope: '#D9C9A3', navy: '#003057' };
 // Where each one stands: [id, x, z] (local, the centre of gravity), all facing the doors (+z)
-const PARK = [['n885gt', -11, -15], ['n314gt', 11, -15], ['n161gt', -19, -28], ['n2247t', 0, -28], ['n98714', 19, -28]];
+const PARK = [['n885gt', -11, -15], ['n365gt', 11, -15], ['n922gt', -16, -28], ['n558gt', 16, -28]];
 
 export function build(ctx, kit) {
   kit.room({ x0: -W, z0: -D, x1: W, z1: 0, h: H, wall: C.wall, floor: C.floor, ceil: C.ceil, wallKind: 'plain', floorKind: 'plain', ceilKind: 'plain',
@@ -48,7 +48,7 @@ export function build(ctx, kit) {
   kit.table(24, -8, { w: 2.4, d: 1.0, yaw: Math.PI / 2 });
   for (const dz of [-0.7, 0.7]) { kit.chair(23.3, -8 + dz, { yaw: Math.PI / 2 }); kit.chair(24.7, -8 + dz, { yaw: -Math.PI / 2 }); }
   const board = [['Yellow Jacket Flying Club', 0.55], ['Founded in July 1945 as the Georgia Tech Flying Club', 0.34], ['Flew from Candler Field, today Hartsfield-Jackson, 1945-48', 0.34],
-    ['Today based at DeKalb-Peachtree Airport (PDK)', 0.34], ['N885GT  ·  N161GT  ·  N314GT  ·  N98714  ·  N2247T', 0.34]];
+    ['Today based at DeKalb-Peachtree Airport (PDK)', 0.34], ["The club's own Skyhawk: N885GT", 0.34]];   // (the Cub, the SR22 and the Baron are the game's, not the real club's)
   kit.box(W - 0.06, 1.25, -8, 0.06, 2.75, 6.2, C.navy, { ao: [1, 1] });
   let y = 3.65;
   for (const [text, h] of board) { kit.sign(text, W - 0.1, y, -8, { yaw: -Math.PI / 2, w: 5.6, h, bg: C.navy }); y -= h + 0.13; }
@@ -60,20 +60,24 @@ export function build(ctx, kit) {
     const g = new THREE.CylinderGeometry(0.012, 0.012, len, 5, 1, true).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
     kit.add(g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), C.rope, { ao: [1, 1] });
   };
-  const owned = () => new Set(ctx.save.get('planes', null)?.got || []);
+  const owned = () => new Set(saved(ctx.save));
   for (const [id, x, z] of PARK) {
-    const [p, row] = byId.get(id), m = makePlane(p.type, row);
-    const body = new THREE.Mesh(m.body, mat), prop = new THREE.Mesh(m.prop, mat);
-    prop.position.set(...m.propAt); prop.rotation.z = 0.35 * row;
+    const [p, row] = byId.get(id), m = makePlane(p.type, row), d = m.dims;
+    const body = new THREE.Mesh(m.body, mat), prop = propMesh(m, mat);
+    prop.spin(0.35 * row);
     body.add(prop);
-    body.position.set(x, 0, z); body.rotation.y = Math.PI;
+    // facing the doors; a tail wheel aircraft pitched up by td about its main wheels (they stay where they were)
+    const td = d.td || 0, wheel = new THREE.Vector3(0, 0, d.wheelZ);
+    body.rotation.set(td, Math.PI, 0, 'YXZ');
+    body.position.set(x, 0, z).add(wheel.clone().applyEuler(new THREE.Euler(0, Math.PI, 0))).sub(wheel.applyEuler(body.rotation));
     group.add(body);
-    const tz = z, tail = z - (m.dims.len - 2.4 - m.dims.dn) + 0.5;
-    for (const s of [1, -1]) { kit.cyl(x + s * 2.4, 0, z, 0.09, 0.03, C.ring, { sides: 10 }); rope(x + s * 2.4, 0.03, z, x + s * 2.4, 1.86, tz - 0.05); }
-    kit.cyl(x, 0, tail, 0.09, 0.03, C.ring, { sides: 10 }); rope(x, 0.03, tail, x, 1.05, tail + 0.1);
-    // a body to walk round (the wings are above head height)
-    kit.collider.box(x, z - (m.dims.len / 2 - 2.4 - m.dims.dn), 1.2, m.dims.len - 0.4, { y: 0.55, h: 1.45, walk: false });
-    kit.collider.box(x, tail + 0.3, m.dims.ht, 1.1, { y: 1.05, h: 0.3, walk: false });
+    const tz = z, tail = z - d.tailZ * Math.cos(td) + 0.5, [tx, ty] = d.tie;
+    for (const s of [1, -1]) { kit.cyl(x + s * tx, 0, z, 0.09, 0.03, C.ring, { sides: 10 }); rope(x + s * tx, 0.03, z, x + s * tx, ty, tz - 0.05); }
+    kit.cyl(x, 0, tail, 0.09, 0.03, C.ring, { sides: 10 }); rope(x, 0.03, tail, x, d.htY - 0.15, tail + 0.1);
+    // a body to walk round (the wings are above head height, or low ones are stepped round with it)
+    kit.collider.box(x, z - (d.noseZ + d.tailZ) / 2, 1.2, d.tailZ - d.noseZ - 0.4, { y: 0.55, h: 1.45, walk: false });
+    kit.collider.box(x, tail + 0.3, d.ht, 1.1, { y: d.htY - 0.15, h: 0.3, walk: false });
+    if (d.tie[1] < 1.2) kit.collider.box(x, z, d.span, 1.6, { y: 0.5, h: 0.6, walk: false });   // a low wing
     ctx.interact.add({
       id: `gtfc:${id}`, pos: kit.toWorld(x + 1.25, 0, z + 0.1), r: 2.4,
       get label() { return owned().has(id) ? `${p.tail} · in your garage` : `Add ${p.tail} to your garage`; },

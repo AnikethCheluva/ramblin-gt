@@ -1,7 +1,7 @@
 // The assisted yoke (src/planes/assist.js) on the real flight model: a player with keys (0 or 1) or a thumb gets what they expect.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fit, step, state, thrust, drag, sigma, KT, G, FPM } from '../src/planes/flight.js';
+import { fit, step, state, thrust, drag, sigma, TYPES, KT, G, FPM } from '../src/planes/flight.js';
 import { assist } from '../src/planes/assist.js';
 
 const P = fit('172S'), DT = 1 / 60, DEG = 180 / Math.PI;
@@ -26,9 +26,9 @@ test('take-off: S held from 55 kt, let go 1 s after lift-off: no hard landing, n
   const ev = fly(s, (t, s) => { if (!s.ground && tl === null) tl = t; if (tl !== null && t > tl + 1 && !s.ground) worst = Math.min(worst, s.vy); return { thr: 1, pitch: HS(s) >= 55 * KT && (tl === null || t < tl + 1) ? 1 : 0 }; }, 45);
   assert.ok(worst / FPM >= -300 && ev.every((v) => v / FPM >= -300), `worst ${Math.round(worst / FPM)} ft/min, touchdowns ${ev.map((v) => Math.round(v / FPM))}`);
 });
-test('take-off: let go 0, 0.5 or 1 s after lift-off (keys or thumb, 172S, 172P, 182T): never back on the runway, 30 m up and climbing 45 s on', () => {
-  for (const type of ['172S', '172P', '182T']) for (const touch of [false, true]) for (const rel of [0, 0.5, 1]) {
-    const Q = fit(type), s = state(), mem = { touch }; let tl = null, back = 0;
+test('take-off: let go 0, 0.5 or 1 s after lift-off (keys or thumb, every type): never back on the runway, 30 m up and climbing 45 s on', () => {
+  for (const type of Object.keys(TYPES)) for (const touch of [false, true]) for (const rel of [0, 0.5, 1]) {
+    const Q = fit(type), s = state({ pitch: Q.T.td || 0 }), mem = { touch }; let tl = null, back = 0;
     for (let t = 0; t < 45; t += DT) {
       if (!s.ground && tl === null) tl = t;
       mem.agl = s.y;
@@ -38,9 +38,13 @@ test('take-off: let go 0, 0.5 or 1 s after lift-off (keys or thumb, 172S, 172P, 
     assert.ok(!back && s.y > 30 && s.vy > 0, `${type} ${touch ? 'thumb' : 'keys'} +${rel} s: ${back} touchdowns, ${s.y.toFixed(1)} m, ${Math.round(s.vy / FPM)} ft/min`);
   }
 });
-test('take-off up a road that rises 2-6%: let go 0 or 1 s after lift-off, 15 m over the road 45 s on', () => {
-  for (const type of ['172S', '182T']) for (const k of [0.02, 0.04, 0.06]) for (const rel of [0, 1]) {
-    const Q = fit(type), s = state(), mem = {}; let tl = null;
+// The Cub on the 6% road (steeper than 63% of its best climb gradient) only needs 5 m: it gets 5.4. Its 450 ft/min leaves 0.8 m/s
+// over that road even at Vy, and the roll and the speed up take about 10 s of the 45; no climb-away tried did better than 12.3 m
+// (speed floors from Vr up to Vy, tried offline in December 2026), and each cost the 172S its own 15 m.
+test('take-off up a road that rises 2-6%: let go 0 or 1 s after lift-off, 15 m over the road 45 s on (the Cub on 6%: 5 m)', () => {
+  for (const type of Object.keys(TYPES)) for (const k of [0.02, 0.04, 0.06]) for (const rel of [0, 1]) {
+    const Q = fit(type), s = state({ pitch: Q.T.td || 0 }), mem = {}; let tl = null;
+    const need = k > (0.63 * Q.T.roc * FPM) / (Q.T.vy * KT) ? 5 : 15;
     for (let t = 0; t < 45; t += DT) {
       const gy = -s.z * k, g = s.ground;
       if (!s.ground && tl === null) tl = t;
@@ -48,7 +52,7 @@ test('take-off up a road that rises 2-6%: let go 0 or 1 s after lift-off, 15 m o
       step(s, Q, assist({ pitch: HS(s) >= Q.T.vr * KT && (tl === null || t < tl + rel) ? 1 : 0, roll: 0, thr: 1, flaps: 0, brake: 0 }, s, Q, DT, mem), DT, gy);
       if (g && !s.ground) { s.y += mem.rise * DT; s.vy += mem.rise; }   // as plane.js does at the lift-off
     }
-    assert.ok(!s.ground && s.y + s.z * k > 15, `${type} ${k * 100}% +${rel} s: ${(s.y + s.z * k).toFixed(1)} m over the road`);
+    assert.ok(!s.ground && s.vy > 0 && s.y + s.z * k > need, `${type} ${k * 100}% +${rel} s: ${(s.y + s.z * k).toFixed(1)} m over the road (${need} needed)`);
   }
 });
 test('climbing out with S held, a 0.3 s tap of W at 50 m levels it off below 80 m', () => {
@@ -142,4 +146,23 @@ test('a thumb resting 6 px off centre (0.12) does nothing; the curve is squared'
   assert.ok(Math.abs(s.roll * DEG) < 2 && Math.abs(s.y - 150) < 2, `bank ${(s.roll * DEG).toFixed(2)}, height ${(s.y - 150).toFixed(2)}`);
   assist({ pitch: 0, roll: 0.56 }, s, P, DT, mem);
   assert.ok(Math.abs(mem.r - 0.25) < 1e-9 && mem.p === 0);
+});
+test('a thumb at the stick\'s rim diagonally gets what two keys get (0.71 each), and a pull while banked holds the height as keys do', () => {
+  const mem = { touch: true }, keys = {}, s = level();
+  assist({ pitch: Math.SQRT1_2, roll: Math.SQRT1_2 }, s, P, DT, mem);
+  for (let t = 0; t < 1; t += DT) assist({ pitch: Math.SQRT1_2, roll: Math.SQRT1_2 }, s, P, DT, keys);
+  assert.ok(Math.abs(mem.p - Math.SQRT1_2) < 1e-9 && Math.abs(mem.r - Math.SQRT1_2) < 1e-9 && Math.abs(keys.p - mem.p) < 1e-9, `thumb ${mem.p}, keys ${keys.p}`);
+  assist({ pitch: 0.995, roll: 0.1 }, s, P, DT, mem);   // pulling straight back, drifting a little sideways: no bank asked
+  assert.ok(mem.r === 0 && mem.p > 0.98);
+  // every type, from level at 1.4 Vs: bank and pull at the rim for 12 s, on a thumb and on keys
+  for (const type of Object.keys(TYPES)) {
+    const Q = fit(type), v = 1.4 * Q.T.vs[0] * KT, sg = sigma(150), q = 0.5 * 1.225 * sg * v * v * Q.S, t0 = thrust(Q, v, sg, 0);
+    const thr = (q * (drag(Q, Q.W / q, 0) + Q.dCDg * 0) - t0) / (thrust(Q, v, sg, 1) - t0), end = [];
+    for (const touch of [true, false]) {
+      const p = state({ y: 150, vz: -v, ground: false, pitch: 0.03, thr, gear: 0 }), m = { touch };
+      for (let t = 0; t < 12; t += DT) { m.agl = p.y; step(p, Q, assist({ pitch: Math.SQRT1_2, roll: Math.SQRT1_2, thr, flaps: 0, brake: 0, gear: 0 }, p, Q, DT, m), DT, 0); }
+      end.push(p);
+    }
+    assert.ok(Math.abs(end[0].y - end[1].y) < 2 && Math.abs(end[0].roll - end[1].roll) < 2 / DEG, `${type}: thumb ${end[0].y.toFixed(1)} m ${(end[0].roll * DEG).toFixed(1)} deg, keys ${end[1].y.toFixed(1)} m ${(end[1].roll * DEG).toFixed(1)} deg`);
+  }
 });

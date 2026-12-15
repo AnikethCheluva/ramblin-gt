@@ -17,7 +17,7 @@
 // Debug: rb.airport() (interiors.js) loads and puts you outside the station door; rb.air() says where it stands.
 import { DOORS } from '../marta/doors.js';
 import { buildAirport, LAYER, RECT } from './build.js';
-import { FLEET } from '../planes/fleet.js';
+import { FLEET, owned } from '../planes/fleet.js';
 import { noHome } from '../ui/controls.js';
 
 const inRect = (x, z) => x >= RECT[0] && x <= RECT[2] && z >= RECT[1] && z <= RECT[3];
@@ -125,10 +125,10 @@ export function arrive(ctx, campus = ctx.camera.layers.mask) {
 // What a refused key or pick says here (the activity's name is not shown at the airport): MARTA is the only way out.
 const WHY = "You're at the airport. Take MARTA from Airport station to go anywhere else.";
 
-// The marker to the hangar while some of the club's five aircraft are still to be had there (save `planes`, src/interiors/flying_club.js).
+// The marker to the hangar while some of its four aircraft are still to be had there (save `planes`, src/interiors/flying_club.js).
 function club(ctx) {
-  const got = ctx.save.get('planes', null)?.got?.length || 0;
-  if (S?.state === 'in' && got < 5) ctx.markers.set('air:club', { x: -2979, z: 13470, label: 'Hangar · new item', color: '#B3A369', kind: 'pin' });
+  const got = owned(ctx.save).length;
+  if (S?.state === 'in' && got < FLEET.length) ctx.markers.set('air:club', { x: -2979, z: 13470, label: 'Hangar · new item', color: '#B3A369', kind: 'pin' });
   else ctx.markers.delete('air:club');
 }
 
