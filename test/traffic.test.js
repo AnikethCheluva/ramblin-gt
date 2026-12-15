@@ -91,10 +91,18 @@ test('departures climb out with the gear up, and the taxi paths stay on the grap
       for (let i = 1; i < path.length; i++) assert.ok(edges.has(path[i - 1] + ',' + path[i]), `${path[i - 1]}-${path[i]}`);
     }
   }
-  // the taxi keys (after the push) stay by the graph (corners are rounded off: on it, or within a turn's reach of a node)
-  const near = (x, z) => { let d = Infinity; for (let i = 0; i < P.nodes.length; i += 2) d = Math.min(d, Math.hypot(P.nodes[i] - x, P.nodes[i + 1] - z)); return d; };
+  // the taxi keys (after the push) stay within 30 m of an edge of the graph (corners are rounded off)
+  const N = P.nodes, near = (x, z) => {
+    let d = Infinity;
+    for (let k = 0; k < P.edges.length; k += 3) {
+      const ax = N[2 * P.edges[k]], az = N[2 * P.edges[k] + 1], dx = N[2 * P.edges[k + 1]] - ax, dz = N[2 * P.edges[k + 1] + 1] - az;
+      const f = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      d = Math.min(d, Math.hypot(ax + dx * f - x, az + dz * f - z));
+    }
+    return d;
+  };
   const pushed = K.findLast((q) => q[8])[0];
-  for (const k of K.filter((q) => !q[6] && q[0] > pushed && q[0] < K.roll)) assert.ok(near(k[1], k[3]) < 80, `${k[1]},${k[3]}`);
+  for (const k of K.filter((q) => !q[6] && q[0] > pushed && q[0] < K.roll)) assert.ok(near(k[1], k[3]) < 30, `${k[1]},${k[3]}`);
 });
 
 // Positions every 4 s over two hours around noon: movers keep apart from each other, from the parked planes and on the runways.
