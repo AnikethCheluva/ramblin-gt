@@ -139,7 +139,7 @@ function init(ctx) {
 
   const stalling = () => !D.s.ground && D.s.alpha > D.P.alS - 0.05;   // the stall warning: 3 degrees early
   const hgt = (x, z) => (ctx.area?.heightAt ?? ctx.heightAt)(x, z);   // the HUD's height: over the terrain, not over roofs
-  const cue = () => { const s = D.s; return s.stall ? 'STALL' : stalling() ? 'STALL WARNING' : s.ground ? (Math.hypot(s.vx, s.vz) >= D.P.T.vr * KT ? 'ROTATE' : '') : D.flapSet === 3 ? 'APPROACH 65' : ''; };
+  const cue = () => { const s = D.s; return s.stall ? 'STALL' : stalling() ? 'STALL WARNING' : s.ground ? (s.thr > 0.5 && Math.hypot(s.vx, s.vz) >= D.P.T.vr * KT ? 'ROTATE' : '') : D.flapSet === 3 ? 'APPROACH 65' : ''; };
   // ---------------------------------------------------------------- sound: the engine, the stall horn
   let snd = null, noiseBuf = null, hornT = 0;
   function soundStart() {
@@ -220,7 +220,7 @@ function init(ctx) {
       if (Math.abs(d) > 0.2) inp.roll = touch() ? Math.sign(r) * (0.12 + 0.88 * Math.sqrt(Math.abs(r))) : r;
     }
     D.am.touch = touch();
-    if (s.ground && !D.told && inp.pitch <= 0 && Math.hypot(s.vx, s.vz) > D.P.T.vr * KT) {   // fast enough: say how to lift off
+    if (s.ground && !D.told && inp.pitch <= 0 && D.thr > 0.5 && Math.hypot(s.vx, s.vz) > D.P.T.vr * KT) {   // taking off, fast enough: say how to lift off
       D.told = true;
       ctx.ui.toast(`Rotate: ${touch() ? 'pull the stick down' : 'hold S'} to lift off`, 2400);
     }
