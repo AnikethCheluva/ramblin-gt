@@ -24,22 +24,34 @@ export const meta = {
 const KEY = 'es_fourth_ward', YW = -13.85, DECK = -12.68;
 const inRing = (r, x, z) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > z) !== (r[j + 1] > z) && x < (r[j] - r[i]) * (z - r[i + 1]) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
 // Wherever the 5 m grid would still come through the fine ground, its nodes under that ground go down (those outside keep their height).
-function* sink(T) {
-  const { H, nx } = T, at = (x, z) => [Math.floor((x - T.x0) / 5), Math.floor((z - T.z0) / 5)], under = new Set(), S = [];
+function* sink(T) {   // (no arrays made per triangle or sample, and S in one typed array: the same numbers, summed in the same order)
+  const { H, nx } = T, under = new Set();
+  let S = new Float64Array(1 << 20), n = 0;
   for (const u of U) for (const [, I] of u.T) for (let i = 0; i < I.length; i += 3) {
     if (!(i % 3072)) yield;
-    const P = u.P, [a, b, c] = [I[i] * 3, I[i + 1] * 3, I[i + 2] * 3], d = (P[b + 2] - P[c + 2]) * (P[a] - P[c]) + (P[c] - P[b]) * (P[a + 2] - P[c + 2]), [i0, j0] = at(Math.min(P[a], P[b], P[c]), Math.min(P[a + 2], P[b + 2], P[c + 2])), [i1, j1] = at(Math.max(P[a], P[b], P[c]), Math.max(P[a + 2], P[b + 2], P[c + 2]));
+    const P = u.P, a = I[i] * 3, b = I[i + 1] * 3, c = I[i + 2] * 3, d = (P[b + 2] - P[c + 2]) * (P[a] - P[c]) + (P[c] - P[b]) * (P[a + 2] - P[c + 2]);
+    const i0 = Math.floor((Math.min(P[a], P[b], P[c]) - T.x0) / 5), j0 = Math.floor((Math.min(P[a + 2], P[b + 2], P[c + 2]) - T.z0) / 5);
+    const i1 = Math.floor((Math.max(P[a], P[b], P[c]) - T.x0) / 5), j1 = Math.floor((Math.max(P[a + 2], P[b + 2], P[c + 2]) - T.z0) / 5);
     for (let q = i0; q <= i1 + 1; q++) for (let w = j0; w <= j1 + 1; w++) { const x = T.x0 + q * 5, z = T.z0 + w * 5, s = ((P[b + 2] - P[c + 2]) * (x - P[c]) + (P[c] - P[b]) * (z - P[c + 2])) / d, t = ((P[c + 2] - P[a + 2]) * (x - P[c]) + (P[a] - P[c]) * (z - P[c + 2])) / d; if (s > -0.01 && t > -0.01 && s + t < 1.01) under.add(w * nx + q); }
     const m = Math.max(1, Math.ceil(Math.max(Math.hypot(P[a] - P[b], P[a + 2] - P[b + 2]), Math.hypot(P[c] - P[b], P[c + 2] - P[b + 2]), Math.hypot(P[a] - P[c], P[a + 2] - P[c + 2])) / 1.5));
-    for (let q = 0; q <= m; q++) for (let w = 0; w <= m - q; w++) { const f = q / m, g = w / m, h = 1 - f - g; S.push(P[a] * f + P[b] * g + P[c] * h, P[a + 1] * f + P[b + 1] * g + P[c + 1] * h, P[a + 2] * f + P[b + 2] * g + P[c + 2] * h); }
+    const more = ((m + 1) * (m + 2) / 2) * 3;
+    if (n + more > S.length) { const was = S; S = new Float64Array(Math.max(S.length * 2, n + more)); S.set(was.subarray(0, n)); }
+    for (let q = 0; q <= m; q++) for (let w = 0; w <= m - q; w++) { const f = q / m, g = w / m, h = 1 - f - g; S[n++] = P[a] * f + P[b] * g + P[c] * h; S[n++] = P[a + 1] * f + P[b + 1] * g + P[c + 1] * h; S[n++] = P[a + 2] * f + P[b + 2] * g + P[c + 2] * h; }
   }
-  for (let pass = 0; pass < 5; pass++) for (let i = 0; i < S.length; i += 3) {
+  for (let pass = 0; pass < 5; pass++) for (let i = 0; i < n; i += 3) {
     if (!(i % 30000)) yield;
-    const fx = (S[i] - T.x0) / 5, fz = (S[i + 2] - T.z0) / 5, q = Math.floor(fx), w = Math.floor(fz), a = fx - q, c = fz - w, k = w * nx + q, V = a + c <= 1 ? [[k, 1 - a - c], [k + 1, a], [k + nx, c]] : [[k + nx + 1, a + c - 1], [k + nx, 1 - a], [k + 1, 1 - c]];
-    const over = V.reduce((s, [n, v]) => s + H[n] * v, 0) - S[i + 1] + 0.06;
+    const fx = (S[i] - T.x0) / 5, fz = (S[i + 2] - T.z0) / 5, q = Math.floor(fx), w = Math.floor(fz), a = fx - q, c = fz - w, k = w * nx + q, lo = a + c <= 1;
+    const n0 = lo ? k : k + nx + 1, v0 = lo ? 1 - a - c : a + c - 1, n1 = lo ? k + 1 : k + nx, v1 = lo ? a : 1 - a, n2 = lo ? k + nx : k + 1, v2 = lo ? c : 1 - c;
+    const over = ((0 + H[n0] * v0) + H[n1] * v1) + H[n2] * v2 - S[i + 1] + 0.06;
     if (over <= 0) continue;
-    const own = V.filter(([n, v]) => v > 0.05 && under.has(n)), sum = own.reduce((s, [, v]) => s + v * v, 0);
-    for (const [n, v] of own) H[n] -= Math.min(1.5, over * v / sum);
+    const o0 = v0 > 0.05 && under.has(n0), o1 = v1 > 0.05 && under.has(n1), o2 = v2 > 0.05 && under.has(n2);
+    let sum = 0;
+    if (o0) sum = sum + v0 * v0;
+    if (o1) sum = sum + v1 * v1;
+    if (o2) sum = sum + v2 * v2;
+    if (o0) H[n0] -= Math.min(1.5, over * v0 / sum);
+    if (o1) H[n1] -= Math.min(1.5, over * v1 / sum);
+    if (o2) H[n2] -= Math.min(1.5, over * v2 / sum);
   }
 }
 
