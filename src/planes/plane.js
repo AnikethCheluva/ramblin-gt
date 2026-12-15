@@ -146,7 +146,8 @@ function init(ctx) {
   const _v = new THREE.Vector3();
   function drop(dt) {   // under the parachute, steered (chute.js), on foot on the ground
     const s = D.s, m = input.move, x0 = s.x, y0 = s.y, z0 = s.z;
-    glide(s, _v.set(s.vx, s.vy, s.vz), m.x, m.y, s.y - D.gy, dt, D.caps);
+    // the flare is for the ground below or 1.5 s ahead, whichever is higher: a roof edge it glides onto too
+    glide(s, _v.set(s.vx, s.vy, s.vz), m.x, m.y, s.y - Math.max(D.gy, groundBelow(s.x + s.vx * 1.5, s.z + s.vz * 1.5, s.y)), dt, D.caps);
     s.vx = _v.x; s.vy = _v.y; s.vz = _v.z;
     s.x += s.vx * dt; s.z += s.vz * dt; s.y += s.vy * dt;
     const T = ctx.area || ctx.terrain;
