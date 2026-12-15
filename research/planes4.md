@@ -11,7 +11,10 @@ at maximum weight, sea level, standard day, unless said otherwise.
 ## Tail numbers
 
 The FAA registry (N-number inquiry, 15 Dec 2026) lists these as not assigned: **N365GT** (the Cub), **N922GT** (the SR22),
-**N558GT** (the Baron). Spares, also not assigned then: N465GT, N238GT, N258GT, N965GT. Many nearby numbers are taken or
+**N558GT** (the Baron). Rechecked the same day at
+`https://registry.faa.gov/AircraftInquiry/Search/NNumberResult?nNumberTxt=<number>` (a plain HTTP GET, no sign-in): the
+result page reads "N365GT is Not Assigned/Reserved", and the same for N922GT and N558GT; the control N885GT reads "is
+Assigned" (Cessna 172S, serial 172S9601). Spares, also not assigned then: N465GT, N238GT, N258GT, N965GT. Many nearby numbers are taken or
 reserved (for example N22GT, N58GT, N65GT, N222GT, N550GT, N658GT), so these were checked one by one. The game paints
 them as plain registration letters only: no maker names, logos or paint schemes of a real operator.
 
@@ -28,7 +31,7 @@ them as plain registration letters only: no maker names, logos or paint schemes 
 | climb ft/min | 450 published | 1,251 published | 1,700 published |
 | ceiling ft | 11,500 published | 17,500 published | 20,688 published |
 | take-off / landing ground roll ft | 370 / 290 secondary | 1,082 / 1,178 published | 1,373 / 1,440 published |
-| rotate | 34 (39 mph lift-off) published | 73 published | 85 published |
+| rotate | 34 (39 mph lift-off) published | 73 estimated (see below) | 85 published |
 | flaps deg | none | 32 (settings up, 50%, full) | 30 (up, approach, full) |
 
 Game choices, not from a source:
@@ -36,6 +39,9 @@ Game choices, not from a source:
 - The Cub is trimmed hands off for 1.9 Vs (63 kt, near its cruise); the others for 1.6 Vs, as the Skyhawk.
 - The Cub stands on its tailwheel at 12 degrees nose up and the tail lifts between about 11 and 18 kt; it rotates on
   the mains.
+- The SR22's rotate speed: the POH's normal take-off is with 50% flaps, rotating at about 65-70 KIAS (secondary: pilot
+  guides quoting the POH; not re-read in the POH itself). The game's take-off is flaps up, for which no rotate speed is
+  published, so 73 kt (the clean stall at maximum weight) is an estimate; flight.js lifts off at about 77 kt with it.
 - The SR22's nose wheel casters: it steers by braking one wheel, so a turn on the ground costs a little speed. Its
   approach speed shown with full flaps is 78 kt.
 - The Baron's gear comes up and goes down by itself (`gearAuto`): up once 30 m up and climbing, down under 120 m when
