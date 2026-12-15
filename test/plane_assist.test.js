@@ -109,6 +109,11 @@ test('the flare by key taps: 85% or more of 42 land (3 degree path at 65 kt, ful
   }
   assert.ok(ok / n >= 0.85, `${ok} of ${n}`);
 });
+test('hands off on short final (3 degree path at 65 kt, full flaps, power 0.25, from 30 m): it lands, not hard', () => {
+  const v = 65 * KT, g = (3 * Math.PI) / 180, s = state({ y: 30, vz: -v * Math.cos(g), vy: -v * Math.sin(g), ground: false, flaps: 1, thr: 0.25 });
+  const ev = fly(s, () => ({ flaps: 1 }), 60);
+  assert.ok(ev.length && ev[0] >= -3, `touchdowns ${ev.map((v) => Math.round(v / FPM))} ft/min`);
+});
 test('a thumb resting 6 px off centre (0.12) does nothing; the curve is squared', () => {
   const s = level(), mem = { touch: true };
   fly(s, () => ({ roll: 0.12, pitch: -0.1 }), 10, mem);

@@ -2,7 +2,7 @@
 // turns what a player does with keys or a thumb into that stick, so the aircraft does what a player expects:
 //   keys ramp in at 3/s and out at 6/s; a touch stick has a dead zone of 0.12 and a squared curve;
 //   A / D ask for a bank (40 degrees at full), let go is wings level;
-//   W / S let go hold the climb you had (a descent: at most 600 ft/min), fading to level over 8 s, with an auto-trim and the back-pressure a bank needs
+//   W / S let go hold the climb you had (a descent: at most 600 ft/min), fading to level over 8 s with the power on, with an auto-trim and the back-pressure a bank needs
 //   S let go after the take-off (under 100 m, power on): it climbs on at 400 ft/min by Vy (half that at Vr), the stick holding
 //   1 g at that low speed, not the 85 kt trim;
 //   full S stops short of the stall, and hands off it never pulls past the stall warning;
@@ -37,8 +37,12 @@ export function assist(inp, s, P, dt, mem) {
     mem.vyT = Math.max(s.vy, -3); mem.up = mem.p > 0;   // let go in a dive: back to -600 ft/min at most
     o.pitch = clamp(base + mem.p * (mem.p > 0 ? full : 1), -1, full);
   } else {
-    mem.vyT = (mem.vyT ?? 0) * Math.exp(-dt / 8);
+    // power on, the climb or descent fades to level; at 30% power or less level cannot be held, so a descent is held and a
+    // climb is not; near the ground the sink eases off (4 s to the ground at most): let go on final and it lands
+    mem.vyT ??= s.vy;
+    mem.vyT = inp.thr > 0.3 ? mem.vyT * Math.exp(-dt / 8) : Math.min(mem.vyT, 0);
     if (climb) mem.vyT = Math.max(mem.vyT, 2 * clamp((V / KT - P.T.vr) / (P.T.vy - P.T.vr), 0.5, 1));
+    mem.vyT = Math.max(mem.vyT, -0.5 - (mem.agl ?? Infinity) / 4);
     const e = mem.vyT - s.vy;
     mem.trim = clamp(mem.trim + 0.12 * e * dt, -0.6, 0.6);
     o.pitch = clamp(base + 0.35 * e + 0.9 * (1 / Math.max(0.5, Math.cos(s.roll)) - 1), -1, climb ? full : (P.alS - 0.05 - al0) / span);
