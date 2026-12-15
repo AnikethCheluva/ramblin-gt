@@ -25,7 +25,7 @@ test('the save from before: each old aircraft owned becomes the next new kind, t
     [{ planes: { got: ['n2247t'] } }, ['n365gt']],
     [{ planes: { got: ['n885gt', 'n161gt', 'n98714'] } }, ['n885gt', 'n365gt', 'n922gt']],
     [{ planes: { got: ['n885gt', 'n161gt', 'n314gt', 'n98714', 'n2247t'] } }, ['n885gt', 'n365gt', 'n922gt', 'n558gt']],
-    [{ planes: { got: ['n161gt', 'n314gt', 'n98714', 'n2247t'] } }, ['n365gt', 'n922gt', 'n558gt']],
+    [{ planes: { got: ['n161gt', 'n314gt', 'n98714', 'n2247t'] } }, ['n885gt', 'n365gt', 'n922gt', 'n558gt']],   // four unlocks stay four
     [{ planes: { got: ['n365gt', 'n161gt'] } }, ['n365gt', 'n922gt']],   // (cannot happen, but the next kind not owned)
     [{ planes: { got: ['nope', 'n885gt'] } }, ['n885gt']],
   ];
@@ -41,6 +41,9 @@ test('the save from before: each old aircraft owned becomes the next new kind, t
   const s = mem({ planes: { got: ['n885gt', 'n314gt', 'n2247t'] }, hotbar: ['walk', 'plane:n2247t', 'plane:n885gt', null, 'plane:n314gt', 'buzz'] });
   owned(s);
   assert.deepEqual(s.d.hotbar, ['walk', 'plane:n922gt', 'plane:n885gt', null, 'plane:n365gt', 'buzz']);
+  const f = mem({ planes: { got: ['n161gt', 'n314gt', 'n98714', 'n2247t'] }, hotbar: ['plane:n2247t', 'plane:n161gt'] });
+  owned(f);
+  assert.deepEqual(f.d.hotbar, ['plane:n885gt', 'plane:n365gt']);
 });
 
 // published: span, length, height (the Cub on its three wheels), main wheel track
