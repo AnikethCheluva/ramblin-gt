@@ -158,7 +158,9 @@ export function createSim(P) {
     const holdNode = hold ? hold[4] : ev.west ? R.nb : R.na, out = route(holdNode, s.node).reverse();
     const next = out.find((n) => Math.hypot(nx(n) - s.fx, nz(n) - s.fz) > 5);
     if (next === undefined || out.at(-1) !== holdNode) return null;
-    const cx = s.x - Math.sin(s.yaw) * half, cz = s.z + Math.cos(s.yaw) * half, hd = head(s.fx, s.fz, nx(next), nz(next));
+    const cx = s.x - Math.sin(s.yaw) * half, cz = s.z + Math.cos(s.yaw) * half, h0 = wrap(head(s.fx, s.fz, nx(next), nz(next)) - s.yaw);
+    // (the way on runs straight back past the foot: the tail swings a quarter turn, or round() would drop the swing)
+    const hd = s.yaw + (Math.abs(h0) > 2.5 ? Math.sign(h0) * Math.PI / 2 : h0);
     const push = round([[cx, cz], [s.fx, s.fz], [s.fx - Math.sin(hd) * 80, s.fz + Math.cos(hd) * 80]], 25);
     push.pop();
     const p0 = push.at(-1), dE = Math.max(0, F.along(nx(holdNode), nz(holdNode)));
