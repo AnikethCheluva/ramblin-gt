@@ -304,7 +304,7 @@ export async function init(ctx) {
     if (R.phase !== 'fly') return;
     setPhase(R, 'chute'); R.burning = false; R.chute = R.roll = 0;
     pop();
-    ctx.ui.toast(`Parachute out · ${touch() ? 'the stick steers' : 'A / D steer'}`, 1800);
+    ctx.ui.toast(K ? 'Parachute out · ' + K.hint(touch()) : 'Parachute out', 3000);
   }
   // touchdown: soft (upright, slow) or hard (lies down); either way you step out beside it
   function touchdown(R, g, hard) {

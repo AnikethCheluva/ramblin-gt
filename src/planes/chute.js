@@ -6,6 +6,8 @@
 // CAPS, the whole aircraft under it) sinks ROUND (the real one about 1,700 ft/min); it keeps its heading and the keys drift it
 // DRIFT that way (A / D sideways, W / S forward and back), so held it goes somewhere and does not circle.
 export const SINK = 12.5, LAND = 4.5, FLARE = 25, GLIDE = 9, TURN = 0.6, ROUND = 9.5, DRIFT = 3;   // m/s, m, rad/s
+// what the toasts say (kept here, out of the boot); phones have no controls line, so the stick's up and down are spelled out
+export const hint = (touch, round) => round ? (touch ? 'the stick drifts it' : 'W A S D drift it') : touch ? 'the stick steers: push up to go faster, pull down to brake and flare' : 'A / D steer, W faster, S brakes and flares';
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 

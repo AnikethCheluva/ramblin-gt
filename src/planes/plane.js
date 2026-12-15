@@ -15,7 +15,7 @@ import { FLEET, owned } from './fleet.js';
 import { makePlane, makeFar, planeMaterial, propMesh, foldGear } from './models.js';
 import { fit, state, step, gearAuto, KT, TYPES } from './flight.js';
 import { assist } from './assist.js';
-import { glide } from './chute.js';
+import { glide, hint } from './chute.js';
 import { leave } from '../core/reap.js';
 import { CHUTE_MAX } from '../ui/controls.js';
 
@@ -134,7 +134,7 @@ function init(ctx) {
     if (!canopy) { canopy = chute(); canopy.name = 'planes:chute'; ctx.addLayer('planes:chute', canopy); }
     canopy.visible = true; canopy.position.copy(A.pos); canopy.scale.setScalar(caps ? 2.4 : 1); ctx.camera.up.set(0, 1, 0);
     ctx.emit('ui:buttons', { owner: 'plane', buttons: [] }); ctx.ui.panel('plane', null); soundStop();
-    ctx.ui.toast(caps ? `You pull the parachute: the whole aircraft floats down · ${touch() ? 'the stick' : 'W A S D'} drifts it` : `You bail out: the parachute opens · ${touch() ? 'the stick steers' : 'A / D steer, W faster, S brakes'}`, 3000);
+    ctx.ui.toast(`${caps ? 'You pull the parachute: the whole aircraft floats down' : 'You bail out: the parachute opens'} · ${hint(touch(), caps)}`, 3500);
     return false;
   }
   let canopy = null, chuteGeo = null, chuteMat = null;
