@@ -100,6 +100,9 @@ test('the surroundings: trees off the roads and the aerodrome, boxes outside the
     assert.ok(x >= S.box[0] && x <= S.box[2] && z >= S.box[1] && z <= S.box[3], `tree at ${x} ${z}`);
     for (const r of D.runways) assert.ok(!(Math.abs(z - r.z) < 150 && x > r.s0 - 760 && x < r.s1 + 760), `tree by ${r.ref} at ${x} ${z}`);
   }
+  let far = 0;
+  for (let i = 0; i < S.trees.length; i += 3) far = Math.max(far, S.trees[i] - RECT[2], RECT[0] - S.trees[i], S.trees[i + 1] - RECT[3], RECT[1] - S.trees[i + 1]);
+  assert.ok(far > 2000, `trees reach ${far} m past the fence`);
   assert.ok(S.boxes.length / 8 > 1000, 'the buildings outside');
   for (let i = 0; i < S.boxes.length; i += 8) assert.ok(!inside(S.boxes[i], S.boxes[i + 1]), 'boxes are outside the rectangle');
   assert.ok(S.sky.length / 7 >= 30 && S.sky.length / 7 <= 40);

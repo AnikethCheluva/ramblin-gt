@@ -276,7 +276,7 @@ def building(b, H):
 
 # ---------------------------------------------------------------- the scenery round the fence (src/airport/scenery.js)
 SCEN = [RECT[0] - 3000, RECT[1] - 3000, RECT[2] + 3000, RECT[3] + 3000]   # trees and boxes stay in here: 3 km round the rectangle
-TREES = 8000                                       # at most this many trees, the nearest to the fence first
+TREES = 8000                                       # at most this many trees, thinning out to 3 km from the fence
 SKY_N = 40                                         # towers in the skyline
 SKY_AT = (-2750, 14000, 14800)                     # within the camera's 15 km of the north airfield: downtown, not Midtown
 
@@ -405,7 +405,7 @@ def scenery(L, H, roads, decks, runways):
                 if (ax + u * dx - x) ** 2 + (az + u * dz - z) ** 2 < m * m:
                     return False
         return True
-    # Trees: on a jittered grid, 16 m in the woods and 32 m (half of them) in the towns' yards; the nearest TREES to the fence
+    # Trees: on a jittered grid, 16 m in the woods and 32 m (half of them) in the towns' yards; TREES of them
     rnd = random.Random(1014)
     cand = []
     for wood, r in land:
@@ -419,10 +419,12 @@ def scenery(L, H, roads, decks, runways):
                 px, pz = x + rnd.uniform(0, s), z + rnd.uniform(0, s)
                 if (wood or rnd.random() < 0.5) and pip(px, pz, r) and free(px, pz):
                     d = max(RECT[0] - px, px - RECT[2], RECT[1] - pz, pz - RECT[3], 0)
-                    cand.append((d, round(px), round(pz), rnd.randrange(8)))
+                    if d <= 3000:   # the jitter may step past SCEN
+                        cand.append((d, round(px), round(pz), rnd.randrange(8)))
                 z += s
             x += s
-    cand.sort()
+    pick = random.Random(1015)   # keep odds about 1 / (d + 300): thick by the fence, thinning out to the ring's 3 km edge
+    cand.sort(key=lambda c: pick.random() * (c[0] + 300))
     trees = [v for c in cand[:TREES] for v in c[1:]]
     # the skyline: the tallest towers of the game's own downtown and Midtown, at their true places (rings and heights in dm)
     seen, tall = set(), []
