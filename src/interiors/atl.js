@@ -193,6 +193,10 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
   // ---------------------------------------------------------------- per frame
   const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
   let n = 0, quiet = true, lastHud = '';
+  // The kit of the atrium and every stop is one mesh as long as the line: in Concourse A it is drawn only while A's shaft is in view.
+  const fr = new THREE.Frustum(), pm = new THREE.Matrix4(), pit = new THREE.Box3();
+  { const h = holeOf('a'); pit.min.set(h[0], Y0 + Y, h[1]); pit.max.set(h[2], Y0 + YA + 1.2, h[3]); }
+  const seesPit = () => fr.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)).intersectsBox(pit);
   function panel(x, y, z, sx, sy, sz, c) {
     if (n >= panels.instanceMatrix.count) return;
     panels.setMatrixAt(n, mtx.compose(v.set(x, y, z), q, s3.set(sx, sy, sz)));
@@ -236,7 +240,7 @@ export function start(ctx, { root, meta, R, Y0, makeTunnel, makeSound }) {
     group.position.set(off.x, 0, off.z);
     group.visible = here || A.pos.x > XW - 12;
     if (conc) conc.group.visible = cur ? cur.stop === 'a' : A.pos.x > -4000;
-    main.group.visible = !lifted || Math.abs(A.pos.z - FRAME.a.z) < 40;   // up the arm the platforms are out of sight
+    main.group.visible = !lifted || (Math.abs(A.pos.z - FRAME.a.z) < 40 && seesPit());   // from the concourse only A's stop, down its shaft, can be seen
     // trains: mine at its dock (it stands still), the others at the stop on show
     n = 0;
     let k = 0, flash = 0;
