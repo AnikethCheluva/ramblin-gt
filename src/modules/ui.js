@@ -647,11 +647,12 @@ export async function init(ctx) {
   }
   let bar = Array(10).fill(null), itemsNow = items();
   // Run again on 'ready' (the garages load after this module). Without a save: today's order (base, cars, rockets), first 10.
-  // Ids not owned and duplicates drop out; walk always comes back.
+  // Ids not owned and duplicates drop out; walk always comes back. Aircraft away from the airport leave no gap: the slots after
+  // them move up.
   function loadBar() {
     itemsNow = items();
-    const saved = ctx.save.get('hotbar', null), seen = new Set();
-    const src = Array.isArray(saved) ? saved : [...itemsNow.keys()].filter((id) => itemsNow.get(id).owned);
+    const saved = ctx.save.get('hotbar', null), seen = new Set(), away = (id) => /^plane:/.test(id) && !itemsNow.get(id)?.owned;
+    const src = Array.isArray(saved) ? saved.filter((id) => !away(id)) : [...itemsNow.keys()].filter((id) => itemsNow.get(id).owned);
     bar = Array.from({ length: 10 }, (_, i) => { const id = src[i]; if (!itemsNow.get(id)?.owned || seen.has(id)) return null; seen.add(id); return id; });
     if (!seen.has('walk')) { const i = bar.indexOf(null); bar[i < 0 ? 0 : i] = 'walk'; }
   }
@@ -682,7 +683,7 @@ export async function init(ctx) {
   ctx.on('ready', () => { loadBar(); renderHotbar(); });   // team_vehicles and rockets load after this module
   // The flying club's aircraft are on the bar and in the garage only at the airport (fleet.js usable): arriving, those not on the
   // saved bar take its first free slots; leaving, they drop off it (and whoever flies one is on foot). The saved order is not
-  // rewritten on the way out, so they come back to their slots.
+  // rewritten on the way out, so they come back to their slots unless the bar was saved elsewhere meanwhile (then the first free ones).
   function airBar(on) {
     const A = ctx.avatar;
     if (!on && A.mode.startsWith('plane:')) {   // out of it at the airport (plane.js exit steps out there), then back where the teleport put you
