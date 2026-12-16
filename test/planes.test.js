@@ -61,6 +61,18 @@ test('only at the airport: the aircraft added in the hangar, none anywhere else,
   assert.deepEqual(usable(old), all, 'and all of them at the airport');
 });
 
+test('each type its own icon: closed svg markup, no two alike, the Baron with two propellers', () => {
+  const icons = FLEET.map((p) => p.icon);
+  assert.equal(new Set(icons).size, FLEET.length);
+  for (const [i, s] of icons.entries()) {
+    assert.ok(s && !/undefined|NaN/.test(s), FLEET[i].type);
+    assert.equal((s.match(/<\w+/g) || []).length, (s.match(/\/>/g) || []).length, `${FLEET[i].type}: every element closed`);
+  }
+  const props = (s) => (s.match(/#EAAA00/g) || []).length;
+  assert.equal(props(FLEET.find((p) => p.type === 'G58').icon), 2);
+  assert.equal(props(FLEET.find((p) => p.type === 'SR22').icon), 1);
+});
+
 // published: span, length, height (the Cub on its three wheels), main wheel track
 const REF = { '172S': [11.0, 8.28, 2.72, 2.56], J3: [10.74, 6.83, 2.03, 1.8], SR22: [11.65, 7.9, 2.7, 2.77], G58: [11.53, 9.09, 2.97, 2.92] };
 const BUDGET = 2132;   // triangles of the 182T it replaces (body 1856 + propeller 276), measured 2026-12-15; and its two draw calls

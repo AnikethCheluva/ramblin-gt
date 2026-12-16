@@ -404,7 +404,7 @@ Shared named things. The owner sets them; readers must cope with them missing.
   the four aircraft the club had before (n161gt, n314gt, n98714, n2247t) onto the new ones in order, hotbar slots too.
   `plane.js` (later chunk) sets `ctx.planes = { list, got, pick, getOut, makeVisual, state }`; modes `plane:<id>`, sent as `veh:gtfc_<id>`; a player who bailed
   out is sent as `veh:gtfc_chute` (a page from before draws a walker). Only at the airport (`fleet.js` `usable(ctx)`: owned and
-  `ctx.area` is the airport): added aircraft are on the hotbar (group "Flying club") and
+  `ctx.area` is the airport): added aircraft are on the hotbar (group "Flying club", each type its own icon, `FLEET` `icon`) and
   in the garage; on `airport:in` those not on the saved bar take its first free slots, on `airport:out` they drop off it and
   whoever flies one is put on foot. Everywhere else `pick` refuses and no number key reaches them. They stay inside the airport rect.
 - Parachutes (`src/planes/chute.js`, not in the boot: `plane.js` imports it, `rockets.js` fetches it on boarding): the bail-out and
