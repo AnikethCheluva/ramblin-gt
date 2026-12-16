@@ -6,7 +6,7 @@
 // aircraft down. The keys and the stick go through assist.js first: let go holds the climb and levels the wings.
 // The walk slot gets out once stopped on the ground; in the air below CHUTE_MAX you bail out under a parachute you steer
 // (chute.js: A / D turn, W faster, S brakes) while the aircraft goes home; the SR22's CAPS drifts with W A S D. A wall, or a
-// touchdown sinking faster than 3 m/s or banked, stops it there and you step out. Below HIGH it meets walls; near the edge of the map (at the airport: of its rectangle, ctx.area), unless the
+// touchdown sinking faster than 3 m/s or banked, stops it there and you step out. Below HIGH it meets walls; near the edge of the airport rectangle (ctx.area), unless the
 // player banks, it turns back by itself in a held-up turn. The flight model is flight.js (per type, from club.md).
 //   ctx.planes = { list, got (Set of ids), pick(id), getOut() -> true once on foot, makeVisual(id), state() }
 //   mode 'plane:<id>'; save key 'planes' = { got: [ids] } (written by the hangar, interiors/flying_club.js)
