@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { FLEET, owned } from '../src/planes/fleet.js';
+import { FLEET, owned, usable } from '../src/planes/fleet.js';
 import { DIMS, makePlane, makeFar, propMesh, foldGear } from '../src/planes/models.js';
 
 test('the four aircraft: four kinds, their tails', () => {
@@ -44,6 +44,21 @@ test('the save from before: each old aircraft owned becomes the next new kind, t
   const f = mem({ planes: { got: ['n161gt', 'n314gt', 'n98714', 'n2247t'] }, hotbar: ['plane:n2247t', 'plane:n161gt'] });
   owned(f);
   assert.deepEqual(f.d.hotbar, ['plane:n885gt', 'plane:n365gt']);
+});
+
+test('only at the airport: the aircraft added in the hangar, none anywhere else, old saves too', () => {
+  const at = (save, area) => ({ save: mem(save), area });
+  const air = { key: 'airport' }, all = FLEET.map((p) => p.id);
+  assert.deepEqual(usable(at({}, air)), [], 'none added yet');
+  assert.deepEqual(usable(at({ planes: { got: ['n922gt', 'n885gt'] } }, air)), ['n885gt', 'n922gt']);
+  assert.deepEqual(usable(at({ planes: { got: all } }, null)), [], 'on the campus');
+  assert.deepEqual(usable(at({ planes: { got: all } }, { key: 'elsewhere' })), [], 'another area');
+  const old = at({ planes: { got: ['n161gt', 'n314gt', 'n98714', 'n2247t'] }, hotbar: ['walk', 'plane:n161gt'] }, null);
+  assert.deepEqual(usable(old), [], 'an old save on the campus: none');
+  assert.deepEqual(old.save.d.planes.got, all, 'but moved onto the new ones, kept');
+  assert.deepEqual(old.save.d.hotbar, ['walk', 'plane:n365gt']);
+  old.area = air;
+  assert.deepEqual(usable(old), all, 'and all of them at the airport');
 });
 
 // published: span, length, height (the Cub on its three wheels), main wheel track

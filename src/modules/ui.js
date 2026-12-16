@@ -8,7 +8,7 @@ import { capOf, CONTROLS, controlsNow, keysOf } from '../ui/controls.js';
 import { RECTS, inside } from '../regions/rects.js';
 import CSS from '../ui/style.js';
 import { STOPS, MAP_LINES, COLORS as LINE_COLORS } from '../marta/doors.js';
-import { FLEET, owned as planesOwned } from '../planes/fleet.js';
+import { FLEET, usable as planesHere } from '../planes/fleet.js';
 
 const ELEV0 = 284;   // metres above sea level at the origin (Tech Green), from the terrain bake (world.json h0)
 const DATE = '10 OCT';
@@ -641,7 +641,7 @@ export async function init(ctx) {
       m.set(`rocket:${r.id}`, { name: `YJSP ${r.name}`, icon: RKT_ICON(RKT[r.id] || RKT.darcy2), group: 2, owned: rk.got.has(r.id),
         info: `Lift-off at ${r.g.toFixed(1)} g · Burns ${Math.round(r.burn)} s`, hint: 'Collect it at its plaque outside Montgomery Knight' });
     }
-    const pl = planesOwned(ctx.save);   // listed only once owned (the save: this runs before plane.js hears of it)
+    const pl = planesHere(ctx);   // once added in the hangar, and only at the airport (the save: this runs before plane.js hears of it)
     for (const p of FLEET) if (pl.includes(p.id)) m.set(`plane:${p.id}`, { name: p.tail, icon: AC_ICON, group: 3, owned: true, info: `${p.name} · ${p.tail}` });
     return m;
   }
@@ -680,6 +680,20 @@ export async function init(ctx) {
   loadBar();
   renderHotbar();
   ctx.on('ready', () => { loadBar(); renderHotbar(); });   // team_vehicles and rockets load after this module
+  // The flying club's aircraft are on the bar and in the garage only at the airport (fleet.js usable): arriving, those not on the
+  // saved bar take its first free slots; leaving, they drop off it (and whoever flies one is on foot). The saved order is not
+  // rewritten on the way out, so they come back to their slots.
+  function airBar(on) {
+    if (!on && ctx.avatar.mode.startsWith('plane:')) ctx.avatar.setMode('walk');
+    loadBar();
+    let put = false;
+    if (on) for (const id of itemsNow.keys()) { const i = bar.indexOf(null); if (id.startsWith('plane:') && !bar.includes(id) && i >= 0) { bar[i] = id; put = true; } }
+    if (put) saveBar();
+    renderHotbar();
+    if (overlay === 'inv') renderInv();
+  }
+  ctx.on('airport:in', () => airBar(true));
+  ctx.on('airport:out', () => airBar(false));
   // A newly collected car or rocket takes the first empty slot; with none free it waits in the inventory.
   function collected(id) {
     const i = bar.indexOf(null);
@@ -723,6 +737,7 @@ export async function init(ctx) {
     if (ctx.state !== 'play') return;
     const current = ctx.avatar.mode;
     if (target === current) return;
+    if (target.startsWith('plane:') && !itemsNow.get(target)?.owned) return;   // not here: aircraft only at the airport
     if (ctx.activity && !ctx.activity.allow?.includes(target)) { ctx.ui.toast(ctx.inside ? 'Step outside first' : ctx.activity.why || `Finish ${ctx.activity.name} first`); return; }
     const A = ctx.avatar, wreck = ctx.wreck, trad = ctx.traditions;
     if (target === 'walk') {   // a car pulls over first, Buzz lands first, a rocket wants the ground

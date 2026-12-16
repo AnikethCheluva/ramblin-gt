@@ -10,7 +10,7 @@ export const FLEET = [
 
 // Saves from before December 2026 may hold the club's four other aircraft, which have left the game: each one owned becomes
 // the next new kind not yet owned (the Cub, the SR22, the Baron, then the Skyhawk for a fourth when it was not owned), its
-// hotbar slot with it. Nobody loses an unlock or gets more than the four. owned(save) -> the ids owned (in FLEET order); it
+// hotbar slot with it. Nobody loses an aircraft or gets more than the four. owned(save) -> the ids owned (in FLEET order); it
 // rewrites the save once when it changed.
 const OLD = ['n161gt', 'n314gt', 'n98714', 'n2247t'];
 export function owned(save) {
@@ -26,3 +26,6 @@ export function owned(save) {
   }
   return list;
 }
+
+// The aircraft on the hotbar and in the garage now: the owned ones, only while at the airport (ctx.area, src/airport/area.js).
+export const usable = (ctx) => { const got = owned(ctx.save); return ctx.area?.key === 'airport' ? got : []; };

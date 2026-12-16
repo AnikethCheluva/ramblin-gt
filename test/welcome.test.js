@@ -25,14 +25,15 @@ test('who sees the update card', () => {
   assert.equal(sees({}, 'lobby=main'), true, 'an invite link');
 });
 
-test('the Airport page: first for everyone, alone for who has seen this card, and no word of what the item is', () => {
+test('the Airport page: first for everyone, alone for who has seen this card, the hangar but no word of aircraft, nothing to unlock', () => {
   const all = pages('press Q'), one = pages('press Q', true), text = (p) => p.join(' ');
   assert.equal(all[0][0], 'The Airport');
   assert.deepEqual(one, [all[0]], 'seen the card: the Airport page alone');
   assert.equal(onlyFirst((k, d) => ({ news: NEWS })[k] ?? d), true);
   assert.equal(onlyFirst((k, d) => ({ news: '2026-11-old' })[k] ?? d), false);
   assert.equal(onlyFirst((k, d) => d), false, 'a new player');
-  assert.match(text(all[0]), /unlock a new item/);
+  assert.match(text(all[0]), /hangar/);
+  for (const p of all) assert.doesNotMatch(text(p), /unlock/i, p[0]);
   assert.match(text(all[0]), /Waypoint to Five Points Station/);
   assert.doesNotMatch(text(all[0]).replace('watch the planes land', ''), /plane|fly|flying|flight club|equip|aircraft/i);
 });

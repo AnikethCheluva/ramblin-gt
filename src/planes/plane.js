@@ -1,5 +1,5 @@
 // Flying the hangar's aircraft (a later chunk: ui.js loads it on the first pick, multiplayer.js on the first one it sees).
-// Picked from the hotbar, the aircraft stands on the ground facing the view when the runway ahead is clear (300 m; the SR22 and
+// Only at the airport: picked from the hotbar, the aircraft stands on the ground facing the view when the runway ahead is clear (300 m; the SR22 and
 // the Baron more: runway()), else it starts in the air, 150 m up at 70 kt (1.3 times its stall speed if more). W / S pitch, A / D bank (the rudder follows), Shift (POWER +
 // on a phone) more power, X less, Space brakes, G flaps (the Cub has none: no FLAPS button). The Baron's gear goes up and down
 // by itself (flight.js gearAuto); a touchdown with it not down stops it there. The SR22's parachute (CAPS) brings the whole
@@ -98,7 +98,8 @@ function init(ctx) {
   }
   function pick(id, here = false) {
     if (!byId.has(id)) return;
-    if (!got.has(id)) { ctx.ui.toast('Unlock it at the airport first.'); return; }
+    if (!got.has(id)) { ctx.ui.toast('Add it to your garage in the airport hangar first.'); return; }
+    if (ctx.area?.key !== 'airport') { ctx.ui.toast('The aircraft fly only at the airport.'); return; }   // (fleet.js usable: off the hotbar elsewhere)
     const mode = `plane:${id}`;
     if (A.mode === mode) return;
     if (ctx.activity && !ctx.activity.allow?.includes(mode)) { ctx.ui.toast(ctx.activity.why || `Finish ${ctx.activity.name} first`); return; }   // (the airport lets it out)
