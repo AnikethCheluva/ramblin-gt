@@ -684,7 +684,13 @@ export async function init(ctx) {
   // saved bar take its first free slots; leaving, they drop off it (and whoever flies one is on foot). The saved order is not
   // rewritten on the way out, so they come back to their slots.
   function airBar(on) {
-    if (!on && ctx.avatar.mode.startsWith('plane:')) ctx.avatar.setMode('walk');
+    const A = ctx.avatar;
+    if (!on && A.mode.startsWith('plane:')) {   // out of it at the airport (plane.js exit steps out there), then back where the teleport put you
+      const p = A.pos.clone(), yaw = A.yaw;
+      A.setMode('walk');
+      A.pos.copy(p); A.yaw = A.camYaw = yaw; A.vel.set(0, 0, 0);
+      ctx.emit('teleport', { x: p.x, z: p.z });   // (exit told the listeners about the airport door)
+    }
     loadBar();
     let put = false;
     if (on) for (const id of itemsNow.keys()) { const i = bar.indexOf(null); if (id.startsWith('plane:') && !bar.includes(id) && i >= 0) { bar[i] = id; put = true; } }
