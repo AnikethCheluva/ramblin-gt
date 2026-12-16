@@ -368,7 +368,7 @@ Shared named things. The owner sets them; readers must cope with them missing.
   are the fence, read by every vehicle's clamp as `ctx.area || ctx.terrain`; `home` {x, z, yaw}, before the station door, is where a
   car or the trike with broken numbers goes instead of its campus home), the camera draws
   layer 6 (rooms stay on 5), `ctx.terrain.away` answers the ground off the campus grid, the campus' still meshes go on the shelf,
-  and the activity is "exploring the airport": every hotbar and garage vehicle and the owned planes work outdoors (its rooms: on foot, as on campus; moving meshes get
+  and the activity is "exploring the airport": every hotbar and garage vehicle and the aircraft added in the hangar work outdoors (its rooms: on foot, as on campus; moving meshes get
   layer 6 inside the rect, `area.js` MOVERS), R and map travel refuse, MARTA and the hangar let in, and quitting from a vehicle
   gets out first. Events `airport:in` and
   `airport:out`. Riding away from the Airport, or a teleport out of the rectangle, gives the campus back and frees it all.
@@ -398,12 +398,15 @@ Shared named things. The owner sets them; readers must cope with them missing.
 - The flying club (`src/planes/`): `fleet.js` (boot, data) lists the four aircraft, one of each kind: Skyhawk N885GT, J-3 Cub
   N365GT (tailwheel, no flaps), SR22 N922GT (castering nose wheel, the parachute on bail-out), Baron G58 N558GT (two engines, gear
   up and down by itself: `flight.js` `gearAuto`). Numbers: club.md and `research/planes4.md`; `flight.js` `TYPES`, `models.js` `DIMS`.
-  The hangar room `flying_club` (`src/interiors/flying_club.js`, door on Ramp 20 at the airport) unlocks one with Q: save
-  `planes` = `{ got: [ids] }`, event `planes:collect { id }`. Read it only through `fleet.js` `owned(save)`: it moves the ids of
+  The hangar room `flying_club` (`src/interiors/flying_club.js`, door on Ramp 20 at the airport): Q at an aircraft adds it to
+  your garage (banner 'Added to your garage'; all of them in one visit if you like): save `planes` = `{ got: [ids] }`, event
+  `planes:collect { id }`. The map pin 'Flying club hangar' shows while some are not yet added. Read it only through `fleet.js` `owned(save)`: it moves the ids of
   the four aircraft the club had before (n161gt, n314gt, n98714, n2247t) onto the new ones in order, hotbar slots too.
   `plane.js` (later chunk) sets `ctx.planes = { list, got, pick, getOut, makeVisual, state }`; modes `plane:<id>`, sent as `veh:gtfc_<id>`; a player who bailed
-  out is sent as `veh:gtfc_chute` (a page from before draws a walker). Owned planes join the hotbar (group "Flying club"); they stay over the terrain box, or
-  the airport rect when there.
+  out is sent as `veh:gtfc_chute` (a page from before draws a walker). Only at the airport (`fleet.js` `usable(ctx)`: owned and
+  `ctx.area` is the airport): added aircraft are on the hotbar (group "Flying club", each type its own icon, `FLEET` `icon`) and
+  in the garage; on `airport:in` those not on the saved bar take its first free slots, on `airport:out` they drop off it and
+  whoever flies one is put on foot. Everywhere else `pick` refuses and no number key reaches them. They stay inside the airport rect.
 - Parachutes (`src/planes/chute.js`, not in the boot: `plane.js` imports it, `rockets.js` fetches it on boarding): the bail-out and
   the rocket's canopy glide and steer (A / D turn, W faster, S brakes and flares; the stick on a phone) and sink about 12.5 m/s,
   easing to 4.5 m/s in the last 25 m below or 1.5 s ahead. The SR22's CAPS is a round canopy: 9.5 m/s, W A S D drift it. Controls

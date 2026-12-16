@@ -125,10 +125,10 @@ export function arrive(ctx, campus = ctx.camera.layers.mask) {
 // What a refused key or pick says here (the activity's name is not shown at the airport): MARTA is the only way out.
 const WHY = "You're at the airport. Take MARTA from Airport station to go anywhere else.";
 
-// The marker to the hangar while some of its four aircraft are still to be had there (save `planes`, src/interiors/flying_club.js).
+// The marker to the hangar while some of its aircraft are not yet in your garage (save `planes`, src/interiors/flying_club.js).
 function club(ctx) {
   const got = owned(ctx.save).length;
-  if (S?.state === 'in' && got < FLEET.length) ctx.markers.set('air:club', { x: -2979, z: 13470, label: 'Hangar · new item', color: '#B3A369', kind: 'pin' });
+  if (S?.state === 'in' && got < FLEET.length) ctx.markers.set('air:club', { x: -2979, z: 13470, label: 'Flying club hangar', color: '#B3A369', kind: 'pin' });
   else ctx.markers.delete('air:club');
 }
 

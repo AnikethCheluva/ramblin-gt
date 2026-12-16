@@ -1,12 +1,12 @@
 // Flying the hangar's aircraft (a later chunk: ui.js loads it on the first pick, multiplayer.js on the first one it sees).
-// Picked from the hotbar, the aircraft stands on the ground facing the view when the runway ahead is clear (300 m; the SR22 and
+// Only at the airport: picked from the hotbar, the aircraft stands on the ground facing the view when the runway ahead is clear (300 m; the SR22 and
 // the Baron more: runway()), else it starts in the air, 150 m up at 70 kt (1.3 times its stall speed if more). W / S pitch, A / D bank (the rudder follows), Shift (POWER +
 // on a phone) more power, X less, Space brakes, G flaps (the Cub has none: no FLAPS button). The Baron's gear goes up and down
 // by itself (flight.js gearAuto); a touchdown with it not down stops it there. The SR22's parachute (CAPS) brings the whole
 // aircraft down. The keys and the stick go through assist.js first: let go holds the climb and levels the wings.
 // The walk slot gets out once stopped on the ground; in the air below CHUTE_MAX you bail out under a parachute you steer
 // (chute.js: A / D turn, W faster, S brakes) while the aircraft goes home; the SR22's CAPS drifts with W A S D. A wall, or a
-// touchdown sinking faster than 3 m/s or banked, stops it there and you step out. Below HIGH it meets walls; near the edge of the map (at the airport: of its rectangle, ctx.area), unless the
+// touchdown sinking faster than 3 m/s or banked, stops it there and you step out. Below HIGH it meets walls; near the edge of the airport rectangle (ctx.area), unless the
 // player banks, it turns back by itself in a held-up turn. The flight model is flight.js (per type, from club.md).
 //   ctx.planes = { list, got (Set of ids), pick(id), getOut() -> true once on foot, makeVisual(id), state() }
 //   mode 'plane:<id>'; save key 'planes' = { got: [ids] } (written by the hangar, interiors/flying_club.js)
@@ -98,7 +98,8 @@ function init(ctx) {
   }
   function pick(id, here = false) {
     if (!byId.has(id)) return;
-    if (!got.has(id)) { ctx.ui.toast('Unlock it at the airport first.'); return; }
+    if (!got.has(id)) { ctx.ui.toast('Add it to your garage in the airport hangar first.'); return; }
+    if (ctx.area?.key !== 'airport') { ctx.ui.toast('The aircraft fly only at the airport.'); return; }   // (fleet.js usable: off the hotbar elsewhere)
     const mode = `plane:${id}`;
     if (A.mode === mode) return;
     if (ctx.activity && !ctx.activity.allow?.includes(mode)) { ctx.ui.toast(ctx.activity.why || `Finish ${ctx.activity.name} first`); return; }   // (the airport lets it out)

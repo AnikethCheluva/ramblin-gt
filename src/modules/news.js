@@ -6,7 +6,7 @@ const PAGES = (use) => [
   ['The Airport', 'airport', 'Airliners parked at a concourse of Hartsfield-Jackson, the control tower behind', [475.2, 2258.4, 'Five Points Station'],
     'Ride the Red or Gold Line south from Five Points to Hartsfield-Jackson, the world\'s busiest airport. MARTA is the only way there.',
     'Walk the terminal and the concourses and watch the planes land, taxi and take off: real flights from live data when it is available.',
-    'Travel to the airport to unlock a new item.'],
+    'Then walk out to the hangar on Ramp 20 and look inside.'],
   ['Basketball', 'basketball', 'Georgia Tech players work the ball inside against Georgia defenders on the court of McCamish Pavilion', [383, -726, 'McCamish Pavilion'],
     'Georgia Tech against Georgia: a whole game on the court of McCamish Pavilion.',
     `Walk to its door and ${use}. Pick Freshman, Sophomore or Senior, and play alone or in a party.`],

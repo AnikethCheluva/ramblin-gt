@@ -8,7 +8,7 @@ import { capOf, CONTROLS, controlsNow, keysOf } from '../ui/controls.js';
 import { RECTS, inside } from '../regions/rects.js';
 import CSS from '../ui/style.js';
 import { STOPS, MAP_LINES, COLORS as LINE_COLORS } from '../marta/doors.js';
-import { FLEET, owned as planesOwned } from '../planes/fleet.js';
+import { FLEET, usable as planesHere } from '../planes/fleet.js';
 
 const ELEV0 = 284;   // metres above sea level at the origin (Tech Green), from the terrain bake (world.json h0)
 const DATE = '10 OCT';
@@ -71,8 +71,6 @@ const VEH = { wreckracing: ['coupe', '#14284B', '#B3A369'], solar: ['flat', '#F4
 const RKT = { goldilox: ['#1A2238', '#3B3E44', '#8E9399', '#EDEDEA'], darcy2: ['#F2F2EE', '#A9ADB2', '#151515', '#151515'],
   vespula: ['#1E1F22', '#17181A', '#1C1D20', '#2FAE4A'], felicette: ['#F4F4F1', '#1C1C1E', '#1C1C1E', '#E2B33C'] };
 const RKT_ICON = ([b, n, f, k]) => SV(`<g transform="rotate(38 16 16)"><path d="M14.5 25.5L16 31L17.5 25.5Z" fill="#EAAA00"/><path d="M13.5 19L9.5 26H13.5ZM18.5 19L22.5 26H18.5Z" fill="${f}" stroke="#F9F6E5" stroke-opacity=".55" stroke-width=".8"/><path d="M13.5 9.5H18.5V26H13.5Z" fill="${b}" stroke="#F9F6E5" stroke-opacity=".7" stroke-width=".9"/><path d="M13.5 13H18.5V15H13.5Z" fill="${k}"/><path d="M13.5 9.5Q16 1 18.5 9.5Z" fill="${n}" stroke="#F9F6E5" stroke-opacity=".7" stroke-width=".9"/></g>`);
-// The flying club's aircraft (planes/plane.js), from above: white, a navy edge
-const AC_ICON = SV('<path d="M16 3.5c1 0 1.4 1.3 1.4 3V12l11.6 1.6v2.6L17.4 16l-.6 8 4 1.6v2l-4.8-.9-4.8.9v-2l4-1.6-.6-8-11.6.2v-2.6L14.6 12V6.5c0-1.7.4-3 1.4-3z" fill="#F9F6E5" stroke="#003057" stroke-width=".9"/>');
 const BASE_SLOTS = [['walk', 'Walk'], ['rocket-bike', 'Rocket bike'], ['buzz', 'Buzz'], ['wreck', 'Ramblin\' Wreck'], ['trike', 'Trike']];
 
 const MARKUP = `
@@ -641,17 +639,18 @@ export async function init(ctx) {
       m.set(`rocket:${r.id}`, { name: `YJSP ${r.name}`, icon: RKT_ICON(RKT[r.id] || RKT.darcy2), group: 2, owned: rk.got.has(r.id),
         info: `Lift-off at ${r.g.toFixed(1)} g · Burns ${Math.round(r.burn)} s`, hint: 'Collect it at its plaque outside Montgomery Knight' });
     }
-    const pl = planesOwned(ctx.save);   // listed only once owned (the save: this runs before plane.js hears of it)
-    for (const p of FLEET) if (pl.includes(p.id)) m.set(`plane:${p.id}`, { name: p.tail, icon: AC_ICON, group: 3, owned: true, info: `${p.name} · ${p.tail}` });
+    const pl = planesHere(ctx);   // once added in the hangar, and only at the airport (the save: this runs before plane.js hears of it)
+    for (const p of FLEET) if (pl.includes(p.id)) m.set(`plane:${p.id}`, { name: p.tail, icon: SV(p.icon), group: 3, owned: true, info: `${p.name} · ${p.tail}` });
     return m;
   }
   let bar = Array(10).fill(null), itemsNow = items();
   // Run again on 'ready' (the garages load after this module). Without a save: today's order (base, cars, rockets), first 10.
-  // Ids not owned and duplicates drop out; walk always comes back.
+  // Ids not owned and duplicates drop out; walk always comes back. Aircraft away from the airport leave no gap: the slots after
+  // them move up.
   function loadBar() {
     itemsNow = items();
-    const saved = ctx.save.get('hotbar', null), seen = new Set();
-    const src = Array.isArray(saved) ? saved : [...itemsNow.keys()].filter((id) => itemsNow.get(id).owned);
+    const saved = ctx.save.get('hotbar', null), seen = new Set(), away = (id) => /^plane:/.test(id) && !itemsNow.get(id)?.owned;
+    const src = Array.isArray(saved) ? saved.filter((id) => !away(id)) : [...itemsNow.keys()].filter((id) => itemsNow.get(id).owned);
     bar = Array.from({ length: 10 }, (_, i) => { const id = src[i]; if (!itemsNow.get(id)?.owned || seen.has(id)) return null; seen.add(id); return id; });
     if (!seen.has('walk')) { const i = bar.indexOf(null); bar[i < 0 ? 0 : i] = 'walk'; }
   }
@@ -680,6 +679,26 @@ export async function init(ctx) {
   loadBar();
   renderHotbar();
   ctx.on('ready', () => { loadBar(); renderHotbar(); });   // team_vehicles and rockets load after this module
+  // The flying club's aircraft are on the bar and in the garage only at the airport (fleet.js usable): arriving, those not on the
+  // saved bar take its first free slots; leaving, they drop off it (and whoever flies one is on foot). The saved order is not
+  // rewritten on the way out, so they come back to their slots unless the bar was saved elsewhere meanwhile (then the first free ones).
+  function airBar(on) {
+    const A = ctx.avatar;
+    if (!on && A.mode.startsWith('plane:')) {   // out of it at the airport (plane.js exit steps out there), then back where the teleport put you
+      const p = A.pos.clone(), yaw = A.yaw;
+      A.setMode('walk');
+      A.pos.copy(p); A.yaw = A.camYaw = yaw; A.vel.set(0, 0, 0);
+      ctx.emit('teleport', { x: p.x, z: p.z });   // (exit told the listeners about the airport door)
+    }
+    loadBar();
+    let put = false;
+    if (on) for (const id of itemsNow.keys()) { const i = bar.indexOf(null); if (id.startsWith('plane:') && !bar.includes(id) && i >= 0) { bar[i] = id; put = true; } }
+    if (put) saveBar();
+    renderHotbar();
+    if (overlay === 'inv') renderInv();
+  }
+  ctx.on('airport:in', () => airBar(true));
+  ctx.on('airport:out', () => airBar(false));
   // A newly collected car or rocket takes the first empty slot; with none free it waits in the inventory.
   function collected(id) {
     const i = bar.indexOf(null);
@@ -723,6 +742,7 @@ export async function init(ctx) {
     if (ctx.state !== 'play') return;
     const current = ctx.avatar.mode;
     if (target === current) return;
+    if (target.startsWith('plane:') && !itemsNow.get(target)?.owned) return;   // not here: aircraft only at the airport
     if (ctx.activity && !ctx.activity.allow?.includes(target)) { ctx.ui.toast(ctx.inside ? 'Step outside first' : ctx.activity.why || `Finish ${ctx.activity.name} first`); return; }
     const A = ctx.avatar, wreck = ctx.wreck, trad = ctx.traditions;
     if (target === 'walk') {   // a car pulls over first, Buzz lands first, a rocket wants the ground

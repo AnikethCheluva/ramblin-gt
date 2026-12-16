@@ -90,7 +90,7 @@ export function build(ctx, kit) {
     if (got.has(p.id)) { ctx.ui.toast(`${p.tail} is in your garage: pick it from the hotbar or inventory`, 2600); return; }
     got.add(p.id);
     ctx.save.set('planes', { got: FLEET.map((q) => q.id).filter((i) => got.has(i)) });
-    ctx.ui.banner('New item unlocked', `${p.tail} · ${p.name} · in your garage (${got.size}/${FLEET.length})`, 3200);
+    ctx.ui.banner('Added to your garage', `${p.tail} · ${p.name} (${got.size}/${FLEET.length})`, 3200);
     ctx.audio.tone?.({ type: 'triangle', f: 660, f1: 990, dur: 0.25, gain: 0.05, attack: 0.01 });
     ctx.emit('planes:collect', { id: p.id, count: got.size });
   }
