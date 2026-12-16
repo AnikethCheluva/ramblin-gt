@@ -5,7 +5,8 @@
 //   Space or Shift (touch THRUST) burns. W noses over toward the heading, S pulls back up to vertical, A / D turn.
 //   Fuel only burns while the engine runs. Empty, it cuts out: the rocket coasts, the fins swing its nose into the
 //   airflow (nose-down on the way back), and a parachute opens near the ground, as on every real YJSP flight. Q opens
-//   it early. Touchdown puts you on foot beside the rocket, which refuels there before it can fly again.
+//   it early. Under it A / D turn, W glides faster, S brakes (src/planes/chute.js, fetched on boarding; until it is there the
+//   parachute comes straight down at CHUTE_VY). Touchdown puts you on foot beside the rocket, which refuels there before it can fly again.
 //   They fly on their real thrust, mass and burn time (ROCKETS in src/core/motion.js): a full burn straight up takes
 //   18 s at most 23 s, passes Mach 1 (not GoldiLOX) and ends at the height the team reached. Over HIGH there is only air.
 //   Too fast into the ground (no parachute) and it ends up lying on its side; walls bounce it off.
@@ -26,7 +27,7 @@ const SMOKE = { kerolox: '#B9B5AD', n2o_ipa: '#DCDAD4' };
 const HIGH = 450;                      // above every building: no walls or roofs (and not the rooms 2 km up, interiors.js)
 const FAST = 250;                      // m/s: from here the turn rate falls with speed (about 25 g of turn at most)
 const REFUEL = 8;                      // s on the ground to fill up again after a flight
-const CHUTE_VY = -7;                   // m/s under the parachute
+const CHUTE_VY = -7;                   // m/s under the parachute without chute.js
 const PARK = 'rockets:parked';
 const NF = 240, PL = 3, CH = PL, P0 = PL + 1;   // effects slots: plume 0-2, parachute 3, particles after
 const PLEN = [0.55, 0.8, 1.05], PWID = [0.75, 1.05, 1.35], PGLOW = [2.2, 1.7, 1.3];   // plume core, mid, outer
@@ -55,7 +56,7 @@ export async function init(ctx) {
       reach: mesh.geometry.boundingBox.max.x,   // fin tips at 45 degrees: half the width across, and the height lying down
       puff: a.propellant === 'kerolox' ? 1 : 0.55, plume: PLUME[a.propellant] || PLUME.kerolox, smoke: SMOKE[a.propellant] || SMOKE.kerolox,
       C: new THREE.Vector3(), V: new THREE.Vector3(), yaw: 0, elev: HALF_PI, phase: 'home', fuel: st.burn, top: 0, refuel: false,
-      offT: 0, agl: 0, gy: 0, chute: 0, chuteGone: 0, smokeAcc: 0, burning: false,
+      offT: 0, agl: 0, gy: 0, roll: 0, chute: 0, chuteGone: 0, smokeAcc: 0, burning: false,
     };
   });
   if (!list.length) return;
@@ -201,7 +202,7 @@ export async function init(ctx) {
   const _f = [0, 0], _d = new THREE.Vector3(), _p = new THREE.Vector3(), _q = new THREE.Vector3();
   function pose(R) {
     R.mesh.position.copy(R.C);
-    R.mesh.rotation.set(R.elev - HALF_PI, -R.yaw, 0);
+    R.mesh.rotation.set(R.elev - HALF_PI, -R.yaw, R.phase === 'chute' ? -R.roll : 0);   // under the canopy: swung out in a turn (chute.js)
   }
   function home(R) {
     R.phase = 'home'; R.mesh.visible = false; R.a.setShown(true);
@@ -296,14 +297,14 @@ export async function init(ctx) {
     chute: [{ action: 'exit', hidden: true }],
   };
   const setPhase = (R, ph) => { R.phase = ph; ctx.emit('ui:buttons', { owner: 'rocket', buttons: BTN[ph] || [] }); };
-  let idle = 0, toastT = 0, panelT = 0, audioT = 0, tipT = 0;
+  let idle = 0, toastT = 0, panelT = 0, audioT = 0, tipT = 0, K = null;   // K: chute.js
   const told = { v: !!ctx.save.get('rockets:told', false) };
 
   function openChute(R) {
     if (R.phase !== 'fly') return;
-    setPhase(R, 'chute'); R.burning = false; R.chute = 0;
+    setPhase(R, 'chute'); R.burning = false; R.chute = R.roll = 0;
     pop();
-    ctx.ui.toast('Parachute out', 1400);
+    ctx.ui.toast(K ? 'Parachute out · ' + K.hint(touch()) : 'Parachute out', 3000);
   }
   // touchdown: soft (upright, slow) or hard (lies down); either way you step out beside it
   function touchdown(R, g, hard) {
@@ -369,9 +370,12 @@ export async function init(ctx) {
       nx /= nl; nz /= nl;
       C.x += nx * 0.3; C.z += nz * 0.3;
       const vn = V.x * nx + V.z * nz, sp = V.length();
-      if (vn < 0) { V.x -= 1.5 * vn * nx; V.z -= 1.5 * vn * nz; }   // bounce off at half the speed into the wall
-      V.multiplyScalar(0.6);
-      if (Math.hypot(V.x, V.z) > 1) R.yaw = Math.atan2(V.x, -V.z);
+      if (R.phase === 'chute') V.x = V.z = 0;   // under the canopy the way on stops against it, the heading kept
+      else {
+        if (vn < 0) { V.x -= 1.5 * vn * nx; V.z -= 1.5 * vn * nz; }   // bounce off at half the speed into the wall
+        V.multiplyScalar(0.6);
+        if (Math.hypot(V.x, V.z) > 1) R.yaw = Math.atan2(V.x, -V.z);
+      }
       dust(_q.x, _q.y, _q.z, 8, 3); thud(Math.min(1, sp / 60));
       if (sp > 25 && toastT <= 0) { ctx.ui.toast('Bonk! Walls win.', 1200); toastT = 1.5; }
     }
@@ -467,11 +471,11 @@ export async function init(ctx) {
       R.burning = false;
       R.chute = Math.min(1, R.chute + dt * 2.5);
       const k = 1 - Math.exp(-4 * R.chute * dt);
-      V.x *= 1 - k * 0.6; V.z *= 1 - k * 0.6;
-      V.y += (CHUTE_VY - V.y) * k;
+      if (K) K.rocket(R, m.x, m.y, dt, collide);
+      else { V.x *= 1 - k * 0.6; V.z *= 1 - k * 0.6; V.y += (CHUTE_VY - V.y) * k; }
       R.elev += (HALF_PI - R.elev) * (1 - Math.exp(-2 * dt));   // it hangs nose-up under the canopy
       const g = move(R, dt);
-      if (R.agl <= 0) return touchdown(R, g, V.length() > 16);
+      if (R.agl <= 0) return touchdown(R, g, (K ? -V.y : V.length()) > 16);   // gliding in is no crash: only the sink counts
     }
     pose(R);
     A.pos.copy(C); A.yaw = R.yaw; A.vel.copy(V); A.grounded = R.phase === 'pad';
@@ -504,6 +508,7 @@ export async function init(ctx) {
         idle = 1; R.offT = 0;
         setPhase(R, 'pad');
         soundStart();
+        K || import('../planes/chute.js').then((c) => { K = c; }, () => {});
         au.noise({ dur: 0.08, gain: 0.08, filter: 'lowpass', f: 700, q: 0.7, attack: 0.003 });   // the hatch
         tipT = told.v ? 0 : 12;
         if (!told.v) { if (touch()) ctx.ui.toast('THRUST burns, the stick steers, CHUTE lands', 5000); told.v = true; ctx.save.set('rockets:told', true); }
@@ -623,8 +628,9 @@ export async function init(ctx) {
         if (R.chute <= 0) R.chuteGone = Math.max(0, R.chuteGone - dt * 1.2);
         const open = R.chute > 0 ? R.chute : R.chuteGone, S = 1.2 + 0.25 * R.len;
         const d = dir(R, _d), h = R.len / 2, wx = S * (0.25 + 0.75 * open), wy = S * (R.chute > 0 ? 1 : open);
-        ax[0] = wx; ax[1] = 0; ax[2] = 0; ay[0] = 0; ay[1] = wy; ay[2] = 0; az[0] = 0; az[1] = 0; az[2] = wx;
-        tv[0] = R.C.x + d.x * h; tv[1] = R.C.y + d.y * h; tv[2] = R.C.z + d.z * h;
+        const r = R.phase === 'chute' ? R.roll : 0, sr = Math.sin(r), cr = Math.cos(r), cy = Math.cos(R.yaw), sy = Math.sin(R.yaw);   // banked as the rocket (pose)
+        ax[0] = wx * cr * cy; ax[1] = -wx * sr; ax[2] = wx * cr * sy; ay[0] = wy * sr * cy; ay[1] = wy * cr; ay[2] = wy * sr * sy; az[0] = -wx * sy; az[1] = 0; az[2] = wx * cy;
+        tv[0] = R.C.x + (cr * d.x + sr * cy) * h; tv[1] = R.C.y + cr * d.y * h; tv[2] = R.C.z + (cr * d.z + sr * sy) * h;
         setM(CH, ax, ay, az, tv);
         on = true;
       } else zero16(CH);

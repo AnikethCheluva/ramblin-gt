@@ -4,9 +4,9 @@
 // on a phone) more power, X less, Space brakes, G flaps (the Cub has none: no FLAPS button). The Baron's gear goes up and down
 // by itself (flight.js gearAuto); a touchdown with it not down stops it there. The SR22's parachute (CAPS) brings the whole
 // aircraft down. The keys and the stick go through assist.js first: let go holds the climb and levels the wings.
-// The walk slot gets out once stopped on the ground; in the air below CHUTE_MAX you bail out and float down under a parachute
-// at the rockets' rate while the aircraft goes home. A wall, or a touchdown sinking faster than 3 m/s or banked, stops it
-// there and you step out. Below HIGH it meets walls; near the edge of the map (at the airport: of its rectangle, ctx.area), unless the
+// The walk slot gets out once stopped on the ground; in the air below CHUTE_MAX you bail out under a parachute you steer
+// (chute.js: A / D turn, W faster, S brakes) while the aircraft goes home; the SR22's CAPS drifts with W A S D. A wall, or a
+// touchdown sinking faster than 3 m/s or banked, stops it there and you step out. Below HIGH it meets walls; near the edge of the map (at the airport: of its rectangle, ctx.area), unless the
 // player banks, it turns back by itself in a held-up turn. The flight model is flight.js (per type, from club.md).
 //   ctx.planes = { list, got (Set of ids), pick(id), getOut() -> true once on foot, makeVisual(id), state() }
 //   mode 'plane:<id>'; save key 'planes' = { got: [ids] } (written by the hangar, interiors/flying_club.js)
@@ -15,10 +15,11 @@ import { FLEET, owned } from './fleet.js';
 import { makePlane, makeFar, planeMaterial, propMesh, foldGear } from './models.js';
 import { fit, state, step, gearAuto, KT, TYPES } from './flight.js';
 import { assist } from './assist.js';
+import { glide, hint } from './chute.js';
 import { leave } from '../core/reap.js';
 import { CHUTE_MAX } from '../ui/controls.js';
 
-const HIGH = 450, HC = 1.25, PARK = 'planes:parked', DT = 1 / 60, CHUTE_VY = -7;   // m/s under the parachute (rockets.js)
+const HIGH = 450, HC = 1.25, PARK = 'planes:parked', DT = 1 / 60;
 const HANGAR = { x: -2979, z: 13454.4 };   // where an unused aircraft goes back to (reap.js)
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
@@ -129,11 +130,11 @@ function init(ctx) {
     if (caps && v > 140 * KT) { ctx.ui.toast('Too fast for the parachute: slow below 140 kt', 2200); return false; }
     // bail out: the aircraft goes home, you float down (update -> drop) and are on foot on landing
     D.bail = true; D.caps = caps; s.thr = D.thr = 0;
-    if (!caps) { root.visible = false; A.object.visible = true; }
+    if (!caps) { root.visible = false; A.object.visible = true; s.roll = 0; }
     if (!canopy) { canopy = chute(); canopy.name = 'planes:chute'; ctx.addLayer('planes:chute', canopy); }
     canopy.visible = true; canopy.position.copy(A.pos); canopy.scale.setScalar(caps ? 2.4 : 1); ctx.camera.up.set(0, 1, 0);
     ctx.emit('ui:buttons', { owner: 'plane', buttons: [] }); ctx.ui.panel('plane', null); soundStop();
-    ctx.ui.toast(caps ? 'You pull the parachute: the whole aircraft floats down' : 'You bail out: the parachute opens', 2000);
+    ctx.ui.toast(`${caps ? 'You pull the parachute: the whole aircraft floats down' : 'You bail out: the parachute opens'} · ${hint(touch(), caps)}`, 3500);
     return false;
   }
   let canopy = null, chuteGeo = null, chuteMat = null;
@@ -142,17 +143,28 @@ function init(ctx) {
     chuteMat ??= look.litMaterial({ side: THREE.DoubleSide, uniforms: { uC: { value: look.linV('#EAAA00') } }, fragmentPars: 'uniform vec3 uC;', fragmentMain: 'albedo = uC;' });
     return new THREE.Mesh(chuteGeo, chuteMat);
   }
-  function drop(dt) {   // under the parachute: the way on dies away, down at CHUTE_VY, on foot on the ground
-    const s = D.s, k = Math.exp(-0.8 * dt);
-    s.vx *= k; s.vz *= k; s.vy = D.caps ? -8.5 : CHUTE_VY;   // CAPS: about 1,700 ft/min
+  const _v = new THREE.Vector3();
+  function drop(dt) {   // under the parachute, steered (chute.js), on foot on the ground
+    const s = D.s, m = input.move, x0 = s.x, y0 = s.y, z0 = s.z;
+    // the flare is for the ground below or 1.5 s ahead, whichever is higher: a roof edge it glides onto too
+    glide(s, _v.set(s.vx, s.vy, s.vz), m.x, m.y, s.y - Math.max(D.gy, groundBelow(s.x + s.vx * 1.5, s.z + s.vz * 1.5, s.y)), dt, D.caps);
+    s.vx = _v.x; s.vy = _v.y; s.vz = _v.z;
     s.x += s.vx * dt; s.z += s.vz * dt; s.y += s.vy * dt;
     const T = ctx.area || ctx.terrain;
     if (T) { s.x = clamp(s.x, T.x0 + 30, T.xMax - 30); s.z = clamp(s.z, T.z0 + 30, T.zMax - 30); }
-    const g = groundBelow(s.x, s.z, s.y);
+    if (Math.min(y0, s.y) < HIGH) {   // a wall: stopped against it, the way on gone (it slides down). 0.9 m up: lower tops are stepped onto (groundBelow)
+      const h = D.caps ? HC : 0.9, t = collide.segmentHit(x0, y0 + h, z0, s.x, s.y + h, s.z);
+      if (t < 1) { s.x = x0 + (s.x - x0) * Math.max(0, t - 0.05); s.z = z0 + (s.z - z0) * Math.max(0, t - 0.05); }
+      // and every frame clear of it by the wings (CAPS) or the player and the risers, up to the canopy: no clipping, no jump
+      if (collide.resolve(_v.set(s.x, s.y, s.z), D.caps ? 5.5 : 1, D.caps ? 2.5 : 7, h) || t < 1) { s.x = _v.x; s.z = _v.z; s.vx = s.vz = 0; }
+    }
+    const g = (D.gy = groundBelow(s.x, s.z, s.y));
     if (s.y <= g) s.y = g;
-    A.pos.set(s.x, s.y, s.z); A.vel.set(s.vx, s.vy, s.vz); A.grounded = false;
-    canopy.position.copy(A.pos);
-    if (D.caps) { s.pitch *= k; s.roll *= k; pose(); }
+    A.pos.set(s.x, s.y, s.z); A.yaw = s.yaw; A.vel.set(s.vx, s.vy, s.vz); A.grounded = false;
+    canopy.position.copy(A.pos); canopy.rotation.set(0, -s.yaw, -s.roll);
+    if (!D.caps) A.object.rotation.z = -s.roll;   // the bank, with the canopy (player.js turns it only about y)
+    follow(dt, -0.5);
+    if (D.caps) { s.pitch *= Math.exp(-0.8 * dt); pose(); }
     if (s.y <= g && D.caps) { D.bail = D.caps = false; Object.assign(s, { ground: true, vx: 0, vy: 0, vz: 0, roll: 0, pitch: D.P.T.td || 0 }); pose(); }   // down on its wheels: you step out beside it
     if (s.y <= g) A.setMode('walk');
   }
@@ -277,17 +289,20 @@ function init(ctx) {
     A.pos.set(s.x, s.y, s.z); A.yaw = s.yaw; A.vel.set(s.vx, s.vy, s.vz); A.grounded = s.ground;
     // chase camera: behind and above, the view banked by 30% of the bank, unless the player looks around (more than 4 px in
     // about a quarter of a second: a slow look counts, a stray pixel does not)
+    follow(dt, Math.atan2(s.vy, Math.max(5, Math.hypot(s.vx, s.vz))));
+    camRoll += (0.3 * s.roll * Math.cos(s.yaw - A.camYaw) - camRoll) * Math.min(1, 4 * dt);   // the bank as seen along the view
+    ctx.camera.up.set(Math.cos(A.camYaw) * Math.sin(camRoll), Math.cos(camRoll), Math.sin(A.camYaw) * Math.sin(camRoll));
+    seeFar(s.y - D.gy);
+  }
+  function follow(dt, climb) {   // the chase camera onto the heading, unless the player looked round lately
     const L = input.look;
     looked = looked * Math.exp(-dt / 0.25) + Math.abs(L.dx) + Math.abs(L.dy);
     idle = looked > 4 ? 0 : idle + dt;
     if (idle > 1.5) {
-      const k = 1 - Math.exp(-2.2 * dt), climb = Math.atan2(s.vy, Math.max(5, Math.hypot(s.vx, s.vz)));
-      A.camYaw = wrap(A.camYaw + wrap(s.yaw - A.camYaw) * k);
+      const k = 1 - Math.exp(-2.2 * dt);
+      A.camYaw = wrap(A.camYaw + wrap(D.s.yaw - A.camYaw) * k);
       A.camPitch += (clamp(-0.06 + 0.5 * climb, -0.6, 0.25) - A.camPitch) * k;
     }
-    camRoll += (0.3 * s.roll * Math.cos(s.yaw - A.camYaw) - camRoll) * Math.min(1, 4 * dt);   // the bank as seen along the view
-    ctx.camera.up.set(Math.cos(A.camYaw) * Math.sin(camRoll), Math.cos(camRoll), Math.sin(A.camYaw) * Math.sin(camRoll));
-    seeFar(s.y - D.gy);
   }
   function hud(dt) {
     if ((panelT -= dt) > 0) return;
@@ -322,6 +337,7 @@ function init(ctx) {
         A.cam.spring = 0; ctx.camera.up.set(0, 1, 0); seeFar(0); soundStop();
         const out = new THREE.Vector3();
         if (canopy) canopy.visible = false;
+        A.object.rotation.z = 0;
         if (gone) {
           home();
           out.set(s.x, groundBelow(s.x, s.z, Math.min(s.y, HIGH)), s.z);
@@ -363,7 +379,19 @@ function init(ctx) {
     // tail wheel aircraft sits on its tail while slow on the ground; the Baron's gear as its own gearAuto would have it (by the
     // height and the climb: poses carry no gear or flaps). An SR22 in the air sinking 6 m/s or more under 30 m/s (58 kt, below
     // its 61 kt stall, so it cannot be flying) is under its parachute: level, with the canopy over it.
+    // 'chute' is a player who bailed out (multiplayer sends 'veh:gtfc_chute'): the canopy, the player hanging under it (seat),
+    // both banked by the turn they make.
     makeVisual(id) {
+      if (id === 'chute') {
+        const o = new THREE.Group();
+        let bank = 0;
+        o.add(chute());
+        Object.assign(o.userData, { seat: [0.9, 0], tagY: 7.6, animate(dt, r) {
+          bank += (clamp(Math.atan2(r.turn * r.speed, 9.81), -0.35, 0.35) - bank) * Math.min(1, 3 * dt);
+          if (o.parent) o.parent.rotation.z = -bank;   // the tilt group multiplayer.js holds the player and the form in
+        } });
+        return o;
+      }
       if (!byId.has(id)) return null;
       const m = model(id), T = TYPES[byId.get(id).type], o = new THREE.Group(), lod = new THREE.LOD(), near = new THREE.Group(), tilt = new THREE.Group();
       const geo = m.gear ? m.body.clone() : m.body, body = new THREE.Mesh(geo, mat), prop = propMesh(m, mat), far = new THREE.Mesh(m.far, mat), w = new THREE.Vector3();

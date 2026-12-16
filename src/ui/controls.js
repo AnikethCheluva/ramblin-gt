@@ -32,7 +32,8 @@ export const CONTROLS = {
   pad: ['YJSP rockets', [[['jump'], 'launch', 'Launch: burns the engine'], [['left', 'right'], 'turn', 'Turn'], [['interact'], 'get out', 'Get out, on the ground'], CHAT, MAP]],
   flight: ['', [[['jump'], 'burn', 'Burn'], [WASD, 'steer', 'W noses over, S pulls up'], [['down'], 'parachute', 'Parachute. It also opens by itself near the ground'], CHAT]],
   high: ['', [[['jump'], 'burn', 'Burn'], [WASD, 'steer', 'W noses over, S pulls up'], CHAT, PAUSE]],   // too high for the parachute
-  chute: ['', [LOOK, CHAT, MAP]],
+  chute: ['', [[['left', 'right'], 'turn', 'Turn'], [['forward'], 'faster', 'Faster'], [['back'], 'brake', 'Brake, a flare near the ground'], CHAT, LOOK, MAP]],
+  caps: ['', [[WASD, 'drift', 'Drift'], CHAT, LOOK, MAP]],
   plane: ['Flying club', [[['forward', 'back'], 'pitch', 'W nose down, S nose up'], [['left', 'right'], 'roll', 'Bank: the rudder follows'], [['sprint'], 'power', 'More power'], CHAT,
     [['down'], 'less power', 'Less power'], [['jump'], 'brakes', 'Wheel brakes'], [['ability'], 'flaps', 'Flaps, a notch at a time (the Cub has none; the Baron\'s gear is automatic)'], [SLOT, 'get out', 'Get out, stopped on the ground']]],   // ui.js shows it on the sheet once one is owned
   // minigames where a key means something else
@@ -71,7 +72,7 @@ export function controlsNow({ avatar: { mode }, activity, inside, marta, rockets
   const m = MODES[mode] || (mode.startsWith('veh:') ? 'drive' : ''), game = GAMES[m]?.[activity?.name];
   if (game) return game;
   if (mode === 'walk' && inside) return inside.key === 'marta' && marta?.train != null ? 'train' : 'room';
-  if (mode.startsWith('plane:')) return planes?.state()?.chute ? 'chute' : 'plane';
+  if (mode.startsWith('plane:')) { const q = planes?.state(); return q?.chute ? 'chute' : q?.caps ? 'caps' : 'plane'; }
   if (mode.startsWith('rocket:')) { const r = rockets?.state(mode.slice(7)); return r?.phase === 'fly' && r.agl >= CHUTE_MAX ? 'high' : PHASES[r?.phase] || ''; }
   return m;
 }
