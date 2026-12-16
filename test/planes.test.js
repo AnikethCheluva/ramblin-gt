@@ -61,7 +61,7 @@ test('only at the airport: the aircraft added in the hangar, none anywhere else,
   assert.deepEqual(usable(old), all, 'and all of them at the airport');
 });
 
-test('each type its own icon: closed svg markup, no two alike, the Baron with two propellers', () => {
+test('each type its own icon (every one has one): closed svg markup, no two alike, the Cub yellow, the Baron with two propellers', () => {
   const icons = FLEET.map((p) => p.icon);
   assert.equal(new Set(icons).size, FLEET.length);
   for (const [i, s] of icons.entries()) {
@@ -71,6 +71,7 @@ test('each type its own icon: closed svg markup, no two alike, the Baron with tw
   const props = (s) => (s.match(/#EAAA00/g) || []).length;
   assert.equal(props(FLEET.find((p) => p.type === 'G58').icon), 2);
   assert.equal(props(FLEET.find((p) => p.type === 'SR22').icon), 1);
+  assert.match(FLEET.find((p) => p.type === 'J3').icon, /#F0BC1C/, 'the Cub as its model: yellow');
 });
 
 // published: span, length, height (the Cub on its three wheels), main wheel track

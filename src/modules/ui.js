@@ -71,8 +71,6 @@ const VEH = { wreckracing: ['coupe', '#14284B', '#B3A369'], solar: ['flat', '#F4
 const RKT = { goldilox: ['#1A2238', '#3B3E44', '#8E9399', '#EDEDEA'], darcy2: ['#F2F2EE', '#A9ADB2', '#151515', '#151515'],
   vespula: ['#1E1F22', '#17181A', '#1C1D20', '#2FAE4A'], felicette: ['#F4F4F1', '#1C1C1E', '#1C1C1E', '#E2B33C'] };
 const RKT_ICON = ([b, n, f, k]) => SV(`<g transform="rotate(38 16 16)"><path d="M14.5 25.5L16 31L17.5 25.5Z" fill="#EAAA00"/><path d="M13.5 19L9.5 26H13.5ZM18.5 19L22.5 26H18.5Z" fill="${f}" stroke="#F9F6E5" stroke-opacity=".55" stroke-width=".8"/><path d="M13.5 9.5H18.5V26H13.5Z" fill="${b}" stroke="#F9F6E5" stroke-opacity=".7" stroke-width=".9"/><path d="M13.5 13H18.5V15H13.5Z" fill="${k}"/><path d="M13.5 9.5Q16 1 18.5 9.5Z" fill="${n}" stroke="#F9F6E5" stroke-opacity=".7" stroke-width=".9"/></g>`);
-// The flying club's aircraft (planes/plane.js): each type's own, head on (fleet.js icon); one without falls back to this, from above
-const AC_ICON = SV('<path d="M16 3.5c1 0 1.4 1.3 1.4 3V12l11.6 1.6v2.6L17.4 16l-.6 8 4 1.6v2l-4.8-.9-4.8.9v-2l4-1.6-.6-8-11.6.2v-2.6L14.6 12V6.5c0-1.7.4-3 1.4-3z" fill="#F9F6E5" stroke="#003057" stroke-width=".9"/>');
 const BASE_SLOTS = [['walk', 'Walk'], ['rocket-bike', 'Rocket bike'], ['buzz', 'Buzz'], ['wreck', 'Ramblin\' Wreck'], ['trike', 'Trike']];
 
 const MARKUP = `
@@ -642,7 +640,7 @@ export async function init(ctx) {
         info: `Lift-off at ${r.g.toFixed(1)} g · Burns ${Math.round(r.burn)} s`, hint: 'Collect it at its plaque outside Montgomery Knight' });
     }
     const pl = planesHere(ctx);   // once added in the hangar, and only at the airport (the save: this runs before plane.js hears of it)
-    for (const p of FLEET) if (pl.includes(p.id)) m.set(`plane:${p.id}`, { name: p.tail, icon: p.icon ? SV(p.icon) : AC_ICON, group: 3, owned: true, info: `${p.name} · ${p.tail}` });
+    for (const p of FLEET) if (pl.includes(p.id)) m.set(`plane:${p.id}`, { name: p.tail, icon: SV(p.icon), group: 3, owned: true, info: `${p.name} · ${p.tail}` });
     return m;
   }
   let bar = Array(10).fill(null), itemsNow = items();
